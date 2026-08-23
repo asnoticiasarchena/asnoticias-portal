@@ -50,7 +50,7 @@ export default function PushPrompt() {
           <button
             onClick={dismiss}
             className="flex h-9 w-9 items-center justify-center text-foreground-400 transition-colors hover:text-foreground-950"
-            aria-label="Fechar"
+            aria-label="Cerrar"
           >
             <i className="ri-close-line text-xl" />
           </button>
@@ -63,7 +63,7 @@ export default function PushPrompt() {
           <div className="min-w-0">
             <h2 className="font-heading text-xl font-bold leading-tight text-foreground-950">Recibe alertas importantes en cuanto se publiquen</h2>
             <p className="mt-2 text-sm leading-relaxed text-foreground-600">
-              Enviaremos apenas notificações relevantes sobre Archena, Valle de Ricote, Murcia, sucesos, deporte, salud, comercio y fiestas.
+              Enviaremos solo notificaciones relevantes sobre Archena, Valle de Ricote, Murcia, sucesos, deporte, salud, comercio y fiestas.
             </p>
             {error && (
               <p className="mt-3 border border-red-200 bg-red-50 px-3 py-2 text-sm leading-relaxed text-red-700">

@@ -93,15 +93,15 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
     const normalizedEmail = email.trim().toLowerCase();
     const nextErrors: AuthFieldErrors = {};
 
-    if (!isValidEmail(normalizedEmail)) nextErrors.email = 'Informe um email válido.';
-    if (!password) nextErrors.password = 'Informe sua senha.';
+    if (!isValidEmail(normalizedEmail)) nextErrors.email = 'Introduce un email válido.';
+    if (!password) nextErrors.password = 'Introduce tu contraseña.';
 
     if (mode === 'signup') {
       const cleanName = name.trim();
       const minDigits = getPhoneMinDigits(country);
-      if (!cleanName) nextErrors.name = 'Informe seu nome.';
-      if (phoneDigits.length < minDigits) nextErrors.phone = 'Informe um telefone completo.';
-      if (password.length < 8) nextErrors.password = 'A senha precisa ter pelo menos 8 caracteres.';
+      if (!cleanName) nextErrors.name = 'Introduce tu nombre.';
+      if (phoneDigits.length < minDigits) nextErrors.phone = 'Introduce un teléfono completo.';
+      if (password.length < 8) nextErrors.password = 'La contraseña debe tener al menos 8 caracteres.';
     }
 
     if (Object.keys(nextErrors).length) {
@@ -128,13 +128,13 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
           country: country.name,
         });
       } catch (createError) {
-        const errorMessage = createError instanceof Error ? createError.message : 'Não foi possível criar a conta agora.';
+        const errorMessage = createError instanceof Error ? createError.message : 'No se pudo crear la cuenta ahora.';
         if (isExistingAccountError(errorMessage)) {
-          setFieldErrors({ email: 'Já existe uma conta com esse email. Use Entrar ou recupere sua senha.' });
-          setToast({ text: 'Já existe uma conta com esse email.', variant: 'error' });
+          setFieldErrors({ email: 'Ya existe una cuenta con este email. Usa Acceso o recupera tu contraseña.' });
+          setToast({ text: 'Ya existe una cuenta con este email.', variant: 'error' });
         } else if (/first_access/i.test(errorMessage)) {
           setFieldErrors({ email: 'Esta cuenta ya existe. Active el primer acceso desde el login de AS Noticias.' });
-          setToast({ text: 'Essa conta já existe. Use Entrar ou recupere o acesso.', variant: 'error' });
+          setToast({ text: 'Esta cuenta ya existe. Usa Acceso o recupera el acceso.', variant: 'error' });
         } else {
           setError(errorMessage);
         }
@@ -147,10 +147,10 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
       } catch {
         setLoading(false);
         setFieldErrors({
-          email: 'Confira o email informado.',
-          password: 'Confira a senha informada.',
+          email: 'Revisa el email indicado.',
+          password: 'Revisa la contraseña indicada.',
         });
-        setError('Email ou senha inválidos.');
+        setError('Email o contraseña no válidos.');
         return;
       }
     }
@@ -189,8 +189,8 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
     } catch {
       setLoading(false);
       setError(provider === 'google'
-        ? 'Não foi possível entrar com Google agora.'
-        : 'Não foi possível entrar com Facebook agora.');
+        ? 'No se pudo entrar con Google ahora.'
+        : 'No se pudo entrar con Facebook ahora.');
     }
   };
 
@@ -199,10 +199,10 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
       <section className="max-h-[92vh] w-full max-w-[480px] overflow-y-auto rounded-xl border border-background-200 bg-background-50 p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-4 mb-4">
           <div>
-            <h2 className="font-heading text-xl font-bold text-foreground-950">Acesse sua conta AS Noticias</h2>
-            <p className="text-sm text-foreground-500 mt-1">Entre ou crie sua conta para comentar, responder, curtir e acompanhar suas atividades.</p>
+            <h2 className="font-heading text-xl font-bold text-foreground-950">Accede a tu cuenta de AS Noticias</h2>
+            <p className="text-sm text-foreground-500 mt-1">Entra o crea tu cuenta para comentar, responder, dar me gusta y seguir tu actividad.</p>
           </div>
-          <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-background-100 text-foreground-500" aria-label="Fechar">
+          <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-background-100 text-foreground-500" aria-label="Cerrar">
             <i className="ri-close-line" />
           </button>
         </div>
@@ -213,14 +213,14 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
             onClick={() => switchMode('login')}
             className={`rounded-md px-3 py-2 text-sm font-bold ${mode === 'login' ? 'bg-background-50 text-foreground-950 shadow-sm' : 'text-foreground-500'}`}
           >
-            Entrar
+            Acceso
           </button>
           <button
             type="button"
             onClick={() => switchMode('signup')}
             className={`rounded-md px-3 py-2 text-sm font-bold ${mode === 'signup' ? 'bg-background-50 text-foreground-950 shadow-sm' : 'text-foreground-500'}`}
           >
-            Criar conta
+            Crear cuenta
           </button>
         </div>
 
@@ -252,7 +252,7 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
 
         <div className="mb-4 flex items-center gap-3">
           <span className="h-px flex-1 bg-background-200" />
-          <span className="text-[11px] font-bold text-foreground-400">ou use email</span>
+          <span className="text-[11px] font-bold text-foreground-400">o usa email</span>
           <span className="h-px flex-1 bg-background-200" />
         </div>
 
@@ -260,14 +260,14 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
           <input type="text" name="company_alt" tabIndex={-1} autoComplete="off" aria-hidden="true" value={companyAlt} onChange={(event) => setCompanyAlt(event.target.value)} className="honeypot-field" />
           {mode === 'signup' && (
             <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-foreground-600">Nome</span>
+              <span className="mb-1 block text-xs font-semibold text-foreground-600">Nombre</span>
               <input
                 value={name}
                 onChange={(event) => {
                   setName(event.target.value);
                   clearFieldError('name');
                 }}
-                placeholder="Seu nome completo"
+                placeholder="Tu nombre completo"
                 className={inputClass(Boolean(fieldErrors.name))}
                 autoComplete="name"
                 required
@@ -284,7 +284,7 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
                 setEmail(event.target.value);
                 clearFieldError('email');
               }}
-              placeholder="seuemail@exemplo.com"
+              placeholder="tuemail@ejemplo.com"
               className={inputClass(Boolean(fieldErrors.email))}
               autoComplete="email"
               required
@@ -293,7 +293,7 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
           </label>
           {mode === 'signup' && (
             <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-foreground-600">Telefone</span>
+              <span className="mb-1 block text-xs font-semibold text-foreground-600">Teléfono</span>
               <div className={`flex rounded-lg border bg-background-100 transition-colors ${fieldErrors.phone ? 'border-red-500' : 'border-background-200 focus-within:border-accent-500'}`}>
                 <select
                   value={country.iso}
@@ -303,7 +303,7 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
                     setPhone(onlyDigits(phone, selected.maxDigits));
                     clearFieldError('phone');
                   }}
-                  aria-label="País do telefone"
+                  aria-label="País del teléfono"
                   className="w-[136px] rounded-l-lg border-0 bg-transparent px-3 py-2.5 text-sm outline-none sm:w-[168px]"
                 >
                   {countries.map((item) => (
@@ -328,7 +328,7 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
             </label>
           )}
           <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-foreground-600">Senha</span>
+            <span className="mb-1 block text-xs font-semibold text-foreground-600">Contraseña</span>
             <div className="relative">
               <input
                 type={showPassword ? 'text' : 'password'}
@@ -337,7 +337,7 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
                   setPassword(event.target.value);
                   clearFieldError('password');
                 }}
-                placeholder={mode === 'signup' ? 'Crie uma senha com 8 caracteres' : 'Digite sua senha'}
+                placeholder={mode === 'signup' ? 'Crea una contraseña de 8 caracteres' : 'Introduce tu contraseña'}
                 className={inputClass(Boolean(fieldErrors.password), 'pr-11')}
                 autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 minLength={mode === 'signup' ? 8 : undefined}
@@ -347,7 +347,7 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
                 type="button"
                 onClick={() => setShowPassword((current) => !current)}
                 className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-foreground-400 hover:bg-background-200 hover:text-foreground-800"
-                aria-label={showPassword ? 'Ocultar senha' : 'Ver senha'}
+                aria-label={showPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
               >
                 <i className={showPassword ? 'ri-eye-off-line' : 'ri-eye-line'} />
               </button>
@@ -356,17 +356,17 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
           </label>
           {error && <p className="text-sm text-red-600">{error}</p>}
           <button disabled={loading} className="w-full rounded-lg bg-foreground-950 text-background-50 px-4 py-3 text-sm font-bold disabled:opacity-60">
-            {loading ? 'Aguarde...' : mode === 'signup' ? 'Criar conta e entrar' : 'Entrar'}
+            {loading ? 'Espera...' : mode === 'signup' ? 'Crear cuenta y acceder' : 'Acceder'}
           </button>
           <Link to="/login" onClick={onClose} className="block text-center text-sm text-foreground-500 hover:text-accent-700">
-            Recuperar senha
+            Recuperar contraseña
           </Link>
         </form>
         {toast && (
           <div className={`fixed right-4 top-4 z-[90] flex max-w-[360px] items-center gap-3 rounded-lg border px-4 py-3 text-sm font-semibold shadow-xl ${toast.variant === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>
             <i className={toast.variant === 'error' ? 'ri-error-warning-line' : 'ri-check-line'} />
             <span>{toast.text}</span>
-            <button type="button" onClick={() => setToast(null)} className="ml-auto text-current/60 hover:text-current" aria-label="Fechar aviso">
+            <button type="button" onClick={() => setToast(null)} className="ml-auto text-current/60 hover:text-current" aria-label="Cerrar aviso">
               <i className="ri-close-line" />
             </button>
           </div>

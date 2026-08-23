@@ -9,8 +9,8 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'AS Noticias';
   const options = {
     body: data.body || 'Nueva noticia publicada en AS Noticias.',
-    icon: '/images/icon-192.png',
-    badge: '/images/icon-192.png',
+    icon: '/favicon.svg',
+    badge: '/favicon.svg',
     data: { url: data.url || '/' },
   };
 

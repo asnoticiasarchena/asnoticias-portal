@@ -62,7 +62,7 @@ export default function MaisLidas() {
               <h2 className="font-heading text-xl md:text-2xl font-bold text-foreground-950">
                 Mais lidas do dia
               </h2>
-              <p className="text-foreground-500 text-sm">As matérias com maior leitura hoje</p>
+              <p className="text-foreground-500 text-sm">Las noticias más leídas hoy</p>
             </div>
           </div>
           <Link

@@ -22,7 +22,7 @@ function getOptimizedNewsImageUrl(src: string) {
 }
 
 export default function NewsImage({
-  alt = 'Imagem da matéria',
+  alt = 'Imagen de la noticia',
   className = '',
   fallbackClassName = '',
   iconClassName = 'text-2xl',
@@ -38,7 +38,7 @@ export default function NewsImage({
   if (!hasUsableNewsImage(imageUrl) || failed) {
     return (
       <div
-        aria-label={alt ? `Sem imagem: ${alt}` : 'Sem imagem da matéria'}
+        aria-label={alt ? `Sin imagen: ${alt}` : 'Sin imagen de la noticia'}
         className={`flex items-center justify-center bg-background-100 text-foreground-400 ${className} ${fallbackClassName}`}
         role="img"
       >

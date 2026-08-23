@@ -20,7 +20,7 @@ import NewsImage from '@/components/feature/NewsImage';
 import { SponsorSidebarStack } from '@/components/feature/SponsorPlacements';
 import { BRAND, getFormCategoryLabel } from '@/lib/brand';
 
-const INSTITUTIONAL_AUTHOR_AVATAR = '/brand/redacao-formi-profile.png';
+const INSTITUTIONAL_AUTHOR_AVATAR = BRAND.logoPositive;
 
 const CATEGORY_LABELS: Record<string, string> = {
   mercados: getFormCategoryLabel('mercados'),
@@ -56,7 +56,7 @@ interface PublicAuthorProfile {
 
 function initialsFromName(name: string) {
   const normalized = String(name || '').toLowerCase();
-  if (!normalized || normalized.includes('formi')) return 'FO';
+  if (!normalized) return '';
   return name
     .split(/\s+/)
     .filter(Boolean)
@@ -68,7 +68,7 @@ function initialsFromName(name: string) {
 
 function isInstitutionalAuthor(name?: string | null) {
   const normalized = normalizeAuthorName(name);
-  return ['redacao', 'redacao formi', 'editorial formi', 'formi', 'redacao AS Noticias', 'editorial AS Noticias', 'AS Noticias'].includes(normalized);
+  return ['redaccion', 'redaccion as noticias', 'as noticias', 'autor as noticias'].includes(normalized);
 }
 
 function normalizeAuthorName(value?: string | null) {
@@ -390,7 +390,7 @@ export default function NewsDetail() {
   const effectiveAuthorProfile = !isInstitutionalByline && authorProfileMatchesPost(authorProfile, news?.author) ? authorProfile : null;
   const authorSlug = effectiveAuthorProfile?.slug || '';
   const authorProfileUrl = authorSlug ? `${BRAND.portalUrl}/@${authorSlug}` : undefined;
-  const authorDisplayName = isInstitutionalByline ? 'Redacción AS Noticias' : effectiveAuthorProfile?.display_name || news?.author || 'Redacción AS Noticias';
+  const authorDisplayName = isInstitutionalByline ? 'Redacción' : effectiveAuthorProfile?.display_name || news?.author || 'Redacción';
   const authorAvatarUrl = isInstitutionalByline ? INSTITUTIONAL_AUTHOR_AVATAR : effectiveAuthorProfile?.avatar_url || '';
   const authorIdForLookup = news?.authorId || null;
   const authorNameForLookup = news?.author || '';
@@ -498,14 +498,14 @@ export default function NewsDetail() {
               <i className="ri-news-line text-3xl text-foreground-400"></i>
             </div>
             <h1 className="font-heading text-3xl font-bold text-foreground-950 mb-4">Noticia no encontrada</h1>
-            <p className="text-foreground-500 mb-8">La noticia que buscas no está disponible ou foi removida.</p>
+            <p className="text-foreground-500 mb-8">La noticia que buscas no está disponible o fue retirada.</p>
             <Link
               to="/"
               className="inline-flex items-center gap-2 bg-primary-500 text-background-50 px-6 py-3 rounded-full font-semibold text-sm hover:bg-primary-600 transition-all whitespace-nowrap"
-              title="Voltar para a portada do AS Noticias"
+              title="Volver a la portada de AS Noticias"
             >
               <i className="ri-arrow-left-line"></i>
-              Voltar para a home
+              Volver a la portada
             </Link>
           </main>
           <Footer />
@@ -568,7 +568,7 @@ export default function NewsDetail() {
   const handleCopyLink = async () => {
     try {
       const url = window.location.href;
-      const textToCopy = `${news.title}\n\n${news.summary}\n\nLeia mais em: ${url}`;
+      const textToCopy = `${news.title}\n\n${news.summary}\n\nLee más en: ${url}`;
       await navigator.clipboard.writeText(textToCopy);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -613,7 +613,7 @@ export default function NewsDetail() {
               <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/40 to-black/80" aria-hidden="true"></div>
             </div>
             <div className="relative z-10 w-full max-w-[1200px] mx-auto px-4 md:px-6 pb-10 md:pb-12">
-              <Link to="/" className="inline-flex items-center gap-1 text-background-50/70 text-sm mb-4 hover:text-background-50 transition-colors" title="Voltar para a portada">
+              <Link to="/" className="inline-flex items-center gap-1 text-background-50/70 text-sm mb-4 hover:text-background-50 transition-colors" title="Volver a la portada">
                 <i className="ri-arrow-left-line"></i>
                 AS Noticias
               </Link>
@@ -629,8 +629,8 @@ export default function NewsDetail() {
               <div className="flex items-center gap-4 mt-4 text-background-50/60 text-sm">
 	                {isInstitutionalByline ? (
 	                  <span className="flex items-center gap-2">
-	                    <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-background-50/12 text-[10px] font-bold text-background-50">
-	                      <img src={authorAvatarUrl} alt="" className="h-full w-full object-cover" />
+	                    <span className="flex h-7 w-10 items-center justify-center overflow-hidden bg-background-50/12 text-[10px] font-bold text-background-50">
+	                      <img src={authorAvatarUrl} alt="" className="max-h-full max-w-full object-contain" />
 	                    </span>
 	                    <span>{authorDisplayName}</span>
 	                  </span>
@@ -799,8 +799,8 @@ export default function NewsDetail() {
                     <div className="rounded-xl border border-background-200 bg-background-50 p-5">
 		                      <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
 		                        {isInstitutionalByline ? (
-		                          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-background-100 text-lg font-heading font-bold text-foreground-500">
-	                            <img src={authorAvatarUrl} alt={authorDisplayName} className="h-full w-full object-cover" itemProp="image" />
+		                          <div className="flex h-20 w-28 shrink-0 items-center justify-center overflow-hidden bg-background-100 px-3 text-lg font-heading font-bold text-foreground-500">
+	                            <img src={authorAvatarUrl} alt={authorDisplayName} className="max-h-full max-w-full object-contain" itemProp="image" />
 	                          </div>
 	                        ) : authorSlug ? (
 	                          <Link to={`/@${authorSlug}`} className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-background-100 text-lg font-heading font-bold text-foreground-500 ring-1 ring-background-200 transition hover:ring-accent-500">
@@ -822,10 +822,7 @@ export default function NewsDetail() {
 	                        <div className="min-w-0 flex-1">
 	                          {isInstitutionalByline ? (
 	                            <>
-	                              <p className="font-heading text-xl font-bold text-foreground-950" itemProp="name">{authorDisplayName}</p>
-		                              <p className="text-sm leading-relaxed text-foreground-600">
-		                                Contenido producido por la redacción de AS Noticias.
-		                              </p>
+                              <p className="font-heading text-xl font-bold text-foreground-950" itemProp="name">{authorDisplayName}</p>
 	                            </>
 	                          ) : authorSlug ? (
 	                            <Link to={`/@${authorSlug}`} className="font-heading text-xl font-bold text-foreground-950 hover:text-accent-700" itemProp="name">
@@ -835,7 +832,7 @@ export default function NewsDetail() {
 	                            <p className="font-heading text-xl font-bold text-foreground-950" itemProp="name">{authorDisplayName}</p>
 	                          )}
 	                          {!isInstitutionalByline && (
-	                            <p className="mt-1 text-xs font-bold text-accent-600">{effectiveAuthorProfile?.job_title || 'Autor AS Noticias'}</p>
+	                            <p className="mt-1 text-xs font-bold text-accent-600">{effectiveAuthorProfile?.job_title || 'Autor'}</p>
 	                          )}
 	                          {effectiveAuthorProfile?.bio && (
 	                            <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-foreground-600">{effectiveAuthorProfile.bio}</p>

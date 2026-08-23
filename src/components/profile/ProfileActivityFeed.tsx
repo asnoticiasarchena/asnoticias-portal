@@ -70,10 +70,10 @@ export function ProfileActivityFeed({
             const item = isPublished ? feedItem.post : feedItem.post;
             const href = item ? getNewsAccessPath(item) : `/noticia/${interaction?.post_slug || ''}`;
             const actionLabel = isPublished
-              ? 'Publicou uma matéria'
+              ? 'Publicó una noticia'
               : feedItem.type === 'comment'
-                ? 'Comentou em uma matéria'
-                : 'Curtiu uma matéria';
+                ? 'Comentó una noticia'
+                : 'Le gustó una noticia';
             const icon = isPublished ? 'ri-news-line' : feedItem.type === 'comment' ? 'ri-chat-3-line' : 'ri-heart-fill';
             const color = isPublished ? 'bg-foreground-950' : feedItem.type === 'comment' ? 'bg-accent-500' : 'bg-red-600';
 
@@ -124,7 +124,7 @@ export function ProfileActivityFeed({
                       <span className="block font-heading text-lg font-bold leading-snug text-foreground-950">{item?.title || interaction?.post_slug.replace(/-/g, ' ')}</span>
                       {item?.summary && <span className="mt-2 line-clamp-2 block text-sm leading-relaxed text-foreground-500">{item.summary}</span>}
                       <span className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-accent-700">
-                        Abrir matéria
+                        Abrir noticia
                         <i className="ri-arrow-right-line" />
                       </span>
                     </span>

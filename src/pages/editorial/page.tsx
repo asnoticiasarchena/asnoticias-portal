@@ -17,7 +17,6 @@ import {
   type FormiAppSessionUser,
 } from '@/lib/formiAppSession';
 import { ensurePortalSupabaseSessionFromFormiApp } from '@/lib/portalAuth';
-import { DotLottieReact } from '@lottiefiles/dotlottie-react';
 
 type PostStatus = 'draft' | 'pending_review' | 'published' | 'scheduled' | 'rejected' | 'archived' | 'cancelled';
 type PostCategory = 'mercados' | 'economia' | 'empresas' | 'geopolitica' | 'opiniao' | 'agro';
@@ -244,7 +243,7 @@ const emptyForm: FormState = {
   imageUrl: '',
   imageAlt: '',
   imageCaption: '',
-  authorName: 'Redacción AS Noticias',
+  authorName: 'Redacción',
   authorId: '',
   status: 'draft',
   isBreaking: false,
@@ -595,7 +594,7 @@ function displayPostAuthor(post: Pick<DatabasePost, 'source_kind' | 'author_name
   ]);
 
   if (post.source_kind === 'automation' || !rawAuthor || systemAuthorLabels.has(normalizedAuthor)) {
-    return 'Redacción AS Noticias';
+    return 'Redacción';
   }
 
   return rawAuthor;
@@ -3542,13 +3541,11 @@ export default function EditorialPage() {
 
   if (!sessionChecked) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-background-50" aria-label="Carregando conta">
-        <DotLottieReact
-          src="/brand/formi-loader.lottie"
-          loop
-          autoplay
-          style={{ width: 'clamp(120px, 15vw, 210px)', height: 'clamp(120px, 15vw, 210px)' }}
-        />
+      <main className="flex min-h-screen items-center justify-center bg-background-50" aria-label="Cargando cuenta">
+        <div className="flex flex-col items-center gap-5">
+          <img src={BRAND.logoDark} alt="AS Noticias" className="h-16 w-auto max-w-[220px] object-contain" />
+          <span className="h-8 w-8 animate-spin rounded-full border-2 border-background-200 border-t-accent-600" aria-hidden="true" />
+        </div>
       </main>
     );
   }
@@ -4738,7 +4735,7 @@ export default function EditorialPage() {
                                   <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">User</span>
                                   <div className="flex overflow-hidden rounded-md border border-background-200 bg-background-50 focus-within:border-accent-500">
                                     <span className="flex items-center border-r border-background-200 bg-background-100 px-3 text-sm font-bold text-foreground-500">@</span>
-                                    <input value={profileDraft.slug} onChange={(event) => setProfileDraft({ ...profileDraft, slug: normalizePublicSlug(event.target.value) })} placeholder="redacao-formi" className="h-12 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none" />
+                                    <input value={profileDraft.slug} onChange={(event) => setProfileDraft({ ...profileDraft, slug: normalizePublicSlug(event.target.value) })} placeholder="redaccion" className="h-12 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none" />
                                   </div>
                                   <span className="mt-1.5 block text-xs text-foreground-400">URL pública: asnoticias.es/@{profilePublicSlug || 'user'}</span>
                                 </label>

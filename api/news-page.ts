@@ -230,7 +230,7 @@ function buildArticleJsonLd(post: SharePost, canonicalUrl: string, imageUrl: str
     dateModified: modifiedAt,
     author: {
       '@type': 'Person',
-      name: post.author_name || 'Redacción AS Noticias',
+      name: post.author_name || 'Redacción',
     },
     publisher: {
       '@type': 'NewsMediaOrganization',
@@ -298,7 +298,7 @@ function buildShareTags(post: SharePost | null, slug: string) {
   if (post) {
     if (publishedAt) tags.push(`<meta property="article:published_time" content="${escapeHtml(publishedAt)}" />`);
     if (modifiedAt) tags.push(`<meta property="article:modified_time" content="${escapeHtml(modifiedAt)}" />`);
-    tags.push(`<meta property="article:author" content="${escapeHtml(post.author_name || 'Redacción AS Noticias')}" />`);
+    tags.push(`<meta property="article:author" content="${escapeHtml(post.author_name || 'Redacción')}" />`);
     if (post.category) tags.push(`<meta property="article:section" content="${escapeHtml(post.category)}" />`);
     tags.push(`<script type="application/ld+json">${JSON.stringify(buildArticleJsonLd(post, canonicalUrl, imageUrl, description))}</script>`);
   }

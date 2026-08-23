@@ -19,8 +19,8 @@ export default function LoginPage() {
   const [searchParams] = useSearchParams();
 
   useSEO({
-    title: 'Login',
-    description: 'Acesse sua conta AS Noticias para comentar, curtir, acompanhar atividades e entrar na área da conta do portal.',
+    title: 'Acceso',
+    description: 'Accede a tu cuenta de AS Noticias para comentar, dar me gusta, seguir tu actividad y entrar en el área de cuenta del portal.',
     keywords: 'AS Noticias, login, conta AS Noticias, AS Noticias',
     canonicalUrl: 'https://asnoticias.es/login',
     ogType: 'website',

@@ -98,8 +98,8 @@ async function sendEmail(email: string, post: any) {
       ${imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="" style="width:100%;border-radius:12px;margin:0 0 18px;display:block" />` : ""}
       <h1 style="font-size:28px;line-height:1.15;margin:0 0 12px">${escapeHtml(post.title)}</h1>
       <p style="font-size:16px;line-height:1.6;color:#555;margin:0 0 24px">${escapeHtml(post.summary)}</p>
-      <a href="${escapeHtml(postUrl)}" style="display:inline-block;background:#087ea4;color:#fff;text-decoration:none;padding:13px 18px;border-radius:8px;font-weight:bold">Ler no AS Noticias</a>
-      <p style="font-size:12px;color:#888;margin:26px 0 0">Você recebeu este email porque acompanha actualizaciones de AS Noticias.</p>
+      <a href="${escapeHtml(postUrl)}" style="display:inline-block;background:#087ea4;color:#fff;text-decoration:none;padding:13px 18px;border-radius:8px;font-weight:bold">Leer en AS Noticias</a>
+      <p style="font-size:12px;color:#888;margin:26px 0 0">Has recibido este email porque sigues las actualizaciones de AS Noticias.</p>
     </div>
   `;
 
@@ -137,8 +137,8 @@ async function sendPush(subscription: any, post: any) {
     endpoint: subscription.endpoint,
     keys: { p256dh: subscription.p256dh, auth: subscription.auth },
   }, JSON.stringify({
-    title: post.is_breaking ? "Breaking no AS Noticias" : "Nova notícia no AS Noticias",
-    body: post.summary || "Nova notícia publicada no AS Noticias.",
+    title: post.is_breaking ? "Última hora en AS Noticias" : "Nueva noticia en AS Noticias",
+    body: post.summary || "Nueva noticia publicada en AS Noticias.",
     url: `${SITE_URL}/noticia/${post.slug}`,
     image: absolutePortalUrl(post.image_url),
   }));
@@ -242,6 +242,6 @@ Deno.serve(async (req) => {
   } catch (error) {
     if (error instanceof Response) return error;
     console.error("notify-new-post error", error);
-    return json({ success: false, error: "Falha ao notificar assinantes" }, 500);
+    return json({ success: false, error: "No se pudo notificar a los suscriptores" }, 500);
   }
 });

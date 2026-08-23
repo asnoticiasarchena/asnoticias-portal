@@ -75,7 +75,7 @@ export default function Footer() {
             <h4 className="mb-5 text-sm font-semibold uppercase tracking-widest text-white/60">Cuenta</h4>
             <ul className="space-y-3">
               <li><Link to="/conta" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Mi cuenta</Link></li>
-              <li><Link to="/login?redirect=/conta" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Entrar</Link></li>
+              <li><Link to="/login?redirect=/conta" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Acceso</Link></li>
             </ul>
 
             <h4 className="mb-4 mt-8 text-sm font-semibold uppercase tracking-widest text-white/60">Soporte</h4>

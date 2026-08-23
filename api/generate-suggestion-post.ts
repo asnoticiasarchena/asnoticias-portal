@@ -211,7 +211,7 @@ export default async function handler(request, response) {
       image_url: DRAFT_IMAGE_URL,
       image_alt: article.title,
       image_caption: 'Imagen provisional de AS Noticias. Revisar antes de publicar.',
-      author_name: 'Redacción AS Noticias',
+      author_name: 'Redacción',
       author_id: authUser.id,
       source_kind: 'automation',
       status: 'draft',

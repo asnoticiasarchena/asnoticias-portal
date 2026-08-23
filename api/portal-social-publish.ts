@@ -156,11 +156,11 @@ async function fetchBuffer(url: string) {
 }
 
 async function loadLogoBuffer() {
-  const localPath = path.join(process.cwd(), 'public', 'brand', 'formi-logo-white.png');
+  const localPath = path.join(process.cwd(), 'public', 'brand', 'asnoticias-logo-white.png');
   try {
     return await fs.readFile(localPath);
   } catch {
-    return fetchBuffer(`${siteUrl.replace(/\/+$/, '')}/brand/formi-logo-white.png`);
+    return fetchBuffer(`${siteUrl.replace(/\/+$/, '')}/brand/asnoticias-logo-white.png`);
   }
 }
 
@@ -233,7 +233,7 @@ async function buildStoryImage(post: any) {
   const summaryLines = wrapText(summary, 38, 3);
   const logoBase64 = logoBuffer.toString('base64');
   const fontStyle = storyFontBase64
-    ? `@font-face{font-family:FormiStory;src:url(data:font/truetype;base64,${storyFontBase64}) format('truetype');font-weight:100 900;} .storyText{font-family:FormiStory, Arial, sans-serif;}`
+    ? `@font-face{font-family:AsNoticiasStory;src:url(data:font/truetype;base64,${storyFontBase64}) format('truetype');font-weight:100 900;} .storyText{font-family:AsNoticiasStory, Arial, sans-serif;}`
     : `.storyText{font-family:Arial, sans-serif;}`;
 
   const overlaySvg = `
@@ -255,11 +255,11 @@ async function buildStoryImage(post: any) {
       <rect y="0" width="1080" height="360" fill="url(#topFade)" />
       <rect y="520" width="1080" height="1400" fill="url(#bottomFade)" />
       <image href="data:image/png;base64,${logoBase64}" x="72" y="76" width="208" height="68" preserveAspectRatio="xMinYMid meet" />
-      <text class="storyText" x="72" y="1206" font-size="28" font-weight="800" letter-spacing="4" fill="#FACC15">PORTAL FORMI</text>
+      <text class="storyText" x="72" y="1206" font-size="28" font-weight="800" letter-spacing="4" fill="#FACC15">AS NOTICIAS</text>
       <text class="storyText" x="72" y="1290" font-size="${titleSize}" font-weight="900" fill="#FFFFFF">${textSpans(titleLines, 72, 1290, titleLineHeight)}</text>
       <text class="storyText" x="72" y="${1324 + titleLines.length * titleLineHeight}" font-size="34" font-weight="500" fill="#F4F4F5">${textSpans(summaryLines, 72, 1324 + titleLines.length * titleLineHeight, 44)}</text>
       <rect x="72" y="1746" width="936" height="1.5" fill="#FFFFFF" opacity="0.38" />
-      <text class="storyText" x="72" y="1810" font-size="31" font-weight="800" fill="#FFFFFF">Leia a matéria completa</text>
+      <text class="storyText" x="72" y="1810" font-size="31" font-weight="800" fill="#FFFFFF">Lee la noticia completa</text>
       <text class="storyText" x="72" y="1856" font-size="25" font-weight="600" fill="#FACC15">${escapeXml(displayUrl)}</text>
     </svg>
   `;

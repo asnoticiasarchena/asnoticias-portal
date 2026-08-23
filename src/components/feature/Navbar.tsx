@@ -257,10 +257,10 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                     ? 'text-foreground-500 hover:text-accent-700 hover:bg-background-100'
                     : 'text-background-50/55 hover:text-background-50 hover:bg-background-50/15'
                 }`}
-                aria-label={accountHref === '/conta' ? 'Mi cuenta' : 'Login'}
-                title={accountHref === '/conta' ? 'Mi cuenta' : 'Login'}
+                aria-label={accountHref === '/conta' ? 'Mi cuenta' : 'Acceso'}
+                title={accountHref === '/conta' ? 'Mi cuenta' : 'Acceso'}
               >
-                <span>{accountHref === '/conta' ? 'Mi cuenta' : 'Login'}</span>
+                <span>{accountHref === '/conta' ? 'Mi cuenta' : 'Acceso'}</span>
               </Link>
 
               {/* Mobile menu button */}
@@ -358,7 +358,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                   className="px-4 py-3 text-foreground-500 font-medium rounded-lg hover:bg-background-100 transition-colors flex items-center gap-2"
                   role="menuitem"
                 >
-                  {accountHref === '/conta' ? 'Mi cuenta' : 'Login'}
+                  {accountHref === '/conta' ? 'Mi cuenta' : 'Acceso'}
                 </Link>
               </div>
             </div>

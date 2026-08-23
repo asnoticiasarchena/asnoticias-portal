@@ -45,8 +45,8 @@ async function sendPush(subscription: { endpoint: string; p256dh: string; auth: 
 }
 
 const welcomePush = {
-  title: "Alertas AS Noticias ativados",
-  body: "Você vai receber apenas avisos relevantes de mercado, breaking news e eventos que mexem com preço.",
+  title: "Alertas de AS Noticias activadas",
+  body: "Recibirás solo avisos relevantes sobre Archena, Valle de Ricote, Murcia y noticias importantes.",
   url: "https://asnoticias.es/",
 };
 
@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
     if (body.test_latest === true) {
       const authHeader = req.headers.get("Authorization") || "";
       const isServiceRoleCall = authHeader === `Bearer ${serviceKey}` || isServiceRoleJwt(authHeader);
-      if (!isServiceRoleCall) return json({ success: false, error: "Não autorizado" }, 401);
+      if (!isServiceRoleCall) return json({ success: false, error: "No autorizado" }, 401);
 
       const { data: latest, error: latestError } = await supabase
         .from("push_subscriptions")
@@ -73,11 +73,11 @@ Deno.serve(async (req) => {
         .limit(1)
         .maybeSingle();
       if (latestError) throw latestError;
-      if (!latest) return json({ success: false, error: "Nenhuma inscrição push ativa" }, 404);
+      if (!latest) return json({ success: false, error: "No hay ninguna suscripción push activa" }, 404);
 
       const sent = await sendPush(latest, {
         title: "Teste AS Noticias",
-        body: "Push recebido. Seus alertas de mercado estão ativos.",
+        body: "Push recibido. Tus alertas de AS Noticias están activas.",
         url: "https://asnoticias.es/",
       });
 
@@ -97,7 +97,7 @@ Deno.serve(async (req) => {
     const auth = String(subscription.keys?.auth || "").trim();
 
     if (!endpoint.startsWith("https://") || !p256dh || !auth) {
-      return json({ success: false, error: "Inscrição inválida" }, 400);
+      return json({ success: false, error: "Suscripción inválida" }, 400);
     }
 
     const { error } = await supabase
@@ -137,6 +137,6 @@ Deno.serve(async (req) => {
     return json({ success: true, welcomeSent });
   } catch (error) {
     console.error("subscribe-push error", error);
-    return json({ success: false, error: "Não foi possível ativar notificações" }, 500);
+    return json({ success: false, error: "No se pudieron activar las notificaciones" }, 500);
   }
 });

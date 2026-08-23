@@ -13,48 +13,14 @@ const supabase = createClient(supabaseUrl, serviceRoleKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-const imageThemes = {
-  deporte: ['#087ea4', '#0f172a', '#46c2e6'],
-  salud: ['#087ea4', '#14532d', '#b7f7d5'],
-  turismo: ['#087ea4', '#164e63', '#ffd166'],
-  ciudad: ['#087ea4', '#312e81', '#f6f7fb'],
-  energia: ['#087ea4', '#115e59', '#ccfbf1'],
-};
-
-function escapeXml(value) {
-  return String(value || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-async function makeCover(post, themeName) {
-  const [primary, dark, light] = imageThemes[themeName] || imageThemes.ciudad;
-  const title = escapeXml(post.title);
-  const category = escapeXml(post.tags[0] || 'AS Noticias');
-  const svg = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="1536" height="864" viewBox="0 0 1536 864">
-      <defs>
-        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="${dark}"/>
-          <stop offset="0.58" stop-color="${primary}"/>
-          <stop offset="1" stop-color="${light}"/>
-        </linearGradient>
-      </defs>
-      <rect width="1536" height="864" fill="url(#bg)"/>
-      <circle cx="1290" cy="142" r="260" fill="rgba(255,255,255,.14)"/>
-      <circle cx="170" cy="760" r="290" fill="rgba(255,255,255,.12)"/>
-      <rect x="96" y="94" width="1344" height="676" rx="28" fill="rgba(255,255,255,.10)" stroke="rgba(255,255,255,.22)" stroke-width="2"/>
-      <text x="132" y="162" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="800" fill="#fff" letter-spacing="3">AS NOTICIAS</text>
-      <text x="132" y="222" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="800" fill="rgba(255,255,255,.82)">${category}</text>
-      <foreignObject x="132" y="302" width="1120" height="330">
-        <div xmlns="http://www.w3.org/1999/xhtml" style="font-family: Arial, Helvetica, sans-serif; font-size: 70px; line-height: 1.05; font-weight: 900; color: white;">${title}</div>
-      </foreignObject>
-      <text x="132" y="704" font-family="Arial, Helvetica, sans-serif" font-size="34" font-weight="700" fill="rgba(255,255,255,.86)">Archena · Valle de Ricote · Región de Murcia</text>
-    </svg>
-  `;
-  const buffer = await sharp(Buffer.from(svg)).webp({ quality: 88 }).toBuffer();
+async function makeCover(post) {
+  const response = await fetch(post.imageSourceUrl);
+  if (!response.ok) throw new Error(`No se pudo descargar la imagen de ${post.slug}: ${response.status}`);
+  const input = Buffer.from(await response.arrayBuffer());
+  const buffer = await sharp(input)
+    .resize(1536, 864, { fit: 'cover', position: 'attention' })
+    .webp({ quality: 88 })
+    .toBuffer();
   const objectPath = `seed/${post.slug}.webp`;
   const { error } = await supabase.storage.from('post-images').upload(objectPath, buffer, {
     contentType: 'image/webp',
@@ -73,9 +39,9 @@ const posts = [
     summary: 'La renovación de la iluminación del campo de fútbol municipal permitirá reducir el consumo eléctrico y mejorar las condiciones de uso de una instalación clave para clubes, escuelas y familias de Archena.',
     category: 'economia',
     tags: ['Archena', 'deporte', 'ahorro energético', 'campo de fútbol', 'Ayuntamiento de Archena'],
-    imageTheme: 'energia',
+    imageSourceUrl: 'https://archena.es/images/2018/07/25/37723354_1017739855062210_6880771902952964096_n1.jpg',
     image_alt: 'Iluminación LED en una instalación deportiva',
-    image_caption: 'La mejora energética gana peso en las instalaciones deportivas municipales.',
+    image_caption: 'Campo de fútbol municipal de Archena. Foto: Ayuntamiento de Archena.',
     sourceName: 'Ayuntamiento de Archena',
     sourceUrl: 'https://www.archena.es/',
     published_at: '2026-08-23T10:00:00+02:00',
@@ -87,7 +53,6 @@ const posts = [
       'Para Archena, el anuncio encaja con una línea de actuaciones en espacios públicos que buscan combinar eficiencia, servicio ciudadano y mantenimiento de instalaciones. El deporte local necesita recintos cuidados para sostener calendarios, entrenamientos de base y eventos que también atraen movimiento a comercios y hostelería próximos.',
       'El ahorro previsto también abre una conversación sobre sostenibilidad práctica. Más allá de grandes discursos, la reducción de consumo en edificios y equipamientos municipales tiene efecto acumulado: menos gasto, menor demanda energética y mayor capacidad para reinvertir en conservación, programación deportiva o mejoras complementarias.',
       'La noticia llega en un momento en el que los municipios del Valle de Ricote compiten por ofrecer mejores servicios sin disparar costes estructurales. En ese contexto, las actuaciones de eficiencia energética son una vía concreta para modernizar espacios públicos y responder a demandas vecinales con beneficios medibles.',
-      'Referencias: Ayuntamiento de Archena, publicación de últimas noticias del 22 de agosto de 2026 sobre la renovación LED del campo de fútbol municipal. Fuente consultada: https://www.archena.es/.',
     ],
   },
   {
@@ -97,9 +62,9 @@ const posts = [
     summary: 'El Servicio de Apoyo Psicosocial de Archena atendió a 675 jóvenes durante el último año, según el Ayuntamiento, consolidando una herramienta clave para prevención, orientación y acompañamiento.',
     category: 'empresas',
     tags: ['Archena', 'salud', 'juventud', 'apoyo psicosocial', 'servicios sociales'],
-    imageTheme: 'salud',
+    imageSourceUrl: 'https://img.europapress.es/fotoweb/fotonoticia_20251007120320_1200.jpg',
     image_alt: 'Atención psicológica y acompañamiento juvenil',
-    image_caption: 'La atención emocional juvenil se consolida como prioridad municipal.',
+    image_caption: 'Presentación de un programa municipal vinculado al cuidado juvenil en Archena. Foto: Europa Press.',
     sourceName: 'Ayuntamiento de Archena',
     sourceUrl: 'https://www.archena.es/',
     published_at: '2026-08-23T09:30:00+02:00',
@@ -111,7 +76,6 @@ const posts = [
       'La atención psicosocial puede incluir escucha, acompañamiento, derivación, coordinación con centros educativos y trabajo con familias, según las necesidades de cada caso. Para que el servicio tenga impacto real, la continuidad es tan importante como la cifra de usuarios: el valor está en que el joven no encuentre una respuesta aislada, sino una red de apoyo reconocible.',
       'El balance también invita a mirar al entorno del Valle de Ricote. Los municipios medianos y pequeños comparten retos parecidos: presión académica, uso intensivo de pantallas, dificultad para hablar de problemas emocionales, conflictos familiares o incertidumbre laboral. Una estructura local bien comunicada puede ayudar a reducir la distancia entre el problema y la ayuda.',
       'Para AS Noticias, esta será una línea de seguimiento relevante. Interesa saber cómo evoluciona el servicio, qué perfiles de demanda aparecen con más frecuencia, qué coordinación existe con colegios e institutos y si la experiencia de Archena puede servir de referencia para otros municipios cercanos.',
-      'Referencias: Ayuntamiento de Archena, noticia publicada el 8 de agosto de 2026 sobre el Servicio de Apoyo Psicosocial y la atención a 675 jóvenes durante el último año. Fuente consultada: https://www.archena.es/.',
     ],
   },
   {
@@ -121,9 +85,9 @@ const posts = [
     summary: 'Archena presentó el Campeonato Regional de Media Maratón y avanza en su objetivo de convertir la carrera local en una cita destacada del calendario deportivo regional.',
     category: 'economia',
     tags: ['Archena', 'media maratón', 'deporte', 'Región de Murcia', 'agenda deportiva'],
-    imageTheme: 'deporte',
+    imageSourceUrl: 'https://www.murcia.com/noticias/fotos/05102025927503.jpg',
     image_alt: 'Corredores en una prueba popular',
-    image_caption: 'Las pruebas populares activan deporte, turismo y comercio local.',
+    image_caption: 'Salida de carreras vinculadas a la Media Maratón de Archena. Foto: Murcia.com.',
     sourceName: 'Ayuntamiento de Archena',
     sourceUrl: 'https://www.archena.es/',
     published_at: '2026-08-23T09:00:00+02:00',
@@ -135,7 +99,6 @@ const posts = [
       'Para los clubes de la zona, el campeonato ofrece una oportunidad de competir cerca de casa y de visibilizar el trabajo de entrenamiento que se realiza durante todo el año. También puede servir como estímulo para corredores populares que buscan objetivos accesibles antes de dar el salto a carreras de mayor exigencia.',
       'El componente regional añade exigencia. Una cita de este tipo requiere planificación de tráfico, asistencia sanitaria, puntos de avituallamiento, comunicación previa y servicios claros para participantes y acompañantes. La calidad organizativa será determinante para que la prueba repita y crezca.',
       'El deporte popular se ha convertido en una herramienta de promoción territorial. Cada corredor que llega con familia o compañeros genera una pequeña visita al municipio, prueba la hostelería local y comparte una experiencia. Si Archena consigue cuidar esa experiencia, la media maratón puede convertirse en una pieza más de su agenda turística y deportiva.',
-      'Referencias: Ayuntamiento de Archena, noticia publicada el 30 de julio de 2026 sobre la presentación del Campeonato Regional de Media Maratón. Fuente consultada: https://www.archena.es/.',
     ],
   },
   {
@@ -145,9 +108,9 @@ const posts = [
     summary: 'El Balneario de Archena prevé incorporar una nueva piscina de agua termal, una actuación que fortalece la oferta turística y de bienestar del municipio.',
     category: 'geopolitica',
     tags: ['Archena', 'Balneario de Archena', 'turismo', 'bienestar', 'Región de Murcia'],
-    imageTheme: 'turismo',
+    imageSourceUrl: 'https://www.allyouneedinmurcia.com/uploaded/img/Destinos/Archena/BALNEARIO-DE-ARCHENA.jpg',
     image_alt: 'Piscina de bienestar y turismo termal',
-    image_caption: 'El turismo termal continúa siendo uno de los símbolos de Archena.',
+    image_caption: 'Entorno del Balneario de Archena. Foto: All You Need In Murcia.',
     sourceName: 'Ayuntamiento de Archena',
     sourceUrl: 'https://www.archena.es/ayuntamiento/empleo-publico/ep-2018/107-tu-ayuntamiento/alcaldia/5211-archena-amplia-su-oferta-turistica-y-termal-con-una-nueva-piscina-de-bienestar-en-el-balneario-local',
     published_at: '2026-08-23T08:30:00+02:00',
@@ -159,7 +122,6 @@ const posts = [
       'Para el comercio local, el impacto del balneario no termina en sus instalaciones. El visitante que pernocta o alarga su estancia puede moverse por restaurantes, cafeterías, tiendas y recursos culturales. Por eso, las inversiones turísticas tienen una lectura municipal amplia: mejoran un equipamiento privado o concesionado, pero también pueden dinamizar el entorno.',
       'Archena tiene además un relato territorial muy claro alrededor del agua, el río Segura y la salud. Ese relato puede reforzarse si las nuevas actuaciones se acompañan de información accesible, señalización, conexión con rutas urbanas y propuestas que inviten al visitante a descubrir más lugares del municipio.',
       'La clave estará en convertir la ampliación en una oportunidad compartida. El turismo de bienestar funciona mejor cuando la experiencia está cuidada de principio a fin: reserva, llegada, movilidad, restauración, descanso, información y regreso. Ahí el Ayuntamiento, el sector turístico y el comercio local tienen margen para coordinarse.',
-      'Referencias: Ayuntamiento de Archena, información sobre la ampliación de la oferta turística y termal con una nueva piscina de bienestar en el Balneario de Archena. Fuente consultada: https://www.archena.es/.',
     ],
   },
   {
@@ -169,9 +131,9 @@ const posts = [
     summary: 'La actualidad reciente de Archena reúne deporte, servicios a jóvenes, turismo termal y mejoras municipales en un tramo final de agosto con impacto directo en vecinos y visitantes.',
     category: 'mercados',
     tags: ['Archena', 'Valle de Ricote', 'Murcia', 'agenda local', 'actualidad'],
-    imageTheme: 'ciudad',
+    imageSourceUrl: 'https://martescasiviernes.es/wp-content/uploads/2022/01/Blanca-2-scaled.jpg',
     image_alt: 'Calles y vida local en una ciudad mediterránea',
-    image_caption: 'Archena cierra agosto con varias líneas de actividad municipal abiertas.',
+    image_caption: 'Paisaje del Valle de Ricote junto al río Segura. Foto: Hoy es martes, casi viernes.',
     sourceName: 'Ayuntamiento de Archena, Murcia.com y La 7',
     sourceUrl: 'https://www.murcia.com/archena/noticias/2026/agosto/',
     published_at: '2026-08-23T08:00:00+02:00',
@@ -183,18 +145,17 @@ const posts = [
       'La 7, por su parte, mantiene una etiqueta específica de Archena con temas de sucesos, actualidad regional, medio ambiente y noticias de seguimiento comarcal. Para AS Noticias, este tipo de fuentes funciona como radar complementario: permite detectar cuándo un asunto local salta a medios regionales y merece una cobertura propia con contexto para los vecinos.',
       'El reto editorial está en separar lo urgente de lo importante. No toda mención a Archena debe convertirse en noticia principal, pero sí conviene vigilar patrones: inversiones públicas, cortes de tráfico, actividad policial, agenda cultural, eventos deportivos, cambios en servicios, avisos meteorológicos y movimientos comerciales. Ahí el radar automatizado del portal tendrá una función práctica.',
       'La cobertura local gana valor cuando ordena información dispersa. Un vecino puede ver una publicación del Ayuntamiento, una nota en un medio regional y un comentario en redes sociales, pero necesita una pieza clara que explique qué ha pasado, a quién afecta, cuándo ocurre y dónde consultar la fuente original. Esa será la línea de trabajo de AS Noticias.',
-      'Referencias: Ayuntamiento de Archena, últimas noticias municipales de agosto de 2026; Murcia.com, hemeroteca de noticias de Archena de agosto de 2026; La 7, etiqueta informativa de Archena. Fuentes consultadas: https://www.archena.es/, https://www.murcia.com/archena/noticias/2026/agosto/ y https://www.la7tv.es/tags/archena/.',
     ],
   },
 ];
 
 for (const post of posts) {
-  const imageUrl = await makeCover(post, post.imageTheme);
-  const { sourceName, sourceUrl, isBreaking, imageTheme, ...record } = post;
+  const imageUrl = await makeCover(post);
+  const { sourceName, sourceUrl, isBreaking, imageSourceUrl, ...record } = post;
   const payload = {
     ...record,
     image_url: imageUrl,
-    author_name: 'Redacción AS Noticias',
+    author_name: 'Redacción',
     author_id: null,
     source_kind: 'manual',
     status: 'published',
@@ -220,8 +181,17 @@ for (const post of posts) {
     },
   };
 
-  const { error } = await supabase.from('posts').upsert(payload, { onConflict: 'slug' });
-  if (error) throw error;
+  const { data: existing, error: existingError } = await supabase
+    .from('posts')
+    .select('id')
+    .eq('slug', payload.slug)
+    .maybeSingle();
+  if (existingError) throw existingError;
+
+  const result = existing?.id
+    ? await supabase.from('posts').update(payload).eq('id', existing.id)
+    : await supabase.from('posts').insert(payload);
+  if (result.error) throw result.error;
 }
 
 console.log(`Seed AS Noticias: ${posts.length} noticias publicadas/actualizadas.`);

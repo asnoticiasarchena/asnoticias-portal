@@ -41,7 +41,7 @@ export async function requestPushNotifications() {
     body: {
       subscription,
       user_agent: navigator.userAgent,
-      source: 'portal-formi',
+      source: 'portal-asnoticias',
     },
   });
 

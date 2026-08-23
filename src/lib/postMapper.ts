@@ -186,7 +186,7 @@ export function postToNewsItem(post: DatabasePost): NewsItem {
     imageCaption: post.image_caption || undefined,
     time: displayDate(post.published_at || post.created_at),
     publishedAt: post.published_at || post.created_at,
-    author: post.author_name || 'Redacción AS Noticias',
+    author: post.author_name || 'Redacción',
     authorId: post.author_id || undefined,
     sourceKind: post.source_kind,
     status: post.status,

@@ -228,7 +228,7 @@ export default function CommentsSection({ news }: CommentsSectionProps) {
             </div>
             {replyTo === comment.id && (
               <div className="mt-3">
-                <textarea value={replyBody} onChange={(event) => setReplyBody(event.target.value)} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" rows={3} placeholder="Escreva sua resposta" />
+                <textarea value={replyBody} onChange={(event) => setReplyBody(event.target.value)} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" rows={3} placeholder="Escribe tu respuesta" />
                 <button onClick={() => submitComment(comment.id, replyBody)} className="mt-2 rounded-lg bg-foreground-950 text-background-50 px-4 py-2 text-xs font-bold">
                   Responder
                 </button>
@@ -244,12 +244,12 @@ export default function CommentsSection({ news }: CommentsSectionProps) {
   if (!user) {
     return (
       <section className="mt-12 border-t border-background-200/70 pt-8 lg:-mx-6 lg:px-6">
-        <h2 className="font-heading text-2xl font-bold text-foreground-950">Comentários</h2>
+        <h2 className="font-heading text-2xl font-bold text-foreground-950">Comentarios</h2>
         <div className="mt-4 rounded-xl border border-background-200 bg-background-100 p-6 text-center">
           <i className="ri-chat-3-line text-3xl text-accent-600" />
-          <p className="text-foreground-600 mt-3">Crie sua conta gratuita para ver comentários, comentar, responder e curtir este post.</p>
+          <p className="text-foreground-600 mt-3">Crea tu cuenta gratuita para ver comentarios, comentar, responder y dar me gusta a esta noticia.</p>
           <button onClick={() => openAuth('signup')} className="mt-4 rounded-lg bg-foreground-950 text-background-50 px-5 py-3 text-sm font-bold">
-            Criar conta gratuita
+            Crear cuenta gratuita
           </button>
         </div>
         <ReaderAuthModal open={authOpen} onClose={() => setAuthOpen(false)} initialMode={authInitialMode} />
@@ -261,11 +261,11 @@ export default function CommentsSection({ news }: CommentsSectionProps) {
     <section className="mt-12 border-t border-background-200/70 pt-8 lg:-mx-6 lg:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-heading text-2xl font-bold text-foreground-950">Comentários</h2>
-          <p className="text-sm text-foreground-400">{comments.length} comentários neste post</p>
+          <h2 className="font-heading text-2xl font-bold text-foreground-950">Comentarios</h2>
+          <p className="text-sm text-foreground-400">{comments.length} comentarios en esta noticia</p>
         </div>
         <div className="flex items-center gap-3">
-          <Link to="/conta" className="text-sm font-semibold text-foreground-500 hover:text-accent-700">Meu perfil</Link>
+          <Link to="/conta" className="text-sm font-semibold text-foreground-500 hover:text-accent-700">Mi perfil</Link>
           <button onClick={togglePostLike} className="rounded-lg border border-background-200 px-4 py-2 text-sm font-bold inline-flex items-center gap-2 hover:border-accent-500">
             <i className={likedPost ? 'ri-heart-fill text-red-500' : 'ri-heart-line'} />
             {postLikes}
@@ -274,18 +274,18 @@ export default function CommentsSection({ news }: CommentsSectionProps) {
       </div>
 
       <div className="mt-5">
-        <textarea value={body} onChange={(event) => setBody(event.target.value)} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" rows={4} placeholder="Deixe seu comentário" />
+        <textarea value={body} onChange={(event) => setBody(event.target.value)} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" rows={4} placeholder="Deja tu comentario" />
         <button onClick={() => submitComment(null, body)} className="mt-2 rounded-lg bg-foreground-950 text-background-50 px-5 py-2.5 text-sm font-bold">
           Comentar
         </button>
       </div>
 
       {loading ? (
-        <p className="text-sm text-foreground-400 mt-6">Carregando comentários...</p>
+        <p className="text-sm text-foreground-400 mt-6">Cargando comentarios...</p>
       ) : rootComments.length ? (
         <div>{rootComments.map((comment) => renderComment(comment))}</div>
       ) : (
-        <p className="text-sm text-foreground-400 mt-6">Seja o primeiro a comentar.</p>
+        <p className="text-sm text-foreground-400 mt-6">Sé el primero en comentar.</p>
       )}
       <ReaderAuthModal open={authOpen} onClose={() => setAuthOpen(false)} initialMode={authInitialMode} />
     </section>

@@ -85,7 +85,7 @@ async function sendWelcomeEmail(email: string, name: string, type: string) {
   } : {
     personalizations: [{ to: [{ email }] }],
     from: { email: fromEmail, name: "AS Noticias" },
-    subject: type === "daily_briefing" ? "Tu resumen editorial de AS Noticias está confirmado" : "Inscrição confirmada no AS Noticias",
+    subject: type === "daily_briefing" ? "Tu resumen editorial de AS Noticias está confirmado" : "Suscripción confirmada en AS Noticias",
     ...(asmGroupId ? { asm: { group_id: asmGroupId, groups_to_display: [asmGroupId] } } : {}),
     content: [{
       type: "text/html",
@@ -96,11 +96,11 @@ async function sendWelcomeEmail(email: string, name: string, type: string) {
               <strong style="font-size:22px;color:#191714">AS Noticias</strong>
             </div>
             <div style="padding:28px">
-              <h1 style="font-size:24px;line-height:1.2;margin:0 0 12px">${type === "daily_briefing" ? "Briefing confirmado" : "Inscrição confirmada"}</h1>
+              <h1 style="font-size:24px;line-height:1.2;margin:0 0 12px">${type === "daily_briefing" ? "Briefing confirmado" : "Suscripción confirmada"}</h1>
               <p style="font-size:16px;line-height:1.6;margin:0 0 18px;color:#4c4741">
-                ${type === "daily_briefing" ? "Você receberá o resumo editorial do AS Noticias com os principais movimentos de Archena, Valle de Ricote y Murcia." : "Você entrou na newsletter do AS Noticias. A partir de agora, quando uma nova notícia relevante for publicada, você poderá receber o alerta direto no email."}
+                ${type === "daily_briefing" ? "Recibirás el resumen editorial de AS Noticias con los principales movimientos de Archena, Valle de Ricote y Murcia." : "Ya formas parte de la newsletter de AS Noticias. Cuando publiquemos una noticia relevante, podrás recibir el aviso directamente en tu email."}
               </p>
-              <a href="https://asnoticias.es" style="display:inline-block;background:#087ea4;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Acessar AS Noticias</a>
+              <a href="https://asnoticias.es" style="display:inline-block;background:#087ea4;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Abrir AS Noticias</a>
             </div>
           </div>
         </div>
@@ -138,12 +138,12 @@ Deno.serve(async (req) => {
     const phoneNumber = onlyDigits(body.phone_number, 20);
     const alertCategories = normalizeCategories(body.alert_categories);
 
-    if (!name) return json({ success: false, error: "Nome obrigatório" }, 400);
+    if (!name) return json({ success: false, error: "Nombre obligatorio" }, 400);
     if (subscriptionType === "newsletter" && alertCategories.length === 0) {
-      return json({ success: false, error: "Selecione pelo menos uma categoria" }, 400);
+      return json({ success: false, error: "Selecciona al menos una categoría" }, 400);
     }
     if (subscriptionType === "daily_briefing" && (!firstName || !lastName || !phoneCountryCode || !phoneNumber)) {
-      return json({ success: false, error: "Telefone obrigatório" }, 400);
+      return json({ success: false, error: "Teléfono obligatorio" }, 400);
     }
 
     const supabase = createClient(
@@ -195,6 +195,6 @@ Deno.serve(async (req) => {
     return json({ success: true });
   } catch (error) {
     console.error("subscribe-newsletter error", error);
-    return json({ success: false, error: "Não foi possível concluir a inscrição" }, 500);
+    return json({ success: false, error: "No se pudo completar la suscripción" }, 500);
   }
 });

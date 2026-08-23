@@ -155,7 +155,7 @@ export default function AuthorPage() {
         <main className="flex flex-1 items-center justify-center px-4 pt-16 text-center text-foreground-500">
           <div>
             <span className="mx-auto mb-4 block h-9 w-9 animate-spin rounded-full border-2 border-background-200 border-t-accent-500" />
-            <p className="text-sm font-semibold">Carregando perfil...</p>
+            <p className="text-sm font-semibold">Cargando perfil...</p>
           </div>
         </main>
         <Footer />
@@ -173,7 +173,7 @@ export default function AuthorPage() {
               <i className="ri-user-search-line text-2xl" />
             </div>
             <h1 className="font-heading text-3xl font-bold text-foreground-950">Perfil não encontrado</h1>
-            <Link to="/" className="mt-6 inline-flex rounded-lg bg-foreground-950 px-5 py-3 text-sm font-bold text-background-50">Voltar ao portal</Link>
+            <Link to="/" className="mt-6 inline-flex rounded-lg bg-foreground-950 px-5 py-3 text-sm font-bold text-background-50">Volver al portal</Link>
           </div>
         </main>
         <Footer />
