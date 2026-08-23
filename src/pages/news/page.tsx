@@ -406,7 +406,6 @@ export default function NewsDetail() {
   const articleWordCount = news
     ? [news.summary, ...(news.content || [])].join(' ').split(/\s+/).filter(Boolean).length
     : undefined;
-  const readingTime = Math.max(1, Math.ceil((articleWordCount || 1) / 220));
 
   // SEO for the article
   const articleDescription = news ? getArticleMetaDescription(news) : 'La noticia que buscas no está disponible no AS Noticias.';
@@ -552,8 +551,6 @@ export default function NewsDetail() {
     { name: news.title, url: getNewsUrl(news) },
   ]);
   const articleBlocks = news.content.flatMap((paragraph) => splitMarkdownDocument(paragraph));
-  const focusKeyword = getArticleFocusKeyword(news);
-  const metaDescription = getArticleMetaDescription(news);
 
   const handleShare = (platform: string) => {
     const url = window.location.href;
@@ -758,22 +755,6 @@ export default function NewsDetail() {
                   <p className="text-lg md:text-xl text-foreground-600 leading-relaxed mb-10 font-heading italic border-l-4 border-accent-400 pl-5" itemProp="description">
                     {news.summary}
                   </p>
-
-                  <div className="mb-10 grid gap-3 rounded-lg border border-background-200 bg-background-100/60 p-4 text-sm text-foreground-600 sm:grid-cols-[1fr_auto]">
-                    <div>
-                      <p className="font-bold text-foreground-950">Enfoque SEO</p>
-                      <p className="mt-1 leading-relaxed">
-                        <span className="font-semibold text-accent-700">Palabra clave:</span> {focusKeyword}
-                      </p>
-                      <p className="mt-1 leading-relaxed">
-                        <span className="font-semibold text-accent-700">Meta description:</span> {metaDescription}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 text-xs font-bold text-foreground-500 sm:justify-end">
-                      <i className="ri-time-line" aria-hidden="true" />
-                      {readingTime} min de lectura
-                    </div>
-                  </div>
 
                   <AdSenseUnit
                     slot={ADSENSE_SLOTS.display}

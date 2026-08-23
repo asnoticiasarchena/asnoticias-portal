@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import Navbar from '@/components/feature/Navbar';
 import MarketTicker from './components/MarketTicker';
 import HeroSection from './components/HeroSection';
@@ -88,17 +89,21 @@ function HomeNewsSkeleton() {
 }
 
 export default function Home() {
+  const location = useLocation();
   const { newsItems, loading } = useNewsItems();
   const [activeCategory, setActiveCategory] = useState<string>('todos');
+
   useEffect(() => {
-    const requestedCategory = new URLSearchParams(window.location.search).get('categoria') || '';
+    const requestedCategory = new URLSearchParams(location.search).get('categoria') || '';
     if (categories.some((category) => category.slug === requestedCategory)) {
       setActiveCategory(requestedCategory);
       window.requestAnimationFrame(() => {
         document.getElementById('noticias')?.scrollIntoView({ block: 'start' });
       });
+      return;
     }
-  }, []);
+    setActiveCategory('todos');
+  }, [location.hash, location.search]);
   const homeItemList = newsItems
     .slice()
     .filter(isGeneralNewsContent)

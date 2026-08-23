@@ -45,15 +45,15 @@ function StoryList({ title, stories }: { title: string; stories: ReturnType<type
         </h4>
       </div>
       <nav aria-label={title}>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="space-y-2.5">
           {stories.map((news, index) => (
             <Link
               key={news.id}
               to={getNewsAccessPath(news)}
-              className="group overflow-hidden rounded-md border border-background-200 bg-background-50 transition-colors hover:border-accent-300 hover:bg-background-100/60"
+              className="group grid min-h-[92px] grid-cols-[92px_minmax(0,1fr)] overflow-hidden rounded-md border border-background-200 bg-background-50 transition-colors hover:border-accent-300 hover:bg-background-100/60"
               title={news.title}
             >
-              <span className="relative block aspect-[4/3] overflow-hidden bg-background-100">
+              <span className="relative block aspect-square w-[92px] overflow-hidden bg-background-100">
                 <NewsImage
                   src={news.imageUrl}
                   alt={news.imageAlt || news.title}
@@ -64,11 +64,11 @@ function StoryList({ title, stories }: { title: string; stories: ReturnType<type
                   #{index + 1}
                 </span>
               </span>
-              <span className="block min-w-0 px-2.5 py-2.5">
-                <span className="line-clamp-3 block text-[11px] font-bold leading-snug text-foreground-950 transition-colors group-hover:text-accent-600">
+              <span className="flex min-w-0 flex-col justify-center px-3 py-2">
+                <span className="line-clamp-2 block text-xs font-bold leading-snug text-foreground-950 transition-colors group-hover:text-accent-600">
                   {news.title}
                 </span>
-                <span className="mt-1.5 block text-[10px] font-semibold text-foreground-400">
+                <span className="mt-1 block text-[10px] font-semibold text-foreground-400">
                   {getFormCategoryLabel(news.category)}
                   {news.publishedAt ? ` · ${getRelativeTime(news.publishedAt)}` : ''}
                 </span>
@@ -89,7 +89,7 @@ export default function LatestNewsSidebar() {
     let cancelled = false;
 
     const loadTopPosts = async () => {
-      const week = await supabase.rpc('get_public_top_posts', { p_days: 1, p_limit: 8 });
+      const week = await supabase.rpc('get_public_top_posts', { p_days: 7, p_limit: 8 });
       if (cancelled) return;
 
       if (!week.error) {
@@ -103,13 +103,13 @@ export default function LatestNewsSidebar() {
     };
   }, []);
 
-  const weekStories = useMemo(() => rankStories(newsItems, weekSlugs, 6), [newsItems, weekSlugs]);
+  const weekStories = useMemo(() => rankStories(newsItems, weekSlugs, 5), [newsItems, weekSlugs]);
 
   return (
     <aside className="w-full shrink-0 lg:w-[320px] xl:w-[340px]" aria-label="Noticias destacadas">
       <div className="lg:sticky lg:top-24">
         <AdSenseUnit slot={ADSENSE_SLOTS.homeSidebar} className="mb-6" />
-        <StoryList title="Noticias más leídas del día" stories={weekStories} />
+        <StoryList title="Noticias más leídas de la semana" stories={weekStories} />
         <Link
           to="/noticias"
           className="mt-3 flex items-center gap-1 py-2 text-sm font-bold text-foreground-500 transition-colors hover:text-foreground-700"

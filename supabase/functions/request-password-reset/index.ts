@@ -136,8 +136,13 @@ Deno.serve(async (req) => {
     const resetUrl = data.properties?.action_link;
     if (!resetUrl) throw new Error("Missing recovery link");
 
-    const editorialEmail = (Deno.env.get("EDITORIAL_EMAIL") || "redaccion@asnoticias.es").toLowerCase();
-    await sendAccessEmail(email, resetUrl, purpose, email === editorialEmail);
+    const { data: editorialProfile } = await supabase
+      .from("editorial_profiles")
+      .select("id, active")
+      .eq("email", email)
+      .maybeSingle();
+
+    await sendAccessEmail(email, resetUrl, purpose, editorialProfile?.active === true);
     return json({ success: true });
   } catch (error) {
     console.error("request-password-reset error", error);

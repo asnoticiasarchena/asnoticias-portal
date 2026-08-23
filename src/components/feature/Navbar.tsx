@@ -21,6 +21,26 @@ interface HeaderGroup {
   links: HeaderLink[];
 }
 
+const territoryLinks: HeaderLink[] = [
+  { to: '/busca?q=Europa', label: 'Europa', icon: 'ri-earth-line' },
+  { to: '/busca?q=España', label: 'España', icon: 'ri-map-2-line' },
+  { to: '/busca?q=Región%20de%20Murcia', label: 'Región de Murcia', icon: 'ri-map-pin-2-line' },
+  { to: '/busca?q=Murcia', label: 'Murcia', icon: 'ri-building-2-line' },
+  { to: '/busca?q=Archena', label: 'Archena', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Abarán', label: 'Abarán', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Blanca', label: 'Blanca', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Cieza', label: 'Cieza', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Ricote', label: 'Ricote', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Ojós', label: 'Ojós', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Ulea', label: 'Ulea', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Villanueva%20del%20Río%20Segura', label: 'Villanueva del Río Segura', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Ceutí', label: 'Ceutí', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Lorquí', label: 'Lorquí', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Molina%20de%20Segura', label: 'Molina de Segura', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Alguazas', label: 'Alguazas', icon: 'ri-map-pin-line' },
+  { to: '/busca?q=Las%20Torres%20de%20Cotillas', label: 'Las Torres de Cotillas', icon: 'ri-map-pin-line' },
+];
+
 export default function Navbar({ isHome = false }: NavbarProps) {
   const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
@@ -106,6 +126,11 @@ export default function Navbar({ isHome = false }: NavbarProps) {
       ],
     },
     {
+      label: 'Territorios',
+      icon: 'ri-map-pin-2-line',
+      links: territoryLinks,
+    },
+    {
       label: 'Contenido',
       icon: 'ri-newspaper-line',
       links: [
@@ -189,7 +214,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                     <i className="ri-arrow-down-s-line text-sm transition-transform group-hover:rotate-180" />
                   </button>
                   <div className="invisible absolute left-0 top-full w-64 pt-3 opacity-0 transition-all duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
-                    <div className={`rounded-lg border p-2 ${dropdownPanelStyle}`} role="menu">
+                    <div className={`max-h-[min(78vh,640px)] overflow-y-auto rounded-lg border p-2 ${dropdownPanelStyle}`} role="menu">
                       {group.links.map((link) => (
                         link.external ? (
                           <a
