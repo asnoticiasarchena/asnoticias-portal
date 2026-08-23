@@ -107,33 +107,37 @@ export async function collectPublishedPosts(limit = 5000): Promise<SeoPost[]> {
   const boundedLimit = Math.max(1, Math.min(Number(limit) || 5000, 50000));
 
   if (pool) {
-    const { rows } = await pool.query(
-      `
-      select
-        id,
-        slug,
-        title,
-        summary,
-        content,
-        category,
-        tags,
-        image_url,
-        image_alt,
-        image_caption,
-        author_name,
-        published_at,
-        updated_at,
-        created_at
-      from public.posts
-      where status = 'published'::public.post_status
-        and deleted_at is null
-        and (published_at is null or published_at <= now())
-      order by coalesce(published_at, created_at) desc
-      limit $1
-      `,
-      [boundedLimit],
-    );
-    return rows.map(normalizePost).filter((post) => post.slug && post.title);
+    try {
+      const { rows } = await pool.query(
+        `
+        select
+          id,
+          slug,
+          title,
+          summary,
+          content,
+          category,
+          tags,
+          image_url,
+          image_alt,
+          image_caption,
+          author_name,
+          published_at,
+          updated_at,
+          created_at
+        from public.posts
+        where status = 'published'::public.post_status
+          and deleted_at is null
+          and (published_at is null or published_at <= now())
+        order by coalesce(published_at, created_at) desc
+        limit $1
+        `,
+        [boundedLimit],
+      );
+      return rows.map(normalizePost).filter((post) => post.slug && post.title);
+    } catch (error) {
+      console.error('SEO Postgres indisponivel, tentando Supabase REST.', error);
+    }
   }
 
   if (!supabaseUrl || !supabaseKey) return [];

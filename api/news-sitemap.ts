@@ -12,7 +12,7 @@ function buildNewsSitemap() {
     <news:news>
       <news:publication>
         <news:name>${PUBLICATION_NAME}</news:name>
-        <news:language>pt</news:language>
+        <news:language>es</news:language>
       </news:publication>
       <news:publication_date>${escapeXml(toIsoDate(item.published_at || item.created_at))}</news:publication_date>
       <news:title>${escapeXml(item.title)}</news:title>
@@ -39,4 +39,3 @@ export default async function handler(_request, response) {
     response.status(503).send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"></urlset>');
   }
 }
-
