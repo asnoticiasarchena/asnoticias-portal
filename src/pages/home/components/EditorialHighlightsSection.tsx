@@ -37,14 +37,11 @@ export default function EditorialHighlightsSection() {
   if (!items.length) return null;
 
   return (
-    <section className="w-full bg-[#087ea4]" aria-label="Lecturas recomendadas">
+    <section className="w-full bg-[#087ea4] bg-[linear-gradient(135deg,#087ea4_0%,#066b8f_48%,#044b63_100%)]" aria-label="Consejos y opinión">
       <div className="mx-auto max-w-[1400px] px-4 py-14 md:px-6 md:py-16">
         <div className="mb-8 flex items-end justify-between gap-6">
           <div className="max-w-[720px]">
-            <h2 className="font-heading text-3xl font-bold leading-tight text-white md:text-4xl">Lecturas recomendadas</h2>
-            <p className="mt-3 max-w-[620px] text-sm leading-relaxed text-white/78 md:text-base">
-              Una selección breve para entender mejor lo que se mueve en Archena y su entorno.
-            </p>
+            <h2 className="font-heading text-3xl font-bold leading-tight text-white md:text-4xl">Consejos y opinión</h2>
           </div>
           <Link
             to="/categoria/opiniao"
@@ -57,7 +54,7 @@ export default function EditorialHighlightsSection() {
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
           {items.map((item) => (
-            <article key={item.id} className="overflow-hidden rounded-lg border border-white/15 bg-white shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/15">
+            <article key={item.id} className="overflow-hidden rounded-lg bg-white shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/15">
               <Link to={getNewsAccessPath(item)} className="group block" title={item.title}>
                 <div className="relative aspect-[16/10] overflow-hidden bg-background-200">
                   <NewsImage

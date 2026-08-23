@@ -61,24 +61,82 @@ function fallbackArticle(suggestion: Record<string, unknown>) {
   return { title, subtitle: '', summary, content, tags: ['Archena', 'Valle de Ricote', 'Murcia'] };
 }
 
-function parseGeneratedArticle(payload: unknown, suggestion: Record<string, unknown>) {
+type InternalLinkCandidate = { title: string; url: string };
+
+function countInternalLinks(blocks: string[]) {
+  return blocks.reduce((total, block) => {
+    const matches = block.match(/\[[^\]]+\]\((?:https:\/\/asnoticias\.es\/noticia\/|\/noticia\/)[^)]+\)/gi);
+    return total + (matches ? matches.length : 0);
+  }, 0);
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function deriveLinkPhrases(link: InternalLinkCandidate) {
+  const words = link.title
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((word) => word.length > 4);
+  const phrases: string[] = [];
+  for (let index = 0; index < words.length - 1; index += 1) phrases.push(`${words[index]} ${words[index + 1]}`);
+  return [...new Set([...phrases, ...words, 'Archena', 'Valle de Ricote', 'Región de Murcia', 'Murcia', 'deporte', 'salud', 'comercio', 'fiestas'])];
+}
+
+function linkExistingPhrase(block: string, link: InternalLinkCandidate) {
+  if (/\[[^\]]+\]\([^)]+\)/.test(block)) return block;
+  for (const phrase of deriveLinkPhrases(link)) {
+    const pattern = new RegExp(`(${escapeRegExp(phrase)})`, 'i');
+    if (pattern.test(block)) return block.replace(pattern, `[$1](${link.url})`);
+  }
+  return block;
+}
+
+function ensureInternalLinks(content: string[], links: InternalLinkCandidate[]) {
+  let count = countInternalLinks(content);
+  if (count >= 3 || !links.length) return content;
+  const next = [...content];
+  const slots = [0, Math.floor(next.length / 2), next.length - 1].filter((slot, index, all) => slot >= 0 && all.indexOf(slot) === index);
+  let linkIndex = 0;
+  for (const slot of slots) {
+    if (count >= 3 || linkIndex >= links.length) break;
+    const linked = linkExistingPhrase(next[slot], links[linkIndex]);
+    if (linked !== next[slot]) {
+      next[slot] = linked;
+      count += 1;
+    }
+    linkIndex += 1;
+  }
+  return next;
+}
+
+function parseGeneratedArticle(payload: unknown, suggestion: Record<string, unknown>, internalLinks: InternalLinkCandidate[] = []) {
   const fallback = fallbackArticle(suggestion);
   if (!payload || typeof payload !== 'object') return fallback;
   const data = payload as Record<string, unknown>;
   const title = String(data.title || fallback.title).slice(0, 180);
   const summary = String(data.summary || fallback.summary).slice(0, 600);
-  const content = splitContent(data.content);
+  const content = ensureInternalLinks(splitContent(data.content), internalLinks);
   return {
     title,
     subtitle: String(data.subtitle || '').slice(0, 220),
     summary: summary.length >= 20 ? summary : fallback.summary,
     content: content.length ? content : fallback.content,
     tags: Array.isArray(data.tags) ? data.tags.map(String).slice(0, 12) : fallback.tags,
+    focusKeyword: String(data.focusKeyword || data.seoFocusKeyword || '').slice(0, 120),
+    metaDescription: String(data.metaDescription || '').slice(0, 180),
   };
 }
 
-async function generateArticle(suggestion: Record<string, unknown>) {
-  if (!openAiApiKey) return fallbackArticle(suggestion);
+async function generateArticle(suggestion: Record<string, unknown>, internalLinks: InternalLinkCandidate[] = []) {
+  if (!openAiApiKey) {
+    const fallback = fallbackArticle(suggestion);
+    return { ...fallback, content: ensureInternalLinks(fallback.content, internalLinks) };
+  }
 
   const prompt = {
     title: suggestion.title,
@@ -107,18 +165,22 @@ async function generateArticle(suggestion: Record<string, unknown>) {
           },
           {
             role: 'user',
-            content: `Genera un borrador periodístico original de 500 a 750 palabras a partir de esta pauta. Devuelve JSON con title, subtitle, summary, content como array de párrafos y tags. No pongas "Referencias:" ni fuentes dentro del texto: las fuentes se guardarán aparte en el CMS.\n\n${JSON.stringify(prompt)}`,
+            content: `Genera un borrador periodístico original de 500 a 750 palabras a partir de esta pauta. Devuelve JSON con title, subtitle, summary, focusKeyword, metaDescription, content como array de bloques Markdown y tags. No pongas "Referencias:" ni fuentes dentro del texto: las fuentes se guardarán aparte en el CMS.\n\nReglas SEO obligatorias: usa al menos 3 subtítulos H2 como bloques separados empezando con "## "; define una palabra clave de foco específica en español; crea metaDescription de 135 a 158 caracteres; usa palabras de señalización en español; no repitas la palabra clave de foco de forma artificial.\n\nRegla obligatoria de enlaces internos: incluye 3 hiperlinks internos de AS Noticias si hay enlaces disponibles: uno al comienzo, uno en el medio y uno al final. Usa solamente palabras clave o frases ya naturales del párrafo. No escribas "lee también", no hagas llamada editorial y no añadas sección de enlaces.\n\nEnlaces internos disponibles:\n${internalLinks.map((item, index) => `${index + 1}. ${item.title} - ${item.url}`).join('\n') || 'Sin enlaces internos disponibles.'}\n\n${JSON.stringify(prompt)}`,
           },
         ],
       }),
     });
 
-    if (!response.ok) return fallbackArticle(suggestion);
+    if (!response.ok) {
+      const fallback = fallbackArticle(suggestion);
+      return { ...fallback, content: ensureInternalLinks(fallback.content, internalLinks) };
+    }
     const data = await response.json();
     const raw = data?.choices?.[0]?.message?.content || '';
-    return parseGeneratedArticle(JSON.parse(raw), suggestion);
+    return parseGeneratedArticle(JSON.parse(raw), suggestion, internalLinks);
   } catch {
-    return fallbackArticle(suggestion);
+    const fallback = fallbackArticle(suggestion);
+    return { ...fallback, content: ensureInternalLinks(fallback.content, internalLinks) };
   }
 }
 
@@ -184,7 +246,21 @@ export default async function handler(request, response) {
     return;
   }
 
-  const article = await generateArticle(suggestion);
+  const { data: internalRows } = await service
+    .from('posts')
+    .select('title,slug')
+    .eq('status', 'published')
+    .is('deleted_at', null)
+    .order('published_at', { ascending: false })
+    .limit(8);
+  const internalLinks = (internalRows || [])
+    .filter((item) => item.slug && item.title)
+    .map((item) => ({
+      title: String(item.title),
+      url: `https://asnoticias.es/noticia/${item.slug}`,
+    }));
+
+  const article = await generateArticle(suggestion, internalLinks);
   const baseSlug = slugify(article.title);
   let slug = baseSlug;
   for (let attempt = 2; attempt <= 12; attempt += 1) {
@@ -223,6 +299,8 @@ export default async function handler(request, response) {
         primaryUrl: sourceUrl,
         consultedSources: sourceUrl ? [{ name: sourceName, url: sourceUrl }] : [],
         generationMode: 'manual_suggestion',
+        focusKeyword: article.focusKeyword || article.tags?.[0] || '',
+        metaDescription: article.metaDescription || article.summary,
       },
     })
     .select('*')

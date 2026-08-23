@@ -48,6 +48,10 @@ export interface NewsItem {
     shortTerm: string;
     mediumTerm: string;
     longTerm: string;
+    focusKeyword?: string;
+    seoFocusKeyword?: string;
+    metaDescription?: string;
+    seoTitle?: string;
   };
 }
 

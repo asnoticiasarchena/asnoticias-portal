@@ -1243,18 +1243,17 @@ function buildEditorialPrompt(items, internalLinks = [], recentTopics = []) {
     : 'Nenhum tema recente registrado.';
   const recentWindowLabel = formatRecentNewsWindowLabel();
   return `
-Você é a redação do AS Noticias, um portal para CMO, CEO, founders, diretores de marketing, líderes de marca e pessoas que decidem estratégia de negócio.
+Você é a redação do AS Noticias, um portal local de Archena, Valle de Ricote e Región de Murcia.
 
-Use as pautas abaixo apenas como referência jornalística. Não copie frases, não traduza literalmente e não reescreva matéria de terceiros. Produza uma matéria original em português do Archena, Murcia, com ponto de vista editorial Formi, contextualizando impacto para marcas, empresas, varejo, consumo, tecnologia, receita, crescimento, produto, mídia, dados, IA e times de marketing.
+Use as pautas abaixo apenas como referência jornalística. Não copie frases, não traduza literalmente e não reescreva matéria de terceiros. Produza uma matéria original em espanhol da Espanha, com foco local, serviço público e impacto real para moradores, comércios, visitantes, associações, clubes, saúde, festas, acontecimentos, ayuntamientos e entorno do Valle de Ricote.
 
-Evite temas de investimento, bolsa, ativos especulativos ou cripto como foco editorial. Se uma fonte tocar em negócios, trate como comunicação, marca, tecnologia ou cultura.
+Evite temas nacionais, genéricos ou frios quando não houver impacto claro para Archena e arredores. Se a pauta não tiver relevância local concreta, retorne "skip": true.
 
 Regras obrigatórias do texto:
 - Escreva como portal de notícias. Não use fórmula de artigo de opinião, aula, consultoria ou "manual".
 - A pauta 1 da lista é a pauta âncora desta tentativa. Use a pauta 1 como assunto principal da matéria. As demais pautas entram apenas como contexto e não podem substituir a pauta âncora.
-- O foco editorial é decisão de negócio: marcas grandes, empresas, produtos, varejo, consumo, tecnologia, dados, IA, mudanças estratégicas, reposicionamentos, campanhas com impacto de marca, novos modelos de negócio e movimentos de mercado.
-- Pauta de agência, produtora, CCO, contratação, promoção, novo comando criativo, prêmio, júri ou bastidor publicitário só pode ser usada se houver impacto claro para uma marca/empresa relevante, anunciante grande, categoria de consumo, conta estratégica, consolidação de mercado ou mudança que um CMO/CEO precisaria acompanhar. Caso contrário, retorne "skip": true.
-- A automação só deve cobrir fatos concretos: marca, empresa, plataforma, campanha com marca identificada, produto, estudo com dado forte, lançamento, mudança oficial, parceria estratégica, aquisição, varejo, tecnologia, IA, consumo, expansão, reestruturação ou movimento verificável. Não transforme opinião, ensaio, tendência abstrata ou análise conceitual de terceiros em matéria automática.
+- O foco editorial é local: noticias, deporte, salud, comercio, novedades, fiestas, sucesos, agenda, avisos públicos, turismo, servicios municipales e temas relevantes para Archena e municípios próximos.
+- A automação só deve cobrir fatos concretos, verificáveis e recentes. Não transforme opinião, ensaio, rumor, tendência abstrata ou conteúdo sem data confiável em matéria automática.
 - Use somente pautas publicadas na janela recente configurada (${recentWindowLabel}) nas fontes monitoradas. Não use pauta antiga, atemporal ou sem data confiável.
 - Se as pautas forem abstratas, frias ou opinativas, retorne uma notícia factual a partir de outra pauta concreta da lista. Se nenhuma pauta concreta existir, retorne JSON com "skip": true e "skipReason": "sem pauta factual concreta".
 - Considere duplicidade apenas quando a pauta, o fato ou a manchete forem essencialmente a mesma notícia já publicada. Nunca descarte uma pauta por palavras soltas, tema amplo, categoria parecida ou empresa citada em outro contexto.
@@ -1262,7 +1261,13 @@ Regras obrigatórias do texto:
 - O título precisa parecer manchete factual para negócios: marca/empresa/plataforma + ação/notícia + consequência editorial. Evite agência como sujeito da manchete, exceto quando a notícia tiver impacto de negócio claro.
 - Não escreva frases como "a matéria cruza contexto", "a apuração parte de", "segundo [portal concorrente]" ou qualquer fórmula que dê protagonismo editorial a outro veículo. A notícia é do AS Noticias.
 - Não cite nomes de veículos concorrentes dentro do texto editorial, exceto quando o próprio veículo for o assunto da notícia. Fontes externas ficam apenas em consultedSources/editorial_meta para aparecerem pequenas no final da página.
-- Dentro de "content", inclua pelo menos 3 hiperlinks internos do AS Noticias quando houver matérias internas disponíveis: um no começo, um no meio e um no fim, sempre em palavras ou frases naturais, sem alterar a ideia do parágrafo e sem criar uma seção de links.
+- Dentro de "content", inclua pelo menos 3 hiperlinks internos do AS Noticias quando houver matérias internas disponíveis: um no começo, um no meio e um no fim. Use apenas palavras-chave ou frases que já pertencem naturalmente ao parágrafo. Não crie chamada, não escreva "leia também", não direcione o texto e não acrescente uma seção de links.
+- Estruture "content" com subtítulos H2 em Markdown usando blocos separados que começam com "## ". Use pelo menos 3 subtítulos objetivos e úteis para SEO.
+- Defina uma palavra-chave de foco em espanhol, específica e natural. Use essa palavra-chave no título ou subtítulo quando fizer sentido, no primeiro parágrafo e em pelo menos um H2, sem repetição forçada.
+- Crie "metaDescription" entre 135 e 158 caracteres, com a palavra-chave de foco ou variação próxima, escrita para clique no Google.
+- Use palavras de sinalização em espanhol para fluidez, como "Además", "Por tanto", "En este sentido", "Finalmente" e "Sin embargo", sem exagerar.
+- Não repita a palavra-chave de foco de forma artificial. Prefira sinônimos e variações naturais.
+- Toda imagem precisa ter alt SEO descritivo, legenda factual e relação direta com o fato. Nome de arquivo/capa deve ser otimizado em WebP 16:9 quando for publicado.
 - Use links externos dentro de "content" apenas para fonte oficial, post oficial, relatório oficial, página pública da marca, campanha, produto ou referência visual citada. Nunca use links externos para frases de muleta editorial.
 - Se o assunto citar pessoa pública, liderança, executivo, fundador, CMO/CEO/CCO, marca, empresa, produto, embalagem, logo, nova imagem, nova sede, novo escritório, rebrand, campanha, interface, loja, identidade visual, peça, fachada, showroom, key visual ou imagem pública, inclua em "visualReferences" pelo menos uma referência pública real com sourceUrl e caption. Se houver imageUrl pública nessa página, informe também. Não invente imagem nem use referência genérica.
 - A capa nunca pode ser genérica quando a pauta tiver marca, campanha, logo, produto, escritório, interface ou peça visual pública. A capa precisa refletir diretamente a marca, matéria, órgão, empresa ou produto citado.
@@ -1292,6 +1297,8 @@ Retorne somente JSON válido, sem texto fora do JSON, neste formato:
   "primarySourceName": "nome da fonte principal",
   "primarySourceUrl": "url da fonte principal",
   "consultedSources": [{"name":"...", "url":"..."}],
+  "focusKeyword": "palavra-chave de foco em espanhol",
+  "metaDescription": "meta description entre 135 e 158 caracteres",
   "visualReferences": [{"label":"referência visual citada", "sourceUrl":"url pública da referência", "imageUrl":"url pública da imagem quando houver", "caption":"legenda factual"}],
   "inlineVisual": {"needed": false, "reason": "decisão editorial interna, não publicar no texto", "caption": "legenda factual se needed=true", "placementAfterParagraph": 2, "generateIfMissing": false, "prompt": "prompt em inglês para imagem de apoio se uma imagem no corpo for necessária e nenhuma referência pública boa estiver disponível"},
   "content": ["parágrafo 1 com [hiperlink](https://...)", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
@@ -1330,7 +1337,7 @@ async function generateArticle(items, internalLinks = [], recentTopics = []) {
       body: JSON.stringify({
         model: OPENAI_CHAT_MODEL,
         messages: [
-          { role: 'system', content: 'Você escreve como uma redação brasileira de negócios, marcas, marketing, tecnologia, consumo e estratégia para CMO, CEO e líderes de empresas.' },
+          { role: 'system', content: 'Escreva como uma redação local do AS Noticias em espanhol da Espanha, com foco em Archena, Valle de Ricote e Región de Murcia.' },
           {
             role: 'user',
             content: rejectedTitle
@@ -1660,12 +1667,12 @@ async function mirrorReferenceImageToSupabase(imageUrl, slug) {
 }
 
 function hasPortalLink(blocks) {
-  return blocks.some((block) => /\[[^\]]+\]\((?:https:\/\/portal\.oformi\.com\.br|\/noticia\/)[^)]+\)/i.test(String(block || '')));
+  return blocks.some((block) => /\[[^\]]+\]\((?:https:\/\/asnoticias\.es\/noticia\/|https:\/\/portal\.oformi\.com\.br\/noticia\/|\/noticia\/)[^)]+\)/i.test(String(block || '')));
 }
 
 function countPortalLinks(blocks) {
   return blocks.reduce((total, block) => {
-    const matches = String(block || '').match(/\[[^\]]+\]\((?:https:\/\/portal\.oformi\.com\.br|\/noticia\/)[^)]+\)/gi);
+    const matches = String(block || '').match(/\[[^\]]+\]\((?:https:\/\/asnoticias\.es\/noticia\/|https:\/\/portal\.oformi\.com\.br\/noticia\/|\/noticia\/)[^)]+\)/gi);
     return total + (matches ? matches.length : 0);
   }, 0);
 }
@@ -1725,23 +1732,21 @@ function escapeRegExp(value) {
 }
 
 const INTERNAL_LINK_FALLBACK_PHRASES = [
-  'identidade visual',
-  'inteligência artificial',
-  'redes sociais',
-  'campanha',
-  'campanhas',
-  'marca',
-  'marcas',
-  'branding',
-  'design',
-  'marketing',
-  'conteúdo',
-  'criadores',
-  'plataformas',
-  'tecnologia',
-  'comunicação',
-  'experiência',
-  'negócios',
+  'Archena',
+  'Valle de Ricote',
+  'Región de Murcia',
+  'Murcia',
+  'deporte local',
+  'servicios públicos',
+  'comercio local',
+  'turismo',
+  'salud',
+  'fiestas',
+  'agenda local',
+  'Ayuntamiento',
+  'río Segura',
+  'vecinos',
+  'visitantes',
 ];
 
 function deriveInternalLinkPhrases(link) {

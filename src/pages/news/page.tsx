@@ -372,6 +372,14 @@ function markdownImageUrl(block: string) {
   return String(block || '').trim().match(/^!\[[^\]]*\]\(([^)]+)\)$/)?.[1]?.trim() || '';
 }
 
+function getArticleFocusKeyword(news: NewsItem) {
+  return news.editorialMeta?.focusKeyword || news.tags?.[0] || CATEGORY_LABELS[news.category] || 'Archena';
+}
+
+function getArticleMetaDescription(news: NewsItem) {
+  return truncateDescription(news.editorialMeta?.metaDescription || news.summary, 158);
+}
+
 function isGenericInlineImageCaption(value: string) {
   return /refer[êe]ncia visual p[úu]blica|imagem p[úu]blica relacionada [àa] pauta|imagem relacionada pendente|imagem editorial gerada especificamente/i.test(String(value || ''));
 }
@@ -398,9 +406,10 @@ export default function NewsDetail() {
   const articleWordCount = news
     ? [news.summary, ...(news.content || [])].join(' ').split(/\s+/).filter(Boolean).length
     : undefined;
+  const readingTime = Math.max(1, Math.ceil((articleWordCount || 1) / 220));
 
   // SEO for the article
-  const articleDescription = news ? truncateDescription(news.summary) : 'La noticia que buscas no está disponible no AS Noticias.';
+  const articleDescription = news ? getArticleMetaDescription(news) : 'La noticia que buscas no está disponible no AS Noticias.';
   useSEO({
     title: news ? news.title : 'Noticia no encontrada',
     description: articleDescription,
@@ -543,6 +552,8 @@ export default function NewsDetail() {
     { name: news.title, url: getNewsUrl(news) },
   ]);
   const articleBlocks = news.content.flatMap((paragraph) => splitMarkdownDocument(paragraph));
+  const focusKeyword = getArticleFocusKeyword(news);
+  const metaDescription = getArticleMetaDescription(news);
 
   const handleShare = (platform: string) => {
     const url = window.location.href;
@@ -626,6 +637,11 @@ export default function NewsDetail() {
               <h1 className="font-heading text-2xl md:text-4xl lg:text-5xl font-bold text-background-50 leading-tight max-w-4xl">
                 {news.title}
               </h1>
+              {news.subtitle && (
+                <p className="mt-3 max-w-3xl text-base leading-relaxed text-background-50/82 md:text-lg">
+                  {news.subtitle}
+                </p>
+              )}
               <div className="flex items-center gap-4 mt-4 text-background-50/60 text-sm">
 	                {isInstitutionalByline ? (
 	                  <span className="flex items-center gap-2">
@@ -743,6 +759,22 @@ export default function NewsDetail() {
                     {news.summary}
                   </p>
 
+                  <div className="mb-10 grid gap-3 rounded-lg border border-background-200 bg-background-100/60 p-4 text-sm text-foreground-600 sm:grid-cols-[1fr_auto]">
+                    <div>
+                      <p className="font-bold text-foreground-950">Enfoque SEO</p>
+                      <p className="mt-1 leading-relaxed">
+                        <span className="font-semibold text-accent-700">Palabra clave:</span> {focusKeyword}
+                      </p>
+                      <p className="mt-1 leading-relaxed">
+                        <span className="font-semibold text-accent-700">Meta description:</span> {metaDescription}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs font-bold text-foreground-500 sm:justify-end">
+                      <i className="ri-time-line" aria-hidden="true" />
+                      {readingTime} min de lectura
+                    </div>
+                  </div>
+
                   <AdSenseUnit
                     slot={ADSENSE_SLOTS.display}
                     className="mb-10"
@@ -796,11 +828,11 @@ export default function NewsDetail() {
                   <ArticleSourceLinks links={news.sourceLinks} />
 
                   <div className="mt-12 border-t border-background-200/70 pt-8 lg:-mx-6 lg:px-6" itemProp="author" itemScope itemType={isInstitutionalByline ? 'https://schema.org/Organization' : 'https://schema.org/Person'}>
-                    <div className="rounded-xl border border-background-200 bg-background-50 p-5">
+                    <div className="p-0">
 		                      <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
 		                        {isInstitutionalByline ? (
-		                          <div className="flex h-20 w-28 shrink-0 items-center justify-center overflow-hidden bg-background-100 px-3 text-lg font-heading font-bold text-foreground-500">
-	                            <img src={authorAvatarUrl} alt={authorDisplayName} className="max-h-full max-w-full object-contain" itemProp="image" />
+		                          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden">
+	                            <img src={BRAND.logoDark} alt={authorDisplayName} className="h-full w-full object-contain" itemProp="image" />
 	                          </div>
 	                        ) : authorSlug ? (
 	                          <Link to={`/@${authorSlug}`} className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-background-100 text-lg font-heading font-bold text-foreground-500 ring-1 ring-background-200 transition hover:ring-accent-500">
@@ -823,6 +855,7 @@ export default function NewsDetail() {
 	                          {isInstitutionalByline ? (
 	                            <>
                               <p className="font-heading text-xl font-bold text-foreground-950" itemProp="name">{authorDisplayName}</p>
+                              <p className="mt-1 text-xs font-semibold text-foreground-500">Archena Segura Noticias</p>
 	                            </>
 	                          ) : authorSlug ? (
 	                            <Link to={`/@${authorSlug}`} className="font-heading text-xl font-bold text-foreground-950 hover:text-accent-700" itemProp="name">
