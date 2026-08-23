@@ -20,7 +20,7 @@ import NewsImage from '@/components/feature/NewsImage';
 import { SponsorSidebarStack } from '@/components/feature/SponsorPlacements';
 import { BRAND, getFormCategoryLabel } from '@/lib/brand';
 
-const INSTITUTIONAL_AUTHOR_AVATAR = BRAND.logoPositive;
+const INSTITUTIONAL_AUTHOR_AVATAR = BRAND.logoWhite;
 
 const CATEGORY_LABELS: Record<string, string> = {
   mercados: getFormCategoryLabel('mercados'),
@@ -634,18 +634,13 @@ export default function NewsDetail() {
               <h1 className="font-heading text-2xl md:text-4xl lg:text-5xl font-bold text-background-50 leading-tight max-w-4xl">
                 {news.title}
               </h1>
-              {news.subtitle && (
-                <p className="mt-3 max-w-3xl text-base leading-relaxed text-background-50/82 md:text-lg">
-                  {news.subtitle}
-                </p>
-              )}
-              <div className="flex items-center gap-4 mt-4 text-background-50/60 text-sm">
+              <div className="mt-4 flex items-center gap-4 text-sm text-background-50/70">
 	                {isInstitutionalByline ? (
 	                  <span className="flex items-center gap-2">
-	                    <span className="flex h-7 w-10 items-center justify-center overflow-hidden bg-background-50/12 text-[10px] font-bold text-background-50">
+	                    <span className="flex h-8 w-12 items-center justify-center overflow-hidden text-[10px] font-bold text-background-50">
 	                      <img src={authorAvatarUrl} alt="" className="max-h-full max-w-full object-contain" />
 	                    </span>
-	                    <span>{authorDisplayName}</span>
+	                    <span className="font-semibold">{authorDisplayName}</span>
 	                  </span>
 	                ) : authorSlug ? (
 	                  <Link to={`/@${authorSlug}`} className="flex items-center gap-2 hover:text-background-50">
