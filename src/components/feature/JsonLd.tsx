@@ -52,7 +52,7 @@ export function buildOrganizationSchema() {
     contactPoint: {
       '@type': 'ContactPoint',
       contactType: 'customer service',
-      email: 'redaccion@asnoticias.es',
+      email: 'support@asnoticias.es',
     },
     foundingDate: '2024',
     inLanguage: 'es-ES',

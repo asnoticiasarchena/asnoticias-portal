@@ -54,7 +54,7 @@ export default function Footer() {
               <li><Link to="/" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Inicio</Link></li>
               <li><Link to="/noticias" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Últimas noticias</Link></li>
               <li><Link to="/destaques" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Destacados</Link></li>
-              <li><a href="mailto:redaccion@asnoticias.es" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Contacto</a></li>
+              <li><a href="mailto:support@asnoticias.es" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Contacto</a></li>
             </ul>
           </div>
 
@@ -78,9 +78,9 @@ export default function Footer() {
               <li><Link to="/login?redirect=/conta" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Entrar</Link></li>
             </ul>
 
-            <h4 className="mb-4 mt-8 text-sm font-semibold uppercase tracking-widest text-white/60">Redacción</h4>
-            <a href="mailto:redaccion@asnoticias.es" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">
-              redaccion@asnoticias.es
+            <h4 className="mb-4 mt-8 text-sm font-semibold uppercase tracking-widest text-white/60">Soporte</h4>
+            <a href="mailto:support@asnoticias.es" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">
+              support@asnoticias.es
             </a>
           </div>
         </div>
@@ -98,7 +98,12 @@ export default function Footer() {
 
         <div className="mt-8 flex flex-col items-center justify-between gap-4 border-t border-white/5 pt-6 sm:flex-row">
           <p className="text-xs text-white/25">&copy; {new Date().getFullYear()} AS Noticias. Todos los derechos reservados.</p>
-          <p className="text-xs text-white/25">Archena, Región de Murcia</p>
+          <p className="text-xs text-white/25">
+            Hecho con <span aria-label="amor" role="img">❤️</span> por{' '}
+            <a href="https://oformi.com.br" target="_blank" rel="noopener noreferrer" className="font-semibold text-white/40 transition-colors hover:text-[#087ea4]">
+              Formi
+            </a>
+          </p>
         </div>
       </div>
     </footer>
