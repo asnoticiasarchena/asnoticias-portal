@@ -351,7 +351,7 @@ function MarkdownBlock({ block }: { block: string }) {
   if (value.startsWith('## ')) {
     const text = value.slice(3).trim();
     return (
-      <h2 id={headingId(text)} className="mt-12 mb-4 scroll-mt-28 border-t border-background-200 pt-7 font-heading text-2xl font-bold leading-tight tracking-normal text-foreground-950 md:text-[30px]">
+      <h2 id={headingId(text)} className="mt-12 mb-4 scroll-mt-28 font-heading text-2xl font-bold leading-tight tracking-normal text-foreground-950 md:text-[30px]">
         {renderInlineMarkdown(text)}
       </h2>
     );

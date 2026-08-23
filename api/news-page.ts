@@ -372,7 +372,7 @@ function buildFallbackArticle(post: SharePost | null, slug: string) {
   const articleBody = paragraphs.length
     ? paragraphs.map((paragraph) => {
       if (paragraph.startsWith('## ')) {
-        return `<h2 itemprop="articleBody" style="font-size:28px;line-height:1.18;margin:42px 0 16px;padding-top:22px;border-top:1px solid #e5e7eb">${escapeHtml(paragraph.slice(3).trim())}</h2>`;
+        return `<h2 itemprop="articleBody" style="font-size:28px;line-height:1.18;margin:42px 0 16px">${escapeHtml(paragraph.slice(3).trim())}</h2>`;
       }
       if (paragraph.startsWith('### ')) {
         return `<h3 itemprop="articleBody" style="font-size:23px;line-height:1.22;margin:34px 0 12px">${escapeHtml(paragraph.slice(4).trim())}</h3>`;
