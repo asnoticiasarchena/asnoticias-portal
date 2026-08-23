@@ -84,7 +84,7 @@ export default function HighlightsPage() {
                     key={item.id}
                     to={getNewsAccessPath(item)}
                     className="group overflow-hidden rounded-xl border border-background-200/70 bg-background-50 transition-all hover:border-background-300"
-                    title={`Ler: ${item.title}`}
+                    title={`Leer: ${item.title}`}
                   >
                     <div className="relative aspect-video overflow-hidden">
                       <NewsImage

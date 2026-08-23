@@ -882,7 +882,7 @@ export default function NewsDetail() {
                           key={item.id}
                           to={getNewsAccessPath(item)}
                           className="group block"
-                          title={`Ler: ${item.title}`}
+                          title={`Leer: ${item.title}`}
                         >
                           <div className="flex gap-3">
                             <div className="w-20 h-20 rounded-lg overflow-hidden shrink-0">
@@ -928,7 +928,7 @@ export default function NewsDetail() {
                     key={item.id}
                     to={getNewsAccessPath(item)}
                     className="group block bg-background-50 border border-background-200/70 rounded-xl p-4 hover:border-background-300 transition-all"
-                    title={`Ler: ${item.title}`}
+                    title={`Leer: ${item.title}`}
                   >
                     <div className="flex gap-3">
                       <div className="w-16 h-16 rounded-lg overflow-hidden shrink-0">

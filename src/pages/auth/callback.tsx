@@ -17,7 +17,7 @@ export default function AuthCallbackPage() {
 
   useSEO({
     title: 'Entrando',
-    description: 'Conectando sua conta AS Noticias ao portal.',
+    description: 'Conectando tu cuenta de AS Noticias al portal.',
     canonicalUrl: 'https://asnoticias.es/auth/callback',
   });
 
@@ -42,7 +42,7 @@ export default function AuthCallbackPage() {
           user = data.session?.user || null;
         }
 
-        if (!user) throw new Error('Sessão não criada.');
+        if (!user) throw new Error('No se pudo crear la sesión.');
         await ensureFormiReaderAccount(user);
         if (active) navigate(next, { replace: true });
       } catch {
@@ -64,10 +64,9 @@ export default function AuthCallbackPage() {
       <main className="flex min-h-screen items-center justify-center px-4 pt-20">
         <div className="text-center">
           <div className="mx-auto mb-5 flex h-12 w-12 animate-spin items-center justify-center rounded-full border-2 border-background-200 border-t-accent-500" />
-          <h1 className="font-heading text-xl font-bold text-foreground-950">Entrando no portal</h1>
+          <h1 className="font-heading text-xl font-bold text-foreground-950">Entrando en el portal</h1>
         </div>
       </main>
     </div>
   );
 }
-

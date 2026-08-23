@@ -121,7 +121,7 @@ export default function SearchPage() {
           </section>
 
           {/* Results or Empty */}
-          <section className="w-full bg-background-50" aria-label="Resultados da busca">
+          <section className="w-full bg-background-50" aria-label="Resultados de búsqueda">
             <div className="max-w-[1400px] mx-auto px-4 md:px-6 py-10 md:py-14">
               {query && results.length === 0 && (
                 <div className="text-center py-16">
@@ -155,7 +155,7 @@ export default function SearchPage() {
                       key={item.id}
                       to={getNewsAccessPath(item)}
                       className="group bg-background-50 border border-background-200/70 rounded-xl overflow-hidden hover:border-background-300 transition-all"
-                      title={`Ler: ${item.title}`}
+                      title={`Leer: ${item.title}`}
                     >
                           <div className="relative aspect-video overflow-hidden">
                         <NewsImage
@@ -198,10 +198,10 @@ export default function SearchPage() {
                     <i className="ri-search-line text-3xl text-foreground-400"></i>
                   </div>
                   <h2 className="font-heading text-xl font-bold text-foreground-950 mb-2">
-                    Digite um termo para buscar
+                    Escribe un término para buscar
                   </h2>
                   <p className="text-foreground-500 mb-6 max-w-md mx-auto">
-                    Pesquise por marcas, campanhas, tendências, tecnologia, design e muito mais.
+                    Busca noticias por municipio, temas, eventos, servicios y actualidad local.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     {['Archena', 'Valle de Ricote', 'Murcia', 'Deporte', 'Salud', 'Comercio', 'Fiestas', 'Sucesos', 'Agenda'].map((term) => (

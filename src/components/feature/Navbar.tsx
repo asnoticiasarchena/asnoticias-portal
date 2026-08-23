@@ -182,7 +182,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
 
   return (
     <>
-      <nav className={navStyle} role="navigation" aria-label="Navegação principal">
+      <nav className={navStyle} role="navigation" aria-label="Navegación principal">
         <div className="max-w-[1400px] mx-auto px-4 md:px-6">
           <div className="flex items-center justify-between h-16">
             {/* Logo */}
@@ -294,7 +294,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                 className={`lg:hidden w-9 h-9 flex items-center justify-center rounded-full transition-colors cursor-pointer ${
                   scrolled ? 'text-foreground-950' : 'text-background-50'
                 }`}
-                aria-label={mobileOpen ? 'Fechar menu' : 'Abrir menu'}
+                aria-label={mobileOpen ? 'Cerrar menú' : 'Abrir menú'}
                 aria-expanded={mobileOpen}
               >
                 <i className={`text-xl ${mobileOpen ? 'ri-close-line' : 'ri-menu-line'}`}></i>
