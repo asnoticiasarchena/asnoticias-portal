@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/knip@latest/schema.json",
+  "entry": [
+    "src/main.tsx",
+    "api/**/*.ts",
+    "public/sw.js",
+    "scripts/*.mjs",
+    "supabase/functions/**/index.ts"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "api/**/*.ts",
+    "scripts/**/*.mjs",
+    "supabase/functions/**/*.ts"
+  ],
+  "ignoreDependencies": [
+    "jsr",
+    "npm"
+  ]
+}

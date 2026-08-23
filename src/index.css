@@ -1,0 +1,123 @@
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-body: 'Montserrat', sans-serif;
+  --font-heading: 'Montserrat', sans-serif;
+  --font-label: 'Montserrat', sans-serif;
+
+  --background-50: 0.985 0.002 95;
+  --background-100: 0.96 0.003 95;
+  --background-200: 0.92 0.004 95;
+  --background-300: 0.87 0.005 95;
+  --background-400: 0.80 0.006 95;
+  --background-500: 0.72 0.007 95;
+  --background-600: 0.64 0.008 95;
+  --background-700: 0.55 0.008 95;
+  --background-800: 0.45 0.007 95;
+  --background-900: 0.35 0.006 95;
+  --background-950: 0.25 0.005 95;
+
+  --primary-50: 0.97 0.03 220;
+  --primary-100: 0.93 0.05 220;
+  --primary-200: 0.86 0.07 220;
+  --primary-300: 0.76 0.09 220;
+  --primary-400: 0.65 0.11 220;
+  --primary-500: 0.55 0.12 220;
+  --primary-600: 0.47 0.11 220;
+  --primary-700: 0.39 0.10 220;
+  --primary-800: 0.31 0.08 220;
+  --primary-900: 0.24 0.06 220;
+  --primary-950: 0.16 0.04 220;
+
+  --accent-50: 0.97 0.03 220;
+  --accent-100: 0.93 0.05 220;
+  --accent-200: 0.86 0.07 220;
+  --accent-300: 0.76 0.09 220;
+  --accent-400: 0.65 0.11 220;
+  --accent-500: 0.55 0.12 220;
+  --accent-600: 0.47 0.11 220;
+  --accent-700: 0.39 0.10 220;
+  --accent-800: 0.31 0.08 220;
+  --accent-900: 0.24 0.06 220;
+  --accent-950: 0.16 0.04 220;
+
+  --secondary-50: 0.94 0.006 250;
+  --secondary-100: 0.84 0.010 250;
+  --secondary-200: 0.72 0.014 250;
+  --secondary-300: 0.60 0.014 250;
+  --secondary-400: 0.50 0.014 250;
+  --secondary-500: 0.42 0.014 250;
+  --secondary-600: 0.36 0.012 250;
+  --secondary-700: 0.30 0.010 250;
+  --secondary-800: 0.24 0.008 250;
+  --secondary-900: 0.18 0.006 250;
+  --secondary-950: 0.12 0.004 250;
+
+  --foreground-50: 0.92 0.005 260;
+  --foreground-100: 0.82 0.006 260;
+  --foreground-200: 0.70 0.007 260;
+  --foreground-300: 0.58 0.008 260;
+  --foreground-400: 0.46 0.009 260;
+  --foreground-500: 0.36 0.010 260;
+  --foreground-600: 0.28 0.010 260;
+  --foreground-700: 0.22 0.008 260;
+  --foreground-800: 0.16 0.006 260;
+  --foreground-900: 0.12 0.005 260;
+  --foreground-950: 0.08 0.004 260;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-body);
+  background-color: #f8f7f5;
+  color: #1c1917;
+  background-color: oklch(var(--background-50));
+  color: oklch(var(--foreground-950));
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html, body {
+  overflow-x: hidden;
+}
+
+.honeypot-field {
+  position: absolute;
+  left: -9999px;
+  top: -9999px;
+  opacity: 0;
+  height: 0;
+  width: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.formi-adsense-unit {
+  border-radius: 0.75rem;
+  clip-path: inset(0 round 0.75rem);
+}
+
+.formi-adsense-unit .adsbygoogle,
+.formi-adsense-unit .adsbygoogle > div,
+.formi-adsense-unit iframe {
+  border-radius: inherit;
+  max-width: 100% !important;
+  overflow: hidden;
+}
+
+.formi-adsense-unit .adsbygoogle,
+.formi-adsense-unit iframe {
+  width: 100% !important;
+}

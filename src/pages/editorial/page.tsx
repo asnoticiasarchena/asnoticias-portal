@@ -1,0 +1,4989 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Navigate, Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import type { User } from '@supabase/supabase-js';
+import { supabase } from '@/lib/supabase';
+import { slugifyNewsTitle } from '@/lib/newsUrls';
+import { postToNewsItem, type DatabasePost } from '@/lib/postMapper';
+import { useSEO } from '@/hooks/useSEO';
+import { useNewsItems } from '@/hooks/useNewsItems';
+import { ProfileActivityFeed, type ProfileFeedItem } from '@/components/profile/ProfileActivityFeed';
+import NewsImage from '@/components/feature/NewsImage';
+import { hasUsableNewsImage } from '@/lib/newsImages';
+import PostActionsMenu from './components/PostActionsMenu';
+import { BRAND, getFormCategoryLabel } from '@/lib/brand';
+import {
+  fetchFormiAppSessionUser,
+  mapFormiAppRoleToPortalRole,
+  type FormiAppSessionUser,
+} from '@/lib/formiAppSession';
+import { ensurePortalSupabaseSessionFromFormiApp } from '@/lib/portalAuth';
+import { DotLottieReact } from '@lottiefiles/dotlottie-react';
+
+type PostStatus = 'draft' | 'pending_review' | 'published' | 'scheduled' | 'rejected' | 'archived' | 'cancelled';
+type PostCategory = 'mercados' | 'economia' | 'empresas' | 'geopolitica' | 'opiniao' | 'agro';
+type SortKey = 'title' | 'category' | 'status' | 'published_at' | 'author_name';
+type SortDirection = 'asc' | 'desc';
+type SaveAction = 'primary' | 'draft';
+
+interface EditorialProfile {
+  id: string;
+  formi_user_uid?: string | null;
+  formi_role?: string | null;
+  formi_role_label?: string | null;
+  account_source?: 'formi' | 'invite' | 'reader' | null;
+  email: string;
+  display_name: string;
+  role: 'editor' | 'admin' | 'partner' | 'reader';
+  active: boolean;
+  slug?: string | null;
+  avatar_url?: string | null;
+  job_title?: string | null;
+  bio?: string | null;
+  website_url?: string | null;
+  linkedin_url?: string | null;
+  instagram_url?: string | null;
+  x_url?: string | null;
+  youtube_url?: string | null;
+  public_email?: string | null;
+  invited_at?: string | null;
+  invite_accepted_at?: string | null;
+  two_factor_enabled?: boolean | null;
+  two_factor_enabled_at?: string | null;
+}
+
+interface FormState {
+  id?: string;
+  title: string;
+  subtitle: string;
+  summary: string;
+  contentText: string;
+  category: PostCategory;
+  tagsText: string;
+  imageUrl: string;
+  imageAlt: string;
+  imageCaption: string;
+  authorName: string;
+  authorId: string;
+  status: PostStatus;
+  isBreaking: boolean;
+  isFeatured: boolean;
+  publishedAt: string;
+  sourceKind: 'manual' | 'automation' | 'import';
+}
+
+interface EditorialPostMetrics {
+  views: number;
+  likes: number;
+  comments: number;
+}
+
+interface EditorialOverview {
+  todayViews: number;
+  weekViews: number;
+  monthViews: number;
+  totalViews: number;
+  totalLikes: number;
+  totalComments: number;
+  publishedPosts: number;
+  scheduledPosts: number;
+  todayAdClicks: number;
+  weekAdClicks: number;
+  monthAdClicks: number;
+  totalAdClicks: number;
+}
+
+interface DailyViewPoint {
+  viewedOn: string;
+  views: number;
+}
+
+interface AdClickSource {
+  source: string;
+  clicks: number;
+}
+
+interface EditorialSuggestion {
+  id: string;
+  title: string;
+  summary: string;
+  category: string;
+  sourceName: string;
+  sourceUrl: string;
+  score: number;
+  reason: string;
+  tags: string[];
+  discoveredAt: string;
+}
+
+interface EditorialProfileDraft {
+  display_name: string;
+  slug: string;
+  avatar_url: string;
+  job_title: string;
+  bio: string;
+  website_url: string;
+  linkedin_url: string;
+  instagram_url: string;
+  x_url: string;
+  youtube_url: string;
+  public_email: string;
+}
+
+type EditorialRole = EditorialProfile['role'];
+type FormiAccessRole = 'admin' | 'creative_partner';
+
+interface InviteFormState {
+  name: string;
+  email: string;
+  role: FormiAccessRole;
+}
+
+type EditorialUserAction = 'update_role' | 'revoke_access' | 'restore_access' | 'delete_account';
+type EditorialTab = 'posts' | 'review' | 'analytics' | 'team' | 'profile' | 'subscriptions' | 'security';
+type ToastVariant = 'success' | 'error' | 'info';
+
+interface EditorialTabItem {
+  id: EditorialTab;
+  label: string;
+  icon: string;
+  visible: boolean;
+  href?: string;
+}
+
+const accountTabUrlSlugs: Record<EditorialTab, string> = {
+  posts: 'conteudos',
+  review: 'aprovacoes',
+  analytics: 'analytics',
+  team: 'equipe',
+  profile: 'perfil',
+  subscriptions: 'assinaturas',
+  security: 'seguranca',
+};
+
+const accountTabSlugMap: Record<string, EditorialTab> = {
+  conteudos: 'posts',
+  posts: 'posts',
+  aprovacoes: 'review',
+  aprovações: 'review',
+  review: 'review',
+  analytics: 'analytics',
+  equipe: 'team',
+  team: 'team',
+  perfil: 'profile',
+  profile: 'profile',
+  assinaturas: 'subscriptions',
+  subscriptions: 'subscriptions',
+  seguranca: 'security',
+  security: 'security',
+};
+
+function normalizeAccountTabSlug(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function getAccountTabFromUrl(pathname: string, search: string): EditorialTab | null {
+  const rawTabParam = new URLSearchParams(search).get('tab');
+  const tabParam = rawTabParam ? normalizeAccountTabSlug(rawTabParam) : '';
+  return tabParam ? accountTabSlugMap[tabParam] || null : null;
+}
+
+function getAccountTabUrl(tab: EditorialTab) {
+  return `/conta?tab=${accountTabUrlSlugs[tab]}`;
+}
+
+function getLoginUrlForCurrentPage(location: ReturnType<typeof useLocation>) {
+  const currentPath = `${location.pathname}${location.search}${location.hash || ''}` || '/conta';
+  return `/login?redirect=${encodeURIComponent(currentPath)}`;
+}
+
+function getDefaultAccountTab(profile: EditorialProfile | null) {
+  return profile?.role === 'reader' ? 'profile' : 'posts';
+}
+
+function canAccessAccountTab(tab: EditorialTab, profile: EditorialProfile | null) {
+  if (!profile) return true;
+  if (tab === 'posts') return profile.role !== 'reader';
+  if (tab === 'review' || tab === 'analytics' || tab === 'team') return profile.role === 'admin';
+  return true;
+}
+
+interface AccountInteraction {
+  interaction_type: 'comment' | 'like';
+  post_slug: string;
+  body: string | null;
+  created_at: string;
+}
+
+interface EditorialToast {
+  text: string;
+  post?: DatabasePost | null;
+  variant?: ToastVariant;
+}
+
+interface ConfirmDialogState {
+  title: string;
+  description: string;
+  detail?: string;
+  confirmLabel: string;
+  tone?: 'primary' | 'danger' | 'warning';
+  currentPasswordRequired?: boolean;
+  onConfirm: (currentPassword?: string) => void | boolean | Promise<void | boolean>;
+}
+
+const emptyForm: FormState = {
+  title: '',
+  subtitle: '',
+  summary: '',
+  contentText: '',
+  category: 'mercados',
+  tagsText: '',
+  imageUrl: '',
+  imageAlt: '',
+  imageCaption: '',
+  authorName: 'Redacción AS Noticias',
+  authorId: '',
+  status: 'draft',
+  isBreaking: false,
+  isFeatured: true,
+  publishedAt: '',
+  sourceKind: 'manual',
+};
+
+const SAO_PAULO_TIME_ZONE = 'America/Sao_Paulo';
+const WEEKDAY_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+const categoryLabels: Record<PostCategory, string> = {
+  mercados: getFormCategoryLabel('mercados'),
+  economia: getFormCategoryLabel('economia'),
+  empresas: getFormCategoryLabel('empresas'),
+  geopolitica: getFormCategoryLabel('geopolitica'),
+  opiniao: getFormCategoryLabel('opiniao'),
+  agro: getFormCategoryLabel('agro'),
+};
+
+const statusLabels: Record<PostStatus, string> = {
+  draft: 'Rascunho',
+  pending_review: 'Em aprovação',
+  published: 'Publicado',
+  scheduled: 'Agendado',
+  rejected: 'Rejeitado',
+  archived: 'Arquivado',
+  cancelled: 'Cancelado',
+};
+
+const statusStyles: Record<PostStatus, string> = {
+  draft: 'bg-amber-100 text-amber-700',
+  pending_review: 'bg-violet-100 text-violet-700',
+  published: 'bg-emerald-100 text-emerald-700',
+  scheduled: 'bg-sky-100 text-sky-700',
+  rejected: 'bg-red-100 text-red-700',
+  archived: 'bg-background-200 text-foreground-600',
+  cancelled: 'bg-background-200 text-foreground-600',
+};
+
+const roleLabels: Record<EditorialRole, string> = {
+  admin: 'Administrador AS Noticias',
+  editor: 'Editor',
+  partner: 'Parceiro criativo',
+  reader: 'Leitor / cliente',
+};
+
+const formiAccessLabels: Record<FormiAccessRole, string> = {
+  admin: 'Administrador AS Noticias',
+  creative_partner: 'Parceiro criativo',
+};
+
+const formiAccessOptions: Array<{ value: FormiAccessRole; label: string }> = [
+  { value: 'admin', label: formiAccessLabels.admin },
+  { value: 'creative_partner', label: formiAccessLabels.creative_partner },
+];
+
+const publicSupabaseUrl = import.meta.env.VITE_PUBLIC_SUPABASE_URL as string;
+const publicSupabaseAnonKey = import.meta.env.VITE_PUBLIC_SUPABASE_ANON_KEY as string;
+const publicSupabaseFunctionsUrl = import.meta.env.VITE_PUBLIC_SUPABASE_FUNCTIONS_URL as string | undefined;
+
+const socialProfileFields = [
+  { key: 'website_url', label: 'Site', icon: 'ri-global-line', prefix: 'https://' },
+  { key: 'linkedin_url', label: 'LinkedIn', icon: 'ri-linkedin-box-fill', prefix: 'https://linkedin.com/in/' },
+  { key: 'instagram_url', label: 'Instagram', icon: 'ri-instagram-line', prefix: 'https://instagram.com/' },
+  { key: 'x_url', label: 'X', icon: 'ri-twitter-x-line', prefix: 'https://x.com/' },
+  { key: 'youtube_url', label: 'YouTube', icon: 'ri-youtube-line', prefix: 'https://youtube.com/' },
+] as const;
+
+const MAX_PROFILE_BIO_LENGTH = 300;
+
+const editorialProfileBaseFields = 'id, email, display_name, role, active, slug, avatar_url, job_title, bio, website_url, linkedin_url, instagram_url, x_url, youtube_url, public_email';
+const editorialProfileBaseFieldsWithSecurity = `${editorialProfileBaseFields}, two_factor_enabled, two_factor_enabled_at`;
+const editorialProfileFields = `${editorialProfileBaseFieldsWithSecurity}, invited_at, invite_accepted_at`;
+const editorialProfileLegacyFields = `${editorialProfileBaseFields}, invited_at, invite_accepted_at`;
+const readerAccountProfileFields = 'id, email, display_name, slug, avatar_url, bio, website_url, linkedin_url, instagram_url, x_url, youtube_url';
+const readerAccountProfileFieldsWithSecurity = `${readerAccountProfileFields}, two_factor_enabled, two_factor_enabled_at`;
+const formiAppUserFields = 'uid, email, name, username, role, avatar_url, profession, supabase_auth_id';
+
+function profileToDraft(profile?: EditorialProfile | null): EditorialProfileDraft {
+  return {
+    display_name: profile?.display_name || '',
+    slug: profile?.slug || '',
+    avatar_url: profile?.avatar_url || '',
+    job_title: profile?.job_title || '',
+    bio: profile?.bio || '',
+    website_url: profile?.website_url || '',
+    linkedin_url: profile?.linkedin_url || '',
+    instagram_url: profile?.instagram_url || '',
+    x_url: profile?.x_url || '',
+    youtube_url: profile?.youtube_url || '',
+    public_email: profile?.public_email || '',
+  };
+}
+
+function normalizeEditorialProfileRow(row: unknown, options: { legacyAccepted?: boolean } = {}): EditorialProfile | null {
+  if (!row || typeof row !== 'object') return null;
+  const profile = row as EditorialProfile;
+  const hasInviteAcceptedField = Object.prototype.hasOwnProperty.call(profile, 'invite_accepted_at');
+  const hasInvitedAtField = Object.prototype.hasOwnProperty.call(profile, 'invited_at');
+  return {
+    ...profile,
+    two_factor_enabled: profile.two_factor_enabled === true && Boolean(profile.two_factor_enabled_at),
+    two_factor_enabled_at: profile.two_factor_enabled_at || null,
+    invited_at: hasInvitedAtField ? profile.invited_at ?? null : null,
+    invite_accepted_at: hasInviteAcceptedField ? profile.invite_accepted_at ?? null : (options.legacyAccepted && profile.active ? 'legacy-active' : null),
+  };
+}
+
+function userDefaultDisplayName(user: Pick<User, 'email' | 'user_metadata'>) {
+  return String(user.user_metadata?.display_name || user.user_metadata?.name || user.email?.split('@')[0] || 'Lector AS Noticias');
+}
+
+function normalizeReaderAccountProfileRow(row: unknown, user: Pick<User, 'id' | 'email' | 'user_metadata'>): EditorialProfile {
+  const profile = (row || {}) as Partial<EditorialProfile>;
+  const displayName = String(profile.display_name || userDefaultDisplayName(user));
+  return {
+    id: user.id,
+    email: String(profile.email || user.email || ''),
+    display_name: displayName,
+    role: 'reader',
+    active: true,
+    slug: String(profile.slug || normalizePublicSlug(displayName) || user.id.slice(0, 8)),
+    avatar_url: profile.avatar_url || null,
+    job_title: null,
+    bio: profile.bio || null,
+    website_url: profile.website_url || null,
+    linkedin_url: profile.linkedin_url || null,
+    instagram_url: profile.instagram_url || null,
+    x_url: profile.x_url || null,
+    youtube_url: profile.youtube_url || null,
+    public_email: null,
+    two_factor_enabled: profile.two_factor_enabled === true && Boolean(profile.two_factor_enabled_at),
+    two_factor_enabled_at: profile.two_factor_enabled_at || null,
+    invited_at: null,
+    invite_accepted_at: 'reader-account',
+  };
+}
+
+function normalizeFormiPortalRole(value: unknown): EditorialRole | null {
+  return mapFormiAppRoleToPortalRole(value);
+}
+
+function normalizeFormiAccessRole(value: unknown): FormiAccessRole {
+  const role = String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/-/g, '_');
+  if (role === 'admin' || role === 'administrator' || role === 'owner' || role === 'super_admin') return 'admin';
+  if (role === 'creative_partner' || role === 'parceiro_criativo' || role === 'partner' || role === 'partner_editorial' || role === 'parceiro_editorial') return 'creative_partner';
+  return 'creative_partner';
+}
+
+function formiAccessRoleFromPortalRole(role: EditorialRole): FormiAccessRole {
+  if (role === 'admin') return 'admin';
+  return 'creative_partner';
+}
+
+function memberFormiAccessRole(member: EditorialProfile): FormiAccessRole {
+  return normalizeFormiAccessRole(member.formi_role || formiAccessRoleFromPortalRole(member.role));
+}
+
+function memberHasEditorialAccess(member: EditorialProfile) {
+  const role = memberFormiAccessRole(member);
+  return role === 'admin' || role === 'creative_partner';
+}
+
+function metadataFormiRole(user: Pick<User, 'user_metadata' | 'app_metadata'>) {
+  const metadata = {
+    ...(user.app_metadata || {}),
+    ...(user.user_metadata || {}),
+  } as Record<string, unknown>;
+
+  return (
+    normalizeFormiPortalRole(metadata.formi_role)
+    || normalizeFormiPortalRole(metadata.portal_role)
+    || normalizeFormiPortalRole(metadata.account_role)
+    || normalizeFormiPortalRole(metadata.app_role)
+    || normalizeFormiPortalRole(metadata.editorial_role)
+    || normalizeFormiPortalRole(metadata.role)
+  );
+}
+
+function profileFromFormiRole(user: User, role: EditorialRole, source?: Record<string, unknown> | null): EditorialProfile {
+  const sourceDisplayName = source?.display_name || source?.name || source?.full_name;
+  const sourceAvatar = source?.avatar_url || source?.avatarUrl;
+  const sourceUsername = source?.username || source?.slug;
+  const sourceJobTitle = source?.job_title || source?.profession;
+  const displayName = String(
+    sourceDisplayName
+    || user.user_metadata?.display_name
+    || user.user_metadata?.name
+    || user.email?.split('@')[0]
+    || 'Perfil AS Noticias',
+  );
+
+  return {
+    id: user.id,
+    email: String(source?.email || user.email || ''),
+    display_name: displayName,
+    role,
+    active: true,
+    slug: String(sourceUsername || normalizePublicSlug(displayName) || user.id.slice(0, 8)),
+    avatar_url: String(sourceAvatar || user.user_metadata?.avatar_url || '') || null,
+    job_title: String(sourceJobTitle || '') || (role === 'admin'
+      ? 'Administrador AS Noticias'
+      : role === 'partner'
+        ? 'Colaborador AS Noticias'
+        : null),
+    bio: String(source?.bio || '') || null,
+    website_url: String(source?.website_url || source?.websiteUrl || '') || null,
+    linkedin_url: String(source?.linkedin_url || source?.linkedinUrl || '') || null,
+    instagram_url: String(source?.instagram_url || source?.instagramUrl || '') || null,
+    x_url: String(source?.x_url || source?.xUrl || '') || null,
+    youtube_url: String(source?.youtube_url || source?.youtubeUrl || '') || null,
+    public_email: String(source?.public_email || source?.publicEmail || '') || null,
+    two_factor_enabled: false,
+    two_factor_enabled_at: null,
+    invited_at: null,
+    invite_accepted_at: role === 'reader' ? 'reader-account' : 'formi-role',
+  };
+}
+
+function normalizeFormiAccountPayload(payload: unknown, user: User): EditorialProfile | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const candidate = payload as Record<string, unknown>;
+  const profile = (candidate.profile && typeof candidate.profile === 'object')
+    ? candidate.profile as Record<string, unknown>
+    : candidate;
+  const role = normalizeFormiPortalRole(
+    candidate.portal_role
+    || candidate.formi_role
+    || candidate.role
+    || profile.portal_role
+    || profile.formi_role
+    || profile.role,
+  );
+  if (!role) return null;
+  return profileFromFormiRole(user, role, profile);
+}
+
+async function fetchFormiSharedSessionProfile(user: User) {
+  const appUser = await fetchFormiAppSessionUser();
+  const role = normalizeFormiPortalRole(appUser?.role);
+  if (!appUser || !role) return null;
+  return profileFromFormiRole(user, role, appUser);
+}
+
+async function fetchFormiAccountApiProfile(user: User) {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const accessToken = data.session?.access_token;
+    if (!accessToken) return null;
+
+    const response = await fetch('/api/formi-account-profile', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+
+    if (!response.ok) return null;
+    const payload = await response.json() as Record<string, unknown>;
+    return normalizeFormiAccountPayload(payload, user);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchEditorialPostsApi() {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const accessToken = data.session?.access_token;
+    if (!accessToken) return [];
+
+    const response = await fetch('/api/editorial-posts?limit=500', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+
+    if (!response.ok) return [];
+    const payload = await response.json() as { posts?: DatabasePost[] };
+    return Array.isArray(payload.posts) ? payload.posts : [];
+  } catch {
+    return [];
+  }
+}
+
+function userFromFormiAppSession(appUser: FormiAppSessionUser): User {
+  const id = String(appUser.uid || appUser.email || 'formi-session');
+  const name = String(appUser.name || appUser.username || appUser.email || 'Perfil AS Noticias');
+  return {
+    id,
+    email: String(appUser.email || ''),
+    app_metadata: { formi_role: appUser.role },
+    user_metadata: {
+      display_name: name,
+      name,
+      avatar_url: appUser.avatarUrl || '',
+    },
+    aud: 'authenticated',
+    created_at: '',
+  } as User;
+}
+
+function initialsFromName(name: string) {
+  return (name || 'FO')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+}
+
+function getProfileAvatarUrl(profile?: Pick<EditorialProfile, 'display_name' | 'avatar_url'> | null, draft?: Pick<EditorialProfileDraft, 'display_name' | 'avatar_url'> | null) {
+  const avatarUrl = draft?.avatar_url || profile?.avatar_url || '';
+  if (avatarUrl) return avatarUrl;
+  return '';
+}
+
+function formatNumber(value?: number | null) {
+  return new Intl.NumberFormat('es-ES').format(value || 0);
+}
+
+function displayPostAuthor(post: Pick<DatabasePost, 'source_kind' | 'author_name'>) {
+  const rawAuthor = String(post.author_name || '').trim();
+  const normalizedAuthor = rawAuthor
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const systemAuthorLabels = new Set([
+    'automation',
+    'automacao',
+    'automacao formi',
+    'manual',
+    'import',
+    'importacao',
+    'editorial formi',
+    'formi automation',
+  ]);
+
+  if (post.source_kind === 'automation' || !rawAuthor || systemAuthorLabels.has(normalizedAuthor)) {
+    return 'Redacción AS Noticias';
+  }
+
+  return rawAuthor;
+}
+
+function PostListImagePreview({ post }: { post: DatabasePost }) {
+  const [failed, setFailed] = useState(false);
+  const imageUrl = String(post.image_url || '').trim();
+  const showImage = hasUsableNewsImage(imageUrl) && !failed;
+
+  return (
+    <div className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded-md border border-background-200 bg-background-100">
+      {showImage ? (
+        <NewsImage
+          src={imageUrl}
+          alt={post.image_alt || post.title}
+          className="absolute inset-0 h-full w-full object-cover object-center"
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center text-foreground-400">
+          <i className="ri-image-line text-lg" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function normalizePublicSlug(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 90);
+}
+
+function getEdgeFunctionUrl(name: string) {
+  const base = publicSupabaseFunctionsUrl || `${publicSupabaseUrl.replace(/\/+$/, '')}/functions/v1`;
+  return `${base.replace(/\/+$/, '')}/${name}`;
+}
+
+function cleanEditorialFunctionMessage(value: unknown, fallback: string) {
+  const message = String(value || '').trim();
+  if (!message) return fallback;
+  const technicalPattern = /edge function|supabase|sendgrid|service_role|non-2xx|jwt|postgres|postgrest|row-level|rls|fetch|deno|stack|api key|secret|function returned|http status/i;
+  return technicalPattern.test(message) ? fallback : message;
+}
+
+async function invokeEditorialFunction<T>(name: string, body: Record<string, unknown>, fallbackMessage: string): Promise<T> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+
+  const response = await fetch(getEdgeFunctionUrl(name), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken || publicSupabaseAnonKey}`,
+      apikey: publicSupabaseAnonKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+
+  const text = await response.text();
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = text ? JSON.parse(text) as Record<string, unknown> : {};
+  } catch {
+    payload = { error: text };
+  }
+
+  if (!response.ok || payload.success === false) {
+    const publicMessage = payload.error || payload.message || response.statusText;
+    throw new Error(cleanEditorialFunctionMessage(publicMessage, fallbackMessage));
+  }
+
+  return payload as T;
+}
+
+async function fetchFormiAccountProfile(user: User) {
+  let readerCandidate: EditorialProfile | null = null;
+
+  const apiProfile = await fetchFormiAccountApiProfile(user);
+  if (apiProfile) return apiProfile;
+
+  const sharedSessionProfile = await fetchFormiSharedSessionProfile(user);
+  if (sharedSessionProfile) {
+    if (sharedSessionProfile.role !== 'reader') return sharedSessionProfile;
+    readerCandidate = readerCandidate || sharedSessionProfile;
+  }
+
+  const bySupabaseAuthId = await supabase
+    .from('users')
+    .select(formiAppUserFields)
+    .eq('supabase_auth_id', user.id)
+    .maybeSingle();
+
+  const formiUserByAuthId = bySupabaseAuthId.data as Record<string, unknown> | null;
+  if (formiUserByAuthId) {
+    const role = normalizeFormiPortalRole(formiUserByAuthId.role);
+    if (role) {
+      const profile = profileFromFormiRole(user, role, formiUserByAuthId);
+      if (profile.role !== 'reader') return profile;
+      readerCandidate = readerCandidate || profile;
+    }
+  }
+
+  if (user.email) {
+    const byEmail = await supabase
+      .from('users')
+      .select(formiAppUserFields)
+      .eq('email', user.email.toLowerCase())
+      .maybeSingle();
+
+    const formiUserByEmail = byEmail.data as Record<string, unknown> | null;
+    if (formiUserByEmail) {
+      const role = normalizeFormiPortalRole(formiUserByEmail.role);
+      if (role) {
+        const profile = profileFromFormiRole(user, role, formiUserByEmail);
+        if (profile.role !== 'reader') return profile;
+        readerCandidate = readerCandidate || profile;
+      }
+    }
+  }
+
+  const metadataRole = metadataFormiRole(user);
+  if (metadataRole) {
+    const profile = profileFromFormiRole(user, metadataRole);
+    if (profile.role !== 'reader') return profile;
+    readerCandidate = readerCandidate || profile;
+  }
+
+  if (!readerCandidate) {
+    try {
+      const profilePayload = await invokeEditorialFunction<Record<string, unknown>>(
+        'resolve-formi-account-role',
+        {},
+        'Não foi possível carregar a conta AS Noticias.',
+      );
+      const functionProfile = normalizeFormiAccountPayload(profilePayload, user);
+      if (functionProfile) {
+        if (functionProfile.role !== 'reader') return functionProfile;
+        readerCandidate = functionProfile;
+      }
+    } catch {
+      // The portal still works in preview while the remote function is being deployed.
+    }
+  }
+
+  return readerCandidate;
+}
+
+async function updateFormiAccountProfile(user: User, currentProfile: EditorialProfile, draft: EditorialProfileDraft) {
+  const payload = {
+    display_name: draft.display_name.trim() || currentProfile.display_name,
+    username: normalizePublicSlug(draft.slug || draft.display_name || currentProfile.display_name),
+    avatar_url: draft.avatar_url.trim() || null,
+    profession: draft.job_title.trim() || null,
+    bio: draft.bio.trim().slice(0, MAX_PROFILE_BIO_LENGTH) || null,
+    website_url: draft.website_url.trim() || null,
+    linkedin_url: draft.linkedin_url.trim() || null,
+    instagram_url: draft.instagram_url.trim() || null,
+    x_url: draft.x_url.trim() || null,
+    youtube_url: draft.youtube_url.trim() || null,
+    public_email: draft.public_email.trim() || null,
+  };
+
+  const { data } = await supabase.auth.getSession();
+  const accessToken = data.session?.access_token;
+  if (!accessToken) throw new Error('Sessão ausente.');
+
+  const response = await fetch('/api/formi-account-profile', {
+    method: 'PATCH',
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const profilePayload = await response.json().catch(() => null) as Record<string, unknown> | null;
+  if (!response.ok) {
+    throw new Error(String(profilePayload?.error || 'Não foi possível salvar o perfil AS Noticias.'));
+  }
+  const updatedProfile = normalizeFormiAccountPayload(profilePayload, user);
+  if (!updatedProfile) throw new Error('Não foi possível salvar o perfil AS Noticias.');
+  return updatedProfile;
+}
+
+async function fetchEditorialProfile(userId: string) {
+	  const fullResult = await supabase
+	    .from('editorial_profiles')
+	    .select(editorialProfileFields)
+	    .eq('id', userId)
+	    .maybeSingle();
+
+	  if (!fullResult.error) return normalizeEditorialProfileRow(fullResult.data);
+
+  const legacyResult = await supabase
+    .from('editorial_profiles')
+    .select(editorialProfileLegacyFields)
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (!legacyResult.error) return normalizeEditorialProfileRow(legacyResult.data, { legacyAccepted: true });
+
+	  const baseResult = await supabase
+	    .from('editorial_profiles')
+	    .select(editorialProfileBaseFields)
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (baseResult.error) return null;
+  return normalizeEditorialProfileRow(baseResult.data, { legacyAccepted: true });
+}
+
+async function fetchReaderAccountProfile(user: User) {
+  let existing = await supabase
+    .from('reader_profiles')
+    .select(readerAccountProfileFieldsWithSecurity)
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (existing.error) {
+    existing = await supabase
+      .from('reader_profiles')
+      .select(readerAccountProfileFields)
+      .eq('id', user.id)
+      .maybeSingle();
+  }
+
+  if (existing.data?.slug) return normalizeReaderAccountProfileRow(existing.data, user);
+
+  const displayName = String(existing.data?.display_name || userDefaultDisplayName(user));
+  const baseSlug = normalizePublicSlug(displayName) || normalizePublicSlug(user.email?.split('@')[0] || '') || `leitor-${user.id.slice(0, 8)}`;
+  let lastError: unknown = existing.error;
+
+  for (let suffix = 1; suffix <= 100; suffix += 1) {
+    const candidateSlug = suffix === 1 ? baseSlug : `${baseSlug}-${suffix}`;
+    const result = await supabase
+      .from('reader_profiles')
+      .upsert({
+        id: user.id,
+        email: user.email,
+        display_name: displayName,
+        slug: candidateSlug,
+      }, { onConflict: 'id' })
+      .select(readerAccountProfileFields)
+      .single();
+
+    if (!result.error) return normalizeReaderAccountProfileRow(result.data, user);
+
+    lastError = result.error;
+    const errorText = `${result.error.code || ''} ${result.error.message || ''} ${result.error.details || ''}`.toLowerCase();
+    if (result.error.code !== '23505' && !errorText.includes('duplicate') && !errorText.includes('slug')) break;
+  }
+
+  if (lastError) console.warn('reader account profile fallback', lastError);
+  return normalizeReaderAccountProfileRow(existing.data, user);
+}
+
+async function fetchEditorialProfiles(_currentUserId?: string) {
+  const { data } = await supabase.auth.getSession();
+  const accessToken = data.session?.access_token;
+  if (!accessToken) return [];
+
+  const response = await fetch('/api/formi-account-team', {
+    method: 'GET',
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const payload = await response.json().catch(() => null) as { members?: unknown[]; error?: string } | null;
+  if (!response.ok) throw new Error(payload?.error || 'Não foi possível carregar a equipe AS Noticias.');
+  return (payload.members || [])
+    .map((row) => normalizeEditorialProfileRow(row))
+    .filter(Boolean) as EditorialProfile[];
+}
+
+function getSocialHandle(value: string, prefix: string) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (prefix === 'https://' && /^https?:\/\//i.test(raw)) return raw.replace(/^https?:\/\//i, '');
+  const normalizedRaw = raw.replace(/^https?:\/\//i, '').replace(/^www\./i, '');
+  const normalizedPrefix = displaySocialPrefix(prefix);
+  if (normalizedRaw.startsWith(normalizedPrefix)) return normalizedRaw.slice(normalizedPrefix.length);
+  return raw.startsWith(prefix) ? raw.slice(prefix.length) : raw.replace(/^@+/, '');
+}
+
+function buildSocialUrl(prefix: string, handle: string) {
+  const clean = handle.trim().replace(/^@+/, '').replace(/^https?:\/\//i, '');
+  if (!clean) return '';
+  return prefix === 'https://' ? `https://${clean}` : `${prefix}${clean}`;
+}
+
+function displaySocialPrefix(prefix: string) {
+  return prefix.replace(/^https?:\/\//, '').replace(/^www\./, '');
+}
+
+function EditorIconButton({
+  label,
+  icon,
+  onClick,
+}: {
+  label: string;
+  icon: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      onMouseDown={(event) => event.preventDefault()}
+      className="group relative flex h-9 w-9 items-center justify-center rounded-md text-foreground-700 hover:bg-background-100 hover:text-accent-700 focus:outline-none focus:ring-2 focus:ring-accent-400"
+      aria-label={label}
+      title={label}
+    >
+      <i className={`${icon} text-[17px]`} />
+      <span className="pointer-events-none absolute -top-9 left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground-950 px-2 py-1 text-[11px] font-semibold text-background-50 shadow-lg group-hover:block">
+        {label}
+      </span>
+    </button>
+  );
+}
+
+function markEditorialOtpVerifiedLocally() {
+  const verifiedUntil = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+  localStorage.setItem('formi_editorial_verified_until', verifiedUntil);
+  return verifiedUntil;
+}
+
+function pad2(value: number) {
+  return String(value).padStart(2, '0');
+}
+
+function getSaoPauloParts(date: Date) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: SAO_PAULO_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const pick = (type: string) => Number(parts.find((part) => part.type === type)?.value || 0);
+  const hour = pick('hour');
+  return {
+    year: pick('year'),
+    month: pick('month'),
+    day: pick('day'),
+    hour: hour === 24 ? 0 : hour,
+    minute: pick('minute'),
+  };
+}
+
+function toInputDate(value?: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = getSaoPauloParts(date);
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}T${pad2(parts.hour)}:${pad2(parts.minute)}`;
+}
+
+function fromInputDate(value: string) {
+  if (!value) return null;
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  if (!match) return null;
+  const [, year, month, day, hour, minute] = match;
+  const targetUtc = Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+  let utc = targetUtc;
+  for (let index = 0; index < 4; index += 1) {
+    const parts = getSaoPauloParts(new Date(utc));
+    const zonedAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+    const delta = targetUtc - zonedAsUtc;
+    if (delta === 0) break;
+    utc += delta;
+  }
+  const date = new Date(utc);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function absoluteBrowserImageUrl(value: string) {
+  const raw = value.trim();
+  if (!raw) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith('/')) return `${window.location.origin}${raw}`;
+  return `${window.location.origin}/${raw}`;
+}
+
+function cacheBustImageUrl(value: string) {
+  try {
+    const url = new URL(value);
+    url.searchParams.set('vm_image_check', String(Date.now()));
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
+
+function normalizeImageIdentity(value: string) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw, window.location.origin);
+    url.hash = '';
+    url.search = '';
+    return url.toString().replace(/\/+$/, '').toLowerCase();
+  } catch {
+    return raw.split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
+  }
+}
+
+function normalizeDateKey(value: unknown) {
+  const raw = String(value || '').trim();
+  const direct = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (direct) return direct[1];
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = getSaoPauloParts(date);
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}`;
+}
+
+function buildDateKeyFromUtcDate(date: Date) {
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`;
+}
+
+function aggregateDailyViewRows(rows: Array<Record<string, unknown>>) {
+  const totals = new Map<string, number>();
+  rows.forEach((row) => {
+    const viewedOn = normalizeDateKey(row.viewed_on || row.viewedOn || row.date || row.day);
+    if (!viewedOn) return;
+    totals.set(viewedOn, (totals.get(viewedOn) || 0) + Number(row.views || row.view_count || row.views_count || 0));
+  });
+  return Array.from(totals.entries())
+    .map(([viewedOn, views]) => ({ viewedOn, views }))
+    .sort((a, b) => a.viewedOn.localeCompare(b.viewedOn));
+}
+
+const COVER_IMAGE_WIDTH = 1536;
+const COVER_IMAGE_HEIGHT = 864;
+const COVER_IMAGE_RATIO = COVER_IMAGE_WIDTH / COVER_IMAGE_HEIGHT;
+const COVER_IMAGE_RATIO_TOLERANCE = 0.025;
+
+function verifyImageLoads(imageUrl: string, timeoutMs = 12000) {
+  const resolvedUrl = absoluteBrowserImageUrl(imageUrl);
+  if (!resolvedUrl) return Promise.resolve(false);
+
+  return new Promise<boolean>((resolve) => {
+    const image = new Image();
+    let settled = false;
+
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      resolve(ok);
+    };
+
+    const timeout = window.setTimeout(() => finish(false), timeoutMs);
+    image.decoding = 'async';
+    image.onload = () => finish(image.naturalWidth > 0 && image.naturalHeight > 0);
+    image.onerror = () => finish(false);
+    image.src = cacheBustImageUrl(resolvedUrl);
+  });
+}
+
+function verifyCoverImageAspectRatio(imageUrl: string, timeoutMs = 12000) {
+  const resolvedUrl = absoluteBrowserImageUrl(imageUrl);
+  if (!resolvedUrl) return Promise.resolve({ ok: false, width: 0, height: 0 });
+
+  return new Promise<{ ok: boolean; width: number; height: number }>((resolve) => {
+    const image = new Image();
+    let settled = false;
+
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      const width = image.naturalWidth || 0;
+      const height = image.naturalHeight || 0;
+      const ratio = width && height ? width / height : 0;
+      resolve({
+        ok: ok && width >= 960 && height >= 540 && Math.abs(ratio - COVER_IMAGE_RATIO) <= COVER_IMAGE_RATIO_TOLERANCE,
+        width,
+        height,
+      });
+    };
+
+    const timeout = window.setTimeout(() => finish(false), timeoutMs);
+    image.decoding = 'async';
+    image.onload = () => finish(image.naturalWidth > 0 && image.naturalHeight > 0);
+    image.onerror = () => finish(false);
+    image.src = cacheBustImageUrl(resolvedUrl);
+  });
+}
+
+function getDefaultScheduleValue() {
+  const now = new Date(Date.now() + 30 * 60 * 1000);
+  now.setMinutes(Math.ceil(now.getMinutes() / 5) * 5, 0, 0);
+  return toInputDate(now.toISOString());
+}
+
+function isFutureScheduleValue(value: string) {
+  const iso = fromInputDate(value);
+  return Boolean(iso && new Date(iso).getTime() > Date.now());
+}
+
+function formatScheduleValue(value: string) {
+  const iso = fromInputDate(value);
+  if (!iso) return 'Sem data definida';
+  return new Intl.DateTimeFormat('es-ES', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: SAO_PAULO_TIME_ZONE,
+  }).format(new Date(iso));
+}
+
+function getMonthLabel(year: number, month: number) {
+  return new Intl.DateTimeFormat('es-ES', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: SAO_PAULO_TIME_ZONE,
+  }).format(new Date(Date.UTC(year, month, 1)));
+}
+
+function getMonthName(month: number) {
+  return new Intl.DateTimeFormat('es-ES', { month: 'long', timeZone: SAO_PAULO_TIME_ZONE })
+    .format(new Date(Date.UTC(2026, month - 1, 1)));
+}
+
+function getSelectedDateParts(value: string) {
+  const fallback = getSaoPauloParts(new Date());
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  if (!match) return fallback;
+  return {
+    year: Number(match[1]),
+    month: Number(match[2]),
+    day: Number(match[3]),
+    hour: Number(match[4]),
+    minute: Number(match[5]),
+  };
+}
+
+function buildScheduleValue(year: number, month: number, day: number, hour: number, minute: number) {
+  return `${year}-${pad2(month)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}`;
+}
+
+function normalizeTagValue(value: string) {
+  return String(value || '')
+    .trim()
+    .replace(/^#+/, '')
+    .replace(/\s+/g, ' ')
+    .slice(0, 40);
+}
+
+function tagsFromText(value: string) {
+  const seen = new Set<string>();
+  return String(value || '')
+    .split(',')
+    .map(normalizeTagValue)
+    .filter((tag) => {
+      const key = tag.toLocaleLowerCase('es-ES');
+      if (!tag || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+function tagsToText(tags: string[]) {
+  return tags.map(normalizeTagValue).filter(Boolean).join(', ');
+}
+
+function buildSaveErrorMessage(error: unknown) {
+  const candidate = error as { code?: string; message?: string; details?: string };
+  const text = `${candidate?.message || ''} ${candidate?.details || ''}`.toLowerCase();
+  if (candidate?.code === '23505' || text.includes('duplicate key') || text.includes('posts_slug_key')) {
+    return 'Já existe um post com esse slug. Ajustamos automaticamente em novos posts; altere um pouco o título e tente novamente.';
+  }
+  if (text.includes('posts_title_check')) {
+    return 'O título precisa ter entre 8 e 180 caracteres.';
+  }
+  if (text.includes('posts_summary_check')) {
+    return 'O resumo precisa ter entre 20 e 600 caracteres.';
+  }
+  if (text.includes('posts_content_array')) {
+    return 'O texto do post precisa ter ao menos um bloco válido.';
+  }
+  if (text.includes('violates row-level security')) {
+    return 'Sua sessão editorial não tem permissão para salvar este post. Faça login novamente.';
+  }
+  return candidate?.message ? `Falha ao salvar: ${candidate.message}` : 'Falha ao salvar. Verifique campos obrigatórios e tente novamente.';
+}
+
+function contentBlockToMarkdown(value: unknown) {
+  return String(value || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>\s*<p[^>]*>/gi, '\n\n')
+    .replace(/<\/?(p|div|section|article)[^>]*>/gi, '\n\n')
+    .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, '## $1\n\n')
+    .replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, '### $1\n\n')
+    .replace(/<strong[^>]*>([\s\S]*?)<\/strong>/gi, '**$1**')
+    .replace(/<b[^>]*>([\s\S]*?)<\/b>/gi, '**$1**')
+    .replace(/<em[^>]*>([\s\S]*?)<\/em>/gi, '*$1*')
+    .replace(/<i[^>]*>([\s\S]*?)<\/i>/gi, '*$1*')
+    .replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, (_, body) => `> ${String(body).replace(/<[^>]+>/g, ' ').trim()}\n\n`)
+    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_, body) => `- ${String(body).replace(/<[^>]+>/g, ' ').trim()}\n`)
+    .replace(/<img[^>]*src=["']([^"']+)["'][^>]*alt=["']?([^"']*)["']?[^>]*>/gi, '![$2]($1)')
+    .replace(/<img[^>]*alt=["']?([^"']*)["']?[^>]*src=["']([^"']+)["'][^>]*>/gi, '![$1]($2)')
+    .replace(/<a[^>]*href=["'](https:\/\/portal\.oformi\.com\.br[^"']+|\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, '[$2]($1)')
+    .replace(/<a[^>]*>([\s\S]*?)<\/a>/gi, '$1')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+async function imageToWebp(file: File): Promise<File> {
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = COVER_IMAGE_WIDTH;
+  canvas.height = COVER_IMAGE_HEIGHT;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas indisponível');
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = 'high';
+
+  const coverScale = Math.max(canvas.width / bitmap.width, canvas.height / bitmap.height);
+  const coverWidth = bitmap.width * coverScale;
+  const coverHeight = bitmap.height * coverScale;
+  context.filter = 'blur(28px) brightness(72%) saturate(92%)';
+  context.drawImage(bitmap, (canvas.width - coverWidth) / 2, (canvas.height - coverHeight) / 2, coverWidth, coverHeight);
+
+  const containScale = Math.min(canvas.width / bitmap.width, canvas.height / bitmap.height);
+  const containWidth = bitmap.width * containScale;
+  const containHeight = bitmap.height * containScale;
+  context.filter = 'none';
+  context.drawImage(bitmap, (canvas.width - containWidth) / 2, (canvas.height - containHeight) / 2, containWidth, containHeight);
+  bitmap.close();
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((result) => result ? resolve(result) : reject(new Error('Falha ao converter imagem')), 'image/webp', 0.9);
+  });
+  return new File([blob], file.name.replace(/\.[^.]+$/, '.webp'), { type: 'image/webp' });
+}
+
+async function fileToBase64(file: File) {
+  const buffer = await file.arrayBuffer();
+  let binary = '';
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode(...bytes.slice(index, index + chunkSize));
+  }
+  return window.btoa(binary);
+}
+
+function ToggleSwitch({
+  checked,
+  onChange,
+  label,
+  description,
+  tone = 'accent',
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  description?: string;
+  tone?: 'accent' | 'danger';
+  disabled?: boolean;
+}) {
+  const activeClass = tone === 'danger' ? 'bg-red-600' : 'bg-accent-500';
+  return (
+    <button
+      type="button"
+      onClick={() => !disabled && onChange(!checked)}
+      disabled={disabled}
+      className={`flex w-full items-center justify-between gap-4 rounded-lg border px-4 py-3 text-left transition-colors ${
+        checked ? 'border-foreground-900 bg-background-50' : 'border-background-200 bg-background-100'
+      } disabled:opacity-60`}
+      role="switch"
+      aria-checked={checked}
+    >
+      <span className="min-w-0">
+        <span className="block text-sm font-bold text-foreground-900">{label}</span>
+        {description && <span className="mt-1 block text-xs leading-relaxed text-foreground-500">{description}</span>}
+      </span>
+      <span className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${checked ? activeClass : 'bg-background-300'}`}>
+        <span className={`inline-block h-5 w-5 transform rounded-full bg-background-50 shadow transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
+      </span>
+    </button>
+  );
+}
+
+function TagChipInput({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (nextValue: string) => void;
+}) {
+  const [draft, setDraft] = useState('');
+  const tags = tagsFromText(value);
+
+  const commitTags = (rawValue = draft) => {
+    const nextTags = rawValue
+      .split(',')
+      .map(normalizeTagValue)
+      .filter(Boolean);
+    if (!nextTags.length) return;
+    onChange(tagsToText([...tags, ...nextTags]));
+    setDraft('');
+  };
+
+  const removeTag = (tagToRemove: string) => {
+    onChange(tagsToText(tags.filter((tag) => tag !== tagToRemove)));
+  };
+
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-semibold text-foreground-600">Tags</span>
+      <div className="flex min-h-11 flex-wrap items-center gap-2 rounded-lg border border-background-200 bg-background-50 px-2 py-2 transition focus-within:border-accent-500 focus-within:ring-2 focus-within:ring-accent-100">
+        {tags.map((tag) => (
+          <span key={tag} className="inline-flex h-8 max-w-full items-center gap-1 rounded-full bg-background-200 px-3 text-xs font-bold text-foreground-800">
+            <span className="truncate">{tag}</span>
+            <button
+              type="button"
+              onClick={() => removeTag(tag)}
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-foreground-500 hover:bg-background-300 hover:text-red-600"
+              aria-label={`Remover tag ${tag}`}
+              title="Remover tag"
+            >
+              <i className="ri-close-line" />
+            </button>
+          </span>
+        ))}
+        <input
+          value={draft}
+          onChange={(event) => {
+            const nextValue = event.target.value;
+            if (nextValue.includes(',')) {
+              commitTags(nextValue);
+              return;
+            }
+            setDraft(nextValue);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === 'Tab') {
+              if (draft.trim()) {
+                event.preventDefault();
+                commitTags();
+              }
+              return;
+            }
+            if (event.key === 'Backspace' && !draft && tags.length) {
+              event.preventDefault();
+              removeTag(tags[tags.length - 1]);
+            }
+          }}
+          onBlur={() => commitTags()}
+          placeholder={tags.length ? 'Adicionar tag' : 'Digite e pressione Enter'}
+          className="h-8 min-w-[150px] flex-1 bg-transparent px-1 text-sm font-semibold text-foreground-900 outline-none placeholder:text-foreground-400"
+        />
+      </div>
+    </label>
+  );
+}
+
+function SchedulePicker({
+  value,
+  onChange,
+  disabled = false,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const selected = getSelectedDateParts(value || getDefaultScheduleValue());
+  const [visibleMonth, setVisibleMonth] = useState(() => ({ year: selected.year, month: selected.month }));
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!value) return;
+    const next = getSelectedDateParts(value);
+    setVisibleMonth({ year: next.year, month: next.month });
+  }, [value]);
+
+  const firstDay = new Date(Date.UTC(visibleMonth.year, visibleMonth.month - 1, 1));
+  const daysInMonth = new Date(Date.UTC(visibleMonth.year, visibleMonth.month, 0)).getUTCDate();
+  const startOffset = firstDay.getUTCDay();
+  const currentParts = getSaoPauloParts(new Date());
+  const currentYear = currentParts.year;
+  const yearOptions = Array.from({ length: 9 }, (_, index) => currentYear + index);
+  const nextMinute = Math.ceil(currentParts.minute / 5) * 5;
+  const minTodayHour = nextMinute >= 60 ? currentParts.hour + 1 : currentParts.hour;
+  const minTodayMinute = nextMinute >= 60 ? 0 : nextMinute;
+  const cells = Array.from({ length: startOffset + daysInMonth }, (_, index) => {
+    const day = index - startOffset + 1;
+    return day > 0 ? day : null;
+  });
+  while (cells.length % 7 !== 0) cells.push(null);
+
+  const isBeforeToday = (year: number, month: number, day: number) => {
+    if (year !== currentParts.year) return year < currentParts.year;
+    if (month !== currentParts.month) return month < currentParts.month;
+    return day < currentParts.day;
+  };
+
+  const isToday = (year: number, month: number, day: number) => (
+    year === currentParts.year && month === currentParts.month && day === currentParts.day
+  );
+
+  const normalizeFutureTime = (year: number, month: number, day: number, hour: number, minute: number) => {
+    if (!isToday(year, month, day)) return { hour, minute };
+    if (hour < minTodayHour) return { hour: minTodayHour, minute: minTodayMinute };
+    if (hour === minTodayHour && minute < minTodayMinute) return { hour, minute: minTodayMinute };
+    return { hour, minute };
+  };
+
+  const setDate = (day: number) => {
+    if (isBeforeToday(visibleMonth.year, visibleMonth.month, day)) return;
+    const nextTime = normalizeFutureTime(visibleMonth.year, visibleMonth.month, day, selected.hour || 9, selected.minute || 0);
+    onChange(buildScheduleValue(visibleMonth.year, visibleMonth.month, day, nextTime.hour, nextTime.minute));
+    setOpen(false);
+  };
+
+  const setTimePart = (part: 'hour' | 'minute', nextValue: number) => {
+    const current = value || getDefaultScheduleValue();
+    const parts = getSelectedDateParts(current);
+    const normalized = part === 'hour'
+      ? Math.min(23, Math.max(0, nextValue))
+      : Math.min(59, Math.max(0, Math.round(nextValue / 5) * 5));
+    const nextHour = part === 'hour' ? normalized : parts.hour;
+    const nextMinuteValue = part === 'minute' ? normalized : parts.minute;
+    const nextTime = normalizeFutureTime(parts.year, parts.month, parts.day, nextHour, nextMinuteValue);
+    onChange(buildScheduleValue(parts.year, parts.month, parts.day, nextTime.hour, nextTime.minute));
+  };
+
+  const moveMonth = (direction: -1 | 1) => {
+    const next = new Date(Date.UTC(visibleMonth.year, visibleMonth.month - 1 + direction, 1));
+    const nextYear = next.getUTCFullYear();
+    const nextMonth = next.getUTCMonth() + 1;
+    if (nextYear < currentParts.year || (nextYear === currentParts.year && nextMonth < currentParts.month)) return;
+    setVisibleMonth({ year: nextYear, month: nextMonth });
+  };
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+        disabled={disabled}
+        className="flex w-full items-center justify-between gap-3 rounded-lg border border-background-200 bg-background-50 px-3 py-2.5 text-left text-sm font-semibold text-foreground-800 hover:border-accent-400 disabled:opacity-60"
+      >
+        <span className="inline-flex min-w-0 items-center gap-2">
+          <i className="ri-calendar-schedule-line text-accent-700" />
+          <span className="truncate">{value ? formatScheduleValue(value) : 'Publicar agora'}</span>
+        </span>
+        <i className={open ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-[calc(100%+8px)] z-40 w-[min(360px,calc(100vw-32px))] rounded-xl border border-background-200 bg-background-50 p-3 shadow-xl">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <button type="button" onClick={() => moveMonth(-1)} disabled={disabled || (visibleMonth.year === currentParts.year && visibleMonth.month === currentParts.month)} className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-background-100 disabled:opacity-30" aria-label="Mês anterior">
+          <i className="ri-arrow-left-s-line" />
+        </button>
+        <p className="text-sm font-bold capitalize text-foreground-900">{getMonthLabel(visibleMonth.year, visibleMonth.month)}</p>
+        <button type="button" onClick={() => moveMonth(1)} disabled={disabled} className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-background-100" aria-label="Próximo mês">
+          <i className="ri-arrow-right-s-line" />
+        </button>
+      </div>
+      <div className="mb-3 grid grid-cols-[minmax(0,1fr)_112px] gap-2">
+        <select
+          value={visibleMonth.month}
+          onChange={(event) => setVisibleMonth((current) => ({ ...current, month: Number(event.target.value) }))}
+          disabled={disabled}
+          className="rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm capitalize"
+          aria-label="Selecionar mês"
+        >
+          {Array.from({ length: 12 }, (_, index) => index + 1).map((month) => (
+            <option key={month} value={month} disabled={visibleMonth.year === currentParts.year && month < currentParts.month}>{getMonthName(month)}</option>
+          ))}
+        </select>
+        <select
+          value={visibleMonth.year}
+          onChange={(event) => {
+            const year = Number(event.target.value);
+            setVisibleMonth((current) => ({
+              year,
+              month: year === currentParts.year && current.month < currentParts.month ? currentParts.month : current.month,
+            }));
+          }}
+          disabled={disabled}
+          className="rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm"
+          aria-label="Selecionar ano"
+        >
+          {yearOptions.map((year) => <option key={year} value={year}>{year}</option>)}
+        </select>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase text-foreground-400">
+        {WEEKDAY_LABELS.map((label) => <span key={label}>{label}</span>)}
+      </div>
+      <div className="mt-1 grid grid-cols-7 gap-1">
+        {cells.map((day, index) => {
+          const active = Boolean(day && value && selected.year === visibleMonth.year && selected.month === visibleMonth.month && selected.day === day);
+          const blocked = Boolean(day && isBeforeToday(visibleMonth.year, visibleMonth.month, day));
+          return day ? (
+            <button
+              type="button"
+              key={`${visibleMonth.year}-${visibleMonth.month}-${day}`}
+              onClick={() => setDate(day)}
+              disabled={disabled || blocked}
+              className={`aspect-square rounded-md text-sm font-semibold transition-colors ${
+                active ? 'bg-foreground-950 text-background-50' : blocked ? 'text-foreground-300 line-through' : 'hover:bg-background-100 text-foreground-700'
+              }`}
+            >
+              {day}
+            </button>
+          ) : <span key={`empty-${index}`} />;
+        })}
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-bold text-foreground-500">Hora</span>
+          <select
+            value={selected.hour || 0}
+            onChange={(event) => setTimePart('hour', Number(event.target.value))}
+            disabled={disabled}
+            className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm"
+          >
+            {Array.from({ length: 24 }, (_, hour) => (
+              <option key={hour} value={hour} disabled={isToday(selected.year, selected.month, selected.day) && hour < minTodayHour}>{pad2(hour)}</option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-bold text-foreground-500">Minuto</span>
+          <select
+            value={Math.round((selected.minute || 0) / 5) * 5}
+            onChange={(event) => setTimePart('minute', Number(event.target.value))}
+            disabled={disabled}
+            className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm"
+          >
+            {Array.from({ length: 12 }, (_, index) => index * 5).map((minute) => (
+              <option key={minute} value={minute} disabled={isToday(selected.year, selected.month, selected.day) && selected.hour === minTodayHour && minute < minTodayMinute}>{pad2(minute)}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <p className="text-xs text-foreground-500">{value ? formatScheduleValue(value) : 'Sem agendamento'}</p>
+        <button type="button" onClick={() => { onChange(''); setOpen(false); }} disabled={disabled} className="rounded-md px-2.5 py-1.5 text-xs font-bold text-foreground-500 hover:bg-background-100">
+          Publicar agora
+        </button>
+      </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function getVideoEmbedUrl(value: string) {
+  const youtube = value.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{6,})/);
+  if (youtube?.[1]) return `https://www.youtube.com/embed/${youtube[1]}`;
+  const vimeo = value.match(/vimeo\.com\/(\d+)/);
+  if (vimeo?.[1]) return `https://player.vimeo.com/video/${vimeo[1]}`;
+  return '';
+}
+
+function escapeEditorHtml(value: string) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function inlineMarkdownToEditorHtml(value: string) {
+  let html = escapeEditorHtml(value);
+  html = html.replace(/\[([^\]]+)\]\((https:\/\/portal\.oformi\.com\.br[^)]+|\/[^)]+)\)/g, '<a href="$2">$1</a>');
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  html = html.replace(/==([^=]+)==/g, '<mark>$1</mark>');
+  return html.replace(/\n/g, '<br>');
+}
+
+function markdownToEditorHtml(value: string) {
+  const blocks = String(value || '')
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+
+  if (!blocks.length) return '<p><br></p>';
+
+  return blocks.map((block) => {
+    const image = block.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (image) {
+      const alt = image[1] || 'Imagem da notícia';
+      const src = image[2];
+      return `
+        <figure data-vm-kind="image" contenteditable="false">
+          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+          <img src="${escapeEditorHtml(src)}" alt="${escapeEditorHtml(alt)}">
+          <figcaption>${escapeEditorHtml(alt)}</figcaption>
+        </figure>
+      `;
+    }
+
+    const video = block.match(/^\[video\]\(([^)]+)\)$/i);
+    if (video) {
+      const url = video[1];
+      const embedUrl = getVideoEmbedUrl(url);
+      return `
+        <figure data-vm-kind="video" data-url="${escapeEditorHtml(url)}" contenteditable="false">
+          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+          ${embedUrl ? `<iframe src="${escapeEditorHtml(embedUrl)}" title="Vídeo incorporado" loading="lazy" allowfullscreen></iframe>` : '<div class="vm-editor-video-placeholder">Vídeo</div>'}
+          <figcaption>${escapeEditorHtml(url)}</figcaption>
+        </figure>
+      `;
+    }
+
+    if (block.startsWith('### ')) return `<h3>${inlineMarkdownToEditorHtml(block.slice(4))}</h3>`;
+    if (block.startsWith('## ')) return `<h2>${inlineMarkdownToEditorHtml(block.slice(3))}</h2>`;
+    if (block.startsWith('> ')) return `<blockquote>${inlineMarkdownToEditorHtml(block.replace(/^>\s?/gm, ''))}</blockquote>`;
+    if (/^-\s+/m.test(block)) {
+      const items = block
+        .split('\n')
+        .filter((line) => /^-\s+/.test(line))
+        .map((line) => `<li>${inlineMarkdownToEditorHtml(line.replace(/^-\s+/, ''))}</li>`)
+        .join('');
+      return `<ul>${items}</ul>`;
+    }
+
+    return `<p>${inlineMarkdownToEditorHtml(block)}</p>`;
+  }).join('');
+}
+
+function escapeMarkdownLabel(value: string) {
+  return String(value || '')
+    .replace(/\s+/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\]/g, '\\]')
+    .trim();
+}
+
+function isEditorMediaElement(element: HTMLElement) {
+  const tagName = element.tagName.toLowerCase();
+  return Boolean(element.dataset.vmKind) || tagName === 'img' || tagName === 'iframe' || (tagName === 'figure' && Boolean(element.querySelector('img, iframe')));
+}
+
+function serializeEditorMediaElement(element: HTMLElement): string {
+  const kind = element.dataset.vmKind;
+  const image = element.tagName.toLowerCase() === 'img' ? element as HTMLImageElement : element.querySelector('img');
+  if (kind === 'image' || image) {
+    if (!image?.src) return '';
+    const caption = element.querySelector('figcaption')?.textContent?.trim() || image.alt || 'Imagem da notícia';
+    return `![${escapeMarkdownLabel(caption)}](${image.getAttribute('src') || image.src})`;
+  }
+
+  const iframe = element.tagName.toLowerCase() === 'iframe' ? element as HTMLIFrameElement : element.querySelector('iframe');
+  if (kind === 'video' || iframe) {
+    const url = element.dataset.url || element.querySelector('figcaption')?.textContent?.trim() || iframe?.getAttribute('src') || '';
+    return url ? `[video](${url})` : '';
+  }
+
+  return '';
+}
+
+function serializeInlineEditorNode(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
+  if (!(node instanceof HTMLElement)) return '';
+
+  const tagName = node.tagName.toLowerCase();
+  if (tagName === 'br') return '\n';
+  if (node.matches('[data-vm-remove-media]')) return '';
+  if (isEditorMediaElement(node)) {
+    const mediaMarkdown = serializeEditorMediaElement(node);
+    return mediaMarkdown ? `\n\n${mediaMarkdown}\n\n` : '';
+  }
+  if (tagName === 'figcaption' && node.closest('figure')) return '';
+
+  const content = Array.from(node.childNodes).map(serializeInlineEditorNode).join('');
+  if (!content.trim() && tagName !== 'br') return content;
+  if (tagName === 'strong' || tagName === 'b') return `**${content}**`;
+  if (tagName === 'em' || tagName === 'i') return `*${content}*`;
+  if (tagName === 'mark') return `==${content}==`;
+  if (tagName === 'a') {
+    const href = node.getAttribute('href') || '';
+    return href.startsWith('/') || href.startsWith(BRAND.portalUrl) ? `[${content}](${href})` : content;
+  }
+  return content;
+}
+
+function serializeEditorElement(element: HTMLElement): string {
+  if (isEditorMediaElement(element)) return serializeEditorMediaElement(element);
+
+  const tagName = element.tagName.toLowerCase();
+  if (tagName === 'h2') return `## ${serializeInlineEditorNode(element).trim()}`;
+  if (tagName === 'h3') return `### ${serializeInlineEditorNode(element).trim()}`;
+  if (tagName === 'blockquote') {
+    return serializeInlineEditorNode(element)
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => `> ${line}`)
+      .join('\n');
+  }
+  if (tagName === 'ul') {
+    return Array.from(element.querySelectorAll(':scope > li'))
+      .map((item) => serializeInlineEditorNode(item).trim())
+      .filter(Boolean)
+      .map((item) => `- ${item}`)
+      .join('\n');
+  }
+  if (tagName === 'ol') {
+    return Array.from(element.querySelectorAll(':scope > li'))
+      .map((item) => serializeInlineEditorNode(item).trim())
+      .filter(Boolean)
+      .map((item, index) => `${index + 1}. ${item}`)
+      .join('\n');
+  }
+  return serializeInlineEditorNode(element).trim();
+}
+
+function serializeEditorMarkdown(root: HTMLElement) {
+  return Array.from(root.childNodes)
+    .map((child) => child instanceof HTMLElement ? serializeEditorElement(child) : serializeInlineEditorNode(child))
+    .map((block) => block.replace(/\n{3,}/g, '\n\n').trim())
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+function markdownToContentBlocks(value: string) {
+  return String(value || '')
+    .replace(/\r\n?/g, '\n')
+    .split(/\n{2,}/)
+    .flatMap((block) => {
+      const cleanBlock = block.trim();
+      if (!cleanBlock) return [];
+      if (
+        /^!\[[^\]]*\]\([^)]+\)$/m.test(cleanBlock)
+        || /^\[video\]\([^)]+\)$/im.test(cleanBlock)
+        || /^#{2,3}\s+/m.test(cleanBlock)
+        || /^>\s+/m.test(cleanBlock)
+        || /^-\s+/m.test(cleanBlock)
+        || /^\d+\.\s+/m.test(cleanBlock)
+      ) {
+        return [cleanBlock];
+      }
+      return cleanBlock.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+    })
+    .filter(Boolean);
+}
+
+function MarkdownVisualEditor({
+  value,
+  onChange,
+  onUploadImage,
+  uploading,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onUploadImage: (file: File) => Promise<string>;
+  uploading: boolean;
+}) {
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const savedRangeRef = useRef<Range | null>(null);
+  const lastEmittedValueRef = useRef(value);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    if (document.activeElement === editor && value === lastEmittedValueRef.current) return;
+    editor.innerHTML = markdownToEditorHtml(value);
+    lastEmittedValueRef.current = value;
+  }, [value]);
+
+  const saveSelection = () => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection?.rangeCount) return;
+    const anchor = selection.anchorNode;
+    if (anchor && editor.contains(anchor)) {
+      savedRangeRef.current = selection.getRangeAt(0).cloneRange();
+    }
+  };
+
+  const restoreSelection = () => {
+    const editor = editorRef.current;
+    const range = savedRangeRef.current;
+    editor?.focus();
+    if (!range) return;
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  };
+
+  const emitChange = () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const nextValue = serializeEditorMarkdown(editor);
+    lastEmittedValueRef.current = nextValue;
+    onChange(nextValue);
+  };
+
+  const runCommand = (command: string, commandValue?: string) => {
+    restoreSelection();
+    document.execCommand(command, false, commandValue);
+    emitChange();
+    saveSelection();
+  };
+
+  const insertHtmlAtCursor = (html: string, options: { block?: boolean } = {}) => {
+    restoreSelection();
+    const editor = editorRef.current;
+    if (!editor) return;
+    let selection = window.getSelection();
+    if (!selection?.rangeCount || !selection.anchorNode || !editor.contains(selection.anchorNode)) {
+      editor.focus();
+      selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+
+    const range = selection?.getRangeAt(0);
+    if (!range) return;
+    if (options.block) {
+      const anchorElement = range.startContainer instanceof HTMLElement
+        ? range.startContainer
+        : range.startContainer.parentElement;
+      const blockElement = anchorElement?.closest('p,h1,h2,h3,h4,h5,h6,blockquote,li,figure');
+      const targetBlock = blockElement?.closest('ul,ol') || blockElement;
+      if (targetBlock && targetBlock !== editor && editor.contains(targetBlock) && targetBlock.parentNode) {
+        range.deleteContents();
+        const fragment = range.createContextualFragment(html);
+        const lastNode = fragment.lastChild;
+        targetBlock.parentNode.insertBefore(fragment, targetBlock.nextSibling);
+        if (lastNode) {
+          const nextRange = document.createRange();
+          nextRange.setStartAfter(lastNode);
+          nextRange.collapse(true);
+          selection?.removeAllRanges();
+          selection?.addRange(nextRange);
+        }
+        emitChange();
+        saveSelection();
+        return;
+      }
+    }
+    range.deleteContents();
+    const fragment = range.createContextualFragment(html);
+    const lastNode = fragment.lastChild;
+    range.insertNode(fragment);
+    if (lastNode) {
+      range.setStartAfter(lastNode);
+      range.collapse(true);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+    emitChange();
+    saveSelection();
+  };
+
+  const insertLink = () => {
+    restoreSelection();
+    const selection = window.getSelection();
+    const selectedText = selection?.toString().trim();
+    const href = window.prompt('Cole o link interno do AS Noticias');
+    if (!href) return;
+    if (selectedText) {
+      runCommand('createLink', href.trim());
+    } else {
+      insertHtmlAtCursor(`<a href="${escapeEditorHtml(href.trim())}">${escapeEditorHtml(href.trim())}</a>&nbsp;`);
+    }
+  };
+
+  const insertVideo = () => {
+    saveSelection();
+    const url = window.prompt('Cole o link do YouTube ou Vimeo');
+    if (!url?.trim()) return;
+    const embedUrl = getVideoEmbedUrl(url.trim());
+    insertHtmlAtCursor(`
+      <figure data-vm-kind="video" data-url="${escapeEditorHtml(url.trim())}" contenteditable="false">
+        <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+        ${embedUrl ? `<iframe src="${escapeEditorHtml(embedUrl)}" title="Vídeo incorporado" loading="lazy" allowfullscreen></iframe>` : '<div class="vm-editor-video-placeholder">Vídeo</div>'}
+        <figcaption>${escapeEditorHtml(url.trim())}</figcaption>
+      </figure>
+      <p><br></p>
+    `, { block: true });
+  };
+
+  const handleInlineImage = async (file: File) => {
+    try {
+      const url = await onUploadImage(file);
+      const alt = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Imagem da notícia';
+      insertHtmlAtCursor(`
+        <figure data-vm-kind="image" contenteditable="false">
+          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+          <img src="${escapeEditorHtml(url)}" alt="${escapeEditorHtml(alt)}">
+          <figcaption>${escapeEditorHtml(alt)}</figcaption>
+        </figure>
+        <p><br></p>
+      `, { block: true });
+    } finally {
+      if (imageInputRef.current) imageInputRef.current.value = '';
+    }
+  };
+
+  const handleEditorClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    const removeButton = target.closest('[data-vm-remove-media]');
+    if (removeButton) {
+      event.preventDefault();
+      removeButton.closest('figure')?.remove();
+      emitChange();
+      return;
+    }
+    saveSelection();
+  };
+
+  const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    saveSelection();
+
+    const imageFile = Array.from(event.clipboardData.files).find((file) => file.type.startsWith('image/'));
+    if (imageFile) {
+      void handleInlineImage(imageFile);
+      return;
+    }
+
+    const text = event.clipboardData.getData('text/plain');
+    if (!text.trim()) return;
+    const html = text
+      .split(/\n{2,}/)
+      .map((paragraph) => `<p>${escapeEditorHtml(paragraph.trim()).replace(/\n/g, '<br>')}</p>`)
+      .join('');
+    insertHtmlAtCursor(html);
+  };
+
+  return (
+    <div className="overflow-hidden rounded-md border border-background-200 bg-white">
+      <div className="flex flex-wrap items-center gap-1 border-b border-background-200 bg-white px-3 py-2">
+        <EditorIconButton label="Texto" icon="ri-text" onClick={() => runCommand('formatBlock', 'p')} />
+        <EditorIconButton label="Intertítulo" icon="ri-heading" onClick={() => runCommand('formatBlock', 'h2')} />
+        <EditorIconButton label="Subtítulo interno" icon="ri-h-3" onClick={() => runCommand('formatBlock', 'h3')} />
+        <EditorIconButton label="Negrito" icon="ri-bold" onClick={() => runCommand('bold')} />
+        <EditorIconButton label="Itálico" icon="ri-italic" onClick={() => runCommand('italic')} />
+        <EditorIconButton label="Citação" icon="ri-double-quotes-l" onClick={() => runCommand('formatBlock', 'blockquote')} />
+        <EditorIconButton label="Lista" icon="ri-list-unordered" onClick={() => runCommand('insertUnorderedList')} />
+        <EditorIconButton label="Link interno" icon="ri-link" onClick={insertLink} />
+        <EditorIconButton label="Imagem no texto" icon="ri-image-add-line" onClick={() => { saveSelection(); imageInputRef.current?.click(); }} />
+        <EditorIconButton label="Vídeo incorporado" icon="ri-video-add-line" onClick={insertVideo} />
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/avif"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void handleInlineImage(file);
+          }}
+        />
+        {uploading && <span className="ml-auto rounded-full bg-accent-100 px-3 py-1 text-xs font-bold text-accent-700">Enviando mídia...</span>}
+      </div>
+      <style>{`
+        .vm-article-editor:empty:before { content: attr(data-placeholder); color: #9b958c; }
+        .vm-article-editor p, .vm-article-editor div { margin: 0 0 1.35rem; font-family: Georgia, serif; font-size: 1.08rem; line-height: 1.85; color: #2f2b25; }
+        .vm-article-editor h2 { margin: 2.1rem 0 1rem; font-family: Georgia, serif; font-size: 1.85rem; line-height: 1.18; font-weight: 700; color: #14110e; }
+        .vm-article-editor h3 { margin: 1.7rem 0 .85rem; font-family: Georgia, serif; font-size: 1.35rem; line-height: 1.25; font-weight: 700; color: #14110e; }
+        .vm-article-editor blockquote { margin: 1.8rem 0; border-left: 4px solid #b98b3e; padding-left: 1rem; font-family: Georgia, serif; font-size: 1.28rem; line-height: 1.7; color: #39342d; }
+        .vm-article-editor ul, .vm-article-editor ol { margin: 0 0 1.4rem 1.4rem; padding: 0; font-size: 1.05rem; line-height: 1.8; color: #2f2b25; }
+        .vm-article-editor li { margin: .25rem 0; }
+        .vm-article-editor a { color: #9f6d23; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+        .vm-article-editor mark { background: #f5dfb3; color: #14110e; padding: 0 .16rem; }
+        .vm-article-editor figure { position: relative; margin: 2rem 0; overflow: hidden; border: 1px solid #e6e0d7; border-radius: .5rem; background: #f6f2eb; }
+        .vm-article-editor figure img { display: block; width: 100%; height: auto; max-height: 560px; object-fit: contain; background: #f6f2eb; }
+        .vm-article-editor figure iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #111; }
+        .vm-article-editor figcaption { padding: .8rem 1rem; color: #6e675e; font-size: .82rem; line-height: 1.45; background: #fff; }
+        .vm-article-editor .vm-media-remove { position: absolute; right: .75rem; top: .75rem; z-index: 2; border: 0; border-radius: .375rem; background: rgba(255,255,255,.94); color: #b42318; cursor: pointer; font-size: .72rem; font-weight: 700; padding: .42rem .62rem; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
+        .vm-article-editor .vm-media-remove:hover { background: #fff1f0; }
+        .vm-editor-video-placeholder { display: flex; min-height: 260px; align-items: center; justify-content: center; background: #111; color: #fff; font-weight: 700; }
+      `}</style>
+      <div
+        ref={editorRef}
+        contentEditable
+        suppressContentEditableWarning
+        data-placeholder="Escreva a notícia aqui..."
+        onInput={emitChange}
+        onBlur={() => { emitChange(); saveSelection(); }}
+        onKeyUp={saveSelection}
+        onMouseUp={saveSelection}
+        onClick={handleEditorClick}
+        onFocus={saveSelection}
+        onPaste={handlePaste}
+        className="vm-article-editor min-h-[720px] bg-white px-5 py-5 outline-none md:px-7"
+      />
+    </div>
+  );
+}
+
+function postToForm(post: DatabasePost): FormState {
+  const content = Array.isArray(post.content) ? post.content.map(contentBlockToMarkdown).join('\n\n') : '';
+  return {
+    id: post.id,
+    title: post.title,
+    subtitle: post.subtitle || '',
+    summary: post.summary,
+    contentText: content,
+    category: post.category as PostCategory,
+    tagsText: (post.tags || []).join(', '),
+    imageUrl: post.image_url,
+    imageAlt: post.image_alt || '',
+    imageCaption: post.image_caption || '',
+    authorName: displayPostAuthor(post),
+    authorId: post.author_id || '',
+    status: post.status,
+    isBreaking: post.is_breaking,
+    isFeatured: post.is_featured,
+    publishedAt: toInputDate(post.published_at),
+    sourceKind: post.source_kind,
+  };
+}
+
+export default function EditorialPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { postId } = useParams<{ postId?: string }>();
+  const { newsItems } = useNewsItems();
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<EditorialProfile | null>(null);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [otpAutoSent, setOtpAutoSent] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [posts, setPosts] = useState<DatabasePost[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState('');
+  const [postsLoadError, setPostsLoadError] = useState('');
+  const [message, setMessage] = useState('');
+  const [toast, setToast] = useState<EditorialToast | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [confirmCurrentPassword, setConfirmCurrentPassword] = useState('');
+  const [showConfirmCurrentPassword, setShowConfirmCurrentPassword] = useState(false);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | PostStatus>('all');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [sortKey, setSortKey] = useState<SortKey>('published_at');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
+  const [editing, setEditing] = useState<FormState | null>(null);
+  const [lastSavedPost, setLastSavedPost] = useState<DatabasePost | null>(null);
+  const [postMetrics, setPostMetrics] = useState<Record<string, EditorialPostMetrics>>({});
+  const [overview, setOverview] = useState<EditorialOverview | null>(null);
+  const [dailyViews, setDailyViews] = useState<DailyViewPoint[]>([]);
+  const [adClickSources, setAdClickSources] = useState<AdClickSource[]>([]);
+  const [editorialSuggestions, setEditorialSuggestions] = useState<EditorialSuggestion[]>([]);
+  const [accountInteractions, setAccountInteractions] = useState<AccountInteraction[]>([]);
+  const [overviewDays, setOverviewDays] = useState(30);
+  const [activeTab, setActiveTab] = useState<EditorialTab>(getAccountTabFromUrl(location.pathname, location.search) || 'posts');
+  const [teamMembers, setTeamMembers] = useState<EditorialProfile[]>([]);
+  const [teamLoading, setTeamLoading] = useState(false);
+  const [teamLoaded, setTeamLoaded] = useState(false);
+  const [teamLoadError, setTeamLoadError] = useState('');
+  const [inviteForm, setInviteForm] = useState<InviteFormState>({ name: '', email: '', role: 'creative_partner' });
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [teamActionId, setTeamActionId] = useState<string | null>(null);
+  const [profileDraft, setProfileDraft] = useState<EditorialProfileDraft>(profileToDraft(null));
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileUploading, setProfileUploading] = useState(false);
+  const [profileEditing, setProfileEditing] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ password: '', confirm: '' });
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [showPasswordFields, setShowPasswordFields] = useState({ password: false, confirm: false });
+  const [securityCode, setSecurityCode] = useState('');
+  const [securityOtpSent, setSecurityOtpSent] = useState(false);
+  const [securityOtpLoading, setSecurityOtpLoading] = useState(false);
+  const [securityOtpCooldown, setSecurityOtpCooldown] = useState(0);
+  const profileRef = useRef<EditorialProfile | null>(null);
+  const postsRef = useRef<DatabasePost[]>([]);
+  const profileAvatarInputRef = useRef<HTMLInputElement | null>(null);
+  const initialAccountUrlRef = useRef({ pathname: location.pathname, search: location.search });
+
+  useSEO({
+    title: 'Mi cuenta',
+    description: 'Área de conta AS Noticias.',
+    keywords: 'AS Noticias, conta, perfil, AS Noticias',
+    canonicalUrl: `${BRAND.portalUrl}/conta`,
+    ogType: 'website',
+  });
+
+  const isCreatingPost = location.pathname === '/conta/novo' || location.pathname === '/editorial/novo';
+  const isFormRoute = isCreatingPost || Boolean(postId);
+  const isAdmin = profile?.role === 'admin';
+  const isReader = profile?.role === 'reader';
+  const hasEditorialAccess = Boolean(profile && profile.role !== 'reader');
+  const canPublish = isAdmin;
+  const isPartner = Boolean(profile && profile.role !== 'admin' && profile.role !== 'reader');
+  const pendingReviewPosts = posts.filter((post) => post.status === 'pending_review');
+
+  const filteredPosts = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    const visible = posts.filter((post) => {
+      const matchStatus = statusFilter === 'all' || post.status === statusFilter;
+      const matchQuery = !normalized || `${post.title} ${post.summary} ${post.category}`.toLowerCase().includes(normalized);
+      return matchStatus && matchQuery;
+    });
+
+    return visible.sort((a, b) => {
+      const direction = sortDirection === 'asc' ? 1 : -1;
+      if (sortKey === 'published_at') {
+        const aTime = a.published_at ? new Date(a.published_at).getTime() : 0;
+        const bTime = b.published_at ? new Date(b.published_at).getTime() : 0;
+        return (aTime - bTime) * direction;
+      }
+      const aValue = sortKey === 'category' ? categoryLabels[a.category] : String(a[sortKey] || '');
+      const bValue = sortKey === 'category' ? categoryLabels[b.category] : String(b[sortKey] || '');
+      return aValue.localeCompare(bValue, 'es-ES', { sensitivity: 'base' }) * direction;
+    });
+  }, [posts, query, sortDirection, sortKey, statusFilter]);
+
+  const handleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDirection((current) => current === 'asc' ? 'desc' : 'asc');
+      return;
+    }
+    setSortKey(key);
+    setSortDirection(key === 'published_at' ? 'desc' : 'asc');
+  };
+
+  const sortIcon = (key: SortKey) => {
+    if (sortKey !== key) return 'ri-expand-up-down-line';
+    return sortDirection === 'asc' ? 'ri-arrow-up-line' : 'ri-arrow-down-line';
+  };
+
+  const getPostPath = (post: Pick<DatabasePost, 'slug' | 'title'>) => `/noticia/${post.slug || slugifyNewsTitle(post.title)}`;
+  const showToast = useCallback((text: string, variant: ToastVariant = 'success', post?: DatabasePost | null) => {
+    setToast({ text, variant, post: post || null });
+  }, []);
+
+	  const openConfirmDialog = useCallback((dialog: ConfirmDialogState) => {
+	    setConfirmCurrentPassword('');
+	    setShowConfirmCurrentPassword(false);
+	    setConfirmDialog(dialog);
+	  }, []);
+
+  const publishDueScheduledPosts = useCallback(async () => {
+    await supabase.functions.invoke('publish-scheduled-posts', { body: {} }).catch(() => null);
+  }, []);
+
+  const loadEditorialMetrics = useCallback(async () => {
+    if (!canPublish) {
+      setPostMetrics({});
+      setOverview(null);
+      setDailyViews([]);
+      setAdClickSources([]);
+      setEditorialSuggestions([]);
+      return;
+    }
+
+    try {
+      const { data } = await supabase.auth.getSession();
+      const accessToken = data.session?.access_token;
+      if (!accessToken) throw new Error('Sessão ausente.');
+
+      const response = await fetch(`/api/formi-editorial-analytics?days=${overviewDays}`, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+      if (!response.ok) throw new Error(`Analytics ${response.status}`);
+
+      const payload = await response.json() as {
+        postMetrics?: Array<{ post_slug: string; views_count: number; likes_count: number; comments_count: number }>;
+        overview?: Record<string, number> | null;
+        dailyViews?: Array<Record<string, unknown>>;
+        adClickSources?: Array<Record<string, unknown>>;
+        suggestions?: Array<Record<string, unknown>>;
+      };
+      const nextMetrics: Record<string, EditorialPostMetrics> = {};
+      (payload.postMetrics || []).forEach((row) => {
+        nextMetrics[row.post_slug] = {
+          views: Number(row.views_count || 0),
+          likes: Number(row.likes_count || 0),
+          comments: Number(row.comments_count || 0),
+        };
+      });
+      setPostMetrics(nextMetrics);
+
+      const row = payload.overview || null;
+      setOverview(row ? {
+        todayViews: Number(row.today_views || 0),
+        weekViews: Number(row.week_views || 0),
+        monthViews: Number(row.month_views || 0),
+        totalViews: Number(row.total_views || 0),
+        totalLikes: Number(row.total_likes || 0),
+        totalComments: Number(row.total_comments || 0),
+        publishedPosts: Number(row.published_posts || 0),
+        scheduledPosts: Number(row.scheduled_posts || 0),
+        todayAdClicks: Number(row.today_ad_clicks || 0),
+        weekAdClicks: Number(row.week_ad_clicks || 0),
+        monthAdClicks: Number(row.month_ad_clicks || 0),
+        totalAdClicks: Number(row.total_ad_clicks || 0),
+      } : null);
+
+      setDailyViews(aggregateDailyViewRows(payload.dailyViews || []));
+      setAdClickSources((payload.adClickSources || []).map((item) => ({
+        source: String(item.source || 'sem_origem'),
+        clicks: Number(item.clicks || 0),
+      })));
+      setEditorialSuggestions((payload.suggestions || []).map((item) => ({
+        id: String(item.id || ''),
+        title: String(item.title || ''),
+        summary: String(item.summary || ''),
+        category: String(item.category || 'mercados'),
+        sourceName: String(item.source_name || ''),
+        sourceUrl: String(item.source_url || ''),
+        score: Number(item.score || 0),
+        reason: String(item.reason || ''),
+        tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
+        discoveredAt: String(item.discovered_at || ''),
+      })));
+    } catch (error) {
+      setPostMetrics({});
+      setOverview(null);
+      setDailyViews([]);
+      setAdClickSources([]);
+      setEditorialSuggestions([]);
+    }
+  }, [canPublish, overviewDays]);
+
+  const loadTeamMembers = useCallback(async () => {
+    if (!isAdmin) {
+      setTeamMembers([]);
+      setTeamLoaded(false);
+      setTeamLoadError('');
+      return;
+    }
+    setTeamLoading(true);
+    setTeamLoadError('');
+    try {
+      setTeamMembers(await fetchEditorialProfiles(profile?.id));
+      setTeamLoaded(true);
+    } catch (teamError) {
+      setTeamMembers([]);
+      setTeamLoaded(true);
+      setTeamLoadError(cleanEditorialFunctionMessage(teamError instanceof Error ? teamError.message : teamError, 'Não foi possível carregar a equipe AS Noticias.'));
+    } finally {
+      setTeamLoading(false);
+    }
+  }, [isAdmin, profile?.id]);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
+
+  useEffect(() => {
+    postsRef.current = posts;
+  }, [posts]);
+
+  const loadPosts = useCallback(async (resolvedProfile: EditorialProfile | null = profileRef.current) => {
+    const hasRenderablePosts = postsRef.current.length > 0;
+    if (!hasRenderablePosts) setLoading(true);
+    setError('');
+    setPostsLoadError('');
+    if (!resolvedProfile || resolvedProfile.role === 'reader') {
+      setPosts([]);
+      setLoading(false);
+      return;
+    }
+    try {
+      await publishDueScheduledPosts();
+      let postsQuery = supabase
+        .from('posts')
+        .select('*')
+        .is('deleted_at', null)
+        .order('published_at', { ascending: false, nullsFirst: false })
+        .order('created_at', { ascending: false });
+
+      if (resolvedProfile && resolvedProfile.role !== 'admin') {
+        postsQuery = postsQuery.eq('author_id', resolvedProfile.id);
+      }
+
+      const { data, error: loadError } = await postsQuery;
+      let loadedPosts = (data || []) as DatabasePost[];
+
+      if (loadError || (resolvedProfile.role === 'admin' && loadedPosts.length === 0)) {
+        const fallbackPosts = await fetchEditorialPostsApi();
+        if (fallbackPosts.length) loadedPosts = fallbackPosts;
+      }
+
+      if (loadError && loadedPosts.length === 0) {
+        setPostsLoadError('Não foi possível carregar os conteúdos agora.');
+        showToast('Falha ao carregar posts. Mantive a lista anterior.', 'error');
+        return;
+      }
+
+      if (loadedPosts.length || !postsRef.current.length) setPosts(loadedPosts);
+    } catch {
+      setPostsLoadError('Não foi possível carregar os conteúdos agora.');
+      showToast('Falha ao carregar posts. Mantive a lista anterior.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [publishDueScheduledPosts, showToast]);
+
+  const loadAccountInteractions = useCallback(async (profileId: string) => {
+    const { data } = await supabase.rpc('get_public_account_interactions', {
+      p_profile_id: profileId,
+    });
+    setAccountInteractions(((data || []) as AccountInteraction[]).slice(0, 30));
+  }, []);
+
+  useEffect(() => {
+    const init = async () => {
+      const { data } = await supabase.auth.getSession();
+      let sessionUser = data.session?.user || null;
+      const appSessionUser = await fetchFormiAppSessionUser();
+      const appSessionRole = normalizeFormiPortalRole(appSessionUser?.role);
+
+      if (appSessionUser && appSessionRole) {
+        const shouldRefreshPortalSession = !sessionUser || metadataFormiRole(sessionUser) !== appSessionRole;
+        const syncedUser = await ensurePortalSupabaseSessionFromFormiApp({ force: shouldRefreshPortalSession });
+        if (syncedUser) sessionUser = syncedUser;
+      } else if (!sessionUser) {
+        sessionUser = await ensurePortalSupabaseSessionFromFormiApp();
+      }
+
+      if (!sessionUser) {
+        if (appSessionUser && appSessionRole) {
+          const appUser = userFromFormiAppSession(appSessionUser);
+          const sharedProfile = profileFromFormiRole(appUser, appSessionRole, appSessionUser);
+
+          setAuthenticated(true);
+          setAuthUser(null);
+          setProfile(sharedProfile);
+          setProfileDraft(profileToDraft(sharedProfile));
+          setOtpVerified(true);
+          setSessionChecked(true);
+          setLoading(false);
+
+          try {
+            await loadAccountInteractions(sharedProfile.id);
+          } catch {
+            setAccountInteractions([]);
+          }
+          if (sharedProfile.role !== 'reader') await loadPosts(sharedProfile);
+          return;
+        }
+
+        setAuthenticated(false);
+        setAuthUser(null);
+        setSessionChecked(true);
+        return;
+      }
+
+      setAuthenticated(true);
+      setAuthUser(sessionUser);
+      const formiProfile = await fetchFormiAccountProfile(sessionUser);
+      const legacyProfile = formiProfile ? null : await fetchEditorialProfile(sessionUser.id);
+      const profileData = formiProfile || legacyProfile;
+
+      if (!profileData?.active || profileData.role === 'reader') {
+	        const readerProfile = await fetchReaderAccountProfile(sessionUser);
+	        setProfile(readerProfile);
+	        setProfileDraft(profileToDraft(readerProfile));
+	        setOtpVerified(!readerProfile.two_factor_enabled || Boolean(markEditorialOtpVerifiedLocally()));
+	        const requestedTab = getAccountTabFromUrl(initialAccountUrlRef.current.pathname, initialAccountUrlRef.current.search);
+	        setActiveTab(requestedTab && canAccessAccountTab(requestedTab, readerProfile) ? requestedTab : 'profile');
+	        setSessionChecked(true);
+        setLoading(false);
+        await loadAccountInteractions(readerProfile.id);
+        return;
+      }
+
+      let resolvedProfile = profileData as EditorialProfile;
+      if (!resolvedProfile.invite_accepted_at) {
+        const acceptedAt = new Date().toISOString();
+        const { data: acceptedProfile } = await supabase
+          .from('editorial_profiles')
+          .update({ invite_accepted_at: acceptedAt })
+          .eq('id', sessionUser.id)
+          .is('invite_accepted_at', null)
+          .select(editorialProfileFields)
+          .maybeSingle();
+        resolvedProfile = normalizeEditorialProfileRow(acceptedProfile) || { ...resolvedProfile, invite_accepted_at: acceptedAt };
+      }
+
+	      setProfile(resolvedProfile);
+	      setProfileDraft(profileToDraft(resolvedProfile));
+	      const verifiedUntil = markEditorialOtpVerifiedLocally();
+	      setOtpVerified(!resolvedProfile.two_factor_enabled || Boolean(verifiedUntil));
+      setSessionChecked(true);
+      await loadAccountInteractions(resolvedProfile.id);
+      await loadPosts(resolvedProfile);
+    };
+
+    init();
+  }, [loadAccountInteractions, loadPosts]);
+
+  useEffect(() => {
+    if (isFormRoute || !profile) return;
+    const requestedTab = getAccountTabFromUrl(location.pathname, location.search);
+    const fallbackTab = getDefaultAccountTab(profile);
+    const nextTab = requestedTab && canAccessAccountTab(requestedTab, profile) ? requestedTab : fallbackTab;
+
+    setActiveTab((currentTab) => (currentTab === nextTab ? currentTab : nextTab));
+    if (requestedTab && nextTab !== requestedTab) {
+      navigate(getAccountTabUrl(nextTab), { replace: true });
+    }
+  }, [isFormRoute, location.pathname, location.search, navigate, profile]);
+
+  useEffect(() => {
+    if (!otpVerified || !profile) return;
+    void loadEditorialMetrics();
+    void loadTeamMembers();
+  }, [loadEditorialMetrics, loadTeamMembers, otpVerified, profile]);
+
+  useEffect(() => {
+    if (!otpVerified || loading) return;
+
+    if (isCreatingPost) {
+      setEditing({
+        ...emptyForm,
+        authorName: profile?.display_name || emptyForm.authorName,
+        authorId: profile?.id || '',
+        isBreaking: false,
+        isFeatured: true,
+      });
+      setLastSavedPost(null);
+      setToast(null);
+      setMessage('');
+      return;
+    }
+
+    if (postId) {
+      const post = posts.find((item) => item.id === postId || item.slug === postId);
+      if (post) {
+        setEditing(postToForm(post));
+        setLastSavedPost(null);
+        setToast(null);
+        setMessage('');
+        return;
+      }
+      setEditing(null);
+      setLastSavedPost(null);
+      setToast(null);
+      showToast('Post não encontrado.', 'error');
+      return;
+    }
+
+    setEditing(null);
+    setLastSavedPost(null);
+    setToast(null);
+  }, [isCreatingPost, loading, otpVerified, postId, posts, profile, showToast]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timeout = window.setTimeout(() => setToast(null), 4200);
+    return () => window.clearTimeout(timeout);
+  }, [toast]);
+
+	  const sendOtp = useCallback(async () => {
+	    setOtpLoading(true);
+	    setError('');
+	    setMessage('');
+	    try {
+		      await invokeEditorialFunction('send-editorial-login-code', { purpose: 'login' }, 'Não foi possível enviar o código agora. Tente reenviar em instantes.');
+	      setMessage('Código enviado para o email da conta.');
+	      setOtpCooldown(60);
+	    } catch {
+	      setError('Não foi possível enviar o código agora. Tente reenviar em instantes.');
+	    } finally {
+	      setOtpLoading(false);
+	    }
+  }, []);
+
+  useEffect(() => {
+    if (!sessionChecked || !authenticated || otpVerified || otpAutoSent) return;
+    setOtpAutoSent(true);
+    void sendOtp();
+  }, [authenticated, otpAutoSent, otpVerified, sendOtp, sessionChecked]);
+
+	  useEffect(() => {
+	    if (otpCooldown <= 0) return;
+	    const timeout = window.setTimeout(() => setOtpCooldown((current) => Math.max(0, current - 1)), 1000);
+	    return () => window.clearTimeout(timeout);
+	  }, [otpCooldown]);
+
+  useEffect(() => {
+    if (securityOtpCooldown <= 0) return;
+    const timeout = window.setTimeout(() => setSecurityOtpCooldown((current) => Math.max(0, current - 1)), 1000);
+    return () => window.clearTimeout(timeout);
+  }, [securityOtpCooldown]);
+
+  const verifyOtp = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setOtpLoading(true);
+    setError('');
+    setMessage('');
+    try {
+      const { data, error: verifyError } = await supabase.functions.invoke('verify-editorial-login-code', {
+        body: { code: otpCode },
+      });
+      if (verifyError || !data?.success) {
+        setError(data?.error || 'Código inválido.');
+      } else {
+        localStorage.setItem('formi_editorial_verified_until', data.verified_until);
+        setOtpVerified(true);
+        setMessage('');
+        await loadPosts();
+      }
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const signOut = async () => {
+    localStorage.removeItem('formi_editorial_verified_until');
+    await supabase.auth.signOut();
+    navigate('/login');
+  };
+
+  const uploadPostImage = async (file: File) => {
+    setUploading(true);
+    setError('');
+    try {
+      const webp = await imageToWebp(file);
+      const path = `editorial/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${slugifyNewsTitle(webp.name)}`;
+      const { error: uploadError } = await supabase.storage.from('post-images').upload(path, webp, {
+        cacheControl: '31536000',
+        contentType: 'image/webp',
+        upsert: false,
+      });
+      if (uploadError) throw uploadError;
+      const { data } = supabase.storage.from('post-images').getPublicUrl(path);
+      return data.publicUrl;
+    } catch {
+      showToast('Não foi possível enviar a imagem.', 'error');
+      throw new Error('Falha no upload da imagem');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleUpload = async (file: File) => {
+    const publicUrl = await uploadPostImage(file).catch(() => '');
+    if (publicUrl) setEditing((current) => current ? { ...current, imageUrl: publicUrl } : current);
+  };
+
+  const confirmSavePost = (event?: React.FormEvent, action: SaveAction = 'primary') => {
+    event?.preventDefault();
+    if (!editing) return;
+
+    const selectedPublishedAt = fromInputDate(editing.publishedAt);
+    const selectedIsFuture = Boolean(selectedPublishedAt && new Date(selectedPublishedAt).getTime() > Date.now());
+    let nextLabel = 'Salvar alterações';
+    let description = 'As alterações serão gravadas no painel editorial.';
+    let tone: ConfirmDialogState['tone'] = 'primary';
+
+    if (action === 'draft') {
+      nextLabel = 'Salvar rascunho';
+      description = 'O conteúdo será salvo como rascunho e não aparecerá no portal.';
+    } else if (isPartner) {
+      nextLabel = 'Enviar para aprovação';
+      description = 'O conteúdo ficará na fila para um administrador revisar antes de publicar.';
+      tone = 'warning';
+    } else if (!editing.id && selectedIsFuture) {
+      nextLabel = 'Agendar publicação';
+      description = `A notícia será publicada automaticamente em ${formatScheduleValue(editing.publishedAt)}.`;
+      tone = 'warning';
+    } else if (!editing.id) {
+      nextLabel = 'Publicar';
+      description = 'A notícia será publicada no portal agora e poderá disparar os envios automáticos.';
+      tone = 'warning';
+    } else if (editing.status === 'published') {
+      nextLabel = 'Atualizar publicação';
+      description = 'A notícia publicada será atualizada no portal.';
+      tone = 'warning';
+    } else if (editing.status === 'scheduled') {
+      nextLabel = 'Atualizar agendamento';
+      description = 'O agendamento e o conteúdo da notícia serão atualizados.';
+      tone = 'warning';
+    }
+
+    openConfirmDialog({
+      title: `${nextLabel}?`,
+      description,
+      detail: editing.title.trim() || 'Post sem título',
+      confirmLabel: nextLabel,
+      tone,
+      onConfirm: () => savePost(undefined, action),
+    });
+  };
+
+  const savePost = async (event?: React.FormEvent, action: SaveAction = 'primary') => {
+    event?.preventDefault();
+    if (!editing) return;
+    setSaving(true);
+    setError('');
+    setMessage('');
+
+    try {
+      const baseSlug = slugifyNewsTitle(editing.title);
+      const existingSlugs = new Set(posts.filter((post) => post.id !== editing.id).map((post) => post.slug));
+      let slug = baseSlug;
+      let suffix = 2;
+      while (existingSlugs.has(slug)) {
+        const ending = `-${suffix}`;
+        slug = `${baseSlug.slice(0, Math.max(1, 110 - ending.length))}${ending}`;
+        suffix += 1;
+      }
+      const selectedPublishedAt = fromInputDate(editing.publishedAt);
+      const selectedIsFuture = Boolean(selectedPublishedAt && new Date(selectedPublishedAt).getTime() > Date.now());
+      let resolvedStatus: PostStatus;
+
+      if (isPartner) {
+        resolvedStatus = action === 'draft' ? 'draft' : 'pending_review';
+      } else if (!editing.id) {
+        resolvedStatus = action === 'draft'
+          ? 'draft'
+          : selectedIsFuture
+            ? 'scheduled'
+            : 'published';
+      } else if (action === 'draft') {
+        resolvedStatus = 'draft';
+      } else {
+        resolvedStatus = editing.status;
+        if (resolvedStatus === 'published' && selectedIsFuture) resolvedStatus = 'scheduled';
+      }
+
+      if (resolvedStatus === 'scheduled') {
+        if (!selectedPublishedAt) {
+          showToast('Informe data e hora para agendar a publicação.', 'error');
+          setSaving(false);
+          return;
+        }
+        if (new Date(selectedPublishedAt).getTime() <= Date.now()) {
+          showToast('A data de agendamento precisa ser futura.', 'error');
+          setSaving(false);
+          return;
+        }
+      }
+      const previousPost = editing.id ? posts.find((post) => post.id === editing.id) : null;
+      const publishedAt = resolvedStatus === 'published'
+        ? (selectedPublishedAt || new Date().toISOString())
+        : selectedPublishedAt;
+      const content = markdownToContentBlocks(editing.contentText);
+      const isExistingPost = Boolean(editing.id);
+      const selectedAuthor = isAdmin && editing.sourceKind !== 'automation'
+        ? authorOptions.find((author) => author.id === editing.authorId)
+        : null;
+      const currentUserAuthorName = profile?.display_name || editing.authorName.trim() || 'Redação';
+      const resolvedAuthorName = editing.sourceKind === 'automation'
+        ? 'Redação'
+        : isAdmin
+          ? selectedAuthor?.display_name || editing.authorName.trim() || previousPost?.author_name || currentUserAuthorName
+          : isExistingPost
+            ? previousPost?.author_name || currentUserAuthorName
+            : currentUserAuthorName;
+      const resolvedAuthorId = editing.sourceKind === 'automation'
+        ? null
+        : isAdmin
+          ? selectedAuthor?.id || editing.authorId || previousPost?.author_id || null
+          : isExistingPost
+            ? previousPost?.author_id || profile?.id || null
+            : profile?.id || null;
+      const payload = {
+        slug,
+        title: editing.title.trim(),
+        subtitle: editing.subtitle.trim() || null,
+        summary: editing.summary.trim(),
+        content,
+        category: editing.category,
+        tags: tagsFromText(editing.tagsText),
+        image_url: editing.imageUrl.trim(),
+        image_alt: editing.imageAlt.trim() || editing.title.trim(),
+        image_caption: editing.imageCaption.trim() || null,
+        author_name: resolvedAuthorName,
+        author_id: resolvedAuthorId,
+        source_kind: editing.sourceKind,
+        status: resolvedStatus,
+        is_breaking: editing.isBreaking,
+        is_featured: editing.isFeatured,
+        published_at: publishedAt,
+        deleted_at: null,
+      };
+
+      if (payload.title.length < 8 || payload.title.length > 180) {
+        showToast('O título precisa ter entre 8 e 180 caracteres.', 'error');
+        setSaving(false);
+        return;
+      }
+      if (payload.summary.length < 20 || payload.summary.length > 600) {
+        showToast('O resumo precisa ter entre 20 e 600 caracteres.', 'error');
+        setSaving(false);
+        return;
+      }
+      if (payload.content.length === 0) {
+        showToast('O texto do post é obrigatório.', 'error');
+        setSaving(false);
+        return;
+      }
+      if (!payload.image_url) {
+        showToast('Imagem é obrigatória.', 'error');
+        setSaving(false);
+        return;
+      }
+      if (['published', 'scheduled', 'pending_review'].includes(payload.status)) {
+        const imageIdentity = normalizeImageIdentity(payload.image_url);
+        const duplicatedImagePost = posts.find((post) => (
+          post.id !== editing.id
+          && post.deleted_at === null
+          && ['published', 'scheduled', 'pending_review'].includes(post.status)
+          && normalizeImageIdentity(post.image_url) === imageIdentity
+        ));
+        if (duplicatedImagePost) {
+          showToast(`Essa imagem já está em outra notícia: ${duplicatedImagePost.title}. Envie uma imagem exclusiva.`, 'error');
+          setSaving(false);
+          return;
+        }
+        const imageIsVisible = await verifyImageLoads(payload.image_url);
+        if (!imageIsVisible) {
+          showToast('A imagem precisa estar publicada e visível antes de publicar, agendar ou enviar para aprovação.', 'error');
+          setSaving(false);
+          return;
+        }
+        const coverAspect = await verifyCoverImageAspectRatio(payload.image_url);
+        if (!coverAspect.ok) {
+          const sizeLabel = coverAspect.width && coverAspect.height ? ` Atual: ${coverAspect.width}x${coverAspect.height}.` : '';
+          showToast(`A capa precisa estar em 16:9 e com pelo menos 960x540.${sizeLabel} Envie novamente para o AS Noticias converter em 1536x864.`, 'error');
+          setSaving(false);
+          return;
+        }
+      }
+
+      const shouldNotifyNewPost = payload.status === 'published'
+        && Boolean(payload.published_at && new Date(payload.published_at).getTime() <= Date.now())
+        && (!editing.id || previousPost?.status !== 'published');
+      let saveResult = editing.id
+        ? await supabase.from('posts').update(payload).eq('id', editing.id).select('*').single()
+        : await supabase.from('posts').insert(payload).select('*').single();
+
+      if (saveResult.error?.code === '23505' && !editing.id) {
+        const retryPayload = { ...payload, slug: `${baseSlug.slice(0, 101)}-${crypto.randomUUID().slice(0, 8)}` };
+        saveResult = await supabase.from('posts').insert(retryPayload).select('*').single();
+      }
+
+      const { data, error: saveError } = saveResult;
+      if (saveError) throw saveError;
+
+      if (shouldNotifyNewPost) {
+        await supabase.functions.invoke('notify-new-post', { body: { post_id: data.id } }).catch(() => null);
+      }
+
+      const savedPost = data as DatabasePost;
+      setLastSavedPost(savedPost);
+      showToast(
+        payload.status === 'published'
+          ? 'Post publicado com sucesso.'
+          : payload.status === 'scheduled'
+            ? 'Post agendado com sucesso.'
+            : payload.status === 'pending_review'
+              ? 'Conteúdo enviado para aprovação.'
+              : 'Post salvo com sucesso.',
+        'success',
+        savedPost,
+      );
+      await loadPosts();
+      await loadEditorialMetrics();
+      if (payload.status === 'published') {
+        window.open(getPostPath(savedPost), '_blank', 'noopener,noreferrer');
+      }
+      setEditing(null);
+      setActiveTab('posts');
+      navigate('/conta', { replace: true });
+    } catch (saveError) {
+      console.error(saveError);
+      showToast(buildSaveErrorMessage(saveError), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deletePost = async (post: DatabasePost) => {
+    setSaving(true);
+    setError('');
+    try {
+      const { error: deleteError } = await supabase
+        .from('posts')
+        .update({ deleted_at: new Date().toISOString(), status: 'archived' })
+        .eq('id', post.id);
+      if (deleteError) throw deleteError;
+      showToast('Post arquivado com sucesso.');
+      await loadPosts();
+    } catch {
+      showToast('Falha ao apagar post.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDeletePost = (post: DatabasePost) => {
+    openConfirmDialog({
+      title: 'Apagar post?',
+      description: 'Essa ação remove o post do portal e arquiva o registro no banco.',
+      detail: post.title,
+      confirmLabel: 'Apagar',
+      tone: 'danger',
+      onConfirm: () => deletePost(post),
+    });
+  };
+
+  const applyBreakingToggle = async (post: DatabasePost) => {
+    setError('');
+    const nextValue = !post.is_breaking;
+    setPosts((current) => current.map((item) => item.id === post.id ? { ...item, is_breaking: nextValue } : item));
+    const { error: updateError } = await supabase
+      .from('posts')
+      .update({ is_breaking: nextValue })
+      .eq('id', post.id);
+    if (updateError) {
+      setPosts((current) => current.map((item) => item.id === post.id ? { ...item, is_breaking: post.is_breaking } : item));
+      showToast('Não foi possível alterar Breaking news.', 'error');
+      return;
+    }
+    showToast(nextValue ? 'Breaking news ativado.' : 'Breaking news removido.');
+  };
+
+  const confirmBreakingToggle = (post: DatabasePost) => {
+    const nextValue = !post.is_breaking;
+    openConfirmDialog({
+      title: nextValue ? 'Ativar Breaking news?' : 'Remover Breaking news?',
+      description: nextValue
+        ? 'A notícia passa a aparecer nas áreas de Breaking news do portal.'
+        : 'A notícia deixa de aparecer nas áreas de Breaking news.',
+      detail: post.title,
+      confirmLabel: nextValue ? 'Ativar' : 'Remover',
+      tone: nextValue ? 'warning' : 'primary',
+      onConfirm: () => applyBreakingToggle(post),
+    });
+  };
+
+  const applyFeaturedToggle = async (post: DatabasePost) => {
+    setError('');
+    const nextValue = !post.is_featured;
+    setPosts((current) => current.map((item) => item.id === post.id ? { ...item, is_featured: nextValue } : item));
+    const { error: updateError } = await supabase
+      .from('posts')
+      .update({ is_featured: nextValue })
+      .eq('id', post.id);
+    if (updateError) {
+      setPosts((current) => current.map((item) => item.id === post.id ? { ...item, is_featured: post.is_featured } : item));
+      showToast('Não foi possível alterar o destaque.', 'error');
+      return;
+    }
+    showToast(nextValue ? 'Destaque ativado.' : 'Destaque removido.');
+  };
+
+  const confirmFeaturedToggle = (post: DatabasePost) => {
+    const nextValue = !post.is_featured;
+    openConfirmDialog({
+      title: nextValue ? 'Ativar destaque?' : 'Remover destaque?',
+      description: nextValue
+        ? 'A notícia passa a ficar elegível para áreas de destaque do portal.'
+        : 'A notícia deixa de ser usada nas áreas de destaque do portal.',
+      detail: post.title,
+      confirmLabel: nextValue ? 'Ativar' : 'Remover',
+      tone: nextValue ? 'primary' : 'warning',
+      onConfirm: () => applyFeaturedToggle(post),
+    });
+  };
+
+  const moderatePost = async (post: DatabasePost, decision: 'approve' | 'reject' | 'archive') => {
+    if (!canPublish) return;
+    setSaving(true);
+    setError('');
+    try {
+      const hasFutureDate = Boolean(post.published_at && new Date(post.published_at).getTime() > Date.now());
+      const nextStatus: PostStatus = decision === 'approve'
+        ? hasFutureDate ? 'scheduled' : 'published'
+        : decision === 'reject'
+          ? 'rejected'
+          : 'archived';
+      const nextPublishedAt = nextStatus === 'published'
+        ? (post.published_at || new Date().toISOString())
+        : post.published_at;
+      const { data, error: updateError } = await supabase
+        .from('posts')
+        .update({
+          status: nextStatus,
+          published_at: nextPublishedAt,
+          deleted_at: decision === 'archive' ? new Date().toISOString() : null,
+        })
+        .eq('id', post.id)
+        .select('*')
+        .single();
+      if (updateError) throw updateError;
+      if (nextStatus === 'published') {
+        await supabase.functions.invoke('notify-new-post', { body: { post_id: data.id } }).catch(() => null);
+      }
+      showToast(
+        nextStatus === 'published' ? 'Conteúdo aprovado e publicado.' : nextStatus === 'scheduled' ? 'Conteúdo aprovado e agendado.' : 'Conteúdo atualizado.',
+        'success',
+        data as DatabasePost,
+      );
+      await loadPosts();
+      await loadEditorialMetrics();
+    } catch {
+      showToast('Não foi possível atualizar a avaliação do conteúdo.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmModeration = (post: DatabasePost, decision: 'approve' | 'reject' | 'archive') => {
+    const copy = {
+      approve: {
+        title: 'Aprovar conteúdo?',
+        description: post.published_at && new Date(post.published_at).getTime() > Date.now()
+          ? 'O conteúdo será aprovado e ficará agendado para a data definida.'
+          : 'O conteúdo será aprovado, publicado no portal e poderá disparar os envios automáticos.',
+        label: 'Aprovar',
+        tone: 'warning' as const,
+      },
+      reject: {
+        title: 'Rejeitar conteúdo?',
+        description: 'O conteúdo volta como rejeitado e não aparece no portal.',
+        label: 'Rejeitar',
+        tone: 'danger' as const,
+      },
+      archive: {
+        title: 'Arquivar conteúdo?',
+        description: 'O conteúdo será removido da fila e arquivado.',
+        label: 'Arquivar',
+        tone: 'danger' as const,
+      },
+    }[decision];
+
+    openConfirmDialog({
+      title: copy.title,
+      description: copy.description,
+      detail: post.title,
+      confirmLabel: copy.label,
+      tone: copy.tone,
+      onConfirm: () => moderatePost(post, decision),
+    });
+  };
+
+  const sendInviteTo = async (invite: Pick<InviteFormState, 'name' | 'email' | 'role'>) => {
+    if (!isAdmin) return;
+    setInviteLoading(true);
+    setError('');
+    setMessage('');
+    try {
+      const { data } = await supabase.auth.getSession();
+      const accessToken = data.session?.access_token;
+      if (!accessToken) throw new Error('Sessão ausente.');
+      const response = await fetch('/api/formi-account-team', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          name: invite.name,
+          email: invite.email,
+          formi_role: invite.role,
+        }),
+      });
+      const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
+      if (!response.ok || payload?.success !== true) throw new Error(String(payload?.error || 'Não foi possível enviar o convite agora.'));
+      setInviteForm({ name: '', email: '', role: 'creative_partner' });
+      showToast('Convite enviado com sucesso.');
+      await loadTeamMembers();
+    } catch (inviteError) {
+      const safeMessage = inviteError instanceof Error
+        ? cleanEditorialFunctionMessage(inviteError.message, 'Não foi possível enviar o convite agora.')
+        : 'Não foi possível enviar o convite agora.';
+      showToast(safeMessage, 'error');
+    } finally {
+      setInviteLoading(false);
+    }
+  };
+
+  const confirmSendInvite = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!isAdmin) return;
+    openConfirmDialog({
+      title: 'Enviar convite do AS Noticias?',
+      description: `O convidado receberá um email do AS Noticias para criar a senha e entrar no portal como ${formiAccessLabels[inviteForm.role].toLowerCase()}.`,
+      detail: `${inviteForm.name.trim()} · ${inviteForm.email.trim()} · ${formiAccessLabels[inviteForm.role]}`,
+      confirmLabel: 'Enviar convite',
+      tone: 'primary',
+      onConfirm: () => sendInviteTo(inviteForm),
+    });
+  };
+
+  const confirmResendInvite = (member: EditorialProfile) => {
+    const inviteRole = memberFormiAccessRole(member);
+    openConfirmDialog({
+      title: 'Reenviar convite?',
+      description: 'Um novo email do AS Noticias será enviado com o botão para criar senha e acessar o AS Noticias.',
+      detail: `${member.display_name} · ${member.email}`,
+      confirmLabel: 'Reenviar convite',
+      tone: 'primary',
+      onConfirm: () => sendInviteTo({ name: member.display_name, email: member.email, role: inviteRole }),
+    });
+  };
+
+  const manageTeamMember = async (
+    member: EditorialProfile,
+    action: EditorialUserAction,
+    body: Partial<{ formi_role: FormiAccessRole }> = {},
+  ) => {
+    if (!isAdmin) return;
+    setTeamActionId(member.id);
+    try {
+      const { data } = await supabase.auth.getSession();
+      const accessToken = data.session?.access_token;
+      if (!accessToken) throw new Error('Sessão ausente.');
+
+      const response = await fetch('/api/formi-account-team', {
+        method: 'PATCH',
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          user_id: member.id,
+          formi_user_uid: member.formi_user_uid,
+          action,
+          ...body,
+        }),
+      });
+      const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
+      if (!response.ok) throw new Error(String(payload?.error || 'Não foi possível atualizar este acesso agora.'));
+      const successCopy: Record<EditorialUserAction, string> = {
+        update_role: 'Tipo de acesso atualizado.',
+        revoke_access: 'Acesso editorial removido.',
+        restore_access: 'Acesso reativado.',
+        delete_account: 'Convite removido.',
+      };
+      showToast(successCopy[action]);
+      await loadTeamMembers();
+    } catch (teamError) {
+      const safeMessage = teamError instanceof Error
+        ? cleanEditorialFunctionMessage(teamError.message, 'Não foi possível atualizar este acesso agora.')
+        : 'Não foi possível atualizar este acesso agora.';
+      showToast(safeMessage, 'error');
+    } finally {
+      setTeamActionId(null);
+    }
+  };
+
+  const confirmChangeTeamRole = (member: EditorialProfile, role: FormiAccessRole) => {
+    const currentRole = memberFormiAccessRole(member);
+    if (role === currentRole) return;
+    openConfirmDialog({
+      title: 'Alterar permissão?',
+      description: 'O tipo de acesso passa a valer no próximo acesso e também nas regras do portal.',
+      detail: `${member.display_name}: ${member.formi_role_label || formiAccessLabels[currentRole]} → ${formiAccessLabels[role]}`,
+      confirmLabel: 'Alterar permissão',
+      tone: role === 'admin' ? 'warning' : 'primary',
+      onConfirm: () => manageTeamMember(member, 'update_role', { formi_role: role }),
+    });
+  };
+
+  const confirmToggleTeamAccess = (member: EditorialProfile) => {
+    openConfirmDialog({
+      title: member.active ? 'Revogar acesso?' : 'Reativar acesso?',
+      description: member.active
+        ? 'A conta AS Noticias permanece registrada, mas sem acesso administrativo ou editorial no portal.'
+        : 'A conta volta a poder acessar o portal com permissão editorial.',
+      detail: `${member.display_name} · ${member.email}`,
+      confirmLabel: member.active ? 'Revogar acesso' : 'Reativar acesso',
+      tone: member.active ? 'danger' : 'primary',
+      onConfirm: () => manageTeamMember(member, member.active ? 'revoke_access' : 'restore_access'),
+    });
+  };
+
+  const confirmDeleteTeamMember = (member: EditorialProfile) => {
+    openConfirmDialog({
+      title: member.formi_user_uid ? 'Remover acesso editorial?' : 'Excluir convite?',
+      description: member.formi_user_uid
+        ? 'A conta AS Noticias não será excluída. O usuário ficará como leitor/cliente, sem acesso administrativo ou editorial.'
+        : 'Isso remove o convite pendente. Conteúdos já publicados continuam no portal com o nome salvo na notícia.',
+      detail: `${member.display_name} · ${member.email}`,
+      confirmLabel: member.formi_user_uid ? 'Remover acesso' : 'Excluir convite',
+      tone: 'danger',
+      onConfirm: () => manageTeamMember(member, 'delete_account'),
+    });
+  };
+
+  const uploadEditorialAvatar = async (file: File) => {
+    if (!profile) return;
+    setProfileUploading(true);
+    setError('');
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sessão ausente.');
+      const webp = await imageToWebp(file);
+      const response = await fetch('/api/formi-account-profile', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          fileName: webp.name,
+          contentType: webp.type || 'image/webp',
+          dataBase64: await fileToBase64(webp),
+        }),
+      });
+      const data = await response.json().catch(() => null) as { avatar_url?: string; error?: string } | null;
+      if (!response.ok || !data?.avatar_url) throw new Error(data?.error || 'Falha no upload');
+      setProfileDraft((current) => ({ ...current, avatar_url: data.avatar_url || '' }));
+    } catch {
+      showToast('Não foi possível enviar a foto profissional.', 'error');
+    } finally {
+      setProfileUploading(false);
+      if (profileAvatarInputRef.current) profileAvatarInputRef.current.value = '';
+    }
+  };
+
+  const saveEditorialProfile = async () => {
+    if (!profile) return;
+    setProfileSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const nextSlug = normalizePublicSlug(profileDraft.slug || profileDraft.display_name || profile.display_name);
+      if (authUser) {
+        const data = await updateFormiAccountProfile(authUser, profile, profileDraft);
+        setProfile({
+          ...data,
+          two_factor_enabled: profile.two_factor_enabled,
+          two_factor_enabled_at: profile.two_factor_enabled_at,
+        });
+        setProfileDraft(profileToDraft(data));
+        setProfileEditing(false);
+        showToast(data.slug === nextSlug ? 'Perfil atualizado.' : `Perfil atualizado. User ajustado para @${data.slug}.`);
+        if (data.role !== 'reader') await loadTeamMembers();
+        return;
+      }
+
+      if (profile.role === 'reader') {
+        const buildReaderPayload = (slug: string | null) => ({
+          id: profile.id,
+          email: profile.email,
+          display_name: profileDraft.display_name.trim() || profile.display_name,
+          slug,
+          avatar_url: profileDraft.avatar_url.trim() || null,
+	          bio: profileDraft.bio.trim().slice(0, MAX_PROFILE_BIO_LENGTH) || null,
+          website_url: profileDraft.website_url.trim() || null,
+          linkedin_url: profileDraft.linkedin_url.trim() || null,
+          instagram_url: profileDraft.instagram_url.trim() || null,
+          x_url: profileDraft.x_url.trim() || null,
+          youtube_url: profileDraft.youtube_url.trim() || null,
+        });
+        const baseSlug = nextSlug || normalizePublicSlug(profile.display_name) || crypto.randomUUID().slice(0, 8);
+        let data: EditorialProfile | null = null;
+        let resolvedSlug = baseSlug;
+        let lastError: unknown = null;
+
+	        for (let suffix = 1; suffix <= 100; suffix += 1) {
+	          const candidateSlug = suffix === 1 ? baseSlug : `${baseSlug}-${suffix}`;
+	          let result = await supabase
+	            .from('reader_profiles')
+	            .upsert(buildReaderPayload(candidateSlug), { onConflict: 'id' })
+	            .select(readerAccountProfileFieldsWithSecurity)
+	            .single();
+
+          if (result.error) {
+            result = await supabase
+              .from('reader_profiles')
+              .upsert(buildReaderPayload(candidateSlug), { onConflict: 'id' })
+              .select(readerAccountProfileFields)
+              .single();
+          }
+
+	          if (!result.error) {
+	            const normalized = normalizeReaderAccountProfileRow(result.data, {
+	              id: profile.id,
+	              email: profile.email,
+	              user_metadata: { display_name: profile.display_name },
+	            });
+            data = {
+              ...normalized,
+              two_factor_enabled: typeof (result.data as EditorialProfile)?.two_factor_enabled === 'boolean'
+                ? (result.data as EditorialProfile).two_factor_enabled
+                : profile.two_factor_enabled,
+            };
+	            resolvedSlug = candidateSlug;
+	            break;
+	          }
+
+          lastError = result.error;
+          const errorText = `${result.error.code || ''} ${result.error.message || ''} ${result.error.details || ''}`.toLowerCase();
+          if (result.error.code !== '23505' && !errorText.includes('duplicate') && !errorText.includes('slug')) {
+            throw result.error;
+          }
+        }
+
+        if (!data) throw lastError || new Error('Não foi possível gerar um user disponível.');
+        setProfile(data);
+        setProfileDraft(profileToDraft(data));
+        setProfileEditing(false);
+        showToast(resolvedSlug === nextSlug ? 'Perfil atualizado.' : `Perfil atualizado. User ajustado para @${resolvedSlug}.`);
+        return;
+      }
+      const buildPayload = (slug: string | null) => ({
+        display_name: profileDraft.display_name.trim() || profile.display_name,
+        slug,
+        avatar_url: profileDraft.avatar_url.trim() || null,
+        job_title: profileDraft.job_title.trim() || null,
+	        bio: profileDraft.bio.trim().slice(0, MAX_PROFILE_BIO_LENGTH) || null,
+        website_url: profileDraft.website_url.trim() || null,
+        linkedin_url: profileDraft.linkedin_url.trim() || null,
+        instagram_url: profileDraft.instagram_url.trim() || null,
+        x_url: profileDraft.x_url.trim() || null,
+        youtube_url: profileDraft.youtube_url.trim() || null,
+        public_email: profileDraft.public_email.trim() || null,
+      });
+
+      const baseSlug = nextSlug || normalizePublicSlug(profile.display_name) || crypto.randomUUID().slice(0, 8);
+      let data: EditorialProfile | null = null;
+      let resolvedSlug = baseSlug;
+      let lastError: unknown = null;
+
+	    for (let suffix = 1; suffix <= 100; suffix += 1) {
+	        const candidateSlug = suffix === 1 ? baseSlug : `${baseSlug}-${suffix}`;
+	        let result = await supabase
+	          .from('editorial_profiles')
+	          .update(buildPayload(candidateSlug))
+	          .eq('id', profile.id)
+	          .select(editorialProfileBaseFieldsWithSecurity)
+	          .single();
+
+        if (result.error) {
+          result = await supabase
+            .from('editorial_profiles')
+            .update(buildPayload(candidateSlug))
+            .eq('id', profile.id)
+            .select(editorialProfileBaseFields)
+            .single();
+        }
+
+	        if (!result.error) {
+	          const normalized = normalizeEditorialProfileRow(result.data);
+          data = normalized ? {
+            ...normalized,
+            two_factor_enabled: typeof (result.data as EditorialProfile)?.two_factor_enabled === 'boolean'
+              ? (result.data as EditorialProfile).two_factor_enabled
+              : profile.two_factor_enabled,
+          } : null;
+	          resolvedSlug = candidateSlug;
+	          break;
+	        }
+
+        lastError = result.error;
+        const errorText = `${result.error.code || ''} ${result.error.message || ''} ${result.error.details || ''}`.toLowerCase();
+        if (result.error.code !== '23505' && !errorText.includes('duplicate') && !errorText.includes('slug')) {
+          throw result.error;
+        }
+      }
+
+      if (!data) throw lastError || new Error('Não foi possível gerar um user disponível.');
+      setProfile(data as EditorialProfile);
+      setProfileDraft(profileToDraft(data as EditorialProfile));
+      setProfileEditing(false);
+      showToast(resolvedSlug === nextSlug ? 'Perfil atualizado.' : `Perfil atualizado. User ajustado para @${resolvedSlug}.`);
+      await loadTeamMembers();
+    } catch {
+      showToast('Não foi possível salvar o perfil.', 'error');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+	  const confirmSaveEditorialProfile = () => {
+	    openConfirmDialog({
+	      title: 'Salvar perfil?',
+	      description: hasEditorialAccess
+	        ? 'Esses dados aparecem publicamente no perfil do autor e nas notícias assinadas por esta conta.'
+	        : 'Esses dados aparecem publicamente no seu perfil AS Noticias.',
+	      detail: `@${normalizePublicSlug(profileDraft.slug || profileDraft.display_name || profile?.display_name || 'perfil')}`,
+	      confirmLabel: 'Salvar perfil',
+      tone: 'primary',
+	      onConfirm: saveEditorialProfile,
+	    });
+	  };
+
+  const updatePasswordWithCurrentPassword = async (currentPassword?: string) => {
+    const nextPassword = passwordForm.password.trim();
+    const cleanCurrentPassword = String(currentPassword || '');
+    if (!profile?.email || !cleanCurrentPassword) {
+      showToast('Informe sua senha atual.', 'error');
+      return false;
+    }
+
+    setPasswordSaving(true);
+    try {
+      const { error: verifyError } = await supabase.auth.signInWithPassword({
+        email: profile.email.trim().toLowerCase(),
+        password: cleanCurrentPassword,
+      });
+
+      if (verifyError) {
+        showToast('Senha atual incorreta.', 'error');
+        return false;
+      }
+
+      const { error: updateError } = await supabase.auth.updateUser({ password: nextPassword });
+      if (updateError) throw updateError;
+      setPasswordForm({ password: '', confirm: '' });
+      showToast('Senha atualizada.');
+      return true;
+    } catch {
+      showToast('Não foi possível atualizar a senha agora.', 'error');
+      return false;
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const confirmPasswordUpdate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const nextPassword = passwordForm.password.trim();
+    if (nextPassword.length < 8) {
+      showToast('A nova senha precisa ter pelo menos 8 caracteres.', 'error');
+      return;
+    }
+    if (nextPassword !== passwordForm.confirm.trim()) {
+      showToast('As senhas não conferem.', 'error');
+      return;
+    }
+
+    openConfirmDialog({
+      title: 'Confirmar alteração de senha',
+      description: 'Informe sua senha atual para concluir a troca com segurança.',
+      confirmLabel: 'Atualizar senha',
+      tone: 'primary',
+      currentPasswordRequired: true,
+      onConfirm: updatePasswordWithCurrentPassword,
+    });
+  };
+
+  const sendSecurityOtp = async () => {
+    setSecurityOtpLoading(true);
+    setSecurityCode('');
+    try {
+      await invokeEditorialFunction('send-editorial-login-code', { purpose: 'two_factor_setup' }, 'Não foi possível enviar o código agora. Tente reenviar em instantes.');
+      setSecurityOtpSent(true);
+      setSecurityOtpCooldown(60);
+      showToast('Código enviado para o email da conta.');
+    } catch {
+      showToast('Não foi possível enviar o código agora. Tente reenviar em instantes.', 'error');
+    } finally {
+      setSecurityOtpLoading(false);
+    }
+  };
+
+  const updateTwoFactorPreference = async (enabled: boolean) => {
+    if (!profile) return false;
+    const activatedAt = enabled ? new Date().toISOString() : null;
+    let result: { data: unknown; error: unknown };
+
+    if (profile.role === 'reader') {
+      result = await supabase
+        .from('reader_profiles')
+        .update({
+          two_factor_enabled: enabled,
+          two_factor_enabled_at: activatedAt,
+        })
+        .eq('id', profile.id)
+        .select(readerAccountProfileFieldsWithSecurity)
+        .single();
+    } else {
+      result = await supabase
+        .from('editorial_profiles')
+        .update({
+          two_factor_enabled: enabled,
+          two_factor_enabled_at: activatedAt,
+        })
+        .eq('id', profile.id)
+        .select(editorialProfileBaseFieldsWithSecurity)
+        .single();
+    }
+
+    if (result.error) {
+      result = profile.role === 'reader'
+        ? await supabase
+            .from('reader_profiles')
+            .update({ two_factor_enabled: enabled })
+            .eq('id', profile.id)
+            .select(readerAccountProfileFields)
+            .single()
+        : await supabase
+            .from('editorial_profiles')
+            .update({ two_factor_enabled: enabled })
+            .eq('id', profile.id)
+            .select(editorialProfileBaseFields)
+            .single();
+    }
+
+	    if (result.error) {
+	      showToast(enabled ? 'Não foi possível ativar a verificação em duas etapas.' : 'Não foi possível desativar a verificação em duas etapas.', 'error');
+	      return false;
+	    }
+
+    const rowWithSecurity = result.data && typeof result.data === 'object'
+      ? {
+          ...result.data as Record<string, unknown>,
+          two_factor_enabled: enabled,
+          two_factor_enabled_at: activatedAt,
+        }
+      : result.data;
+
+	    const nextProfile = profile.role === 'reader'
+	      ? normalizeReaderAccountProfileRow(rowWithSecurity, {
+	          id: profile.id,
+	          email: profile.email,
+	          user_metadata: { display_name: profile.display_name },
+	        })
+	      : normalizeEditorialProfileRow(rowWithSecurity, { legacyAccepted: true });
+
+    if (nextProfile) {
+      setProfile(nextProfile);
+      setProfileDraft(profileToDraft(nextProfile));
+    }
+    showToast(enabled ? 'Verificação em duas etapas ativada.' : 'Verificação em duas etapas desativada.');
+    return true;
+  };
+
+  const confirmEnableTwoFactor = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const code = securityCode.replace(/\D/g, '');
+    if (code.length !== 6) {
+      showToast('Informe o código de 6 dígitos.', 'error');
+      return;
+    }
+
+    setSecurityOtpLoading(true);
+    try {
+      const data = await invokeEditorialFunction<{ success: boolean; verified_until?: string }>('verify-editorial-login-code', { code }, 'Código incorreto ou expirado.');
+      if (!data.success) throw new Error('Código incorreto ou expirado.');
+      if (data.verified_until) localStorage.setItem('formi_editorial_verified_until', data.verified_until);
+      const updated = await updateTwoFactorPreference(true);
+      if (updated) {
+        setOtpVerified(true);
+        setSecurityOtpSent(false);
+        setSecurityCode('');
+      }
+    } catch (securityError) {
+      showToast(securityError instanceof Error ? securityError.message : 'Código incorreto ou expirado.', 'error');
+    } finally {
+      setSecurityOtpLoading(false);
+    }
+  };
+
+  const confirmDisableTwoFactor = () => {
+    openConfirmDialog({
+      title: 'Desativar verificação em duas etapas?',
+      description: 'A conta passará a entrar apenas com email e senha.',
+      confirmLabel: 'Desativar',
+      tone: 'warning',
+      onConfirm: async () => {
+        await updateTwoFactorPreference(false);
+        setSecurityOtpSent(false);
+        setSecurityCode('');
+      },
+    });
+  };
+
+  const clearEditingImage = () => {
+    setEditing((current) => current ? { ...current, imageUrl: '', imageAlt: '', imageCaption: '' } : current);
+    showToast('Imagem removida do post.');
+  };
+
+  const confirmClearEditingImage = () => {
+    openConfirmDialog({
+      title: 'Apagar imagem?',
+      description: 'A imagem será removida deste post. Depois disso, a área ficará pronta para um novo upload.',
+      confirmLabel: 'Apagar imagem',
+      tone: 'danger',
+      onConfirm: clearEditingImage,
+    });
+  };
+
+  if (!sessionChecked) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background-50" aria-label="Carregando conta">
+        <DotLottieReact
+          src="/brand/formi-loader.lottie"
+          loop
+          autoplay
+          style={{ width: 'clamp(120px, 15vw, 210px)', height: 'clamp(120px, 15vw, 210px)' }}
+        />
+      </main>
+    );
+  }
+
+  if (!authenticated) {
+    return <Navigate to={getLoginUrlForCurrentPage(location)} replace />;
+  }
+
+  if (!otpVerified) {
+    return (
+      <main className="min-h-screen bg-[#11100e] text-background-50 flex items-center justify-center px-4 py-12">
+        <section className="w-full max-w-[440px] bg-background-50 text-foreground-950 rounded-2xl border border-background-200 p-7">
+          <div className="w-12 h-12 rounded-xl bg-accent-100 text-accent-700 flex items-center justify-center mb-5">
+            <i className="ri-mail-lock-line text-2xl" />
+          </div>
+          <h1 className="font-heading text-2xl font-bold mb-2">Verificação em duas etapas</h1>
+          <p className="text-sm text-foreground-500 mb-6">
+	            Enviamos um código para o email da sua conta. Informe o código abaixo para acessar o AS Noticias.
+          </p>
+          <form onSubmit={verifyOtp} className="space-y-4">
+            <input
+              value={otpCode}
+              onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="000000"
+              className="w-full rounded-lg border border-background-200 bg-background-100 px-4 py-3 text-center text-2xl tracking-[0.35em] outline-none focus:border-accent-500"
+              required
+            />
+            {error && <p className="text-sm text-red-600">{error}</p>}
+            {message && <p className="text-sm text-emerald-700">{message}</p>}
+            <button disabled={otpLoading || otpCode.length !== 6} className="w-full rounded-lg bg-foreground-950 text-background-50 px-4 py-3 text-sm font-bold disabled:opacity-60">
+              Confirmar acesso
+            </button>
+          </form>
+          <div className="mt-4 text-center">
+            {otpLoading ? (
+              <p className="text-xs text-foreground-500">Enviando código...</p>
+            ) : otpCooldown > 0 ? (
+              <p className="text-xs text-foreground-500">Você poderá reenviar em {otpCooldown}s.</p>
+            ) : (
+              <button onClick={sendOtp} className="text-xs text-foreground-500 hover:text-accent-700 underline underline-offset-4">
+                Reenviar código
+              </button>
+            )}
+          </div>
+          <button onClick={signOut} className="w-full mt-4 text-sm text-foreground-500 hover:text-accent-700">Sair</button>
+        </section>
+      </main>
+    );
+  }
+
+  if (isFormRoute && !hasEditorialAccess) {
+    return <Navigate to="/conta" replace />;
+  }
+
+  const currentEditingPost = editing?.id
+    ? (lastSavedPost?.id === editing.id ? lastSavedPost : posts.find((post) => post.id === editing.id) || null)
+    : lastSavedPost;
+  const authorOptions = (() => {
+    const profilesById = new Map<string, EditorialProfile>();
+    if (profile?.id && profile.active) profilesById.set(profile.id, profile);
+    teamMembers.forEach((member) => {
+      if (member.active || member.id === editing?.authorId) {
+        profilesById.set(member.id, member);
+      }
+    });
+    if (editing?.authorId && editing.authorName && !profilesById.has(editing.authorId)) {
+      profilesById.set(editing.authorId, {
+        id: editing.authorId,
+        email: '',
+        display_name: editing.authorName,
+        role: 'partner',
+        active: true,
+      });
+    }
+    return Array.from(profilesById.values()).sort((a, b) => a.display_name.localeCompare(b.display_name, 'es-ES', { sensitivity: 'base' }));
+  })();
+  const editingHasFutureDate = Boolean(editing?.publishedAt && isFutureScheduleValue(editing.publishedAt));
+  const primarySaveLabel = saving
+    ? 'Salvando...'
+    : isPartner
+      ? editing?.status === 'pending_review' ? 'Atualizar envio' : 'Enviar para aprovação'
+      : !editing?.id
+        ? editingHasFutureDate ? 'Agendar publicação' : 'Publicar'
+        : editing.status === 'published'
+          ? 'Atualizar publicação'
+          : editing.status === 'scheduled'
+            ? 'Atualizar agendamento'
+            : editing.status === 'pending_review'
+              ? 'Salvar avaliação'
+            : 'Salvar alterações';
+  const dailyViewsByDate = new Map(dailyViews.map((point) => [point.viewedOn, point.views]));
+  const todayParts = getSaoPauloParts(new Date());
+  const todayUtc = new Date(Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day));
+  const dailyViewSeries = Array.from({ length: overviewDays }, (_, index) => {
+    const date = new Date(todayUtc);
+    date.setUTCDate(todayUtc.getUTCDate() - (overviewDays - 1 - index));
+    const viewedOn = buildDateKeyFromUtcDate(date);
+    return {
+      viewedOn,
+      views: Number(dailyViewsByDate.get(viewedOn) || 0),
+    };
+  });
+  const maxDailyViews = Math.max(1, ...dailyViewSeries.map((point) => point.views));
+  const dailyViewTotal = dailyViewSeries.reduce((sum, point) => sum + point.views, 0);
+  const dailyViewTicks = [1, 0.66, 0.33, 0].map((ratio) => Math.round(maxDailyViews * ratio));
+  const hasDailyViews = dailyViewTotal > 0;
+  const editorialTabs: EditorialTabItem[] = ([
+    { id: 'posts', label: isPartner ? 'Meus conteúdos' : 'Conteúdos', icon: 'ri-article-line', visible: hasEditorialAccess },
+    { id: 'review', label: 'Aprovações', icon: 'ri-shield-check-line', visible: isAdmin },
+    { id: 'analytics', label: 'Analytics', icon: 'ri-bar-chart-2-line', visible: canPublish },
+    { id: 'team', label: 'Equipe', icon: 'ri-team-line', visible: isAdmin },
+	    { id: 'profile', label: 'Perfil', icon: 'ri-user-settings-line', visible: true },
+	    { id: 'subscriptions', label: 'Assinaturas', icon: 'ri-bank-card-line', visible: true },
+	    { id: 'security', label: 'Segurança', icon: 'ri-shield-keyhole-line', visible: true },
+	  ] satisfies EditorialTabItem[]).filter((tab) => tab.visible);
+	  const handleAccountTabChange = (tab: EditorialTab) => {
+	    setActiveTab(tab);
+	    navigate(getAccountTabUrl(tab));
+	  };
+	  const tablePosts = activeTab === 'review' ? pendingReviewPosts : filteredPosts;
+	  const profileAvatarUrl = getProfileAvatarUrl(profile, profileDraft);
+	  const profilePublicSlug = normalizePublicSlug(profileDraft.slug || profile?.slug || profileDraft.display_name || profile?.display_name || 'perfil');
+	  const topMetricPosts = posts
+	    .map((post) => ({ post, metrics: postMetrics[post.slug] || { views: 0, likes: 0, comments: 0 } }))
+	    .sort((a, b) => (b.metrics.views + b.metrics.likes + b.metrics.comments) - (a.metrics.views + a.metrics.likes + a.metrics.comments))
+	    .slice(0, 8);
+  const totalEngagement = (overview?.totalLikes || 0) + (overview?.totalComments || 0);
+  const statusFilterLabel = statusFilter === 'all' ? 'Todos os status' : statusLabels[statusFilter];
+  const averageViewsPerPost = overview?.publishedPosts ? Math.round((overview.totalViews || 0) / overview.publishedPosts) : 0;
+  const engagementRate = overview?.totalViews ? (totalEngagement / overview.totalViews) * 100 : 0;
+  const maxAdClickSource = Math.max(1, ...adClickSources.map((item) => item.clicks));
+  const recentSevenViews = dailyViewSeries.slice(-7).reduce((sum, point) => sum + point.views, 0);
+  const previousSevenViews = dailyViewSeries.slice(-14, -7).reduce((sum, point) => sum + point.views, 0);
+  const weeklyTrend = previousSevenViews ? ((recentSevenViews - previousSevenViews) / previousSevenViews) * 100 : 0;
+  const categoryPerformance = Object.entries(posts.reduce<Record<string, { posts: number; views: number; likes: number; comments: number }>>((acc, post) => {
+    const metrics = postMetrics[post.slug] || { views: 0, likes: 0, comments: 0 };
+    const current = acc[post.category] || { posts: 0, views: 0, likes: 0, comments: 0 };
+    acc[post.category] = {
+      posts: current.posts + 1,
+      views: current.views + metrics.views,
+      likes: current.likes + metrics.likes,
+      comments: current.comments + metrics.comments,
+    };
+    return acc;
+  }, {}))
+    .map(([category, stats]) => ({ category: category as PostCategory, ...stats }))
+    .sort((a, b) => b.views - a.views);
+  const statusBreakdown = (Object.keys(statusLabels) as PostStatus[])
+    .map((status) => ({ status, count: posts.filter((post) => post.status === status).length }))
+    .filter((item) => item.count > 0);
+  const profileDisplayName = profileDraft.display_name || profile?.display_name || 'Perfil editorial';
+  const profileJobTitle = profile?.role === 'reader' ? 'Lector AS Noticias' : profileDraft.job_title || roleLabels[profile?.role || 'partner'];
+  const profileBio = profileDraft.bio.trim();
+  const profilePublicPath = `/@${profilePublicSlug}`;
+  const profileSocialLinks = socialProfileFields
+    .map(({ key, label, icon, prefix }) => ({
+      key,
+      label,
+      icon,
+      href: profileDraft[key],
+      handle: getSocialHandle(profileDraft[key], prefix),
+    }))
+    .filter((item) => item.href);
+  const profileChecklist = [
+    { label: 'Foto', done: Boolean(profileAvatarUrl) },
+    { label: 'Nome', done: Boolean(profileDisplayName.trim()) },
+    ...(profile?.role === 'reader' ? [] : [{ label: 'Cargo', done: Boolean(profileDraft.job_title.trim()) }]),
+    { label: 'User', done: Boolean(profilePublicSlug) },
+    { label: 'Sobre', done: Boolean(profileBio) },
+    { label: 'Redes', done: profileSocialLinks.length > 0 },
+  ];
+  const profileCompletion = Math.round((profileChecklist.filter((item) => item.done).length / profileChecklist.length) * 100);
+  const accountNewsBySlug = (() => {
+    const map = new Map<string, ReturnType<typeof postToNewsItem>>();
+    newsItems.forEach((item) => {
+      map.set(item.slug || item.id, item);
+      map.set(item.id, item);
+    });
+    posts.forEach((post) => {
+      const item = postToNewsItem(post);
+      map.set(item.slug || item.id, item);
+      map.set(item.id, item);
+    });
+    return map;
+  })();
+  const accountActivityItems = ([
+    ...(hasEditorialAccess
+      ? posts
+          .filter((post) => post.status === 'published' && (post.author_id === profile?.id || post.author_name === profile?.display_name))
+          .map((post) => ({
+            type: 'published' as const,
+            date: post.published_at || post.created_at || new Date().toISOString(),
+            post: postToNewsItem(post),
+          }))
+      : []),
+    ...accountInteractions.map((interaction) => ({
+      type: interaction.interaction_type,
+      date: interaction.created_at,
+      interaction,
+      post: accountNewsBySlug.get(interaction.post_slug),
+    })),
+  ] satisfies ProfileFeedItem[]).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 50);
+  const usesLockedPanelScroll = activeTab === 'posts'
+    || activeTab === 'review'
+    || activeTab === 'analytics'
+    || activeTab === 'team';
+
+	  return (
+    <main className={`${isFormRoute ? 'min-h-screen' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
+	      <header className="sticky top-0 z-30 shrink-0 border-b border-background-200 bg-background-50/95 backdrop-blur">
+	        <div className="mx-auto flex h-16 max-w-[1500px] items-center gap-5 px-4 md:px-6">
+	          <Link to="/conta" className="group flex shrink-0 items-center" aria-label="Mi cuenta AS Noticias">
+	            <img src={BRAND.logoDark} alt="AS Noticias" className="h-8 w-auto object-contain" />
+	          </Link>
+	          <nav className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto md:flex" aria-label="Menu da conta">
+	            {editorialTabs.map((tab) => (
+	              tab.href ? (
+	                <Link
+	                  key={tab.id}
+	                  to={tab.href}
+	                  className="relative inline-flex h-16 shrink-0 items-center gap-2 px-3 text-sm font-semibold text-foreground-500 transition-colors hover:text-foreground-950"
+	                >
+	                  <i className={tab.icon} />
+	                  {tab.label}
+	                </Link>
+	              ) : (
+	                <button
+	                  key={tab.id}
+	                  type="button"
+	                  onClick={() => handleAccountTabChange(tab.id)}
+	                  className={`relative inline-flex h-16 shrink-0 items-center gap-2 px-3 text-sm font-semibold transition-colors ${
+	                    activeTab === tab.id && !isFormRoute ? 'text-foreground-950' : 'text-foreground-500 hover:text-foreground-950'
+	                  }`}
+	                >
+	                  <i className={tab.icon} />
+	                  {tab.label}
+	                  {activeTab === tab.id && !isFormRoute && <span className="absolute inset-x-3 bottom-0 h-0.5 bg-accent-500" />}
+	                </button>
+	              )
+	            ))}
+	          </nav>
+	          <div className="ml-auto flex items-center gap-1 md:gap-2">
+	            {!isFormRoute && hasEditorialAccess && (
+	              <>
+	                <Link to="/conta/novo" className="hidden h-10 items-center gap-2 rounded-md bg-foreground-950 px-3 text-sm font-bold text-background-50 hover:bg-foreground-800 sm:inline-flex">
+	                  <i className="ri-add-line" />
+	                  Novo post
+	                </Link>
+	                <Link to="/conta/novo" className="flex h-10 w-10 items-center justify-center rounded-md bg-foreground-950 text-background-50 hover:bg-foreground-800 sm:hidden" aria-label="Novo post" title="Novo post">
+	                  <i className="ri-add-line text-lg" />
+	                </Link>
+	              </>
+	            )}
+	            <Link to="/" className="flex h-10 w-10 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 hover:text-accent-700" aria-label="Ver portal" title="Ver portal">
+	              <i className="ri-external-link-line" />
+	            </Link>
+	            <button onClick={signOut} className="flex h-10 w-10 items-center justify-center rounded-md text-foreground-500 hover:bg-red-50 hover:text-red-600" aria-label="Sair" title="Sair">
+	              <i className="ri-logout-box-r-line" />
+	            </button>
+	          </div>
+	        </div>
+	        <nav className="flex overflow-x-auto overscroll-x-contain border-t border-background-200 px-3 scrollbar-hide touch-pan-x md:hidden" aria-label="Menu da conta mobile">
+	          {editorialTabs.map((tab) => (
+	            tab.href ? (
+	              <Link key={tab.id} to={tab.href} className="relative inline-flex h-11 shrink-0 items-center gap-2 px-3 text-xs font-bold text-foreground-500">
+	                <i className={tab.icon} />
+	                {tab.label}
+	              </Link>
+	            ) : (
+	              <button
+	                key={tab.id}
+	                type="button"
+	                onClick={() => handleAccountTabChange(tab.id)}
+	                className={`relative inline-flex h-11 shrink-0 items-center gap-2 px-3 text-xs font-bold ${
+	                  activeTab === tab.id && !isFormRoute ? 'text-foreground-950' : 'text-foreground-500'
+	                }`}
+	              >
+	                <i className={tab.icon} />
+	                {tab.label}
+	                {activeTab === tab.id && !isFormRoute && <span className="absolute inset-x-3 bottom-0 h-0.5 bg-accent-500" />}
+	              </button>
+	            )
+	          ))}
+	        </nav>
+      </header>
+
+      <div className={`${isFormRoute ? 'w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
+        {isFormRoute ? (
+          <section className="bg-background-50">
+            <div className="border-b border-background-200 bg-background-50">
+              <div className="mx-auto flex max-w-[1500px] flex-col gap-3 px-4 py-5 md:flex-row md:items-center md:justify-between md:px-6">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wide text-foreground-400">{editing?.id ? 'Edição' : 'Criação'}</p>
+                  <h2 className="font-heading text-2xl font-bold">{editing?.id ? 'Editar post' : 'Novo post'}</h2>
+                </div>
+              <div className="flex items-center gap-2">
+                {editing?.id && canPublish && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const post = posts.find((item) => item.id === editing.id);
+                      if (post) confirmDeletePost(post);
+                    }}
+                    className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-bold text-red-700 hover:bg-red-50"
+                  >
+                    <i className="ri-delete-bin-line" />
+                    Apagar
+                  </button>
+                )}
+                {currentEditingPost?.status === 'published' && (
+                  <Link to={getPostPath(currentEditingPost)} target="_blank" className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-bold text-foreground-600 hover:bg-background-100 hover:text-accent-700">
+                    <i className="ri-eye-line" />
+                    Ver post
+                  </Link>
+                )}
+              </div>
+              </div>
+            </div>
+
+	            {editing ? (
+	              <form onSubmit={confirmSavePost} className="mx-auto grid min-h-[calc(100vh-137px)] w-full max-w-[1500px] grid-cols-1 items-stretch lg:grid-cols-[minmax(0,1fr)_380px]">
+	                <div className="min-h-0 space-y-4 px-4 py-6 md:px-6 lg:pr-8">
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-semibold text-foreground-600">Título</span>
+                    <input value={editing.title} onChange={(event) => setEditing({ ...editing, title: event.target.value })} maxLength={180} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" required />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-semibold text-foreground-600">Subtítulo</span>
+                    <input value={editing.subtitle} onChange={(event) => setEditing({ ...editing, subtitle: event.target.value })} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-semibold text-foreground-600">Resumo</span>
+                    <textarea value={editing.summary} onChange={(event) => setEditing({ ...editing, summary: event.target.value })} maxLength={600} rows={4} className="w-full min-h-[112px] resize-y rounded-lg border border-background-200 px-3 py-2 text-sm" required />
+                    <span className="mt-1 block text-[11px] text-foreground-400">{editing.summary.length}/600 caracteres</span>
+                  </label>
+                  <div>
+	                    <div className="mb-2 flex items-end justify-between gap-3">
+	                      <div>
+	                        <span className="block text-xs font-semibold text-foreground-600">Corpo da notícia</span>
+	                      </div>
+                      <span className="rounded-full bg-background-100 px-3 py-1 text-[11px] font-bold text-foreground-500">
+                        {editing.contentText.split(/\s+/).filter(Boolean).length} palavras
+                      </span>
+                    </div>
+                    <MarkdownVisualEditor
+                      value={editing.contentText}
+                      onChange={(contentText) => setEditing({ ...editing, contentText })}
+                      onUploadImage={uploadPostImage}
+                      uploading={uploading}
+                    />
+                  </div>
+                </div>
+	                <aside className="border-t border-background-200 lg:sticky lg:top-16 lg:border-l lg:border-t-0 lg:border-background-200">
+	                  <section className="border-b border-background-200 px-4 py-5 md:px-6">
+	                    <div className="mb-4 flex items-center gap-2">
+                      <i className="ri-settings-3-line text-accent-600" />
+                      <h3 className="text-sm font-bold text-foreground-950">Publicação</h3>
+                    </div>
+                    <div className={`grid gap-3 ${editing.id && canPublish ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Categoria</span>
+                      <select value={editing.category} onChange={(event) => setEditing({ ...editing, category: event.target.value as PostCategory })} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm">
+                        {Object.entries(categoryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      </select>
+                    </label>
+                    {editing.id && canPublish && (
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-semibold text-foreground-600">Status</span>
+                        <select value={editing.status} onChange={(event) => setEditing({ ...editing, status: event.target.value as PostStatus })} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm">
+                          <option value="draft">Rascunho</option>
+                          <option value="pending_review">Em aprovação</option>
+                          <option value="published">Publicado</option>
+                          <option value="scheduled">Agendado</option>
+                          <option value="rejected">Rejeitado</option>
+                          <option value="archived">Arquivado</option>
+                          <option value="cancelled">Cancelado</option>
+                        </select>
+                      </label>
+                    )}
+                    </div>
+                    {isAdmin && editing.sourceKind !== 'automation' && (
+                      <label className="mt-3 block">
+                        <span className="mb-1 block text-xs font-semibold text-foreground-600">Autor</span>
+                        <select
+                          value={editing.authorId || ''}
+                          onChange={(event) => {
+                            const nextAuthor = authorOptions.find((author) => author.id === event.target.value);
+                            setEditing({
+                              ...editing,
+                              authorId: nextAuthor?.id || '',
+                              authorName: nextAuthor?.display_name || 'Redação',
+                            });
+                          }}
+                          className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm"
+                        >
+                          <option value="">Redação</option>
+                          {authorOptions.map((author) => (
+                            <option key={author.id} value={author.id}>
+                              {author.display_name}{author.job_title ? ` · ${author.job_title}` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {!editing.id && !isPartner && (
+                      <p className="mt-3 border-l-2 border-accent-500 pl-3 text-xs leading-relaxed text-foreground-500">
+                        Sem data futura publica agora. Com data futura agenda automaticamente.
+                      </p>
+                    )}
+                    {isPartner && (
+                      <p className="mt-3 border-l-2 border-violet-500 pl-3 text-xs leading-relaxed text-violet-700">
+                        Seu conteúdo será enviado para aprovação antes de aparecer no portal.
+                      </p>
+                    )}
+	                  </section>
+	                  <section className="space-y-5 border-b border-background-200 px-4 py-5 md:px-6">
+	                    <TagChipInput value={editing.tagsText} onChange={(tagsText) => setEditing({ ...editing, tagsText })} />
+		                    <div className="block">
+	                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Data e horário</span>
+	                      <SchedulePicker value={editing.publishedAt} onChange={(publishedAt) => setEditing({ ...editing, publishedAt })} />
+	                      <span className="mt-2 block text-[11px] text-foreground-400">Referência: horário de São Paulo.</span>
+	                    </div>
+	                  </section>
+	                  <section className="space-y-4 border-b border-background-200 px-4 py-5 md:px-6">
+	                    <div className="space-y-2">
+	                    <span className="mb-1 block text-xs font-semibold text-foreground-600">Imagem do post</span>
+                    {editing.imageUrl ? (
+                      <div className="relative overflow-hidden rounded-lg border border-background-200 bg-background-100">
+                        <img src={editing.imageUrl} alt="" className="w-full h-48 object-cover" />
+                        <button
+                          type="button"
+	                          onClick={confirmClearEditingImage}
+                          className="absolute right-3 top-3 w-9 h-9 rounded-full bg-background-50/95 text-red-600 shadow-lg flex items-center justify-center hover:bg-red-50"
+                          aria-label="Apagar imagem"
+                          title="Apagar imagem"
+                        >
+                          <i className="ri-delete-bin-line" />
+                        </button>
+                      </div>
+                    ) : (
+                      <label className="block rounded-lg border border-dashed border-background-300 bg-background-100 p-6 text-center text-sm text-foreground-500 cursor-pointer hover:border-accent-500 hover:bg-background-50 transition-colors">
+                        <span className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-background-50 border border-background-200 text-foreground-500">
+                          <i className="ri-upload-cloud-2-line text-lg" />
+                        </span>
+                        {uploading ? 'Convertendo e enviando...' : 'Enviar imagem WebP'}
+                        <input type="file" accept="image/png,image/jpeg,image/webp,image/avif" className="hidden" onChange={(event) => event.target.files?.[0] && handleUpload(event.target.files[0])} />
+                      </label>
+                    )}
+	                    </div>
+	                    <label className="block">
+	                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Alt SEO da imagem</span>
+	                      <input value={editing.imageAlt} onChange={(event) => setEditing({ ...editing, imageAlt: event.target.value })} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" />
+	                    </label>
+	                    <label className="block">
+	                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Legenda da imagem</span>
+	                      <input value={editing.imageCaption} onChange={(event) => setEditing({ ...editing, imageCaption: event.target.value })} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" />
+	                    </label>
+	                  </section>
+	                  <section className="space-y-3 border-b border-background-200 px-4 py-5 md:px-6">
+	                    <ToggleSwitch
+                      checked={editing.isBreaking}
+                      onChange={(isBreaking) => setEditing({ ...editing, isBreaking })}
+                      label="Breaking"
+                      description="Destaca a notícia abaixo de Últimas e antes dos gráficos."
+                      tone="danger"
+                    />
+                    <ToggleSwitch
+                      checked={editing.isFeatured}
+                      onChange={(isFeatured) => setEditing({ ...editing, isFeatured })}
+                      label="Destaque editorial"
+                      description="Permite aparecer em áreas de destaque do portal."
+                    />
+                  </section>
+	                  <section className="space-y-2 px-4 py-5 md:px-6">
+	                    <button disabled={saving || uploading} className="w-full rounded-md bg-accent-500 text-background-50 px-4 py-3 text-sm font-bold hover:bg-accent-600 disabled:opacity-60">
+                      {primarySaveLabel}
+                    </button>
+	                    <button type="button" onClick={() => confirmSavePost(undefined, 'draft')} disabled={saving || uploading} className="w-full rounded-md border border-background-200 px-4 py-3 text-sm font-bold text-foreground-700 hover:border-foreground-400 disabled:opacity-60">
+	                      Salvar rascunho
+	                    </button>
+	                  </section>
+	                </aside>
+              </form>
+            ) : (
+              <div className="p-10 text-center text-sm text-foreground-500">Carregando post...</div>
+            )}
+          </section>
+			        ) : (
+				          <section className="flex min-h-[calc(100vh-6.75rem)] flex-col bg-background-50 md:h-full md:min-h-0">
+                {(activeTab === 'posts' || activeTab === 'review') && (
+	                  <div className="shrink-0 border-b border-background-200 bg-background-50 px-4 py-3 md:px-6">
+	                    <div className="flex w-full items-center gap-2">
+	                      <label className="relative block w-full sm:min-w-0 sm:flex-1">
+                        <span className="sr-only">Buscarr conteúdo</span>
+                        <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" />
+                        <input
+                          value={query}
+                          onChange={(event) => setQuery(event.target.value)}
+                          placeholder="Buscarr por título, resumo ou autor"
+                          className="h-11 w-full rounded-md border border-background-300 bg-background-50 pl-10 pr-10 text-sm font-semibold text-foreground-900 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-100"
+                        />
+                        {query && (
+                          <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-foreground-400 hover:bg-background-100 hover:text-foreground-800" aria-label="Limpar busca">
+                            <i className="ri-close-line" />
+                          </button>
+                        )}
+                      </label>
+	                      <div className="relative shrink-0">
+	                        <button
+	                          type="button"
+	                          onClick={() => setFilterOpen((current) => !current)}
+	                          className={`relative flex h-11 w-11 items-center justify-center rounded-md border text-lg transition ${
+	                            statusFilter === 'all'
+	                              ? 'border-background-300 bg-background-50 text-foreground-600 hover:border-accent-500 hover:text-accent-700'
+	                              : 'border-accent-500 bg-accent-50 text-accent-700'
+	                          }`}
+	                          aria-label={`Filtrar status: ${statusFilterLabel}`}
+	                          aria-expanded={filterOpen}
+	                        >
+	                          <i className="ri-filter-3-line" />
+	                          {statusFilter !== 'all' && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-accent-500" />}
+	                        </button>
+	                        {filterOpen && (
+	                          <div className="absolute right-0 top-12 z-40 w-56 overflow-hidden rounded-lg border border-background-200 bg-background-50 py-1 shadow-xl">
+	                            {[
+	                              ['all', 'Todos os status'],
+	                              ['published', 'Publicados'],
+	                              ['scheduled', 'Agendados'],
+	                              ['pending_review', 'Em aprovação'],
+	                              ['draft', 'Rascunhos'],
+	                              ['rejected', 'Rejeitados'],
+	                              ['archived', 'Arquivados'],
+	                              ['cancelled', 'Cancelados'],
+	                            ].map(([value, label]) => (
+	                              <button
+	                                key={value}
+	                                type="button"
+	                                onClick={() => {
+	                                  setStatusFilter(value as 'all' | PostStatus);
+	                                  setFilterOpen(false);
+	                                }}
+	                                className={`flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm font-bold ${
+	                                  statusFilter === value ? 'text-accent-700' : 'text-foreground-700 hover:bg-background-100'
+	                                }`}
+	                              >
+	                                {label}
+	                                {statusFilter === value && <i className="ri-check-line" />}
+	                              </button>
+	                            ))}
+	                          </div>
+	                        )}
+	                      </div>
+                    </div>
+                  </div>
+                )}
+
+			                <div className={`flex-1 min-h-0 ${usesLockedPanelScroll ? 'overflow-hidden' : activeTab === 'profile' || activeTab === 'security' || activeTab === 'subscriptions' ? 'md:overflow-hidden' : 'overflow-auto px-4 py-5 md:px-6'}`}>
+		                  {activeTab === 'analytics' && canPublish ? (
+		                    <div className="h-full min-h-0 overflow-auto bg-background-50">
+		                      <section className="overflow-x-auto border-b border-background-200 bg-background-50 scrollbar-hide">
+			                        <div className="flex min-w-max divide-x divide-background-200">
+			                          {[
+			                            ['Hoje', overview?.todayViews, 'ri-sun-line', 'views'],
+			                            ['7 dias', overview?.weekViews, 'ri-calendar-week-line', 'views'],
+			                            ['Mês', overview?.monthViews, 'ri-calendar-2-line', 'views'],
+			                            ['Total', overview?.totalViews, 'ri-eye-line', 'views'],
+			                            ['Cliques de anúncios', overview?.monthAdClicks, 'ri-cursor-line', `${formatNumber(overview?.todayAdClicks || 0)} hoje · ${formatNumber(overview?.weekAdClicks || 0)} 7d`],
+			                            ['Engajamento', totalEngagement, 'ri-pulse-line', `${engagementRate.toFixed(1)}% por view`],
+			                            ['Média/post', averageViewsPerPost, 'ri-news-line', 'views por post'],
+			                            ['Tendência', previousSevenViews ? weeklyTrend : null, 'ri-line-chart-line', 'últimos 7 dias'],
+				                          ].map(([label, value, icon, helper]) => (
+			                            <div key={label as string} className="w-[168px] shrink-0 px-5 py-4">
+			                              <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-foreground-400">
+			                                <i className={icon as string} />
+		                                {label}
+		                              </p>
+		                              <p className={`mt-2 font-heading text-2xl font-bold ${label === 'Tendência' && Number(value || 0) < 0 ? 'text-red-700' : label === 'Tendência' && value !== null ? 'text-emerald-700' : 'text-foreground-950'}`}>
+		                                {label === 'Tendência'
+		                                  ? value === null ? 'Sem base' : `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(1)}%`
+		                                  : formatNumber(Number(value || 0))}
+		                              </p>
+		                              <p className="mt-1 text-xs text-foreground-500">{helper as string}</p>
+			                            </div>
+			                          ))}
+			                        </div>
+			                      </section>
+
+		                        <section className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_420px]">
+		                          <div className="xl:border-r border-background-200">
+		                            <div className="border-b border-background-200">
+		                              <div className="flex flex-col gap-3 px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
+		                                <div>
+		                                  <h3 className="font-heading text-xl font-bold">Visitas por dia</h3>
+		                                  <p className="text-sm text-foreground-500">Tracking real de leitura dos posts, dia a dia.</p>
+		                                </div>
+		                                <div className="inline-flex w-fit overflow-hidden rounded-md border border-background-200">
+		                                  {[7, 30, 90].map((days) => (
+		                                    <button key={days} type="button" onClick={() => setOverviewDays(days)} className={`h-9 px-3 text-xs font-bold ${overviewDays === days ? 'bg-foreground-950 text-background-50' : 'text-foreground-500 hover:bg-background-100'}`}>
+		                                      {days}d
+		                                    </button>
+		                                  ))}
+		                                </div>
+		                              </div>
+		                              <div className="px-5 pb-5">
+		                                <div className="relative h-72 border-b border-background-200 pl-11">
+		                                  <div className="absolute inset-y-0 left-0 right-0">
+		                                    {dailyViewTicks.map((tick, index) => (
+		                                      <div
+		                                        key={`${tick}-${index}`}
+		                                        className="absolute left-0 right-0 border-t border-background-200/80"
+		                                        style={{ top: `${index * 33.3333}%` }}
+		                                      >
+		                                        <span className="absolute -top-2 left-0 w-9 text-right text-[10px] font-bold text-foreground-400">
+		                                          {formatNumber(tick)}
+		                                        </span>
+		                                      </div>
+		                                    ))}
+		                                  </div>
+		                                  {!hasDailyViews && (
+		                                    <div className="absolute inset-x-11 inset-y-0 flex items-center justify-center text-sm font-semibold text-foreground-400">
+		                                      Sem visitas registradas no período.
+		                                    </div>
+		                                  )}
+		                                  <div className="relative z-10 flex h-full items-end gap-1 pl-3">
+		                                    {dailyViewSeries.map((point) => {
+		                                      const dateLabel = new Date(`${point.viewedOn}T00:00:00`).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' });
+		                                      const barHeight = point.views > 0 ? Math.max(5, (point.views / maxDailyViews) * 100) : 0;
+		                                      return (
+		                                        <div key={point.viewedOn} className="group relative flex h-full min-w-[6px] flex-1 items-end justify-center">
+		                                          <div
+		                                            className={`w-full max-w-8 rounded-t-sm transition-colors ${point.views > 0 ? 'bg-accent-500 group-hover:bg-foreground-950' : 'bg-background-200'}`}
+		                                            style={{ height: point.views > 0 ? `${barHeight}%` : '2px' }}
+		                                          />
+		                                          <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground-950 px-2.5 py-1.5 text-[11px] font-bold text-background-50 shadow-lg group-hover:block">
+		                                            {dateLabel}: {formatNumber(point.views)} views
+		                                          </span>
+		                                        </div>
+		                                      );
+		                                    })}
+		                                  </div>
+		                                </div>
+		                                <div className="mt-3 grid grid-cols-3 text-[11px] font-semibold text-foreground-400">
+		                                  <span>{new Date(`${dailyViewSeries[0]?.viewedOn}T00:00:00`).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })}</span>
+		                                  <span className="text-center">{formatNumber(dailyViewTotal)} views no período</span>
+		                                  <span className="text-right">{new Date(`${dailyViewSeries[dailyViewSeries.length - 1]?.viewedOn}T00:00:00`).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })}</span>
+		                                </div>
+		                              </div>
+		                            </div>
+
+		                            <div className="border-b border-background-200 xl:border-b-0">
+		                              <div className="px-5 py-5">
+		                                <h3 className="font-heading text-xl font-bold">Desempenho por categoria</h3>
+		                              </div>
+		                              <div className="divide-y divide-background-200">
+		                                {categoryPerformance.length ? categoryPerformance.map((item) => {
+		                                  const share = overview?.totalViews ? (item.views / overview.totalViews) * 100 : 0;
+		                                  return (
+		                                    <div key={item.category} className="grid grid-cols-[130px_minmax(0,1fr)_130px] items-center gap-4 px-5 py-4 text-sm">
+		                                      <span className="font-bold text-foreground-800">{categoryLabels[item.category]}</span>
+		                                      <span className="h-2 bg-background-100">
+		                                        <span className="block h-full bg-accent-500" style={{ width: `${Math.min(100, share)}%` }} />
+		                                      </span>
+		                                      <span className="text-right text-xs text-foreground-500">{formatNumber(item.views)} views · {item.posts} posts</span>
+		                                    </div>
+		                                  );
+		                                }) : (
+		                                  <p className="px-5 py-6 text-sm text-foreground-500">Sem categorias com dados ainda.</p>
+		                                )}
+		                              </div>
+		                            </div>
+		                          </div>
+
+		                          <div>
+		                            <div className="border-b border-background-200">
+		                              <div className="px-5 py-5">
+		                                <h3 className="font-heading text-xl font-bold">Top notícias</h3>
+		                              </div>
+		                              <div className="divide-y divide-background-200">
+		                                {topMetricPosts.length ? topMetricPosts.map(({ post, metrics }, index) => (
+		                                  <Link key={post.id} to={getPostPath(post)} target="_blank" className="grid grid-cols-[36px_minmax(0,1fr)] gap-3 px-5 py-4 hover:bg-background-100">
+		                                    <span className="font-heading text-xl font-bold text-foreground-300">{String(index + 1).padStart(2, '0')}</span>
+		                                    <span className="min-w-0">
+		                                      <span className="line-clamp-2 text-sm font-bold text-foreground-950">{post.title}</span>
+		                                      <span className="mt-2 flex flex-wrap gap-3 text-xs text-foreground-500">
+		                                        <span><i className="ri-eye-line" /> {formatNumber(metrics.views)}</span>
+		                                        <span><i className="ri-heart-3-line" /> {formatNumber(metrics.likes)}</span>
+		                                        <span><i className="ri-chat-3-line" /> {formatNumber(metrics.comments)}</span>
+		                                      </span>
+		                                    </span>
+		                                  </Link>
+		                                )) : (
+		                                  <p className="px-5 py-6 text-sm text-foreground-500">Sem notícias para ranquear ainda.</p>
+		                                )}
+		                              </div>
+			                            </div>
+
+			                            <div className="border-b border-background-200">
+			                              <div className="px-5 py-5">
+			                                <h3 className="font-heading text-xl font-bold">Pautas do radar IA</h3>
+			                                <p className="mt-1 text-sm text-foreground-500">Sugestões locais encontradas automaticamente para revisão manual.</p>
+			                              </div>
+			                              <div className="divide-y divide-background-200">
+			                                {editorialSuggestions.length ? editorialSuggestions.map((item) => (
+			                                  <a key={item.id} href={item.sourceUrl} target="_blank" rel="noreferrer" className="block px-5 py-4 hover:bg-background-100">
+			                                    <span className="mb-2 inline-flex items-center gap-2 rounded-full bg-accent-50 px-2.5 py-1 text-[11px] font-bold uppercase text-accent-700">
+			                                      <i className="ri-radar-line" />
+			                                      {item.score}/100
+			                                    </span>
+			                                    <h4 className="line-clamp-2 text-sm font-bold leading-snug text-foreground-950">{item.title}</h4>
+			                                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-foreground-500">{item.summary}</p>
+			                                    <p className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-foreground-400">
+			                                      <span>{item.sourceName}</span>
+			                                      <span>{getFormCategoryLabel(item.category)}</span>
+			                                    </p>
+			                                  </a>
+			                                )) : (
+			                                  <p className="px-5 py-6 text-sm text-foreground-500">Nenhuma pauta nova encontrada ainda.</p>
+			                                )}
+			                              </div>
+			                            </div>
+
+			                            <div className="border-b border-background-200">
+			                              <div className="px-5 py-5">
+			                                <h3 className="font-heading text-xl font-bold">Cliques nos anúncios</h3>
+			                                <p className="mt-1 text-sm text-foreground-500">Eventos reais dos banners internos do portal.</p>
+			                              </div>
+			                              <div className="grid grid-cols-2 border-y border-background-200">
+			                                {[
+			                                  ['Hoje', overview?.todayAdClicks],
+			                                  ['7 dias', overview?.weekAdClicks],
+			                                  ['Mês', overview?.monthAdClicks],
+			                                  ['Total', overview?.totalAdClicks],
+			                                ].map(([label, value], index) => (
+			                                  <div key={label as string} className={`px-5 py-4 ${index % 2 === 0 ? 'border-r border-background-200' : ''} ${index < 2 ? 'border-b border-background-200' : ''}`}>
+			                                    <p className="text-xs font-bold uppercase tracking-wide text-foreground-400">{label as string}</p>
+			                                    <p className="mt-1 font-heading text-2xl font-bold text-foreground-950">{formatNumber(Number(value || 0))}</p>
+			                                  </div>
+			                                ))}
+			                              </div>
+			                              <div className="divide-y divide-background-200">
+			                                {adClickSources.length ? adClickSources.map((item) => {
+			                                  const share = (item.clicks / maxAdClickSource) * 100;
+			                                  return (
+			                                    <div key={item.source} className="px-5 py-4">
+			                                      <div className="flex items-center justify-between gap-3 text-sm">
+			                                        <span className="min-w-0 truncate font-bold text-foreground-800">{item.source.replace(/_/g, ' ')}</span>
+			                                        <span className="shrink-0 text-xs font-bold text-foreground-500">{formatNumber(item.clicks)}</span>
+			                                      </div>
+			                                      <span className="mt-2 block h-2 bg-background-100">
+			                                        <span className="block h-full bg-accent-500" style={{ width: `${Math.max(6, Math.min(100, share))}%` }} />
+			                                      </span>
+			                                    </div>
+			                                  );
+			                                }) : (
+			                                  <p className="px-5 py-6 text-sm text-foreground-500">Sem cliques registrados no período.</p>
+			                                )}
+			                              </div>
+			                            </div>
+
+			                            <div>
+			                              <div className="px-5 py-5">
+			                                <h3 className="font-heading text-xl font-bold">Fila editorial</h3>
+		                              </div>
+		                              <div className="divide-y divide-background-200">
+		                                {statusBreakdown.map((item) => (
+		                                  <div key={item.status} className="flex items-center justify-between px-5 py-4">
+		                                    <span className={`px-2 py-1 text-xs font-bold ${statusStyles[item.status]}`}>{statusLabels[item.status]}</span>
+		                                    <span className="font-heading text-xl font-bold">{formatNumber(item.count)}</span>
+		                                  </div>
+		                                ))}
+		                              </div>
+		                            </div>
+		                          </div>
+		                        </section>
+		                    </div>
+                  ) : activeTab === 'team' && isAdmin ? (
+                    <div className="grid h-full min-h-0 grid-cols-1 bg-background-50 xl:grid-cols-[380px_minmax(0,1fr)]">
+                      <form onSubmit={confirmSendInvite} className="flex min-h-0 flex-col border-b border-background-200 xl:border-b-0 xl:border-r">
+	                        <div className="px-5 py-5">
+	                          <h3 className="font-heading text-xl font-bold">Convidar para o AS Noticias</h3>
+	                          <p className="mt-2 text-sm text-foreground-500">O convidado recebe um email do AS Noticias para criar a senha e entrar com o tipo de acesso selecionado.</p>
+	                          {message && (
+	                            <p className="mt-4 break-all rounded-md border border-sky-100 bg-sky-50 px-3 py-2 text-xs font-semibold leading-5 text-sky-800">
+	                              {message}
+	                            </p>
+	                          )}
+		                          <div className="mt-6 space-y-3">
+		                            <label className="block">
+		                              <span className="mb-1 block text-xs font-semibold text-foreground-600">Nome</span>
+		                              <input value={inviteForm.name} onChange={(event) => setInviteForm({ ...inviteForm, name: event.target.value })} placeholder="Nome" className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500" required />
+		                            </label>
+		                            <label className="block">
+		                              <span className="mb-1 block text-xs font-semibold text-foreground-600">Email</span>
+		                              <input type="email" value={inviteForm.email} onChange={(event) => setInviteForm({ ...inviteForm, email: event.target.value })} placeholder="email@dominio.com" className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500" required />
+		                            </label>
+		                            <label className="block">
+		                              <span className="mb-1 block text-xs font-semibold text-foreground-600">Tipo de acesso</span>
+		                              <div className="relative">
+		                                <select
+		                                  value={inviteForm.role}
+		                                  onChange={(event) => setInviteForm({ ...inviteForm, role: event.target.value as FormiAccessRole })}
+		                                  className="h-12 w-full appearance-none rounded-md border border-background-200 bg-background-50 px-3 pr-10 text-sm text-foreground-800 outline-none focus:border-accent-500"
+		                                >
+	                                      {formiAccessOptions.map((option) => (
+	                                        <option key={option.value} value={option.value}>
+                                          {option.label}
+                                        </option>
+	                                      ))}
+		                                </select>
+		                                <i className="ri-arrow-down-s-line pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-foreground-400" />
+		                              </div>
+		                            </label>
+	                          </div>
+	                        </div>
+                        <div className="mt-auto border-t border-background-200 px-5 py-4">
+                          <button disabled={inviteLoading} className="h-12 w-full rounded-md bg-foreground-950 px-4 text-sm font-bold text-background-50 hover:bg-foreground-800 disabled:opacity-60">
+                            {inviteLoading ? 'Enviando...' : 'Enviar convite'}
+                          </button>
+                        </div>
+                      </form>
+                      <section className="flex min-h-0 flex-col">
+                        <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-5">
+                          <div>
+	                            <h3 className="font-heading text-xl font-bold">Equipe AS Noticias</h3>
+	                          </div>
+	                        </div>
+                        <div className="min-h-0 flex-1 overflow-auto">
+                          {teamLoading ? (
+                            <div className="flex min-h-[260px] items-center justify-center px-5 py-12" aria-label="Carregando equipe">
+                              <span className="h-9 w-9 animate-spin rounded-full border-2 border-background-200 border-t-accent-600" />
+                            </div>
+                          ) : teamMembers.length ? teamMembers.map((member) => (
+                            <div key={member.id} className="flex items-center gap-4 border-b border-background-100 px-5 py-4 last:border-b-0">
+                              <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-background-100 text-xs font-bold text-foreground-600">
+                                {member.avatar_url ? <img src={member.avatar_url} alt="" className="h-full w-full object-cover" /> : initialsFromName(member.display_name)}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-bold text-foreground-950">{member.display_name}</p>
+                                  <span className={`rounded-full px-2 py-1 text-[11px] font-bold ${
+                                    !member.active
+                                      ? 'bg-red-50 text-red-700'
+                                      : !member.formi_user_uid && !member.invite_accepted_at
+                                        ? 'bg-amber-50 text-amber-700'
+                                      : memberHasEditorialAccess(member)
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : 'bg-background-100 text-foreground-600'
+                                  }`}>
+                                    {!member.active
+                                      ? 'Revogado'
+                                      : !member.formi_user_uid && !member.invite_accepted_at
+                                        ? 'Convite pendente'
+                                        : memberHasEditorialAccess(member)
+                                          ? 'Acesso editorial'
+                                          : 'Sem editorial'}
+                                  </span>
+                                  {member.id === profile?.id && (
+                                    <span className="rounded-full bg-background-100 px-2 py-1 text-[11px] font-bold text-foreground-500">Você</span>
+                                  )}
+                                </div>
+                                <p className="mt-1 truncate text-xs text-foreground-500">{member.email}</p>
+                                <p className="mt-1 text-xs font-semibold text-foreground-700">{member.formi_role_label || formiAccessLabels[memberFormiAccessRole(member)]}</p>
+                              </div>
+                              <div className="flex shrink-0 items-center justify-end gap-2">
+                                <select
+                                  value={memberFormiAccessRole(member)}
+                                  disabled={member.id === profile?.id || !member.formi_user_uid || Boolean(teamActionId)}
+                                  onChange={(event) => confirmChangeTeamRole(member, event.target.value as FormiAccessRole)}
+                                  className="h-9 min-w-[230px] rounded-md border border-background-200 bg-background-50 px-2 text-xs font-bold text-foreground-700 outline-none hover:border-accent-400 focus:border-accent-500 disabled:cursor-not-allowed disabled:opacity-60"
+                                  aria-label={`Tipo de acesso de ${member.display_name}`}
+                                >
+	                                  {formiAccessOptions.map((option) => (
+	                                    <option key={option.value} value={option.value}>
+	                                      {option.label}
+	                                    </option>
+	                                  ))}
+                                </select>
+                                {member.active && !member.invite_accepted_at && (
+                                  <button
+                                    type="button"
+                                    onClick={() => confirmResendInvite(member)}
+                                    disabled={Boolean(teamActionId)}
+                                    className="flex h-9 w-9 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 hover:text-accent-700"
+                                    aria-label={`Reenviar convite para ${member.display_name}`}
+                                    title="Reenviar convite"
+                                  >
+                                    <i className="ri-mail-send-line" />
+                                  </button>
+                                )}
+                                {member.id !== profile?.id && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => confirmToggleTeamAccess(member)}
+                                      disabled={Boolean(teamActionId)}
+                                      className={`flex h-9 w-9 items-center justify-center rounded-md ${member.active ? 'text-foreground-500 hover:bg-red-50 hover:text-red-700' : 'text-foreground-500 hover:bg-emerald-50 hover:text-emerald-700'} disabled:opacity-60`}
+                                      aria-label={member.active ? `Revogar acesso de ${member.display_name}` : `Reativar acesso de ${member.display_name}`}
+                                      title={member.active ? 'Revogar acesso' : 'Reativar acesso'}
+                                    >
+                                      <i className={member.active ? 'ri-lock-line' : 'ri-lock-unlock-line'} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => confirmDeleteTeamMember(member)}
+                                      disabled={Boolean(teamActionId)}
+                                      className="flex h-9 w-9 items-center justify-center rounded-md text-red-600 hover:bg-red-50 disabled:opacity-60"
+                                      aria-label={member.formi_user_uid ? `Remover acesso editorial de ${member.display_name}` : `Excluir convite de ${member.display_name}`}
+                                      title={member.formi_user_uid ? 'Remover acesso editorial' : 'Excluir convite'}
+                                    >
+                                      <i className="ri-delete-bin-line" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          )) : (
+                            <div className="flex min-h-[260px] items-center justify-center px-5 py-12 text-center">
+                              {teamLoadError ? (
+                                <p className="max-w-md text-sm font-semibold leading-relaxed text-red-700">{teamLoadError}</p>
+                              ) : teamLoaded ? (
+                                <p className="text-sm font-semibold text-foreground-500">Nenhum membro encontrado.</p>
+                              ) : (
+                                <span className="h-9 w-9 animate-spin rounded-full border-2 border-background-200 border-t-accent-600" aria-label="Carregando equipe" />
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </section>
+                    </div>
+	                  ) : activeTab === 'subscriptions' ? (
+		                    <div className="min-h-[calc(100vh-7rem)] bg-background-50 px-5 py-6 pb-24 md:h-full md:overflow-auto md:px-8 md:pb-6">
+	                      <div className="mx-auto flex min-h-[520px] max-w-[760px] items-center justify-center">
+	                        <section className="w-full rounded-xl border border-background-200 bg-background-50 p-6 text-center">
+	                          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+	                            <i className="ri-checkbox-circle-line text-xl" />
+	                          </div>
+	                          <p className="mt-5 text-xs font-bold uppercase tracking-wide text-foreground-400">Conta ativa</p>
+	                          <h3 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Conta gratuita</h3>
+	                          <p className="mx-auto mt-3 max-w-[520px] text-sm leading-relaxed text-foreground-500">
+	                            Seu acesso gratuito ao AS Noticias está ativo.
+	                          </p>
+	                        </section>
+	                      </div>
+	                    </div>
+	                  ) : activeTab === 'security' ? (
+		                    <div className="min-h-[calc(100vh-7rem)] bg-background-50 px-5 py-6 pb-24 md:h-full md:min-h-0 md:overflow-auto md:px-8 md:pb-6">
+	                      <div className="mx-auto grid max-w-[980px] gap-4 lg:grid-cols-2">
+		                        <form onSubmit={confirmPasswordUpdate} className="flex min-h-[420px] flex-col rounded-xl border border-background-200 bg-background-50 p-5">
+		                          <div>
+		                            <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-full bg-background-100 text-foreground-700">
+		                              <i className="ri-lock-password-line text-xl" />
+		                            </div>
+		                            <h3 className="font-heading text-2xl font-bold text-foreground-950">Alterar senha</h3>
+		                            <p className="mt-2 text-sm leading-relaxed text-foreground-500">Use uma senha forte para proteger sua conta AS Noticias.</p>
+		                          </div>
+		                          <div className="mt-5 space-y-3">
+	                            <label className="block">
+	                              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Nova senha</span>
+	                              <div className="relative">
+	                                <input
+	                                  type={showPasswordFields.password ? 'text' : 'password'}
+	                                  value={passwordForm.password}
+	                                  onChange={(event) => setPasswordForm({ ...passwordForm, password: event.target.value })}
+	                                  placeholder="Crie uma senha com 8 caracteres"
+	                                  autoComplete="new-password"
+	                                  className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 pr-11 text-sm outline-none focus:border-accent-500"
+	                                />
+	                                <button type="button" onClick={() => setShowPasswordFields((current) => ({ ...current, password: !current.password }))} className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100" aria-label={showPasswordFields.password ? 'Ocultar senha' : 'Ver senha'}>
+	                                  <i className={showPasswordFields.password ? 'ri-eye-off-line' : 'ri-eye-line'} />
+	                                </button>
+	                              </div>
+	                            </label>
+	                            <label className="block">
+	                              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Confirmar senha</span>
+	                              <div className="relative">
+	                                <input
+	                                  type={showPasswordFields.confirm ? 'text' : 'password'}
+	                                  value={passwordForm.confirm}
+	                                  onChange={(event) => setPasswordForm({ ...passwordForm, confirm: event.target.value })}
+	                                  placeholder="Repita a nova senha"
+	                                  autoComplete="new-password"
+	                                  className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 pr-11 text-sm outline-none focus:border-accent-500"
+	                                />
+	                                <button type="button" onClick={() => setShowPasswordFields((current) => ({ ...current, confirm: !current.confirm }))} className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100" aria-label={showPasswordFields.confirm ? 'Ocultar senha' : 'Ver senha'}>
+	                                  <i className={showPasswordFields.confirm ? 'ri-eye-off-line' : 'ri-eye-line'} />
+	                                </button>
+	                              </div>
+	                            </label>
+	                          </div>
+		                          <div className="mt-auto pt-6">
+		                            <button disabled={passwordSaving} className="h-11 w-full rounded-md bg-foreground-950 px-4 text-sm font-bold text-background-50 hover:bg-foreground-800 disabled:opacity-60">
+		                              {passwordSaving ? 'Atualizando...' : 'Atualizar senha'}
+		                            </button>
+		                          </div>
+	                        </form>
+
+		                        <section className="flex min-h-[420px] flex-col rounded-xl border border-background-200 bg-background-50 p-5">
+		                          <div className="flex items-start justify-between gap-4">
+		                            <div>
+		                              <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-full bg-accent-100 text-accent-700">
+		                                <i className="ri-mail-lock-line text-xl" />
+		                              </div>
+		                              <h3 className="font-heading text-2xl font-bold text-foreground-950">Verificação em duas etapas</h3>
+		                              <p className="mt-2 text-sm leading-relaxed text-foreground-500">Receba um código por email ao entrar na conta.</p>
+		                            </div>
+		                            <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${profile?.two_factor_enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-background-100 text-foreground-500'}`}>
+		                              {profile?.two_factor_enabled ? 'Ativa' : 'Desativada'}
+		                            </span>
+		                          </div>
+		                          <div className="mt-auto pt-6">
+		                            {profile?.two_factor_enabled ? (
+		                              <button type="button" onClick={confirmDisableTwoFactor} className="h-11 w-full rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700">
+		                                Desativar verificação
+		                              </button>
+		                            ) : (
+		                              <>
+		                                {!securityOtpSent ? (
+		                                  <button type="button" onClick={sendSecurityOtp} disabled={securityOtpLoading} className="h-11 w-full rounded-md bg-foreground-950 px-4 text-sm font-bold text-background-50 hover:bg-foreground-800 disabled:opacity-60">
+		                                    {securityOtpLoading ? 'Enviando...' : 'Ativar duas etapas'}
+		                                  </button>
+		                                ) : (
+		                                  <form onSubmit={confirmEnableTwoFactor} className="space-y-3">
+		                                  <input
+		                                    value={securityCode}
+		                                    onChange={(event) => setSecurityCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+	                                    placeholder="000000"
+	                                    inputMode="numeric"
+	                                    className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 text-center text-xl font-bold tracking-[0.28em] outline-none focus:border-accent-500"
+	                                  />
+	                                  <button disabled={securityOtpLoading || securityCode.length !== 6} className="h-11 w-full rounded-md bg-accent-500 px-4 text-sm font-bold text-background-50 hover:bg-accent-600 disabled:opacity-60">
+	                                    Confirmar ativação
+	                                  </button>
+	                                  {securityOtpCooldown > 0 ? (
+	                                    <p className="text-center text-xs text-foreground-500">Você poderá reenviar em {securityOtpCooldown}s.</p>
+	                                  ) : (
+	                                    <button type="button" onClick={sendSecurityOtp} disabled={securityOtpLoading} className="mx-auto block text-xs font-semibold text-foreground-500 underline underline-offset-4 hover:text-accent-700">
+		                                      Reenviar código
+		                                    </button>
+		                                  )}
+		                                  </form>
+		                                )}
+		                              </>
+		                            )}
+		                          </div>
+		                        </section>
+	                      </div>
+	                    </div>
+	                  ) : activeTab === 'profile' ? (
+                    <div className="min-h-[calc(100vh-7rem)] bg-background-50 md:h-full md:min-h-0 md:overflow-auto">
+                      {!profileEditing ? (
+	                        <section className={`grid min-h-full grid-cols-1 ${profileCompletion < 100 ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : ''}`}>
+	                          <div className="flex min-h-full flex-col px-6 pt-8 lg:px-8">
+                            <div className="flex flex-col gap-6 sm:flex-row">
+                              <div className="relative h-32 w-32 shrink-0 overflow-hidden rounded-full bg-background-100 shadow-sm">
+                                {profileAvatarUrl ? (
+                                  <img src={profileAvatarUrl} alt="" className="h-full w-full object-cover" />
+                                ) : (
+                                  <span className="flex h-full w-full items-center justify-center font-heading text-4xl font-bold text-foreground-500">
+                                    {initialsFromName(profileDisplayName)}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold uppercase tracking-wide text-foreground-400">@{profilePublicSlug}</p>
+                                    <h3 className="mt-1 font-heading text-4xl font-bold leading-tight text-foreground-950">{profileDisplayName}</h3>
+                                    <p className="mt-2 text-base font-semibold text-foreground-700">{profileJobTitle}</p>
+                                  </div>
+                                  <div className="flex flex-wrap gap-2">
+                                    <Link to={profilePublicPath} target="_blank" className="inline-flex h-10 items-center gap-2 rounded-md border border-background-200 px-3 text-sm font-bold text-foreground-700 hover:border-accent-500 hover:text-accent-700">
+                                      <i className="ri-external-link-line" />
+                                      Ver público
+                                    </Link>
+                                    <button type="button" onClick={() => setProfileEditing(true)} className="inline-flex h-10 items-center gap-2 rounded-md bg-foreground-950 px-3 text-sm font-bold text-background-50 hover:bg-foreground-800">
+                                      <i className="ri-edit-line" />
+                                      Editar perfil
+                                    </button>
+                                  </div>
+                                </div>
+                                <p className="mt-6 max-w-3xl text-base leading-8 text-foreground-600">
+                                  {profileBio || 'Adicione uma descrição profissional para explicar sua cobertura, experiência e linha editorial.'}
+                                </p>
+	                                <div className="mt-6 flex flex-wrap gap-2">
+	                                  {profileSocialLinks.length ? profileSocialLinks.map(({ key, label, icon, href }) => (
+	                                    <a key={key} href={href} target="_blank" rel="noreferrer" title={label} aria-label={label} className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-background-200 text-foreground-700 hover:border-accent-500 hover:text-accent-700">
+	                                      <i className={`${icon} text-lg`} />
+	                                      <span className="sr-only">{label}</span>
+                                    </a>
+                                  )) : (
+	                                    <p className="text-sm text-foreground-500">Inclua redes e canais para fortalecer a página pública do autor.</p>
+	                                  )}
+	                                </div>
+	                              </div>
+	                            </div>
+		                            <div className="-mx-6 mt-10 flex min-h-[560px] flex-1 items-stretch border-t border-background-200 lg:-mx-8">
+	                              <div className="relative mx-auto flex min-h-full w-full max-w-[780px] flex-1 before:absolute before:-bottom-[100vh] before:left-9 before:top-0 before:w-px before:bg-background-200 md:before:left-12">
+	                                <ProfileActivityFeed
+	                                  profile={{
+	                                    slug: profilePublicSlug,
+	                                    display_name: profileDisplayName,
+	                                    avatar_url: profileAvatarUrl || null,
+	                                    job_title: profileJobTitle,
+	                                    bio: profileBio,
+	                                  }}
+	                                  items={accountActivityItems}
+	                                  showRail={false}
+	                                />
+	                              </div>
+	                            </div>
+	                          </div>
+	                          {profileCompletion < 100 && (
+	                          <aside className="px-6 py-8 lg:border-l lg:border-background-200 lg:px-8">
+	                            <p className="text-xs font-bold uppercase tracking-wide text-foreground-400">Qualidade do perfil</p>
+	                            <div className="mt-3 flex items-end gap-2">
+	                              <span className="font-heading text-5xl font-bold text-foreground-950">{profileCompletion}%</span>
+	                              <span className="pb-2 text-sm font-semibold text-foreground-500">preenchido</span>
+                            </div>
+                            <div className="mt-5 h-2 overflow-hidden rounded-full bg-background-100">
+                              <span className="block h-full rounded-full bg-accent-500" style={{ width: `${profileCompletion}%` }} />
+                            </div>
+                            <div className="mt-6 space-y-3">
+                              {profileChecklist.map((item) => (
+                                <div key={item.label} className="flex items-center justify-between text-sm">
+                                  <span className="font-semibold text-foreground-700">{item.label}</span>
+                                  <span className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${item.done ? 'bg-emerald-50 text-emerald-700' : 'bg-background-100 text-foreground-400'}`}>
+                                    <i className={item.done ? 'ri-check-line' : 'ri-add-line'} />
+                                  </span>
+	                                </div>
+	                              ))}
+	                            </div>
+	                          </aside>
+	                          )}
+	                        </section>
+                      ) : (
+                        <section className="flex min-h-full flex-col">
+                          <div className="flex shrink-0 flex-col gap-3 border-b border-background-200 px-6 py-5 md:flex-row md:items-center md:justify-between">
+                            <div>
+                              <p className="text-xs font-bold uppercase tracking-wide text-foreground-400">Edição do autor</p>
+                              <h3 className="font-heading text-2xl font-bold text-foreground-950">Dados públicos do perfil</h3>
+                            </div>
+                            <Link to={profilePublicPath} target="_blank" className="inline-flex h-10 w-fit items-center gap-2 rounded-md border border-background-200 px-3 text-sm font-bold text-foreground-700 hover:border-accent-500 hover:text-accent-700">
+                              <i className="ri-external-link-line" />
+                              Ver público
+                            </Link>
+                          </div>
+                          <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)]">
+                            <div className="px-6 py-6 lg:border-r lg:border-background-200">
+                              <div className="mx-auto h-44 w-44 overflow-hidden rounded-full bg-background-100">
+                                {profileAvatarUrl ? (
+                                  <img src={profileAvatarUrl} alt="" className="h-full w-full object-cover" />
+                                ) : (
+                                  <span className="flex h-full w-full items-center justify-center font-heading text-5xl font-bold text-foreground-500">
+                                    {initialsFromName(profileDisplayName)}
+                                  </span>
+                                )}
+                              </div>
+                              <input ref={profileAvatarInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/avif" className="hidden" onChange={(event) => event.target.files?.[0] && uploadEditorialAvatar(event.target.files[0])} />
+                              <button type="button" onClick={() => profileAvatarInputRef.current?.click()} disabled={profileUploading} className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-md border border-background-200 text-sm font-bold text-foreground-700 hover:border-accent-500 hover:text-accent-700 disabled:opacity-60">
+                                <i className="ri-image-add-line" />
+                                {profileUploading ? 'Enviando...' : 'Trocar foto'}
+                              </button>
+                              <p className="mt-3 text-center text-xs leading-relaxed text-foreground-500">Proporção 1:1.</p>
+                            </div>
+                            <div className="min-h-0 overflow-visible px-6 py-6 md:overflow-auto">
+                              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                <label className="block">
+                                  <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Nome público</span>
+                                  <input value={profileDraft.display_name} onChange={(event) => setProfileDraft({ ...profileDraft, display_name: event.target.value })} className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500" />
+                                </label>
+                                <label className="block">
+                                  <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Cargo</span>
+                                  <input value={profileDraft.job_title} onChange={(event) => setProfileDraft({ ...profileDraft, job_title: event.target.value })} className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500" />
+                                </label>
+                                <label className="block md:col-span-2">
+                                  <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">User</span>
+                                  <div className="flex overflow-hidden rounded-md border border-background-200 bg-background-50 focus-within:border-accent-500">
+                                    <span className="flex items-center border-r border-background-200 bg-background-100 px-3 text-sm font-bold text-foreground-500">@</span>
+                                    <input value={profileDraft.slug} onChange={(event) => setProfileDraft({ ...profileDraft, slug: normalizePublicSlug(event.target.value) })} placeholder="redacao-formi" className="h-12 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none" />
+                                  </div>
+                                  <span className="mt-1.5 block text-xs text-foreground-400">URL pública: asnoticias.es/@{profilePublicSlug || 'user'}</span>
+                                </label>
+	                                <label className="block md:col-span-2">
+	                                  <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Sobre</span>
+	                                  <textarea value={profileDraft.bio} onChange={(event) => setProfileDraft({ ...profileDraft, bio: event.target.value.slice(0, MAX_PROFILE_BIO_LENGTH) })} maxLength={MAX_PROFILE_BIO_LENGTH} rows={6} className="w-full resize-y rounded-md border border-background-200 bg-background-50 px-3 py-3 text-sm leading-7 outline-none focus:border-accent-500" />
+	                                  <span className="mt-1.5 block text-right text-xs text-foreground-400">{profileDraft.bio.length}/{MAX_PROFILE_BIO_LENGTH}</span>
+	                                </label>
+                              </div>
+                              <div className="mt-6">
+                                <div className="mb-3 flex items-center justify-between gap-3">
+                                  <span className="text-xs font-bold uppercase tracking-wide text-foreground-500">Redes sociais e canais</span>
+                                  <span className="text-xs font-semibold text-foreground-400">{profileSocialLinks.length}/{socialProfileFields.length} preenchidas</span>
+                                </div>
+                                <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                                  {socialProfileFields.map(({ key, label, icon, prefix }) => (
+                                    <label key={key} className="block">
+                                      <span className="mb-1.5 flex items-center gap-2 text-xs font-bold text-foreground-600">
+                                        <i className={`${icon} text-base text-foreground-500`} />
+                                        {label}
+                                      </span>
+                                      <div className="flex overflow-hidden rounded-md border border-background-200 bg-background-50 focus-within:border-accent-500">
+                                        {key !== 'website_url' && (
+                                          <span className="flex max-w-[58%] items-center gap-1 truncate border-r border-background-200 bg-background-100 px-3 text-xs font-bold text-foreground-500">
+                                            {displaySocialPrefix(prefix)}
+                                          </span>
+                                        )}
+                                        <input
+                                          value={getSocialHandle(profileDraft[key], prefix)}
+                                          onChange={(event) => setProfileDraft({ ...profileDraft, [key]: buildSocialUrl(prefix, event.target.value) })}
+                                          className="h-12 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none"
+                                          aria-label={label}
+                                        />
+                                      </div>
+                                    </label>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="sticky bottom-0 flex shrink-0 flex-col gap-2 border-t border-background-200 bg-background-50 px-6 py-4 sm:flex-row sm:justify-end">
+                            <button type="button" onClick={() => { setProfileDraft(profileToDraft(profile)); setProfileEditing(false); }} className="inline-flex h-11 items-center justify-center rounded-md border border-background-200 px-5 text-sm font-bold text-foreground-700 hover:border-foreground-400">
+                              Cancelar
+                            </button>
+                            <button type="button" onClick={confirmSaveEditorialProfile} disabled={profileSaving || profileUploading} className="inline-flex h-11 items-center justify-center rounded-md bg-accent-500 px-5 text-sm font-bold text-background-50 hover:bg-accent-600 disabled:opacity-60">
+                              {profileSaving ? 'Salvando...' : 'Salvar perfil'}
+                            </button>
+                          </div>
+                        </section>
+                      )}
+                    </div>
+	                  ) : loading ? (
+	                    <div className="flex h-full items-center justify-center bg-background-50 px-6 text-sm font-semibold text-foreground-500">
+	                      Carregando conteúdos...
+	                    </div>
+	                  ) : postsLoadError && tablePosts.length === 0 ? (
+	                    <div className="flex h-full items-center justify-center bg-background-50 px-6">
+	                      <div className="text-center">
+	                        <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-50 text-2xl text-red-600">
+	                          <i className="ri-error-warning-line" />
+	                        </span>
+	                        <p className="mt-4 font-heading text-xl font-bold text-foreground-950">{postsLoadError}</p>
+	                        <p className="mt-2 text-sm text-foreground-500">A conexão oscilou. O conteúdo não foi apagado.</p>
+	                        <button type="button" onClick={() => loadPosts()} className="mt-5 inline-flex h-10 items-center justify-center rounded-md bg-foreground-950 px-4 text-sm font-bold text-background-50 hover:bg-foreground-800">
+	                          Tentar novamente
+	                        </button>
+	                      </div>
+	                    </div>
+	                  ) : tablePosts.length === 0 ? (
+	                    <div className="flex h-full items-center justify-center bg-background-50 px-6">
+	                      <div className="text-center">
+	                        <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-background-100 text-2xl text-foreground-400">
+	                          <i className="ri-inbox-2-line" />
+	                        </span>
+	                        <p className="mt-4 font-heading text-xl font-bold text-foreground-950">Nenhum conteúdo encontrado.</p>
+	                        <p className="mt-2 text-sm text-foreground-500">Ajuste a busca ou o filtro para ver outros registros.</p>
+	                      </div>
+	                    </div>
+	                  ) : (
+		                    <div className="h-[calc(100dvh-8.5rem)] overflow-auto bg-background-50 md:h-full">
+	                      <table className="min-w-[1320px] w-full border-separate border-spacing-0 text-sm">
+                        <thead className="bg-background-100 text-foreground-500">
+                          <tr>
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">
+                              <button onClick={() => handleSort('title')} className="inline-flex items-center gap-1 hover:text-accent-700">
+                                Post <i className={sortIcon('title')} />
+                              </button>
+                            </th>
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">
+                              <button onClick={() => handleSort('category')} className="inline-flex items-center gap-1 hover:text-accent-700">
+                                Categoria <i className={sortIcon('category')} />
+                              </button>
+                            </th>
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">
+                              <button onClick={() => handleSort('status')} className="inline-flex items-center gap-1 hover:text-accent-700">
+                                Status <i className={sortIcon('status')} />
+                              </button>
+                            </th>
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">
+                              <button onClick={() => handleSort('published_at')} className="inline-flex items-center gap-1 hover:text-accent-700">
+                                Publicação <i className={sortIcon('published_at')} />
+                              </button>
+                            </th>
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">
+                              <button onClick={() => handleSort('author_name')} className="inline-flex items-center gap-1 hover:text-accent-700">
+                                Autor <i className={sortIcon('author_name')} />
+                              </button>
+                            </th>
+                            {canPublish && <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Métricas</th>}
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Breaking</th>
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Destaque</th>
+                            <th className="sticky right-0 top-0 z-30 border-b border-background-200 bg-background-100 px-5 py-3 text-right font-semibold">Ações</th>
+                          </tr>
+                        </thead>
+	                        <tbody className="divide-y divide-background-200">
+	                          {tablePosts.map((post) => {
+	                            const metrics = postMetrics[post.slug] || { views: 0, likes: 0, comments: 0 };
+	                            const authorLabel = displayPostAuthor(post);
+	                            return (
+                              <tr key={post.id} className="align-middle">
+                                <td className="px-5 py-4">
+                                  <div className="flex items-center gap-3 min-w-[360px]">
+                                    <PostListImagePreview post={post} />
+                                    <div>
+                                      <p className="font-semibold text-foreground-950 line-clamp-1">{post.title}</p>
+                                      <p className="text-xs text-foreground-500 line-clamp-1">{post.summary}</p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-5 py-4">{categoryLabels[post.category]}</td>
+                                <td className="px-5 py-4 whitespace-nowrap">
+                                  <span className={`inline-flex whitespace-nowrap px-2 py-1 rounded-full text-xs font-semibold ${statusStyles[post.status]}`}>
+                                    {statusLabels[post.status]}
+                                  </span>
+                                </td>
+                                <td className="px-5 py-4 text-foreground-500 whitespace-nowrap">
+                                  {post.published_at ? new Date(post.published_at).toLocaleString('es-ES') : 'Sem publicação'}
+                                </td>
+                                <td className="px-5 py-4 text-foreground-500 whitespace-nowrap">{authorLabel}</td>
+                                {canPublish && (
+                                  <td className="px-5 py-4">
+                                    <div className="flex items-center gap-3 text-xs text-foreground-500">
+                                      <span className="inline-flex items-center gap-1"><i className="ri-eye-line" />{formatNumber(metrics.views)}</span>
+                                      <span className="inline-flex items-center gap-1"><i className="ri-heart-3-line" />{formatNumber(metrics.likes)}</span>
+                                      <span className="inline-flex items-center gap-1"><i className="ri-chat-3-line" />{formatNumber(metrics.comments)}</span>
+                                    </div>
+                                  </td>
+                                )}
+                                <td className="px-5 py-4">
+                                  <button
+                                    type="button"
+                                    onClick={() => confirmBreakingToggle(post)}
+                                    disabled={!canPublish}
+                                    className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors disabled:opacity-50 ${post.is_breaking ? 'bg-red-600' : 'bg-background-300'}`}
+                                    role="switch"
+                                    aria-checked={post.is_breaking}
+                                  >
+                                    <span className={`inline-block h-5 w-5 transform rounded-full bg-background-50 shadow transition-transform ${post.is_breaking ? 'translate-x-6' : 'translate-x-1'}`} />
+                                  </button>
+                                </td>
+                                <td className="px-5 py-4">
+                                  <button
+                                    type="button"
+                                    onClick={() => confirmFeaturedToggle(post)}
+                                    disabled={!canPublish}
+                                    className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors disabled:opacity-50 ${post.is_featured ? 'bg-accent-600' : 'bg-background-300'}`}
+                                    role="switch"
+                                    aria-checked={post.is_featured}
+                                    aria-label={post.is_featured ? 'Remover destaque' : 'Ativar destaque'}
+                                  >
+                                    <span className={`inline-block h-5 w-5 transform rounded-full bg-background-50 shadow transition-transform ${post.is_featured ? 'translate-x-6' : 'translate-x-1'}`} />
+                                  </button>
+                                </td>
+                                <td className="sticky right-0 z-10 bg-background-50 px-5 py-4 text-right">
+                                  <PostActionsMenu
+                                    post={post}
+                                    canPublish={canPublish}
+                                    showReviewActions={activeTab === 'review'}
+                                    getPostPath={getPostPath}
+                                    onApprove={(targetPost) => confirmModeration(targetPost, 'approve')}
+                                    onReject={(targetPost) => confirmModeration(targetPost, 'reject')}
+                                    onEdit={(targetPost) => navigate(`/conta/${targetPost.id}/editar`)}
+                                    onDelete={confirmDeletePost}
+                                  />
+                                </td>
+                              </tr>
+                            );
+	                          })}
+                        </tbody>
+                      </table>
+                    </div>
+	                  )}
+	                </div>
+	          </section>
+        )}
+      </div>
+
+      {confirmDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4">
+          <section className="w-full max-w-[460px] rounded-xl border border-background-200 bg-background-50 p-6 shadow-2xl">
+            <div className={`mb-5 flex h-11 w-11 items-center justify-center rounded-full ${
+              confirmDialog.tone === 'danger' ? 'bg-red-50 text-red-700'
+                : confirmDialog.tone === 'warning' ? 'bg-amber-50 text-amber-700'
+                  : 'bg-accent-50 text-accent-700'
+            }`}>
+              <i className={confirmDialog.tone === 'danger' ? 'ri-error-warning-line' : 'ri-check-double-line'} />
+            </div>
+            <h2 className="font-heading text-xl font-bold text-foreground-950">{confirmDialog.title}</h2>
+            <p className="mt-2 text-sm leading-relaxed text-foreground-500">{confirmDialog.description}</p>
+	            {confirmDialog.detail && (
+	              <p className="mt-4 rounded-md bg-background-100 px-3 py-2 text-sm font-bold text-foreground-800">{confirmDialog.detail}</p>
+	            )}
+	            {confirmDialog.currentPasswordRequired && (
+	              <label className="mt-5 block">
+	                <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Senha atual</span>
+	                <div className="relative">
+	                  <input
+	                    type={showConfirmCurrentPassword ? 'text' : 'password'}
+	                    value={confirmCurrentPassword}
+	                    onChange={(event) => setConfirmCurrentPassword(event.target.value)}
+	                    placeholder="Digite sua senha atual"
+	                    autoComplete="current-password"
+	                    className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 pr-11 text-sm outline-none focus:border-accent-500"
+	                    autoFocus
+	                  />
+	                  <button
+	                    type="button"
+	                    onClick={() => setShowConfirmCurrentPassword((current) => !current)}
+	                    className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100"
+	                    aria-label={showConfirmCurrentPassword ? 'Ocultar senha' : 'Ver senha'}
+	                  >
+	                    <i className={showConfirmCurrentPassword ? 'ri-eye-off-line' : 'ri-eye-line'} />
+	                  </button>
+	                </div>
+	              </label>
+	            )}
+	            <div className="mt-6 flex justify-end gap-3">
+	              <button
+	                type="button"
+	                onClick={() => { setConfirmDialog(null); setConfirmCurrentPassword(''); }}
+	                disabled={saving || inviteLoading || profileSaving || passwordSaving || Boolean(teamActionId)}
+	                className="rounded-md border border-background-200 px-4 py-2 text-sm font-bold text-foreground-700 hover:border-foreground-400 disabled:opacity-60"
+	              >
+                Cancelar
+              </button>
+              <button
+	                type="button"
+	                onClick={() => {
+	                  const action = confirmDialog.onConfirm;
+	                  void Promise.resolve(action(confirmCurrentPassword)).then((result) => {
+	                    if (result === false) return;
+	                    setConfirmDialog(null);
+	                    setConfirmCurrentPassword('');
+	                  });
+	                }}
+	                disabled={saving || inviteLoading || profileSaving || passwordSaving || Boolean(teamActionId) || (confirmDialog.currentPasswordRequired && !confirmCurrentPassword)}
+                className={`rounded-md px-4 py-2 text-sm font-bold text-white disabled:opacity-60 ${
+                  confirmDialog.tone === 'danger' ? 'bg-red-600 hover:bg-red-700'
+                    : confirmDialog.tone === 'warning' ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-foreground-950 hover:bg-foreground-800'
+                }`}
+              >
+                {confirmDialog.confirmLabel}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {toast && (
+        <div className={`fixed right-4 top-20 z-50 flex max-w-sm items-center gap-3 rounded-lg border px-4 py-3 text-sm shadow-lg ${
+          toast.variant === 'error' ? 'border-red-200 bg-red-50 text-red-700'
+            : toast.variant === 'info' ? 'border-sky-200 bg-sky-50 text-sky-800'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+        }`}>
+          <i className={`${toast.variant === 'error' ? 'ri-error-warning-line' : 'ri-check-line'} text-lg`} />
+          <span className="flex-1">{toast.text}</span>
+          {toast.post?.status === 'published' && (
+            <Link to={getPostPath(toast.post)} target="_blank" className="font-bold hover:underline">
+              Ver
+            </Link>
+          )}
+          <button type="button" onClick={() => setToast(null)} className="hover:text-foreground-950" aria-label="Fechar aviso">
+            <i className="ri-close-line" />
+          </button>
+        </div>
+      )}
+    </main>
+  );
+}

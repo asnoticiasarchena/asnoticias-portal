@@ -1,0 +1,43 @@
+name: AS Noticias Repair Links And Visual References
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Quantidade maxima de posts recentes para revisar'
+        required: false
+        default: '80'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asnoticias-portal-repair-post-links-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Corrigir links e referencias visuais em posts existentes
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          VITE_PUBLIC_SUPABASE_URL: ${{ secrets.VITE_PUBLIC_SUPABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          REPAIR_LIMIT: ${{ github.event.inputs.limit || '80' }}
+        run: npm run repair:post-links-and-visuals

@@ -1,0 +1,39 @@
+import { BrowserRouter } from "react-router-dom";
+import { useEffect } from "react";
+import { AppRoutes } from "./router";
+import { I18nextProvider } from "react-i18next";
+import i18n from "./i18n";
+import ScrollToTop from "./router/ScrollToTop";
+import { NewsItemsProvider } from "@/hooks/useNewsItems";
+
+function SupabaseHashErrorRedirect() {
+  useEffect(() => {
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const errorCode = hashParams.get("error_code");
+    if (!errorCode) return;
+
+    const target = errorCode === "otp_expired" || errorCode === "access_denied"
+      ? "/login?erro=link-expirado"
+      : "/login?erro=acesso";
+    window.history.replaceState(null, "", target);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, []);
+
+  return null;
+}
+
+function App() {
+  return (
+    <I18nextProvider i18n={i18n}>
+      <NewsItemsProvider>
+        <BrowserRouter basename={__BASE_PATH__}>
+          <SupabaseHashErrorRedirect />
+          <ScrollToTop />
+          <AppRoutes />
+        </BrowserRouter>
+      </NewsItemsProvider>
+    </I18nextProvider>
+  );
+}
+
+export default App;

@@ -1,0 +1,247 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import webPush from "npm:web-push@3.6.7";
+
+const MAX_NOTIFICATION_AGE_MS = 20 * 60 * 1000;
+const SITE_URL = (Deno.env.get("SITE_URL") || "https://asnoticias.es").replace(/\/+$/, "");
+const FROM_EMAIL = Deno.env.get("SENDGRID_FROM_EMAIL") || "noreply@asnoticias.es";
+const FROM_NAME = "AS Noticias";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+function compactText(value: unknown) {
+  return String(value || "").replace(/\s+/g, " ").trim();
+}
+
+function truncateText(value: unknown, maxLength: number) {
+  const text = compactText(value);
+  if (text.length <= maxLength) return text;
+  return `${text.slice(0, Math.max(0, maxLength - 3)).trimEnd()}...`;
+}
+
+function escapeHtml(value: unknown) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function absolutePortalUrl(value: unknown) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const storageMatch = raw.match(/^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/(.+)$/i);
+  if (storageMatch?.[1]) return `${SITE_URL}/storage/${storageMatch[1]}`;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith("/")) return `${SITE_URL}${raw}`;
+  return `${SITE_URL}/${raw}`;
+}
+
+function isFreshPublication(value: unknown) {
+  const publishedAt = new Date(String(value || ""));
+  if (Number.isNaN(publishedAt.getTime())) return false;
+  const age = Date.now() - publishedAt.getTime();
+  return age >= 0 && age <= MAX_NOTIFICATION_AGE_MS;
+}
+
+function isServiceRoleJwt(authHeader: string) {
+  const token = authHeader.replace(/^Bearer\s+/i, "");
+  const [, payload] = token.split(".");
+  if (!payload) return false;
+  try {
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const normalized = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const decoded = JSON.parse(atob(normalized));
+    return decoded?.role === "service_role";
+  } catch {
+    return false;
+  }
+}
+
+async function assertAuthorized(req: Request, supabase: any, anonKey: string, serviceKey: string) {
+  const authHeader = req.headers.get("Authorization") || "";
+  if (authHeader === `Bearer ${serviceKey}` || isServiceRoleJwt(authHeader)) return;
+
+  const userClient = createClient(Deno.env.get("SUPABASE_URL")!, anonKey, {
+    global: { headers: { Authorization: authHeader } },
+  });
+  const { data: userData } = await userClient.auth.getUser();
+  if (!userData.user) throw new Response(JSON.stringify({ success: false, error: "Nao autorizado" }), { status: 401 });
+
+  const { data: profile } = await supabase
+    .from("editorial_profiles")
+    .select("id, active")
+    .eq("id", userData.user.id)
+    .maybeSingle();
+  if (!profile?.active) throw new Response(JSON.stringify({ success: false, error: "Nao autorizado" }), { status: 403 });
+}
+
+async function sendEmail(email: string, post: any) {
+  const sendgridKey = Deno.env.get("SENDGRID_API_KEY");
+  if (!sendgridKey) return null;
+
+  const postUrl = `${SITE_URL}/noticia/${post.slug}`;
+  const imageUrl = absolutePortalUrl(post.image_url);
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#151515">
+      <p style="margin:0 0 10px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#087ea4;font-weight:bold">AS Noticias</p>
+      ${imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="" style="width:100%;border-radius:12px;margin:0 0 18px;display:block" />` : ""}
+      <h1 style="font-size:28px;line-height:1.15;margin:0 0 12px">${escapeHtml(post.title)}</h1>
+      <p style="font-size:16px;line-height:1.6;color:#555;margin:0 0 24px">${escapeHtml(post.summary)}</p>
+      <a href="${escapeHtml(postUrl)}" style="display:inline-block;background:#087ea4;color:#fff;text-decoration:none;padding:13px 18px;border-radius:8px;font-weight:bold">Ler no AS Noticias</a>
+      <p style="font-size:12px;color:#888;margin:26px 0 0">Você recebeu este email porque acompanha actualizaciones de AS Noticias.</p>
+    </div>
+  `;
+
+  const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${sendgridKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      personalizations: [{ to: [{ email }] }],
+      from: { email: FROM_EMAIL, name: FROM_NAME },
+      subject: `${post.is_breaking ? "Breaking: " : ""}${post.title}`,
+      content: [
+        { type: "text/plain", value: `${post.title}\n\n${post.summary || ""}\n\n${postUrl}` },
+        { type: "text/html", value: html },
+      ],
+    }),
+  });
+  if (!response.ok) throw new Error(`SendGrid ${response.status}: ${await response.text()}`);
+  return response.headers.get("x-message-id");
+}
+
+function configureWebPush() {
+  const publicKey = Deno.env.get("VAPID_PUBLIC_KEY");
+  const privateKey = Deno.env.get("VAPID_PRIVATE_KEY");
+  if (!publicKey || !privateKey) return false;
+  webPush.setVapidDetails("mailto:noreply@asnoticias.es", publicKey, privateKey);
+  return true;
+}
+
+async function sendPush(subscription: any, post: any) {
+  if (!configureWebPush()) return false;
+  await webPush.sendNotification({
+    endpoint: subscription.endpoint,
+    keys: { p256dh: subscription.p256dh, auth: subscription.auth },
+  }, JSON.stringify({
+    title: post.is_breaking ? "Breaking no AS Noticias" : "Nova notícia no AS Noticias",
+    body: post.summary || "Nova notícia publicada no AS Noticias.",
+    url: `${SITE_URL}/noticia/${post.slug}`,
+    image: absolutePortalUrl(post.image_url),
+  }));
+  return true;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ success: false, error: "Method not allowed" }, 405);
+
+  try {
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const supabase = createClient(supabaseUrl, serviceKey);
+
+    await assertAuthorized(req, supabase, anonKey, serviceKey);
+
+    const body = await req.json().catch(() => ({}));
+    const postId = String(body.post_id || body.id || "").trim();
+    const force = body.force === true;
+    if (!postId) return json({ success: false, error: "post_id obrigatorio" }, 400);
+
+    const { data: post, error: postError } = await supabase
+      .from("posts")
+      .select("*")
+      .eq("id", postId)
+      .eq("status", "published")
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (postError) throw postError;
+    if (!post) return json({ success: false, error: "Post publicado nao encontrado" }, 404);
+
+    const publishedAtMs = post.published_at ? new Date(post.published_at).getTime() : NaN;
+    if (Number.isFinite(publishedAtMs) && publishedAtMs > Date.now()) {
+      return json({ success: true, sent: 0, pushSent: 0, skipped: "publicacao_futura" });
+    }
+    if (!force && !isFreshPublication(post.published_at)) {
+      return json({ success: true, sent: 0, pushSent: 0, skipped: "publicacao_antiga" });
+    }
+
+    const { data: subscribers, error: subscribersError } = await supabase
+      .from("newsletter_subscribers")
+      .select("id, email")
+      .eq("status", "active")
+      .contains("subscription_types", ["newsletter"])
+      .limit(1000);
+    if (subscribersError) throw subscribersError;
+
+    let sent = 0;
+    for (const subscriber of subscribers || []) {
+      const { data: existing } = await supabase
+        .from("post_notifications")
+        .select("id")
+        .eq("post_id", post.id)
+        .eq("subscriber_id", subscriber.id)
+        .maybeSingle();
+      if (existing) continue;
+
+      const providerId = await sendEmail(subscriber.email, post);
+      await supabase.from("post_notifications").insert({
+        post_id: post.id,
+        subscriber_id: subscriber.id,
+        provider_id: providerId,
+      });
+      sent += 1;
+    }
+
+    const { data: pushSubscribers, error: pushError } = await supabase
+      .from("push_subscriptions")
+      .select("id, endpoint, p256dh, auth")
+      .eq("status", "active")
+      .limit(5000);
+    if (pushError) throw pushError;
+
+    let pushSent = 0;
+    for (const subscription of pushSubscribers || []) {
+      try {
+        const ok = await sendPush(subscription, post);
+        if (ok) {
+          pushSent += 1;
+          await supabase
+            .from("push_subscriptions")
+            .update({ last_notified_at: new Date().toISOString(), status: "active" })
+            .eq("id", subscription.id);
+        }
+      } catch (pushSendError) {
+        const statusCode = (pushSendError as any)?.statusCode;
+        if (statusCode === 404 || statusCode === 410) {
+          await supabase
+            .from("push_subscriptions")
+            .update({ status: "revoked" })
+            .eq("id", subscription.id);
+        } else {
+          console.error("push send error", pushSendError);
+        }
+      }
+    }
+
+    return json({ success: true, sent, pushSent });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    console.error("notify-new-post error", error);
+    return json({ success: false, error: "Falha ao notificar assinantes" }, 500);
+  }
+});

@@ -1,0 +1,158 @@
+name: Deploy AS Noticias to Vercel
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asnoticias-portal-vercel-production
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify Vercel configuration
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          EXPECTED_VERCEL_PROJECT_NAME: asnoticias-portal
+          EXPECTED_VERCEL_DOMAIN: asnoticias.es
+        run: |
+          node - <<'NODE'
+          const required = ['VERCEL_TOKEN', 'VERCEL_PROJECT_ID', 'EXPECTED_VERCEL_PROJECT_NAME', 'EXPECTED_VERCEL_DOMAIN'];
+          const missing = required.filter((name) => !process.env[name]);
+          if (missing.length) {
+            console.error(`Configuração ausente no GitHub Actions: ${missing.join(', ')}`);
+            process.exit(1);
+          }
+          console.log('Configuração Vercel encontrada.');
+          NODE
+
+      - name: Deploy production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          EXPECTED_VERCEL_PROJECT_NAME: asnoticias-portal
+          EXPECTED_VERCEL_DOMAIN: asnoticias.es
+        run: |
+          rm -f .vercel/project.json .vercel/resolved-env.sh
+          mkdir -p .vercel
+          node - <<'NODE'
+          import fs from 'node:fs';
+          const token = process.env.VERCEL_TOKEN;
+          const configuredProjectId = process.env.VERCEL_PROJECT_ID;
+          const configuredTeamId = process.env.VERCEL_TEAM_ID || '';
+          const configuredOrgId = process.env.VERCEL_ORG_ID || '';
+
+          async function vercelJson(path) {
+            const response = await fetch(`https://api.vercel.com${path}`, {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+            });
+            if (!response.ok) return null;
+            return response.json();
+          }
+
+          const projectCandidates = [];
+          if (configuredTeamId) {
+            projectCandidates.push(await vercelJson(`/v9/projects/${configuredProjectId}?teamId=${encodeURIComponent(configuredTeamId)}`));
+          }
+          if (configuredOrgId && configuredOrgId !== configuredTeamId) {
+            projectCandidates.push(await vercelJson(`/v9/projects/${configuredProjectId}?teamId=${encodeURIComponent(configuredOrgId)}`));
+          }
+          projectCandidates.push(await vercelJson(`/v9/projects/${configuredProjectId}`));
+
+          const project = projectCandidates.find((candidate) => candidate?.id === configuredProjectId);
+          if (!project) {
+            const fallback = await vercelJson(`/v9/projects/${configuredProjectId}`);
+            if (fallback?.id === configuredProjectId) {
+              projectCandidates.push(fallback);
+            }
+          }
+
+          const resolvedProject = projectCandidates.find((candidate) => candidate?.id === configuredProjectId);
+          if (!resolvedProject) {
+            console.error(`Não foi possível resolver o projeto ${configuredProjectId} com o token informado.`);
+            process.exit(1);
+          }
+
+          const expectedProjectName = process.env.EXPECTED_VERCEL_PROJECT_NAME;
+          const expectedDomain = process.env.EXPECTED_VERCEL_DOMAIN;
+          const projectNameOk = resolvedProject.name === expectedProjectName || resolvedProject.name?.toLowerCase().includes('asnoticias-portal');
+          const projectId = resolvedProject.id;
+          const orgId = configuredTeamId || configuredOrgId || resolvedProject.accountId || resolvedProject.orgId || resolvedProject.ownerId;
+          if (!orgId) {
+            console.error('Não foi possível resolver orgId do projeto de produção.');
+            process.exit(1);
+          }
+
+          const domainsResponse = await vercelJson(`/v10/projects/${projectId}/domains?teamId=${encodeURIComponent(orgId)}`);
+          const domains = Array.isArray(domainsResponse?.domains) ? domainsResponse.domains : [];
+          const hasPortalDomain = domains.some((domain) => domain?.name === expectedDomain);
+
+          if (!projectNameOk || !hasPortalDomain) {
+            console.error(`Projeto resolvido inválido: ${resolvedProject.id} (${resolvedProject.name || 'sem nome'}).`);
+            console.error('Esperado: projeto do AS Noticias com domínio asnoticias.es vinculado.');
+            process.exit(1);
+          }
+
+          const settings = {
+            createdAt: resolvedProject?.createdAt || Date.now(),
+            framework: resolvedProject?.framework || 'vite',
+            devCommand: resolvedProject?.devCommand ?? null,
+            installCommand: resolvedProject?.installCommand ?? 'npm ci',
+            buildCommand: resolvedProject?.buildCommand ?? 'npm run build',
+            outputDirectory: resolvedProject?.outputDirectory || 'out',
+            rootDirectory: resolvedProject?.rootDirectory ?? null,
+            directoryListing: resolvedProject?.directoryListing ?? false,
+            nodeVersion: resolvedProject?.nodeVersion || '24.x',
+          };
+          fs.writeFileSync('.vercel/project.json', JSON.stringify({
+            orgId,
+            projectId,
+            projectName: resolvedProject?.name || expectedProjectName,
+            settings,
+          }));
+          fs.writeFileSync('.vercel/resolved-env.sh', [
+            `export VERCEL_ORG_ID=${JSON.stringify(orgId)}`,
+            `export VERCEL_PROJECT_ID=${JSON.stringify(projectId)}`,
+            '',
+          ].join('\n'));
+          console.log(`Projeto Vercel validado: ${resolvedProject.name || 'sem nome'} (${resolvedProject.id}).`);
+          NODE
+          . .vercel/resolved-env.sh
+          if [ -n "${VERCEL_TEAM_ID}" ]; then
+            npx vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID"
+            npx vercel@latest build --prod --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID"
+            npx vercel@latest deploy --prebuilt --prod --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID"
+          else
+            npx vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN"
+            npx vercel@latest build --prod --token "$VERCEL_TOKEN"
+            npx vercel@latest deploy --prebuilt --prod --token "$VERCEL_TOKEN"
+          fi

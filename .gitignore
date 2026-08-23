@@ -1,0 +1,17 @@
+node_modules/
+out/
+dist/
+
+.DS_Store
+*.local
+
+.env
+.env*
+.env.*
+env
+!.env.example
+
+.vercel/
+.vmnews/
+.formi-portal/
+supabase/.temp/

@@ -1,0 +1,244 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createClient } from '@supabase/supabase-js';
+import pg from 'pg';
+
+const ROOT = process.cwd();
+const BASE_URL = 'https://asnoticias.es';
+const PUBLICATION_NAME = 'AS Noticias';
+
+function escapeXml(value = '') {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+async function loadEnvFile(relativePath) {
+  try {
+    const source = await fs.readFile(path.join(ROOT, relativePath), 'utf8');
+    for (const line of source.split(/\r?\n/)) {
+      const clean = line.trim();
+      if (!clean || clean.startsWith('#')) continue;
+      const match = clean.match(/^([A-Z0-9_]+)\s*=\s*(.*)$/i);
+      if (!match) continue;
+      const [, key, rawValue] = match;
+      if (process.env[key]) continue;
+      process.env[key] = rawValue.trim().replace(/^['"]|['"]$/g, '');
+    }
+  } catch {
+    // Local env files are optional during CI.
+  }
+}
+
+function isValidHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function normalizeDatabaseUrlForPool(value) {
+  try {
+    const url = new URL(value);
+    if (/\.pooler\.supabase\.com$/i.test(url.hostname) && url.port === '5432') {
+      url.port = '6543';
+      return url.toString();
+    }
+  } catch {
+    // Keep the original value if it is not URL-like.
+  }
+  return value;
+}
+
+function slugify(value = '') {
+  return String(value)
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 110) || 'noticia';
+}
+
+function toIsoDate(value) {
+  const date = new Date(value || Date.now());
+  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+}
+
+async function collectFromPostgres() {
+  const databaseUrl = process.env.DATABASE_URL || process.env.SUPABASE_DATABASE_URL;
+  if (!databaseUrl) return [];
+  const client = new pg.Client({ connectionString: normalizeDatabaseUrlForPool(databaseUrl), ssl: { rejectUnauthorized: false } });
+  try {
+    await client.connect();
+    const { rows } = await client.query(`
+      select id, title, slug, category, published_at, created_at
+      from public.posts
+      where status = 'published'
+      order by coalesce(published_at, created_at) desc
+      limit 5000
+    `);
+    return rows.map((post) => ({
+      id: post.id,
+      title: post.title,
+      slug: post.slug || slugify(post.title),
+      category: post.category || 'mercados',
+      publishedAt: toIsoDate(post.published_at || post.created_at),
+    }));
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+async function collectFromPublicApi() {
+  const response = await fetch(`${BASE_URL}/api/public-posts?limit=5000`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) throw new Error(`Portal API ${response.status}`);
+  const payload = await response.json();
+  return (payload.posts || [])
+    .filter((post) => post.slug && post.title)
+    .map((post) => ({
+      id: post.id,
+      title: post.title,
+      slug: post.slug || slugify(post.title),
+      category: post.category || 'mercados',
+      publishedAt: toIsoDate(post.published_at || post.created_at),
+    }));
+}
+
+async function collectFromSupabaseRpc() {
+  const supabaseUrl = process.env.VITE_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+  const supabaseKey = process.env.VITE_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!isValidHttpUrl(supabaseUrl) || !supabaseKey) return [];
+
+  const supabase = createClient(supabaseUrl, supabaseKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error } = await supabase.rpc('get_published_posts_feed');
+  if (error) throw error;
+  return (data || [])
+    .filter((post) => post.slug && post.title)
+    .map((post) => ({
+      id: post.id,
+      title: post.title,
+      slug: post.slug || slugify(post.title),
+      category: post.category || 'mercados',
+      publishedAt: toIsoDate(post.published_at || post.created_at),
+    }));
+}
+
+async function collectNewsItems() {
+  await Promise.all([
+    loadEnvFile('.env'),
+    loadEnvFile('.env.local'),
+    loadEnvFile('.env.production.local'),
+    loadEnvFile('env'),
+  ]);
+
+  try {
+    const rows = await collectFromPostgres();
+    if (rows.length) return rows;
+  } catch (error) {
+    console.warn(`Sitemap Postgres indisponivel: ${error.message || error}`);
+  }
+
+  try {
+    const rows = await collectFromSupabaseRpc();
+    if (rows.length) return rows;
+  } catch (error) {
+    console.warn(`Sitemap Supabase indisponivel: ${error.message || error}`);
+  }
+
+  try {
+    return await collectFromPublicApi();
+  } catch (error) {
+    console.warn(`Sitemap API publica indisponivel: ${error.message || error}`);
+    return [];
+  }
+}
+
+function buildSitemap(items) {
+  const staticUrls = [
+    ['/', 'hourly', '1.0'],
+    ['/noticias', 'hourly', '0.9'],
+    ['/destaques', 'hourly', '0.9'],
+    ['/busca', 'daily', '0.7'],
+    ['/conta', 'daily', '0.5'],
+    ['/categoria/mercados', 'hourly', '0.9'],
+    ['/categoria/economia', 'hourly', '0.9'],
+    ['/categoria/empresas', 'hourly', '0.9'],
+    ['/categoria/geopolitica', 'hourly', '0.9'],
+    ['/categoria/opiniao', 'daily', '0.8'],
+    ['/categoria/agro', 'daily', '0.8'],
+  ];
+  const now = new Date().toISOString();
+  const urls = staticUrls.map(([loc, changefreq, priority]) => `  <url>
+    <loc>${BASE_URL}${loc}</loc>
+    <lastmod>${now}</lastmod>
+    <changefreq>${changefreq}</changefreq>
+    <priority>${priority}</priority>
+  </url>`);
+
+  for (const item of items) {
+    urls.push(`  <url>
+    <loc>${BASE_URL}/noticia/${escapeXml(item.slug)}</loc>
+    <lastmod>${escapeXml(item.publishedAt || now)}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>`);
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.join('\n')}
+</urlset>
+`;
+}
+
+function buildNewsSitemap(items) {
+  const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+  const recent = items
+    .filter((item) => item.publishedAt && new Date(item.publishedAt).getTime() >= cutoff)
+    .slice(0, 1000);
+  const urls = recent.map((item) => `  <url>
+    <loc>${BASE_URL}/noticia/${escapeXml(item.slug)}</loc>
+    <news:news>
+      <news:publication>
+        <news:name>${PUBLICATION_NAME}</news:name>
+        <news:language>pt</news:language>
+      </news:publication>
+      <news:publication_date>${escapeXml(item.publishedAt)}</news:publication_date>
+      <news:title>${escapeXml(item.title)}</news:title>
+    </news:news>
+  </url>`);
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
+${urls.join('\n')}
+</urlset>
+`;
+}
+
+async function writeBoth(name, content) {
+  const shouldWriteStatic = process.env.WRITE_STATIC_SITEMAPS === '1' || process.env.UPDATE_PUBLIC_SEO_ARTIFACTS === '1';
+  if (!shouldWriteStatic) return;
+
+  if (process.env.UPDATE_PUBLIC_SEO_ARTIFACTS === '1') {
+    await fs.writeFile(path.join(ROOT, 'public', name), content, 'utf8');
+  }
+  await fs.mkdir(path.join(ROOT, 'out'), { recursive: true });
+  await fs.writeFile(path.join(ROOT, 'out', name), content, 'utf8');
+}
+
+const items = await collectNewsItems();
+await writeBoth('sitemap.xml', buildSitemap(items));
+await writeBoth('news-sitemap.xml', buildNewsSitemap(items));
+console.log(`Sitemaps AS Noticias validados com ${items.length} noticias publicadas. A producao usa /api/sitemap e /api/news-sitemap dinamicos.`);

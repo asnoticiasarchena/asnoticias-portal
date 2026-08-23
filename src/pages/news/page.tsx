@@ -1,0 +1,951 @@
+import { Navigate, useParams, Link } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import Navbar from '@/components/feature/Navbar';
+import Footer from '@/pages/home/components/Footer';
+import MarketTicker from '@/pages/home/components/MarketTicker';
+import type { NewsItem, NewsSourceLink } from '@/mocks/newsData';
+import { supabase } from '@/lib/supabase';
+import { useSEO } from '@/hooks/useSEO';
+import { useNewsItems } from '@/hooks/useNewsItems';
+import { JsonLd, buildNewsArticleSchema, buildBreadcrumbSchema } from '@/components/feature/JsonLd';
+import { getRelativeTime, getNewsTimeScore } from '@/lib/timeUtils';
+import { getNewsPath, getNewsUrl, resolveNewsByParam } from '@/lib/newsUrls';
+import EditorialEditLink from '@/components/feature/EditorialEditLink';
+import CommentsSection from '@/components/feature/CommentsSection';
+import { getNewsAccessPath } from '@/lib/premium';
+import BreakingNewsBadge from '@/components/feature/BreakingNewsBadge';
+import { AdSenseUnit } from '@/components/feature/AdSense';
+import { ADSENSE_LAYOUT_KEYS, ADSENSE_SLOTS } from '@/lib/adsense';
+import NewsImage from '@/components/feature/NewsImage';
+import { SponsorSidebarStack } from '@/components/feature/SponsorPlacements';
+import { BRAND, getFormCategoryLabel } from '@/lib/brand';
+
+const INSTITUTIONAL_AUTHOR_AVATAR = '/brand/redacao-formi-profile.png';
+
+const CATEGORY_LABELS: Record<string, string> = {
+  mercados: getFormCategoryLabel('mercados'),
+  economia: getFormCategoryLabel('economia'),
+  empresas: getFormCategoryLabel('empresas'),
+  geopolitica: getFormCategoryLabel('geopolitica'),
+  agro: getFormCategoryLabel('agro'),
+  opiniao: getFormCategoryLabel('opiniao'),
+};
+
+const CATEGORY_COLORS: Record<string, string> = {
+  mercados: 'bg-primary-100 text-primary-700',
+  economia: 'bg-secondary-100 text-secondary-700',
+  empresas: 'bg-accent-100 text-accent-700',
+  geopolitica: 'bg-background-200 text-foreground-600',
+  opiniao: 'bg-foreground-100 text-foreground-700',
+};
+
+interface PublicAuthorProfile {
+  id: string;
+  slug: string;
+  display_name: string;
+  avatar_url: string | null;
+  job_title: string | null;
+  bio: string | null;
+  website_url: string | null;
+  linkedin_url: string | null;
+  instagram_url: string | null;
+  x_url: string | null;
+  youtube_url: string | null;
+  public_email: string | null;
+}
+
+function initialsFromName(name: string) {
+  const normalized = String(name || '').toLowerCase();
+  if (!normalized || normalized.includes('formi')) return 'FO';
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+}
+
+function isInstitutionalAuthor(name?: string | null) {
+  const normalized = normalizeAuthorName(name);
+  return ['redacao', 'redacao formi', 'editorial formi', 'formi', 'redacao AS Noticias', 'editorial AS Noticias', 'AS Noticias'].includes(normalized);
+}
+
+function normalizeAuthorName(value?: string | null) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function authorProfileMatchesPost(profile: PublicAuthorProfile | null, authorName?: string | null) {
+  if (!profile) return false;
+  const profileName = normalizeAuthorName(profile.display_name);
+  const postName = normalizeAuthorName(authorName);
+  if (!postName || isInstitutionalAuthor(postName)) return false;
+  return profileName === postName || profileName.startsWith(`${postName} `) || postName.startsWith(`${profileName} `);
+}
+
+function getCategoryKeywords(category: string): string {
+  const base = 'AS Noticias, AS Noticias, Archena, Valle de Ricote, Murcia, actualidad local, noticias';
+  switch (category) {
+    case 'mercados': return `${base}, marketing, publicidade, mídia, performance, comportamento`;
+    case 'economia': return `${base}, branding, marca, posicionamento, identidade, reputação`;
+    case 'empresas': return `${base}, design, UX, UI, produto, experiência`;
+    case 'geopolitica': return `${base}, inteligência artificial, plataformas, inovação, transformação digital`;
+    case 'agro': return `${base}, criatividade, campanhas, conteúdo, audiovisual, cultura digital`;
+    case 'opiniao': return `${base}, opinião, análise, comunicação, negócios criativos`;
+    default: return base;
+  }
+}
+
+function truncateDescription(text: string, maxLength: number = 158): string {
+  const cleanText = decodeHtmlEntities(text);
+  if (cleanText.length <= maxLength) return cleanText;
+  const truncated = cleanText.substring(0, maxLength);
+  const lastPeriod = truncated.lastIndexOf('.');
+  const lastComma = truncated.lastIndexOf(',');
+  const lastSpace = truncated.lastIndexOf(' ');
+  const cutPoint = lastPeriod > 0 ? lastPeriod + 1 : lastComma > 0 ? lastComma : lastSpace;
+  return truncated.substring(0, cutPoint > 0 ? cutPoint : maxLength).trim();
+}
+
+function decodeHtmlEntities(value: string): string {
+  return String(value || '')
+    .replace(/&#(\d+);/g, (match, code) => {
+      const parsed = Number.parseInt(code, 10);
+      return Number.isFinite(parsed) ? String.fromCodePoint(parsed) : match;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (match, code) => {
+      const parsed = Number.parseInt(code, 16);
+      return Number.isFinite(parsed) ? String.fromCodePoint(parsed) : match;
+    })
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&ndash;/g, '-')
+    .replace(/&mdash;/g, '-')
+    .replace(/&lsquo;|&rsquo;/g, "'")
+    .replace(/&ldquo;|&rdquo;/g, '"')
+    .replace(/&hellip;/g, '...');
+}
+
+function stripRawHtml(value: string): string {
+  return decodeHtmlEntities(value)
+    .replace(/<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href, label) => {
+      const cleanLabel = decodeHtmlEntities(String(label || '')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const cleanHref = decodeHtmlEntities(String(href || '')).trim();
+      return isAllowedLinkUrl(cleanHref) && cleanLabel ? `[${cleanLabel}](${cleanHref})` : cleanLabel;
+    })
+    .replace(/<a[^>]*>([\s\S]*?)<\/a>/gi, (_, label) => decodeHtmlEntities(String(label || '')).replace(/<[^>]+>/g, ' '))
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|h[1-6]|blockquote|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t\f\v]+/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function isInternalUrl(value: string) {
+  return value.startsWith('/') || value.startsWith(BRAND.portalUrl);
+}
+
+function isAllowedLinkUrl(value: string) {
+  if (isInternalUrl(value)) return true;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedImageUrl(value: string) {
+  if (isInternalUrl(value)) return true;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function getVideoEmbedUrl(value: string) {
+  const youtube = value.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{6,})/);
+  if (youtube?.[1]) return `https://www.youtube.com/embed/${youtube[1]}`;
+  const vimeo = value.match(/vimeo\.com\/(\d+)/);
+  if (vimeo?.[1]) return `https://player.vimeo.com/video/${vimeo[1]}`;
+  return '';
+}
+
+function getInstagramPermalink(value: string) {
+  const dataPermalink = value.match(/data-instgrm-permalink=["']([^"']+)["']/i)?.[1];
+  const markdownPermalink = value.match(/^\[instagram\]\(([^)]+)\)$/i)?.[1];
+  const rawPermalink = value.match(/https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[a-zA-Z0-9_-]+\/?/i)?.[0];
+  const candidate = dataPermalink || markdownPermalink || rawPermalink || '';
+  try {
+    const url = new URL(candidate);
+    if (!/(^|\.)instagram\.com$/i.test(url.hostname)) return '';
+    if (!/^\/(?:p|reel|tv)\/[a-zA-Z0-9_-]+\/?$/i.test(url.pathname)) return '';
+    url.search = '';
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function getInstagramEmbedUrl(value: string) {
+  const permalink = getInstagramPermalink(value);
+  if (!permalink) return '';
+  const url = new URL(permalink);
+  const basePath = url.pathname.replace(/\/?$/, '/');
+  url.pathname = `${basePath}embed/captioned/`;
+  return url.toString();
+}
+
+function renderInlineMarkdown(text: string): ReactNode[] {
+  const clean = stripRawHtml(text);
+  const nodes: ReactNode[] = [];
+  const pattern = /(\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|\*([^*]+)\*|==([^=]+)==)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(clean))) {
+    if (match.index > lastIndex) nodes.push(clean.slice(lastIndex, match.index));
+    if (match[2] && match[3]) {
+      const href = match[3].trim();
+      if (!isAllowedLinkUrl(href)) {
+        nodes.push(match[2]);
+      } else if (isInternalUrl(href)) {
+        nodes.push(<Link key={`${match.index}-link`} to={href.replace(/^https:\/\/portal\.oformi\.com\.br/, '')} className="text-accent-700 font-semibold underline underline-offset-4">{match[2]}</Link>);
+      } else {
+        nodes.push(
+          <a key={`${match.index}-link`} href={href} target="_blank" rel="noopener noreferrer" className="text-accent-700 font-semibold underline underline-offset-4">
+            {match[2]}
+          </a>,
+        );
+      }
+    } else if (match[4]) {
+      nodes.push(<strong key={`${match.index}-strong`} className="font-bold text-foreground-950">{match[4]}</strong>);
+    } else if (match[5]) {
+      nodes.push(<em key={`${match.index}-em`}>{match[5]}</em>);
+    } else if (match[6]) {
+      nodes.push(<mark key={`${match.index}-mark`} className="bg-accent-100 text-foreground-950 px-1">{match[6]}</mark>);
+    }
+    lastIndex = pattern.lastIndex;
+  }
+  if (lastIndex < clean.length) nodes.push(clean.slice(lastIndex));
+  return nodes;
+}
+
+function splitMarkdownDocument(value: string) {
+  return decodeHtmlEntities(String(value || ''))
+    .replace(/\r\n?/g, '\n')
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+}
+
+function ArticleSourceLinks({ links }: { links?: NewsSourceLink[] }) {
+  if (!links?.length) return null;
+  const visibleLinks = links.slice(0, 6);
+  return (
+    <section className="mt-10 border-t border-background-200/70 pt-4 text-xs text-foreground-500" aria-label="Referências">
+      <p className="font-bold text-foreground-600">Referências</p>
+      <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+        {visibleLinks.map((source) => (
+          <li key={`${source.name}-${source.url}`}>
+            <a
+              href={source.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4 hover:text-accent-700"
+            >
+              <span>{source.name}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function MarkdownBlock({ block }: { block: string }) {
+  const value = String(block || '').trim();
+  const instagramEmbedUrl = getInstagramEmbedUrl(value);
+  if (instagramEmbedUrl) {
+    return (
+      <figure className="my-10 flex flex-col items-center">
+        <div className="w-full max-w-[540px] bg-background-50">
+          <iframe
+            src={instagramEmbedUrl}
+            title="Publicação incorporada do Instagram"
+            className="block h-[860px] w-full border-0"
+            loading="lazy"
+            allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+          />
+        </div>
+        <figcaption className="mt-3 text-center text-sm text-foreground-400 italic">
+          Publicação pública incorporada como referência visual da notícia.
+        </figcaption>
+      </figure>
+    );
+  }
+
+  const image = value.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+  if (image) {
+    const [, alt, src] = image;
+    if (!isAllowedImageUrl(src.trim())) return null;
+    if (isGenericInlineImageCaption(alt)) return null;
+    return (
+      <figure className="my-10">
+        <div className="rounded-xl overflow-hidden bg-background-100">
+          <NewsImage src={src.trim()} alt={alt || 'Imagem da notícia'} className="w-full h-auto object-cover" loading="lazy" />
+        </div>
+        {alt && <figcaption className="mt-3 text-center text-sm text-foreground-400 italic">{alt}</figcaption>}
+      </figure>
+    );
+  }
+
+  const video = value.match(/^\[video\]\(([^)]+)\)$/i);
+  if (video) {
+    const embedUrl = getVideoEmbedUrl(video[1].trim());
+    if (!embedUrl) return null;
+    return (
+      <div className="my-10 aspect-video overflow-hidden rounded-xl bg-foreground-950">
+        <iframe src={embedUrl} title="Vídeo incorporado" className="w-full h-full" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen />
+      </div>
+    );
+  }
+
+  if (value.startsWith('### ')) {
+    return <h3 className="font-heading text-2xl font-bold text-foreground-950 mt-10 mb-4">{renderInlineMarkdown(value.slice(4))}</h3>;
+  }
+
+  if (value.startsWith('## ')) {
+    return <h2 className="font-heading text-3xl font-bold text-foreground-950 mt-12 mb-5">{renderInlineMarkdown(value.slice(3))}</h2>;
+  }
+
+  if (value.startsWith('> ')) {
+    return (
+      <blockquote className="my-8 border-l-4 border-accent-500 pl-5 font-heading text-xl leading-relaxed text-foreground-800">
+        {renderInlineMarkdown(value.replace(/^>\s?/gm, ''))}
+      </blockquote>
+    );
+  }
+
+  if (/^-\s+/m.test(value)) {
+    return (
+      <ul className="mb-6 list-disc pl-6 text-foreground-700 leading-relaxed text-base md:text-lg space-y-2">
+        {value.split(/\n/).filter((line) => /^-\s+/.test(line)).map((line, index) => (
+          <li key={index}>{renderInlineMarkdown(line.replace(/^-\s+/, ''))}</li>
+        ))}
+      </ul>
+    );
+  }
+
+  const paragraphs = value.split(/\n+/).map((paragraph) => paragraph.trim()).filter(Boolean);
+
+  return (
+    <>
+      {paragraphs.map((paragraph, index) => (
+        <p key={index} className="text-foreground-700 leading-relaxed mb-6 text-base md:text-lg">
+          {renderInlineMarkdown(paragraph)}
+        </p>
+      ))}
+    </>
+  );
+}
+
+function markdownImageUrl(block: string) {
+  return String(block || '').trim().match(/^!\[[^\]]*\]\(([^)]+)\)$/)?.[1]?.trim() || '';
+}
+
+function isGenericInlineImageCaption(value: string) {
+  return /refer[êe]ncia visual p[úu]blica|imagem p[úu]blica relacionada [àa] pauta|imagem relacionada pendente|imagem editorial gerada especificamente/i.test(String(value || ''));
+}
+
+export default function NewsDetail() {
+  const { id } = useParams<{ id: string }>();
+  const { newsItems, loading } = useNewsItems();
+  const [copied, setCopied] = useState(false);
+  const [authorProfile, setAuthorProfile] = useState<PublicAuthorProfile | null>(null);
+
+  const news: NewsItem | undefined = resolveNewsByParam(newsItems, id);
+  const canonicalPath = news ? getNewsPath(news) : '';
+  const shouldRedirectToCanonical = Boolean(news && id && canonicalPath !== `/noticia/${id}`);
+  const articleDate = news?.publishedAt || new Date().toISOString();
+  const isInstitutionalByline = isInstitutionalAuthor(news?.author);
+  const effectiveAuthorProfile = !isInstitutionalByline && authorProfileMatchesPost(authorProfile, news?.author) ? authorProfile : null;
+  const authorSlug = effectiveAuthorProfile?.slug || '';
+  const authorProfileUrl = authorSlug ? `${BRAND.portalUrl}/@${authorSlug}` : undefined;
+  const authorDisplayName = isInstitutionalByline ? 'Redacción AS Noticias' : effectiveAuthorProfile?.display_name || news?.author || 'Redacción AS Noticias';
+  const authorAvatarUrl = isInstitutionalByline ? INSTITUTIONAL_AUTHOR_AVATAR : effectiveAuthorProfile?.avatar_url || '';
+  const authorIdForLookup = news?.authorId || null;
+  const authorNameForLookup = news?.author || '';
+  const newsSlugForTracking = news?.slug || news?.id || '';
+  const articleWordCount = news
+    ? [news.summary, ...(news.content || [])].join(' ').split(/\s+/).filter(Boolean).length
+    : undefined;
+
+  // SEO for the article
+  const articleDescription = news ? truncateDescription(news.summary) : 'La noticia que buscas no está disponible no AS Noticias.';
+  useSEO({
+    title: news ? news.title : 'Noticia no encontrada',
+    description: articleDescription,
+    keywords: news ? getCategoryKeywords(news.category) : 'AS Noticias, AS Noticias, notícias',
+    canonicalUrl: news ? getNewsUrl(news) : `${BRAND.portalUrl}/`,
+    ogType: 'article',
+    ogTitle: news ? `${news.title} — AS Noticias` : 'AS Noticias',
+    ogDescription: articleDescription,
+    ogImage: news ? news.imageUrl : '',
+    ogImageWidth: news ? '1536' : undefined,
+    ogImageHeight: news ? '864' : undefined,
+    ogUrl: news ? getNewsUrl(news) : `${BRAND.portalUrl}/`,
+    ogImageAlt: news ? `${news.title} — AS Noticias` : undefined,
+    twitterTitle: news ? news.title : 'AS Noticias',
+    twitterDescription: articleDescription,
+    twitterImage: news ? news.imageUrl : '',
+    articlePublishedTime: news ? articleDate : undefined,
+    articleModifiedTime: news ? articleDate : undefined,
+    articleAuthor: news ? authorDisplayName : undefined,
+    articleSection: news ? CATEGORY_LABELS[news.category] : undefined,
+  });
+
+  useEffect(() => {
+    if (isInstitutionalAuthor(authorNameForLookup)) {
+      setAuthorProfile(null);
+      return;
+    }
+    if (!authorIdForLookup) {
+      setAuthorProfile(null);
+      return;
+    }
+    let active = true;
+    const loadAuthor = async () => {
+      try {
+        const { data } = await supabase.rpc('get_public_author_profile', {
+          p_slug: null,
+          p_id: authorIdForLookup,
+        });
+        if (!active) return;
+        setAuthorProfile(((data || [])[0] as PublicAuthorProfile | undefined) || null);
+      } catch {
+        if (active) setAuthorProfile(null);
+      }
+    };
+    void loadAuthor();
+    return () => {
+      active = false;
+    };
+  }, [authorIdForLookup, authorNameForLookup]);
+
+  useEffect(() => {
+    const slug = newsSlugForTracking;
+    if (!slug) return;
+    try {
+      const key = `formi_view_${slug}`;
+      if (window.sessionStorage.getItem(key)) return;
+      window.sessionStorage.setItem(key, '1');
+    } catch {
+      // segue sem deduplicação local quando o navegador bloquear storage
+    }
+    const trackView = async () => {
+      try {
+        await supabase.rpc('increment_post_view', { p_slug: slug });
+      } catch {
+        // métrica não deve quebrar leitura da notícia
+      }
+    };
+    void trackView();
+  }, [newsSlugForTracking]);
+
+  // 404 state
+  if (!news && loading) {
+    return (
+      <div className="min-h-screen bg-background-50">
+        <header><Navbar /></header>
+        <main className="pt-24 pb-20 text-center">
+          <div className="w-10 h-10 mx-auto mb-4 border-2 border-background-200 border-t-accent-500 rounded-full animate-spin" />
+          <p className="text-foreground-500">Carregando notícia...</p>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (!news) {
+    return (
+      <>
+        <JsonLd schema={buildBreadcrumbSchema([{ name: 'AS Noticias', url: `${BRAND.portalUrl}/` }, { name: 'Noticia no encontrada', url: `${BRAND.portalUrl}/` }])} />
+        <div className="min-h-screen bg-background-50">
+          <header>
+            <Navbar />
+          </header>
+          <main className="pt-24 pb-20 text-center">
+            <div className="w-20 h-20 mx-auto mb-6 bg-background-100 rounded-full flex items-center justify-center">
+              <i className="ri-news-line text-3xl text-foreground-400"></i>
+            </div>
+            <h1 className="font-heading text-3xl font-bold text-foreground-950 mb-4">Noticia no encontrada</h1>
+            <p className="text-foreground-500 mb-8">La noticia que buscas no está disponible ou foi removida.</p>
+            <Link
+              to="/"
+              className="inline-flex items-center gap-2 bg-primary-500 text-background-50 px-6 py-3 rounded-full font-semibold text-sm hover:bg-primary-600 transition-all whitespace-nowrap"
+              title="Voltar para a portada do AS Noticias"
+            >
+              <i className="ri-arrow-left-line"></i>
+              Voltar para a home
+            </Link>
+          </main>
+          <Footer />
+        </div>
+      </>
+    );
+  }
+
+  if (shouldRedirectToCanonical) {
+    return <Navigate to={canonicalPath} replace />;
+  }
+
+  const relatedNews: NewsItem[] = newsItems
+    .filter((item) => item.id !== news.id)
+    .slice()
+    .sort((a, b) => getNewsTimeScore(a) - getNewsTimeScore(b))
+    .slice(0, 6);
+  const articleSchema = buildNewsArticleSchema({
+    headline: news.title,
+    description: news.summary,
+    image: news.imageUrl,
+    datePublished: articleDate,
+    dateModified: articleDate,
+    authorName: news.author,
+    authorUrl: authorProfileUrl,
+    url: getNewsUrl(news),
+    section: CATEGORY_LABELS[news.category],
+    keywords: getCategoryKeywords(news.category).split(', '),
+    wordCount: articleWordCount,
+  });
+
+  const breadcrumbSchema = buildBreadcrumbSchema([
+    { name: 'AS Noticias', url: `${BRAND.portalUrl}/` },
+    { name: CATEGORY_LABELS[news.category], url: `${BRAND.portalUrl}/categoria/${news.category}` },
+    { name: news.title, url: getNewsUrl(news) },
+  ]);
+  const articleBlocks = news.content.flatMap((paragraph) => splitMarkdownDocument(paragraph));
+
+  const handleShare = (platform: string) => {
+    const url = window.location.href;
+    const text = news.title;
+    let shareUrl = '';
+    switch (platform) {
+      case 'twitter':
+        shareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`;
+        break;
+      case 'facebook':
+        shareUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
+        break;
+      case 'linkedin':
+        shareUrl = `https://www.linkedin.com/shareArticle?mini=true&url=${encodeURIComponent(url)}&title=${encodeURIComponent(text)}`;
+        break;
+      case 'whatsapp':
+        shareUrl = `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`;
+        break;
+    }
+    if (shareUrl) window.open(shareUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleCopyLink = async () => {
+    try {
+      const url = window.location.href;
+      const textToCopy = `${news.title}\n\n${news.summary}\n\nLeia mais em: ${url}`;
+      await navigator.clipboard.writeText(textToCopy);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // fallback silently
+    }
+  };
+
+  return (
+    <>
+      <JsonLd schema={articleSchema} />
+      <JsonLd schema={breadcrumbSchema} />
+
+      <div className="min-h-screen bg-background-50">
+        <header>
+          <Navbar />
+        </header>
+
+        <main>
+          {/* Breadcrumb (visually hidden on banner, but present for SEO in article area) */}
+          <nav aria-label="Breadcrumb" className="sr-only">
+            <ol>
+              <li><Link to="/">AS Noticias</Link></li>
+              <li><Link to={`/#${news.category}`}>{CATEGORY_LABELS[news.category]}</Link></li>
+              <li><span>{news.title}</span></li>
+            </ol>
+          </nav>
+
+          {/* Banner reduzido */}
+          <section className="google-anno-skip relative flex h-[580px] w-full items-end overflow-hidden md:h-[640px]" aria-label="Banner da notícia" google-side-rail-overlap="false">
+            <div className="absolute inset-0">
+              <NewsImage
+                src={news.imageUrl}
+                alt={news.title}
+                title={`${news.title} — AS Noticias`}
+                className="w-full h-full object-cover object-center"
+                fallbackClassName="bg-foreground-950 text-background-50/45"
+                iconClassName="text-5xl"
+                loading="eager"
+              />
+              <EditorialEditLink news={news} />
+              <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/40 to-black/80" aria-hidden="true"></div>
+            </div>
+            <div className="relative z-10 w-full max-w-[1200px] mx-auto px-4 md:px-6 pb-10 md:pb-12">
+              <Link to="/" className="inline-flex items-center gap-1 text-background-50/70 text-sm mb-4 hover:text-background-50 transition-colors" title="Voltar para a portada">
+                <i className="ri-arrow-left-line"></i>
+                AS Noticias
+              </Link>
+              <div className="flex items-center gap-3 mb-3">
+                <span className="bg-accent-500 text-background-50 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap">
+                  {CATEGORY_LABELS[news.category]}
+                </span>
+                {news.isBreaking && <BreakingNewsBadge />}
+              </div>
+              <h1 className="font-heading text-2xl md:text-4xl lg:text-5xl font-bold text-background-50 leading-tight max-w-4xl">
+                {news.title}
+              </h1>
+              <div className="flex items-center gap-4 mt-4 text-background-50/60 text-sm">
+	                {isInstitutionalByline ? (
+	                  <span className="flex items-center gap-2">
+	                    <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-background-50/12 text-[10px] font-bold text-background-50">
+	                      <img src={authorAvatarUrl} alt="" className="h-full w-full object-cover" />
+	                    </span>
+	                    <span>{authorDisplayName}</span>
+	                  </span>
+	                ) : authorSlug ? (
+	                  <Link to={`/@${authorSlug}`} className="flex items-center gap-2 hover:text-background-50">
+	                    <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-background-50/12 text-[10px] font-bold text-background-50">
+	                      {authorAvatarUrl ? <img src={authorAvatarUrl} alt="" className="h-full w-full object-cover" /> : initialsFromName(authorDisplayName)}
+	                    </span>
+	                    {authorDisplayName}
+	                  </Link>
+	                ) : (
+	                  <span className="flex items-center gap-1">
+	                    <i className="ri-user-line"></i>
+	                    {authorDisplayName}
+	                  </span>
+	                )}
+                <span className="flex items-center gap-1">
+                  <i className="ri-time-line"></i>
+                  {news.publishedAt ? getRelativeTime(news.publishedAt) : news.time}
+                </span>
+                <EditorialEditLink news={news} variant="inline" />
+              </div>
+            </div>
+          </section>
+
+          {/* Conteúdo principal + sidebars */}
+          <section className="w-full bg-background-50" aria-label="Conteúdo do artigo">
+            <div className="max-w-[1200px] mx-auto px-4 md:px-6">
+              <div className="flex items-stretch gap-0">
+                {/* Sidebar esquerda - Redes sociais */}
+                <div className="hidden lg:block w-[60px] shrink-0 py-10 md:py-14">
+                  <div className="sticky top-28">
+                    <div className="flex flex-col items-center gap-3">
+                      <button
+                        onClick={() => handleShare('twitter')}
+                        className="w-10 h-10 rounded-full bg-background-100 hover:bg-foreground-950 hover:text-background-50 text-foreground-600 flex items-center justify-center transition-all cursor-pointer"
+                        title="Compartilhar no Twitter/X"
+                        aria-label="Compartilhar no Twitter"
+                      >
+                        <i className="ri-twitter-x-line text-lg"></i>
+                      </button>
+                      <button
+                        onClick={() => handleShare('facebook')}
+                        className="w-10 h-10 rounded-full bg-background-100 hover:bg-[#1877F2] hover:text-background-50 text-foreground-600 flex items-center justify-center transition-all cursor-pointer"
+                        title="Compartilhar no Facebook"
+                        aria-label="Compartilhar no Facebook"
+                      >
+                        <i className="ri-facebook-fill text-lg"></i>
+                      </button>
+                      <button
+                        onClick={() => handleShare('linkedin')}
+                        className="w-10 h-10 rounded-full bg-background-100 hover:bg-[#0A66C2] hover:text-background-50 text-foreground-600 flex items-center justify-center transition-all cursor-pointer"
+                        title="Compartilhar no LinkedIn"
+                        aria-label="Compartilhar no LinkedIn"
+                      >
+                        <i className="ri-linkedin-fill text-lg"></i>
+                      </button>
+                      <button
+                        onClick={() => handleShare('whatsapp')}
+                        className="w-10 h-10 rounded-full bg-background-100 hover:bg-[#25D366] hover:text-background-50 text-foreground-600 flex items-center justify-center transition-all cursor-pointer"
+                        title="Compartilhar no WhatsApp"
+                        aria-label="Compartilhar no WhatsApp"
+                      >
+                        <i className="ri-whatsapp-line text-lg"></i>
+                      </button>
+                      <button
+                        onClick={handleCopyLink}
+                        className="w-10 h-10 rounded-full bg-background-100 hover:bg-foreground-950 hover:text-background-50 text-foreground-600 flex items-center justify-center transition-all cursor-pointer relative"
+                        title="Copiar link da notícia"
+                        aria-label="Copiar link"
+                      >
+                        <i className={`text-lg ${copied ? 'ri-check-line' : 'ri-link'}`}></i>
+                      </button>
+                      {copied && (
+                        <span className="text-xs text-accent-600 font-medium whitespace-nowrap">Link copiado!</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Separador */}
+                <div className="hidden lg:block w-px bg-background-300/60 self-stretch shrink-0" aria-hidden="true"></div>
+
+                {/* Article content */}
+                <article className="google-anno-skip flex-1 min-w-0 max-w-[720px] py-10 md:py-14 lg:px-6" itemScope itemType="https://schema.org/NewsArticle">
+                  {/* Mobile share bar */}
+                  <div className="flex lg:hidden items-center gap-3 mb-8 pb-6 border-b border-background-200/70">
+                    <button onClick={() => handleShare('twitter')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-foreground-950 hover:text-background-50 transition-all cursor-pointer" aria-label="Compartilhar no Twitter">
+                      <i className="ri-twitter-x-line"></i>
+                    </button>
+                    <button onClick={() => handleShare('facebook')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-[#1877F2] hover:text-background-50 transition-all cursor-pointer" aria-label="Compartilhar no Facebook">
+                      <i className="ri-facebook-fill"></i>
+                    </button>
+                    <button onClick={() => handleShare('linkedin')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-[#0A66C2] hover:text-background-50 transition-all cursor-pointer" aria-label="Compartilhar no LinkedIn">
+                      <i className="ri-linkedin-fill"></i>
+                    </button>
+                    <button onClick={() => handleShare('whatsapp')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-[#25D366] hover:text-background-50 transition-all cursor-pointer" aria-label="Compartilhar no WhatsApp">
+                      <i className="ri-whatsapp-line"></i>
+                    </button>
+                    <button onClick={handleCopyLink} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-foreground-950 hover:text-background-50 transition-all cursor-pointer" aria-label="Copiar link">
+                      <i className={`text-sm ${copied ? 'ri-check-line' : 'ri-link'}`}></i>
+                    </button>
+                    {copied && (
+                      <span className="text-xs text-accent-600 font-medium">Link copiado!</span>
+                    )}
+                  </div>
+
+                  {/* Summary / Dek */}
+                  <p className="text-lg md:text-xl text-foreground-600 leading-relaxed mb-10 font-heading italic border-l-4 border-accent-400 pl-5" itemProp="description">
+                    {news.summary}
+                  </p>
+
+                  <AdSenseUnit
+                    slot={ADSENSE_SLOTS.display}
+                    className="mb-10"
+                    adClassName="w-full rounded-xl"
+                    format="horizontal"
+                    responsive
+                  />
+
+                  {/* Article body */}
+                  <div itemProp="articleBody">
+                      {articleBlocks.map((paragraph, index) => {
+                        const imageAfter = news.inlineImages?.[index];
+                        const isRepeatedCoverImage = markdownImageUrl(paragraph) === news.imageUrl;
+
+                        return (
+                          <div key={index}>
+                            {!isRepeatedCoverImage && <MarkdownBlock block={paragraph} />}
+                            {imageAfter && (
+                              <figure className="my-10">
+                                  <div className="rounded-xl overflow-hidden bg-background-100">
+                                    <img
+                                      src={imageAfter.url}
+                                      alt={imageAfter.alt}
+                                      title={imageAfter.alt}
+                                      className="w-full h-auto object-cover"
+                                      loading="lazy"
+                                    />
+                                  </div>
+                                  {imageAfter.caption && (
+                                    <figcaption className="mt-3 text-center text-sm text-foreground-400 italic">
+                                      {imageAfter.caption}
+                                    </figcaption>
+                                  )}
+                                </figure>
+                              )}
+                            {index === 2 && (
+                              <AdSenseUnit
+                                slot={ADSENSE_SLOTS.homeFeed}
+                                className="my-10"
+                                adClassName="w-full rounded-xl"
+                                format="fluid"
+                                layoutKey={ADSENSE_LAYOUT_KEYS.inFeed}
+                                responsive={false}
+                              />
+                            )}
+                            </div>
+                          );
+                      })}
+                  </div>
+
+                  <ArticleSourceLinks links={news.sourceLinks} />
+
+                  <div className="mt-12 border-t border-background-200/70 pt-8 lg:-mx-6 lg:px-6" itemProp="author" itemScope itemType={isInstitutionalByline ? 'https://schema.org/Organization' : 'https://schema.org/Person'}>
+                    <div className="rounded-xl border border-background-200 bg-background-50 p-5">
+		                      <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+		                        {isInstitutionalByline ? (
+		                          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-background-100 text-lg font-heading font-bold text-foreground-500">
+	                            <img src={authorAvatarUrl} alt={authorDisplayName} className="h-full w-full object-cover" itemProp="image" />
+	                          </div>
+	                        ) : authorSlug ? (
+	                          <Link to={`/@${authorSlug}`} className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-background-100 text-lg font-heading font-bold text-foreground-500 ring-1 ring-background-200 transition hover:ring-accent-500">
+	                            {authorAvatarUrl ? (
+	                              <img src={authorAvatarUrl} alt={authorDisplayName} className="h-full w-full object-cover" itemProp="image" />
+	                            ) : (
+	                              initialsFromName(authorDisplayName)
+	                            )}
+	                          </Link>
+	                        ) : (
+	                          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-background-100 text-lg font-heading font-bold text-foreground-500">
+	                            {authorAvatarUrl ? (
+	                              <img src={authorAvatarUrl} alt={authorDisplayName} className="h-full w-full object-cover" itemProp="image" />
+	                            ) : (
+	                              initialsFromName(authorDisplayName)
+	                            )}
+	                          </div>
+	                        )}
+	                        <div className="min-w-0 flex-1">
+	                          {isInstitutionalByline ? (
+	                            <>
+	                              <p className="font-heading text-xl font-bold text-foreground-950" itemProp="name">{authorDisplayName}</p>
+		                              <p className="text-sm leading-relaxed text-foreground-600">
+		                                Contenido producido por la redacción de AS Noticias.
+		                              </p>
+	                            </>
+	                          ) : authorSlug ? (
+	                            <Link to={`/@${authorSlug}`} className="font-heading text-xl font-bold text-foreground-950 hover:text-accent-700" itemProp="name">
+	                              {authorDisplayName}
+	                            </Link>
+	                          ) : (
+	                            <p className="font-heading text-xl font-bold text-foreground-950" itemProp="name">{authorDisplayName}</p>
+	                          )}
+	                          {!isInstitutionalByline && (
+	                            <p className="mt-1 text-xs font-bold text-accent-600">{effectiveAuthorProfile?.job_title || 'Autor AS Noticias'}</p>
+	                          )}
+	                          {effectiveAuthorProfile?.bio && (
+	                            <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-foreground-600">{effectiveAuthorProfile.bio}</p>
+	                          )}
+	                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <CommentsSection news={news} />
+                </article>
+
+                {/* Separador */}
+                <div className="hidden lg:block w-px bg-background-300/60 self-stretch shrink-0" aria-hidden="true"></div>
+
+                {/* Right sidebar - More news */}
+                <aside className="hidden lg:block w-[300px] xl:w-[320px] shrink-0 py-10 pl-6 md:py-14" aria-label="Mais notícias relacionadas">
+                  <div className="sticky top-28">
+                    <AdSenseUnit
+                      slot={ADSENSE_SLOTS.articleSidebar}
+                      className="mb-8"
+                      adClassName="aspect-square rounded-xl"
+                      format="rectangle"
+                      responsive={false}
+                    />
+                    <SponsorSidebarStack className="mb-8" />
+                    <h3 className="text-base font-bold text-foreground-950 font-heading mb-5">
+                      Mais Notícias
+                    </h3>
+                    <div className="flex flex-col gap-5">
+                      {relatedNews.map((item) => (
+                        <Link
+                          key={item.id}
+                          to={getNewsAccessPath(item)}
+                          className="group block"
+                          title={`Ler: ${item.title}`}
+                        >
+                          <div className="flex gap-3">
+                            <div className="w-20 h-20 rounded-lg overflow-hidden shrink-0">
+                              <NewsImage
+                                src={item.imageUrl}
+                                alt={item.title}
+                                title={`${item.title} — AS Noticias`}
+                                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                loading="lazy"
+                              />
+                            </div>
+                            <div className="flex-1 min-w-0 flex flex-col justify-center">
+                              <h4 className="text-sm font-bold text-foreground-900 leading-snug group-hover:text-accent-600 transition-colors line-clamp-2">
+                                {item.title}
+                              </h4>
+                            </div>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                    <Link
+                      to="/"
+                      className="flex items-center gap-1 text-sm font-medium text-foreground-500 hover:text-foreground-700 transition-colors mt-6 py-2"
+                    >
+                      Ver todas as notícias
+                      <i className="ri-arrow-right-line text-xs"></i>
+                    </Link>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </section>
+
+          {/* More news mobile */}
+          <section className="lg:hidden w-full bg-background-50 border-t border-background-200/70" aria-label="Mais notícias">
+            <div className="max-w-[1200px] mx-auto px-4 md:px-6 py-10">
+              <h3 className="text-lg font-bold text-foreground-950 font-heading mb-6">
+                Mais Notícias
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {relatedNews.map((item) => (
+                  <Link
+                    key={item.id}
+                    to={getNewsAccessPath(item)}
+                    className="group block bg-background-50 border border-background-200/70 rounded-xl p-4 hover:border-background-300 transition-all"
+                    title={`Ler: ${item.title}`}
+                  >
+                    <div className="flex gap-3">
+                      <div className="w-16 h-16 rounded-lg overflow-hidden shrink-0">
+                        <NewsImage
+                          src={item.imageUrl}
+                          alt={item.title}
+                          title={`${item.title} — AS Noticias`}
+                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          loading="lazy"
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0 flex flex-col">
+                        <h4 className="text-sm text-foreground-900 leading-snug group-hover:text-accent-600 transition-colors line-clamp-2">
+                          {item.title}
+                        </h4>
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <MarketTicker />
+        </main>
+
+        <Footer />
+      </div>
+    </>
+  );
+}

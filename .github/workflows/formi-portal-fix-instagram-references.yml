@@ -1,0 +1,35 @@
+name: AS Noticias Fix Instagram References
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asnoticias-portal-fix-instagram-references-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fix-instagram:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Corrigir referencias visuais do Instagram
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PORTAL_PUBLIC_URL: ${{ vars.PORTAL_PUBLIC_URL || 'https://asnoticias.es' }}
+        run: npm run fix:instagram-reference-posts

@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
+import type { DatabasePost } from '@/lib/postMapper';
+
+interface PostActionsMenuProps {
+  post: DatabasePost;
+  canPublish: boolean;
+  showReviewActions: boolean;
+  getPostPath: (post: Pick<DatabasePost, 'slug' | 'title'>) => string;
+  onApprove: (post: DatabasePost) => void;
+  onReject: (post: DatabasePost) => void;
+  onEdit: (post: DatabasePost) => void;
+  onDelete: (post: DatabasePost) => void;
+}
+
+export default function PostActionsMenu({
+  post,
+  canPublish,
+  showReviewActions,
+  getPostPath,
+  onApprove,
+  onReject,
+  onEdit,
+  onDelete,
+}: PostActionsMenuProps) {
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ top: 0, left: 0 });
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const updatePosition = useCallback(() => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    const menuWidth = 176;
+    const menuHeight = showReviewActions && canPublish ? 220 : 148;
+    const viewportPadding = 12;
+    const preferredTop = rect.bottom + 8;
+    const top = preferredTop + menuHeight > window.innerHeight
+      ? Math.max(viewportPadding, rect.top - menuHeight - 8)
+      : Math.max(viewportPadding, preferredTop);
+    const left = Math.min(
+      Math.max(viewportPadding, rect.right - menuWidth),
+      window.innerWidth - menuWidth - viewportPadding,
+    );
+
+    setPosition({ top, left });
+  }, [canPublish, showReviewActions]);
+
+  const close = () => setOpen(false);
+  const toggle = () => {
+    updatePosition();
+    setOpen((current) => {
+      window.dispatchEvent(new CustomEvent('Formi:close-post-actions-menu'));
+      return !current;
+    });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (buttonRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      close();
+    };
+    const handleClose = () => close();
+    updatePosition();
+
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('Formi:close-post-actions-menu', handleClose);
+    window.addEventListener('resize', handleClose);
+    window.addEventListener('scroll', handleClose, true);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('Formi:close-post-actions-menu', handleClose);
+      window.removeEventListener('resize', handleClose);
+      window.removeEventListener('scroll', handleClose, true);
+    };
+  }, [open, updatePosition]);
+
+  return (
+    <div className="relative inline-flex">
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={toggle}
+        className="flex h-9 w-9 items-center justify-center rounded-full border border-background-200 bg-background-50 text-foreground-600 hover:border-accent-500 hover:text-accent-700"
+        aria-label="Abrir ações"
+        aria-expanded={open}
+      >
+        <i className="ri-more-2-fill" />
+      </button>
+      {open && createPortal(
+        <div
+          ref={menuRef}
+          className="fixed w-44 overflow-hidden rounded-lg border border-background-200 bg-background-50 text-left shadow-2xl"
+          style={{ top: position.top, left: position.left, zIndex: 2147483647 }}
+        >
+          {showReviewActions && canPublish && (
+            <>
+              <button type="button" onClick={() => { close(); onApprove(post); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-emerald-700 hover:bg-emerald-50">
+                <i className="ri-check-line" />
+                Aprovar
+              </button>
+              <button type="button" onClick={() => { close(); onReject(post); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-red-700 hover:bg-red-50">
+                <i className="ri-close-line" />
+                Rejeitar
+              </button>
+            </>
+          )}
+          {post.status === 'published' && (
+            <Link to={getPostPath(post)} target="_blank" onClick={close} className="flex items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
+              <i className="ri-eye-line" />
+              Ver post
+            </Link>
+          )}
+          <button type="button" onClick={() => { close(); onEdit(post); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
+            <i className="ri-edit-line" />
+            Editar
+          </button>
+          {canPublish && (
+            <button type="button" onClick={() => { close(); onDelete(post); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-red-700 hover:bg-red-50">
+              <i className="ri-delete-bin-line" />
+              Apagar
+            </button>
+          )}
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}

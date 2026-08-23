@@ -1,0 +1,85 @@
+name: AS Noticias Editorial Automation
+
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+    inputs:
+      preflight_only:
+        description: 'Apenas testar a chave OpenAI, sem gerar/publicar matéria'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asnoticias-portal-editorial-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate-news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      VITE_PUBLIC_SUPABASE_URL: ${{ secrets.VITE_PUBLIC_SUPABASE_URL }}
+      VITE_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.VITE_PUBLIC_SUPABASE_ANON_KEY }}
+      SITE_URL: ${{ secrets.SITE_URL }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verificar configuracao obrigatoria
+        run: node scripts/check-editorial-env.mjs
+
+      - name: Verificar chave OpenAI do postador
+        id: openai-preflight
+        env:
+          OPENAI_TEXT_MODEL: gpt-5.6-terra
+          OPENAI_CHAT_MODEL: gpt-5.6-terra
+        run: |
+          node scripts/check-openai-editorial-key.mjs
+          if [ -f .asnoticias-portal/openai-preflight-skipped ]; then
+            echo "skip_generation=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Registrar rodada pulada pelo preflight
+        if: steps.openai-preflight.outputs.skip_generation == '1'
+        run: echo "Preflight sem geração."
+
+      - name: Encerrar apos preflight manual
+        if: github.event.inputs.preflight_only == 'true'
+        run: echo "Preflight concluido; geracao desativada nesta execucao manual."
+
+      - name: Encontrar pautas para revisão do AS Noticias
+        if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
+        env:
+          OPENAI_TEXT_MODEL: gpt-5.6-terra
+          OPENAI_CHAT_MODEL: gpt-5.6-terra
+          OPENAI_IMAGE_MAIN_MODEL: gpt-5.6-luna
+          OPENAI_IMAGE_MODEL: hosted-image-generation
+          OPENAI_IMAGE_SIZE: 1024x1024
+          EDITORIAL_MAX_ATTEMPTS: 5
+          OPENAI_TEXT_RETRY_ATTEMPTS: 1
+          OPENAI_IMAGE_RETRY_ATTEMPTS: 1
+          OPENAI_IMAGE_QUALITY: high
+          AUTOMATION_MIN_INTERVAL_MINUTES: 60
+          RECENT_NEWS_WINDOW_MINUTES: 60
+          RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 1440
+        run: npm run generate:asnoticias-radar
