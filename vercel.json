@@ -19,6 +19,10 @@
       "destination": "/api/news-page?slug=:slug"
     },
     {
+      "source": "/noticias/:slug",
+      "destination": "/api/news-page?slug=:slug"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

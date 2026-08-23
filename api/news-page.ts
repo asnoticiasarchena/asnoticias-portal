@@ -49,6 +49,10 @@ function escapeHtml(value: string) {
     .replace(/'/g, '&#39;');
 }
 
+function escapeAttribute(value: string) {
+  return escapeHtml(value).replace(/`/g, '&#96;');
+}
+
 function stripHtml(value: string) {
   return String(value || '')
     .replace(/<script[\s\S]*?<\/script>/gi, '')
@@ -63,6 +67,23 @@ function truncate(value: string, maxLength = 180) {
   if (clean.length <= maxLength) return clean;
   const sliced = clean.slice(0, maxLength);
   return sliced.slice(0, Math.max(sliced.lastIndexOf(' '), 80)).trim();
+}
+
+function renderInlineFallbackMarkdown(value: string) {
+  const text = String(value || '');
+  const pattern = /\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)/g;
+  let html = '';
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text))) {
+    html += escapeHtml(text.slice(lastIndex, match.index));
+    const label = match[1];
+    const href = match[2];
+    html += `<a href="${escapeAttribute(href)}" style="color:#087ea4;font-weight:700;text-decoration:underline;text-underline-offset:3px">${escapeHtml(label)}</a>`;
+    lastIndex = pattern.lastIndex;
+  }
+  html += escapeHtml(text.slice(lastIndex));
+  return html;
 }
 
 function decodeHtmlEntities(value: unknown): string {
@@ -356,7 +377,7 @@ function buildFallbackArticle(post: SharePost | null, slug: string) {
       if (paragraph.startsWith('### ')) {
         return `<h3 itemprop="articleBody" style="font-size:23px;line-height:1.22;margin:34px 0 12px">${escapeHtml(paragraph.slice(4).trim())}</h3>`;
       }
-      return `<p itemprop="articleBody" style="font-size:18px;line-height:1.72;margin:0 0 22px">${escapeHtml(paragraph)}</p>`;
+      return `<p itemprop="articleBody" style="font-size:18px;line-height:1.72;margin:0 0 22px">${renderInlineFallbackMarkdown(paragraph)}</p>`;
     }).join('\n')
     : `<p itemprop="articleBody" style="font-size:18px;line-height:1.72;margin:0 0 22px">${escapeHtml(description)}</p>`;
 
