@@ -13,6 +13,7 @@ const EditorialPage = lazy(() => import("../pages/editorial/page"));
 const AuthorPage = lazy(() => import("../pages/author/page"));
 const AuthCallbackPage = lazy(() => import("../pages/auth/callback"));
 const LegacyEditRedirect = lazy(() => import("./LegacyEditRedirect"));
+const LegalPage = lazy(() => import("../pages/legal/page"));
 
 const routes: RouteObject[] = [
   {
@@ -58,6 +59,14 @@ const routes: RouteObject[] = [
   {
     path: "/auth/callback",
     element: <AuthCallbackPage />,
+  },
+  {
+    path: "/privacy-policy",
+    element: <LegalPage kind="privacy" />,
+  },
+  {
+    path: "/cookie-policy",
+    element: <LegalPage kind="cookies" />,
   },
   {
     path: "/perfil",

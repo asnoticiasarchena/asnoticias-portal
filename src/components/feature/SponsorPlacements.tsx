@@ -6,6 +6,8 @@ import { supabase } from '@/lib/supabase';
 
 const asNoticiasAd = sponsors[0];
 
+type SiteToast = { text: string; variant: 'success' | 'error' };
+
 function AdCard({ compact = false }: { compact?: boolean }) {
   if (!asNoticiasAd) return null;
 
@@ -26,54 +28,51 @@ function AdCard({ compact = false }: { compact?: boolean }) {
         <i className="ri-whatsapp-line text-base" aria-hidden="true"></i>
       </span>
       <div
-        className={`relative z-10 min-w-0 ${compact ? 'max-w-[330px]' : 'flex min-h-[112px] max-w-[900px] flex-col justify-center'}`}
+        className={`relative z-10 flex min-w-0 flex-col ${compact ? 'min-h-[180px] max-w-[330px]' : 'min-h-[112px] max-w-[900px]'}`}
       >
-        <h3 className={`font-heading font-bold leading-tight text-foreground-950 ${compact ? 'max-w-[285px] text-xl' : 'text-xl md:text-2xl'}`}>
-          {asNoticiasAd.benefit}
-        </h3>
-        <p className={`mt-2 leading-relaxed text-foreground-600 ${compact ? 'max-w-[270px] text-sm' : 'max-w-[620px] text-sm'}`}>
-          {asNoticiasAd.description}
-        </p>
-        <span className={`mt-4 inline-flex w-fit items-center gap-2 rounded-full bg-foreground-950 font-bold text-background-50 transition group-hover:bg-[#087ea4] ${
-          compact ? 'px-4 py-2.5 text-sm' : 'px-4 py-2 text-sm'
-        }`}>
-          {asNoticiasAd.cta}
-          <i className="ri-arrow-right-line" aria-hidden="true"></i>
-        </span>
+        <div className="min-w-0">
+          <h3 className={`font-heading font-bold leading-tight text-foreground-950 ${compact ? 'max-w-[285px] text-xl' : 'text-xl md:text-2xl'}`}>
+            {asNoticiasAd.benefit}
+          </h3>
+          <p className={`mt-2 leading-relaxed text-foreground-600 ${compact ? 'max-w-[270px] text-sm' : 'max-w-[620px] text-sm'}`}>
+            {asNoticiasAd.description}
+          </p>
+        </div>
+        <div className="mt-auto pt-4">
+          <span className={`inline-flex w-fit items-center gap-2 rounded-full bg-foreground-950 font-bold text-background-50 transition group-hover:bg-[#087ea4] ${
+            compact ? 'px-4 py-2.5 text-sm' : 'px-4 py-2 text-sm'
+          }`}>
+            {asNoticiasAd.cta}
+            <i className="ri-arrow-right-line" aria-hidden="true"></i>
+          </span>
+        </div>
       </div>
     </a>
   );
 }
 
-function NewsletterCard() {
+function NewsletterCard({ onToast }: { onToast: (toast: SiteToast) => void }) {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setMessage('');
-    setError('');
     setLoading(true);
     try {
       const cleanEmail = email.trim().toLowerCase();
       const { data, error: functionError } = await supabase.functions.invoke('subscribe-newsletter', {
         body: {
           email: cleanEmail,
-          name: cleanEmail.split('@')[0] || 'Lector AS Noticias',
           subscription_type: 'newsletter',
           source: 'home_newsletter_cta',
           company_alt: '',
         },
       });
       if (functionError || data?.success === false) throw new Error(data?.error || 'No se pudo completar la suscripción.');
-      setMessage('Suscripción confirmada.');
       setEmail('');
-      window.setTimeout(() => setMessage(''), 4200);
+      onToast({ variant: 'success', text: 'Suscripción confirmada. Revisa tu email.' });
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'No se pudo completar la suscripción.');
-      window.setTimeout(() => setError(''), 5200);
+      onToast({ variant: 'error', text: submitError instanceof Error ? submitError.message : 'No se pudo completar la suscripción.' });
     } finally {
       setLoading(false);
     }
@@ -81,11 +80,6 @@ function NewsletterCard() {
 
   return (
     <form onSubmit={submit} className="relative h-full overflow-hidden rounded-lg border border-background-200 bg-foreground-950 p-5 text-white shadow-sm md:p-6">
-      {(message || error) && (
-        <div className={`absolute right-4 top-4 rounded-md border px-3 py-2 text-xs font-bold shadow-lg ${message ? 'border-emerald-300/40 bg-emerald-500 text-white' : 'border-red-300/40 bg-red-500 text-white'}`} role="status">
-          {message || error}
-        </div>
-      )}
       <div>
         <p className="mb-2 inline-flex w-fit items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-white/80">
           <i className="ri-mail-send-line" aria-hidden="true"></i>
@@ -119,14 +113,29 @@ function NewsletterCard() {
 }
 
 export function SponsorsBand() {
+  const [toast, setToast] = useState<SiteToast | null>(null);
+
+  const showToast = (nextToast: SiteToast) => {
+    setToast(nextToast);
+    window.setTimeout(() => setToast(null), nextToast.variant === 'error' ? 5200 : 4200);
+  };
+
   return (
     <section className="w-full border-y border-background-200/70 bg-background-50" aria-label="AS Noticias">
       <div className="mx-auto max-w-[1400px] px-4 py-3 md:px-6">
         <div className="grid gap-3 lg:grid-cols-2">
           <AdCard />
-          <NewsletterCard />
+          <NewsletterCard onToast={showToast} />
         </div>
       </div>
+      {toast && (
+        <div className={`fixed right-4 top-4 z-[90] flex max-w-[360px] items-center gap-3 rounded-lg border px-4 py-3 text-sm font-semibold shadow-xl ${
+          toast.variant === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+        }`} role="status" aria-live="polite">
+          <i className={toast.variant === 'error' ? 'ri-error-warning-line' : 'ri-check-line'} aria-hidden="true" />
+          <span>{toast.text}</span>
+        </div>
+      )}
     </section>
   );
 }

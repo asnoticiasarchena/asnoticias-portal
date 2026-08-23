@@ -74,37 +74,37 @@ export default function MaisLidas() {
         <div className="w-full border-t border-background-200" aria-hidden="true"></div>
 
         <div className="mx-auto max-w-[1400px] px-4 pt-5 md:px-6">
-          <div className="grid grid-cols-2 gap-0 overflow-hidden border-x border-background-200/70">
-            {visibleItems.map((item, index) => {
-              const position = index + 1;
-              const highlighted = position <= 2;
+          <div className="grid overflow-hidden border-x border-background-200/70 md:grid-cols-2">
+            {[visibleItems.slice(0, 5), visibleItems.slice(5, 10)].filter((columnItems) => columnItems.length > 0).map((columnItems, columnIndex) => (
+              <div key={columnIndex} className={columnIndex === 0 ? 'md:border-r md:border-background-200/70' : ''}>
+                {columnItems.map((item, itemIndex) => {
+                  const position = columnIndex * 5 + itemIndex + 1;
+                  const highlighted = position <= 3;
 
-              return (
-                <Link
-                  key={item.id}
-                  to={getNewsAccessPath(item)}
-                  className={`group flex min-h-[112px] items-start gap-3 border-b border-background-200/70 p-3 transition-colors odd:border-r md:min-h-[104px] md:gap-4 md:p-4 ${
-                    highlighted ? 'bg-[#087ea4] text-white hover:bg-[#066f91]' : 'bg-background-50 hover:bg-background-100/70'
-                  }`}
-                >
-                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md font-heading text-sm font-bold tabular-nums transition-colors ${
-                    highlighted ? 'bg-white text-[#087ea4]' : 'bg-background-100 text-foreground-400 group-hover:bg-[#e6f5fa] group-hover:text-[#087ea4]'
-                  }`}>
-                    {String(position).padStart(2, '0')}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h3 className={`text-sm font-bold leading-snug transition-colors md:text-[15px] ${
-                      highlighted ? 'text-white' : 'text-foreground-950 group-hover:text-accent-700'
-                    }`}>
-                      {item.title}
-                    </h3>
-                    <p className={`mt-2 text-xs font-semibold ${highlighted ? 'text-white/75' : 'text-foreground-400'}`}>
-                      {getFormCategoryLabel(item.category)}
-                    </p>
-                  </div>
-                </Link>
-              );
-            })}
+                  return (
+                    <Link
+                      key={item.id}
+                      to={getNewsAccessPath(item)}
+                      className="group flex min-h-[112px] items-start gap-3 border-b border-background-200/70 bg-background-50 p-3 transition-colors hover:bg-background-100/70 md:min-h-[104px] md:gap-4 md:p-4"
+                    >
+                      <span className={`shrink-0 font-heading text-xl font-bold leading-none tabular-nums transition-colors md:text-2xl ${
+                        highlighted ? 'text-[#087ea4]' : 'text-foreground-300 group-hover:text-[#087ea4]'
+                      }`}>
+                        {String(position).padStart(2, '0')}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-sm font-bold leading-snug text-foreground-950 transition-colors group-hover:text-accent-700 md:text-[15px]">
+                          {item.title}
+                        </h3>
+                        <p className="mt-2 text-xs font-semibold text-foreground-400">
+                          {getFormCategoryLabel(item.category)}
+                        </p>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
 

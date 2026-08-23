@@ -5,6 +5,8 @@ import { I18nextProvider } from "react-i18next";
 import i18n from "./i18n";
 import ScrollToTop from "./router/ScrollToTop";
 import { NewsItemsProvider } from "@/hooks/useNewsItems";
+import CookieConsent from "@/components/feature/CookieConsent";
+import PushPrompt from "@/components/feature/PushPrompt";
 
 function SupabaseHashErrorRedirect() {
   useEffect(() => {
@@ -30,6 +32,8 @@ function App() {
           <SupabaseHashErrorRedirect />
           <ScrollToTop />
           <AppRoutes />
+          <CookieConsent />
+          <PushPrompt />
         </BrowserRouter>
       </NewsItemsProvider>
     </I18nextProvider>

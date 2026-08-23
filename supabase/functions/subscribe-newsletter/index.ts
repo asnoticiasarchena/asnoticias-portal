@@ -64,7 +64,7 @@ function getAsmGroupId(type: string) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
-async function sendWelcomeEmail(email: string, name: string, type: string) {
+async function sendWelcomeEmail(email: string, firstName: string, type: string) {
   const apiKey = Deno.env.get("SENDGRID_API_KEY");
   const fromEmail = Deno.env.get("SENDGRID_FROM_EMAIL") || "news@asnoticias.es";
   const templateId = getTemplateId(type);
@@ -76,7 +76,8 @@ async function sendWelcomeEmail(email: string, name: string, type: string) {
     personalizations: [{
       to: [{ email }],
       dynamic_template_data: {
-        first_name: name.split(" ")[0] || "",
+        first_name: firstName || "",
+        greeting: firstName ? `Hola, ${firstName}.` : "Hola.",
         site_url: "https://asnoticias.es",
       },
     }],
@@ -109,16 +110,14 @@ Deno.serve(async (req) => {
     const subscriptionType = normalizeSubscriptionType(body.subscription_type);
     const firstName = cleanText(body.first_name, 60);
     const lastName = cleanText(body.last_name, 80);
-    const fallbackName = email.split("@")[0] || "Lector AS Noticias";
     const combinedName = cleanText(`${firstName} ${lastName}`, 100);
-    const name = cleanText(body.name || combinedName || fallbackName, 100);
+    const name = cleanText(body.name || combinedName, 100);
     const phoneCountryCode = cleanText(body.phone_country_code, 12);
     const phoneCountryName = cleanText(body.phone_country_name, 80);
     const phoneAreaCode = onlyDigits(body.phone_area_code, 8);
     const phoneNumber = onlyDigits(body.phone_number, 20);
     const alertCategories = normalizeCategories(body.alert_categories);
 
-    if (!name) return json({ success: false, error: "Nombre obligatorio" }, 400);
     if (subscriptionType === "daily_briefing" && (!firstName || !lastName || !phoneCountryCode || !phoneNumber)) {
       return json({ success: false, error: "Teléfono obligatorio" }, 400);
     }
@@ -140,8 +139,8 @@ Deno.serve(async (req) => {
     const now = new Date().toISOString();
     const subscriberPayload = {
       email,
-      name,
-      first_name: firstName || name.split(" ")[0] || null,
+      name: name || null,
+      first_name: firstName || null,
       last_name: lastName || null,
       subscription_types: subscriptionTypes,
       status: "active",
@@ -167,7 +166,7 @@ Deno.serve(async (req) => {
       .upsert(subscriberPayload, { onConflict: "email" });
 
     if (error) throw error;
-    await sendWelcomeEmail(email, name, subscriptionType);
+    await sendWelcomeEmail(email, firstName, subscriptionType);
 
     return json({ success: true });
   } catch (error) {

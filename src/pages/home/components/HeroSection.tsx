@@ -117,14 +117,6 @@ export default function HeroSection() {
           />
         ))}
       </div>
-
-      {/* Scroll indicator */}
-      <div className="absolute bottom-6 right-6 z-10 hidden md:block" aria-hidden="true">
-        <div className="flex flex-col items-center gap-2 text-background-50/60 text-xs">
-          <span className="rotate-90 origin-center whitespace-nowrap drop-shadow">Scroll</span>
-          <div className="w-px h-8 bg-background-50/40"></div>
-        </div>
-      </div>
     </section>
   );
 }

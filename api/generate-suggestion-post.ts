@@ -7,7 +7,27 @@ const serviceRoleKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const openAiApiKey = readEnv('OPENAI_API_KEY', 'OPENAI_KEY', 'OPEN_AI_API_KEY', 'OPEN_AI_KEY');
 const openAiModel = readEnv('OPENAI_CHAT_MODEL', 'OPENAI_TEXT_MODEL') || 'gpt-5-mini';
 
-const VALID_CATEGORIES = new Set(['noticias', 'deportes', 'salud', 'comercio', 'novedades', 'fiestas', 'opinion']);
+const VALID_CATEGORIES = new Set(['mercados', 'economia', 'empresas', 'geopolitica', 'agro', 'opiniao']);
+const CATEGORY_ALIASES: Record<string, string> = {
+  noticias: 'mercados',
+  noticia: 'mercados',
+  novedades: 'mercados',
+  sucesos: 'mercados',
+  deportes: 'economia',
+  deporte: 'economia',
+  salud: 'empresas',
+  sanidad: 'empresas',
+  comercio: 'geopolitica',
+  comercios: 'geopolitica',
+  empresa: 'geopolitica',
+  empresas_locales: 'geopolitica',
+  fiestas: 'agro',
+  fiesta: 'agro',
+  agenda: 'agro',
+  cultura: 'agro',
+  opinion: 'opiniao',
+  opinión: 'opiniao',
+};
 
 function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
   const rawHeader = request.headers.authorization || request.headers.Authorization;
@@ -27,7 +47,9 @@ function isAdminRole(value: unknown) {
 
 function safeCategory(value: unknown) {
   const category = String(value || '').trim().toLowerCase();
-  return VALID_CATEGORIES.has(category) ? category : 'noticias';
+  const aliased = CATEGORY_ALIASES[category] || category;
+  if (VALID_CATEGORIES.has(aliased)) return aliased;
+  return VALID_CATEGORIES.has(category) ? category : 'mercados';
 }
 
 function slugify(value: string) {
@@ -56,6 +78,9 @@ type GeneratedArticle = {
   tags: string[];
   focusKeyword?: string;
   metaDescription?: string;
+  visualReferences?: unknown[];
+  inlineVisual?: unknown;
+  imagePrompt?: string;
 };
 
 function fallbackArticle(suggestion: Record<string, unknown>): GeneratedArticle {
@@ -139,6 +164,9 @@ function parseGeneratedArticle(payload: unknown, suggestion: Record<string, unkn
     tags: Array.isArray(data.tags) ? data.tags.map(String).slice(0, 12) : fallback.tags,
     focusKeyword: String(data.focusKeyword || data.seoFocusKeyword || '').slice(0, 120),
     metaDescription: String(data.metaDescription || '').slice(0, 180),
+    visualReferences: Array.isArray(data.visualReferences) ? data.visualReferences.slice(0, 4) : [],
+    inlineVisual: data.inlineVisual && typeof data.inlineVisual === 'object' ? data.inlineVisual : undefined,
+    imagePrompt: String(data.imagePrompt || '').slice(0, 1200),
   };
 }
 
@@ -175,7 +203,7 @@ async function generateArticle(suggestion: Record<string, unknown>, internalLink
           },
           {
             role: 'user',
-            content: `Genera un borrador periodístico original de 500 a 750 palabras a partir de esta pauta. Devuelve JSON con title, subtitle, summary, focusKeyword, metaDescription, content como array de bloques Markdown y tags. No pongas "Referencias:" ni fuentes dentro del texto: las fuentes se guardarán aparte en el CMS.\n\nReglas SEO obligatorias: usa al menos 3 subtítulos H2 como bloques separados empezando con "## "; define una palabra clave de foco específica en español; crea metaDescription de 135 a 158 caracteres; usa palabras de señalización en español; no repitas la palabra clave de foco de forma artificial.\n\nRegla obligatoria de enlaces internos: incluye 3 hiperlinks internos de AS Noticias si hay enlaces disponibles: uno al comienzo, uno en el medio y uno al final. Usa solamente palabras clave o frases ya naturales del párrafo. No escribas "lee también", no hagas llamada editorial y no añadas sección de enlaces.\n\nEnlaces internos disponibles:\n${internalLinks.map((item, index) => `${index + 1}. ${item.title} - ${item.url}`).join('\n') || 'Sin enlaces internos disponibles.'}\n\n${JSON.stringify(prompt)}`,
+            content: `Genera un borrador periodístico original de 500 a 750 palabras a partir de esta pauta. Devuelve JSON con title, subtitle, summary, focusKeyword, metaDescription, content como array de bloques Markdown, tags, visualReferences, inlineVisual e imagePrompt. No pongas "Referencias:" ni fuentes dentro del texto: las fuentes se guardarán aparte en el CMS.\n\nReglas editoriales obligatorias: escribe en castellano de España; no copies frases de la fuente; no inventes datos; explica qué cambia para Archena, Valle de Ricote, Murcia o el territorio indicado; evita texto genérico.\n\nReglas SEO obligatorias: usa al menos 3 subtítulos H2 como bloques separados empezando con "## "; define una palabra clave de foco específica en español; crea metaDescription de 135 a 158 caracteres; usa palabras de señalización en español; no repitas la palabra clave de foco de forma artificial.\n\nRegla obligatoria de enlaces internos: incluye 3 hiperlinks internos de AS Noticias si hay materias internas disponibles: uno al comienzo, uno en el medio y uno al final. Usa solamente palabras clave o frases ya naturales del párrafo. No escribas "lee también", no hagas llamada editorial y no añadas sección de enlaces.\n\nReglas de mídia: decide caso a caso. La portada debe ser una imagen real o reimaginada desde una referencia real de la fuente, siempre 16:9, nunca genérica ni recortada sin sentido. Si el asunto exige ver una imagen dentro del contenido, vídeo, publicación de Instagram/X u otra referencia visual, describe esa necesidad en inlineVisual y añade visualReferences con sourceUrl, imageUrl si existe y caption factual. Si una publicación de Instagram es parte de la referencia, añade un bloque [instagram](URL) en content cerca del trecho correspondiente. No conviertas esto en fórmula: si la imagen interior no ayuda, inlineVisual.needed=false.\n\nEnlaces internos disponibles:\n${internalLinks.map((item, index) => `${index + 1}. ${item.title} - ${item.url}`).join('\n') || 'Sin enlaces internos disponibles.'}\n\n${JSON.stringify(prompt)}`,
           },
         ],
       }),
@@ -287,7 +315,7 @@ export default async function handler(request, response) {
     .insert({
       slug,
       title: article.title,
-      subtitle: article.subtitle || null,
+      subtitle: null,
       summary: article.summary,
       content: article.content,
       category: safeCategory(suggestion.category),
@@ -308,6 +336,10 @@ export default async function handler(request, response) {
         primarySource: sourceName,
         primaryUrl: sourceUrl,
         consultedSources: sourceUrl ? [{ name: sourceName, url: sourceUrl }] : [],
+        visualReferences: article.visualReferences || [],
+        inlineVisual: article.inlineVisual || null,
+        imagePrompt: article.imagePrompt || '',
+        coverPolicy: 'Portada 16:9 obligatoria. Usar imagen real de la fuente o reimaginar desde referencia real; no usar imagen genérica ni recorte automático.',
         generationMode: 'manual_suggestion',
         focusKeyword: article.focusKeyword || article.tags?.[0] || '',
         metaDescription: article.metaDescription || article.summary,

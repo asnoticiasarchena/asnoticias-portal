@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 
-const FALLBACK_SUPABASE_URL = 'https://edakwmhqsmsantjulhkd.supabase.co';
+const FALLBACK_SUPABASE_URL = 'https://ruhstkkmkzxttxhowhjs.supabase.co';
 const rawSupabaseUrl = import.meta.env.VITE_PUBLIC_SUPABASE_URL as string | undefined;
 const rawSupabaseAnonKey = import.meta.env.VITE_PUBLIC_SUPABASE_ANON_KEY as string | undefined;
 const localFunctionsUrl = import.meta.env.VITE_PUBLIC_SUPABASE_FUNCTIONS_URL as string | undefined;

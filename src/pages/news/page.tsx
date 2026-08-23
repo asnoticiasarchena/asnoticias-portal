@@ -228,7 +228,7 @@ function renderInlineMarkdown(text: string): ReactNode[] {
       if (!isAllowedLinkUrl(href)) {
         nodes.push(match[2]);
       } else if (isInternalUrl(href)) {
-        nodes.push(<Link key={`${match.index}-link`} to={href.replace(/^https:\/\/portal\.oformi\.com\.br/, '')} className="text-accent-700 font-semibold underline underline-offset-4">{match[2]}</Link>);
+        nodes.push(<Link key={`${match.index}-link`} to={href.replace(/^https:\/\/asnoticias\.es/, '')} className="text-accent-700 font-semibold underline underline-offset-4">{match[2]}</Link>);
       } else {
         nodes.push(
           <a key={`${match.index}-link`} href={href} target="_blank" rel="noopener noreferrer" className="text-accent-700 font-semibold underline underline-offset-4">
@@ -247,6 +247,16 @@ function renderInlineMarkdown(text: string): ReactNode[] {
   }
   if (lastIndex < clean.length) nodes.push(clean.slice(lastIndex));
   return nodes;
+}
+
+function headingId(text: string) {
+  return stripRawHtml(text)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
 }
 
 function splitMarkdownDocument(value: string) {
@@ -330,11 +340,21 @@ function MarkdownBlock({ block }: { block: string }) {
   }
 
   if (value.startsWith('### ')) {
-    return <h3 className="font-heading text-2xl font-bold text-foreground-950 mt-10 mb-4">{renderInlineMarkdown(value.slice(4))}</h3>;
+    const text = value.slice(4).trim();
+    return (
+      <h3 id={headingId(text)} className="mt-9 mb-3 scroll-mt-28 font-heading text-xl font-bold leading-tight text-foreground-950 md:text-2xl">
+        {renderInlineMarkdown(text)}
+      </h3>
+    );
   }
 
   if (value.startsWith('## ')) {
-    return <h2 className="font-heading text-3xl font-bold text-foreground-950 mt-12 mb-5">{renderInlineMarkdown(value.slice(3))}</h2>;
+    const text = value.slice(3).trim();
+    return (
+      <h2 id={headingId(text)} className="mt-12 mb-4 scroll-mt-28 border-t border-background-200 pt-7 font-heading text-2xl font-bold leading-tight tracking-normal text-foreground-950 md:text-[30px]">
+        {renderInlineMarkdown(text)}
+      </h2>
+    );
   }
 
   if (value.startsWith('> ')) {
@@ -745,11 +765,6 @@ export default function NewsDetail() {
                       <span className="text-xs text-accent-600 font-medium">Enlace copiado</span>
                     )}
                   </div>
-
-                  {/* Summary / Dek */}
-                  <p className="text-lg md:text-xl text-foreground-600 leading-relaxed mb-10 font-heading italic border-l-4 border-accent-400 pl-5" itemProp="description">
-                    {news.summary}
-                  </p>
 
                   <AdSenseUnit
                     slot={ADSENSE_SLOTS.display}

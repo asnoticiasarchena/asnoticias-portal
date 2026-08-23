@@ -34,7 +34,7 @@ function toLimit(value: string | string[] | undefined) {
 
 export default async function handler(request, response) {
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
-  response.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
+  response.setHeader('Cache-Control', 'no-store, max-age=0');
 
   if (!pool && (!supabaseUrl || !supabaseKey)) {
     response.status(503).json({ posts: [], error: 'Configuração de posts ausente' });

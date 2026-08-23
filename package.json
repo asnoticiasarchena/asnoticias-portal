@@ -14,7 +14,7 @@
     "quality": "npm run lint && npm run type-check && npm run deadcode && npm run security:secrets && npm audit --audit-level=moderate",
     "verify": "npm run quality && npm run build",
     "generate:asnoticias-radar": "node scripts/generate-asnoticias-radar.mjs",
-    "generate:asnoticias-portal-content": "node scripts/generate-asnoticias-radar.mjs",
+    "generate:asnoticias-portal-content": "node scripts/generate-formi-portal-content.mjs",
     "publish:generated-news": "node scripts/publish-generated-news.mjs",
     "repair:post-cover-aspect-ratio": "node scripts/repair-post-cover-aspect-ratio.mjs",
     "repair:post-links-and-visuals": "node scripts/backfill-post-links-and-visuals.mjs",

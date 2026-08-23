@@ -28,21 +28,55 @@ const { Pool } = pg;
 
 const SOURCES = [
   ['Ayuntamiento de Archena', 'https://www.archena.es/'],
-  ['Región de Murcia', 'https://www.carm.es/web/pagina?IDCONTENIDO=1&IDTIPO=100&RASTRO=c$m'],
+  ['Comunidad Autónoma Región de Murcia', 'https://www.carm.es/'],
   ['112 Región de Murcia', 'https://www.112rmurcia.es/'],
   ['Murcia.com Archena', 'https://www.murcia.com/archena/'],
+  ['Murcia.com Región', 'https://www.murcia.com/region/'],
+  ['Murcia.com Murcia', 'https://www.murcia.com/murcia/'],
+  ['Murcia.com Cieza', 'https://www.murcia.com/cieza/'],
+  ['Murcia.com Blanca', 'https://www.murcia.com/blanca/'],
+  ['Murcia.com Abarán', 'https://www.murcia.com/abaran/'],
+  ['Murcia.com Molina de Segura', 'https://www.murcia.com/molinadesegura/'],
+  ['Murcia.com Ceutí', 'https://www.murcia.com/ceuti/'],
+  ['Murcia.com Alguazas', 'https://www.murcia.com/alguazas/'],
+  ['Murcia.com Lorquí', 'https://www.murcia.com/lorqui/'],
+  ['Onda Regional últimas noticias', 'https://www.orm.es/ultimas-noticias/'],
+  ['Onda Regional informativos', 'https://www.orm.es/informativos/'],
+  ['Onda Regional deportes', 'https://www.orm.es/deportes/'],
+  ['La 7 Región de Murcia', 'https://www.la7tv.es/'],
   ['La Opinión de Murcia Archena', 'https://www.laopiniondemurcia.es/tags/archena/'],
+  ['La Opinión de Murcia', 'https://www.laopiniondemurcia.es/murcia/'],
   ['La Verdad Archena', 'https://www.laverdad.es/murcia/archena/'],
+  ['La Verdad Región de Murcia', 'https://www.laverdad.es/murcia/'],
+  ['Cadena SER Murcia', 'https://cadenaser.com/murcia/'],
+  ['Europa Press Murcia', 'https://www.europapress.es/murcia/'],
+  ['MurciaEconomía', 'https://murciaeconomia.com/'],
+  ['RTVE últimas noticias', 'https://www.rtve.es/noticias/ultimas-noticias/'],
+  ['RTVE Región de Murcia', 'https://www.rtve.es/temas/region-de-murcia/1467/'],
+  ['El País España', 'https://elpais.com/espana/'],
+  ['EFE España', 'https://efe.com/espana/'],
+  ['Comisión Europea', 'https://ec.europa.eu/commission/presscorner/home/es'],
+  ['Consejo Europeo', 'https://www.consilium.europa.eu/es/press/press-releases/'],
+  ['Eurostat', 'https://ec.europa.eu/eurostat/web/products-eurostat-news'],
   ['Ayuntamiento de Ricote', 'https://www.ricote.es/'],
   ['Ayuntamiento de Villanueva del Río Segura', 'https://www.villanuevadelsegura.es/'],
   ['Ayuntamiento de Ojós', 'https://www.ojos.es/'],
   ['Ayuntamiento de Ulea', 'https://www.ulea.es/'],
   ['Ayuntamiento de Blanca', 'https://www.blanca.es/'],
+  ['Ayuntamiento de Abarán', 'https://abaran.es/'],
+  ['Ayuntamiento de Cieza', 'https://www.cieza.es/'],
+  ['Ayuntamiento de Ceutí', 'https://www.ceuti.es/'],
+  ['Ayuntamiento de Alguazas', 'https://www.alguazas.es/'],
+  ['Ayuntamiento de Lorquí', 'https://www.lorqui.es/'],
+  ['Ayuntamiento de Molina de Segura', 'https://www.molinadesegura.es/'],
+  ['Ayuntamiento de Murcia', 'https://www.murcia.es/'],
 ];
 
 const LOCAL_TERMS = [
   'archena', 'valle de ricote', 'ricote', 'villanueva del rio segura', 'villanueva del río segura',
-  'ojos', 'ojós', 'ulea', 'blanca', 'murcia', 'segura',
+  'ojos', 'ojós', 'ulea', 'blanca', 'abaran', 'abará', 'cieza', 'ceutí', 'ceuti', 'alguazas',
+  'lorquí', 'lorqui', 'molina de segura', 'vega media', 'murcia', 'region de murcia', 'región de murcia',
+  'españa', 'europa', 'unión europea', 'union europea', 'segura',
 ];
 
 const CATEGORY_RULES = [
@@ -73,8 +107,9 @@ function scoreText(text) {
     const normalizedTerm = term.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     if (normalized.includes(normalizedTerm)) score += 18;
   }
-  if (/última hora|urgente|aviso|convocatoria|abierto|corte|alerta|fallece|detenido|incendio|accidente/i.test(text)) score += 14;
-  if (/programa|agenda|fiesta|campeonato|curso|ayuda|empleo|obra|servicio/i.test(text)) score += 8;
+  if (/última hora|urgente|aviso|convocatoria|abierto|corte|alerta|fallece|detenido|incendio|accidente|rescate|terremoto|112|policía|guardia civil/i.test(text)) score += 18;
+  if (/programa|agenda|fiesta|campeonato|curso|ayuda|empleo|obra|servicio|salud|sanidad|comercio|turismo|colegio|educación/i.test(text)) score += 10;
+  if (/cookie|privacy|newsletter|login|publicidad|contactar|aviso legal/i.test(text)) score -= 60;
   return Math.min(score, 100);
 }
 

@@ -14,8 +14,6 @@ import Footer from './components/Footer';
 import { SponsorsBand } from '@/components/feature/SponsorPlacements';
 import { useSEO } from '@/hooks/useSEO';
 import { JsonLd, buildOrganizationSchema, buildWebSiteSchema, buildItemListSchema } from '@/components/feature/JsonLd';
-import CookieConsent from '@/components/feature/CookieConsent';
-import PushPrompt from '@/components/feature/PushPrompt';
 import GoogleOneTap from '@/components/feature/GoogleOneTap';
 import { getNewsTimeScore } from '@/lib/timeUtils';
 import { getNewsUrl } from '@/lib/newsUrls';
@@ -190,8 +188,6 @@ export default function Home() {
 
         {/* 14. Footer */}
         <Footer />
-        <CookieConsent />
-        <PushPrompt />
       </div>
     </>
   );

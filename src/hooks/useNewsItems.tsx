@@ -29,8 +29,8 @@ const NewsItemsContext = createContext<NewsItemsContextValue>({
   refresh: async () => undefined,
 });
 
-const NEWS_FEED_CACHE_KEY = 'asnoticias.portal.news-feed.v2';
-const LEGACY_NEWS_FEED_CACHE_KEYS = ['formi.portal.news-feed.v1', 'asnoticias.portal.news-feed.v1'];
+const NEWS_FEED_CACHE_KEY = 'asnoticias.portal.news-feed.v3';
+const LEGACY_NEWS_FEED_CACHE_KEYS = ['formi.portal.news-feed.v1', 'asnoticias.portal.news-feed.v1', 'asnoticias.portal.news-feed.v2'];
 const NEWS_FEED_REFRESH_INTERVAL_MS = 90 * 1000;
 const NEWS_FEED_FETCH_TIMEOUT_MS = 9000;
 let memoryNewsFeed: CachedNewsFeed | null = null;
@@ -91,7 +91,7 @@ export function NewsItemsProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), NEWS_FEED_FETCH_TIMEOUT_MS);
     try {
-      const response = await fetch('/api/public-posts?limit=120', {
+      const response = await fetch(`/api/public-posts?limit=120&fresh=${Date.now()}`, {
         headers: { Accept: 'application/json' },
         signal: controller.signal,
       });

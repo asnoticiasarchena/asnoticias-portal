@@ -5,10 +5,10 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
 };
 
-const GITHUB_OWNER = Deno.env.get("FORMI_PORTAL_GITHUB_OWNER") || "formiagenciacriativa";
-const GITHUB_REPO = Deno.env.get("FORMI_PORTAL_GITHUB_REPO") || "asnoticias-portal";
-const GITHUB_WORKFLOW = Deno.env.get("FORMI_PORTAL_GITHUB_WORKFLOW") || "asnoticias-portal-editorial-half-hourly.yml";
-const GITHUB_REF = Deno.env.get("FORMI_PORTAL_GITHUB_REF") || "main";
+const GITHUB_OWNER = Deno.env.get("ASNOTICIAS_GITHUB_OWNER") || Deno.env.get("FORMI_PORTAL_GITHUB_OWNER") || "asnoticiasarchena";
+const GITHUB_REPO = Deno.env.get("ASNOTICIAS_GITHUB_REPO") || Deno.env.get("FORMI_PORTAL_GITHUB_REPO") || "asnoticias-portal";
+const GITHUB_WORKFLOW = Deno.env.get("ASNOTICIAS_GITHUB_WORKFLOW") || Deno.env.get("FORMI_PORTAL_GITHUB_WORKFLOW") || "asnoticias-portal-editorial-hourly.yml";
+const GITHUB_REF = Deno.env.get("ASNOTICIAS_GITHUB_REF") || Deno.env.get("FORMI_PORTAL_GITHUB_REF") || "main";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
