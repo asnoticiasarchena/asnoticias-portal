@@ -48,7 +48,17 @@ function splitContent(value: unknown) {
     .filter(Boolean);
 }
 
-function fallbackArticle(suggestion: Record<string, unknown>) {
+type GeneratedArticle = {
+  title: string;
+  subtitle: string;
+  summary: string;
+  content: string[];
+  tags: string[];
+  focusKeyword?: string;
+  metaDescription?: string;
+};
+
+function fallbackArticle(suggestion: Record<string, unknown>): GeneratedArticle {
   const title = String(suggestion.title || 'Nueva pauta local para Archena');
   const sourceName = String(suggestion.source_name || 'fuente consultada');
   const sourceUrl = String(suggestion.source_url || '');
@@ -114,7 +124,7 @@ function ensureInternalLinks(content: string[], links: InternalLinkCandidate[]) 
   return next;
 }
 
-function parseGeneratedArticle(payload: unknown, suggestion: Record<string, unknown>, internalLinks: InternalLinkCandidate[] = []) {
+function parseGeneratedArticle(payload: unknown, suggestion: Record<string, unknown>, internalLinks: InternalLinkCandidate[] = []): GeneratedArticle {
   const fallback = fallbackArticle(suggestion);
   if (!payload || typeof payload !== 'object') return fallback;
   const data = payload as Record<string, unknown>;
@@ -132,7 +142,7 @@ function parseGeneratedArticle(payload: unknown, suggestion: Record<string, unkn
   };
 }
 
-async function generateArticle(suggestion: Record<string, unknown>, internalLinks: InternalLinkCandidate[] = []) {
+async function generateArticle(suggestion: Record<string, unknown>, internalLinks: InternalLinkCandidate[] = []): Promise<GeneratedArticle> {
   if (!openAiApiKey) {
     const fallback = fallbackArticle(suggestion);
     return { ...fallback, content: ensureInternalLinks(fallback.content, internalLinks) };
