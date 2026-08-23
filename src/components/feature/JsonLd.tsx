@@ -43,7 +43,7 @@ export function buildOrganizationSchema() {
     description: 'Noticias, actualidad y servicio local de Archena, Valle de Ricote, Murcia, sucesos, deporte, salud, comercio y fiestas.',
     logo: {
       '@type': 'ImageObject',
-      url: `${BRAND.portalUrl}/favicon.svg`,
+      url: `${BRAND.portalUrl}${BRAND.logoPositive}`,
     },
     sameAs: [
       BRAND.siteUrl,
@@ -110,7 +110,7 @@ export function buildNewsArticleSchema(article: {
       url: BRAND.portalUrl,
       logo: {
         '@type': 'ImageObject',
-        url: `${BRAND.portalUrl}/favicon.svg`,
+        url: `${BRAND.portalUrl}${BRAND.logoPositive}`,
       },
     },
     mainEntityOfPage: {

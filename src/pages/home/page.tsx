@@ -122,7 +122,7 @@ export default function Home() {
     ogType: 'website',
     ogTitle: 'AS Noticias — Noticias de Archena, Valle de Ricote y Murcia',
     ogDescription: 'Actualidad local de Archena, Valle de Ricote, Murcia y alrededores.',
-    ogImage: 'https://asnoticias.es/favicon.svg',
+    ogImage: 'https://asnoticias.es/og/portal-share.png',
     twitterTitle: 'AS Noticias — Noticias de Archena, Valle de Ricote y Murcia',
     twitterDescription: 'Actualidad local de Archena, Valle de Ricote, Murcia y alrededores.',
   });
