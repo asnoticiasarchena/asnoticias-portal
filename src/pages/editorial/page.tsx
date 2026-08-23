@@ -1042,7 +1042,7 @@ function aggregateDailyViewRows(rows: Array<Record<string, unknown>>) {
 const COVER_IMAGE_WIDTH = 1536;
 const COVER_IMAGE_HEIGHT = 864;
 const COVER_IMAGE_RATIO = COVER_IMAGE_WIDTH / COVER_IMAGE_HEIGHT;
-const COVER_IMAGE_RATIO_TOLERANCE = 0.025;
+const COVER_IMAGE_RATIO_TOLERANCE = 0.002;
 
 function verifyImageLoads(imageUrl: string, timeoutMs = 12000) {
   const resolvedUrl = absoluteBrowserImageUrl(imageUrl);

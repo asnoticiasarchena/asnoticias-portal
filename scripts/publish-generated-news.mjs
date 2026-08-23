@@ -16,7 +16,9 @@ const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const GENERATED_ARTICLE_MANIFEST = process.env.GENERATED_ARTICLE_MANIFEST || path.join(process.cwd(), '.asnoticias-portal', 'latest-generated-post.json');
 const COVER_TARGET_ASPECT = 16 / 9;
-const COVER_ASPECT_TOLERANCE = 0.06;
+const COVER_MIN_WIDTH = 960;
+const COVER_MIN_HEIGHT = 540;
+const COVER_ASPECT_TOLERANCE = 0.002;
 const { Pool } = pg;
 
 function normalizeDatabaseUrlForPool(value) {
@@ -98,7 +100,9 @@ async function isImageCoverIn16by9(url) {
       const metadata = await sharp(buffer).metadata();
       if (!metadata.width || !metadata.height) return false;
       const ratio = metadata.width / metadata.height;
-      return Math.abs(ratio - COVER_TARGET_ASPECT) <= COVER_ASPECT_TOLERANCE;
+      return metadata.width >= COVER_MIN_WIDTH
+        && metadata.height >= COVER_MIN_HEIGHT
+        && Math.abs(ratio - COVER_TARGET_ASPECT) <= COVER_ASPECT_TOLERANCE;
     } finally {
       clearTimeout(timeout);
     }
@@ -131,7 +135,7 @@ async function validatePost(pool, post) {
     throw new Error('Imagem principal nao carregou como imagem publica.');
   }
   if (!(await isImageCoverIn16by9(post.image_url))) {
-    throw new Error('Imagem principal não está em proporção 16:9 (imagem de capa inválida).');
+    throw new Error('Imagem principal não está em proporção 16:9 real, com mínimo de 960x540 (imagem de capa inválida).');
   }
 
   const { rows } = await pool.query(
