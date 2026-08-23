@@ -238,7 +238,7 @@ function buildArticleJsonLd(post: SharePost, canonicalUrl: string, imageUrl: str
       url: PORTAL_URL,
       logo: {
         '@type': 'ImageObject',
-        url: `${PORTAL_URL}/favicon-formi-512.png`,
+        url: `${PORTAL_URL}/favicon.svg`,
       },
     },
     mainEntityOfPage: {

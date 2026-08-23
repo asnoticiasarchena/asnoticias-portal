@@ -2069,6 +2069,7 @@ export default function EditorialPage() {
   const [dailyViews, setDailyViews] = useState<DailyViewPoint[]>([]);
   const [adClickSources, setAdClickSources] = useState<AdClickSource[]>([]);
   const [editorialSuggestions, setEditorialSuggestions] = useState<EditorialSuggestion[]>([]);
+  const [generatingSuggestionId, setGeneratingSuggestionId] = useState<string | null>(null);
   const [accountInteractions, setAccountInteractions] = useState<AccountInteraction[]>([]);
   const [overviewDays, setOverviewDays] = useState(30);
   const [activeTab, setActiveTab] = useState<EditorialTab>(getAccountTabFromUrl(location.pathname, location.search) || 'posts');
@@ -2317,6 +2318,36 @@ export default function EditorialPage() {
       setLoading(false);
     }
   }, [publishDueScheduledPosts, showToast]);
+
+  const generatePostFromSuggestion = useCallback(async (suggestion: EditorialSuggestion) => {
+    if (!suggestion.id || generatingSuggestionId) return;
+    setGeneratingSuggestionId(suggestion.id);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sesión ausente.');
+
+      const response = await fetch('/api/generate-suggestion-post', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ suggestion_id: suggestion.id }),
+      });
+      const payload = await response.json().catch(() => null) as { post?: DatabasePost; error?: string } | null;
+      if (!response.ok || !payload?.post) throw new Error(payload?.error || 'No se pudo generar el borrador.');
+
+      showToast('Borrador generado para revisión.', 'success', payload.post);
+      await loadPosts();
+      await loadEditorialMetrics();
+      navigate(`/conta/${payload.post.slug || payload.post.id}/editar`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo generar el borrador.', 'error');
+    } finally {
+      setGeneratingSuggestionId(null);
+    }
+  }, [generatingSuggestionId, loadEditorialMetrics, loadPosts, navigate, showToast]);
 
   const loadAccountInteractions = useCallback(async (profileId: string) => {
     const { data } = await supabase.rpc('get_public_account_interactions', {
@@ -4216,25 +4247,36 @@ export default function EditorialPage() {
 
 			                            <div className="border-b border-background-200">
 			                              <div className="px-5 py-5">
-			                                <h3 className="font-heading text-xl font-bold">Pautas do radar IA</h3>
-			                                <p className="mt-1 text-sm text-foreground-500">Sugestões locais encontradas automaticamente para revisão manual.</p>
+			                                <h3 className="font-heading text-xl font-bold">Pautas del radar IA</h3>
+			                                <p className="mt-1 text-sm text-foreground-500">Sugerencias locales encontradas automáticamente para revisión manual.</p>
 			                              </div>
 			                              <div className="divide-y divide-background-200">
 			                                {editorialSuggestions.length ? editorialSuggestions.map((item) => (
-			                                  <a key={item.id} href={item.sourceUrl} target="_blank" rel="noreferrer" className="block px-5 py-4 hover:bg-background-100">
-			                                    <span className="mb-2 inline-flex items-center gap-2 rounded-full bg-accent-50 px-2.5 py-1 text-[11px] font-bold uppercase text-accent-700">
-			                                      <i className="ri-radar-line" />
-			                                      {item.score}/100
-			                                    </span>
-			                                    <h4 className="line-clamp-2 text-sm font-bold leading-snug text-foreground-950">{item.title}</h4>
-			                                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-foreground-500">{item.summary}</p>
-			                                    <p className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-foreground-400">
-			                                      <span>{item.sourceName}</span>
-			                                      <span>{getFormCategoryLabel(item.category)}</span>
-			                                    </p>
-			                                  </a>
+			                                  <div key={item.id} className="px-5 py-4 hover:bg-background-100">
+			                                    <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="block">
+			                                      <span className="mb-2 inline-flex items-center gap-2 rounded-full bg-accent-50 px-2.5 py-1 text-[11px] font-bold uppercase text-accent-700">
+			                                        <i className="ri-radar-line" />
+			                                        {item.score}/100
+			                                      </span>
+			                                      <h4 className="line-clamp-2 text-sm font-bold leading-snug text-foreground-950">{item.title}</h4>
+			                                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-foreground-500">{item.summary}</p>
+			                                      <p className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-foreground-400">
+			                                        <span>{item.sourceName}</span>
+			                                        <span>{getFormCategoryLabel(item.category)}</span>
+			                                      </p>
+			                                    </a>
+			                                    <button
+			                                      type="button"
+			                                      onClick={() => void generatePostFromSuggestion(item)}
+			                                      disabled={Boolean(generatingSuggestionId)}
+			                                      className="mt-3 inline-flex items-center gap-2 rounded-md bg-[#087ea4] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
+			                                    >
+			                                      <i className={generatingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
+			                                      {generatingSuggestionId === item.id ? 'Generando...' : 'Generar borrador'}
+			                                    </button>
+			                                  </div>
 			                                )) : (
-			                                  <p className="px-5 py-6 text-sm text-foreground-500">Nenhuma pauta nova encontrada ainda.</p>
+			                                  <p className="px-5 py-6 text-sm text-foreground-500">Todavía no hay pautas nuevas.</p>
 			                                )}
 			                              </div>
 			                            </div>
