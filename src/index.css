@@ -103,21 +103,3 @@ html, body {
   z-index: -1;
   pointer-events: none;
 }
-
-.formi-adsense-unit {
-  border-radius: 0.75rem;
-  clip-path: inset(0 round 0.75rem);
-}
-
-.formi-adsense-unit .adsbygoogle,
-.formi-adsense-unit .adsbygoogle > div,
-.formi-adsense-unit iframe {
-  border-radius: inherit;
-  max-width: 100% !important;
-  overflow: hidden;
-}
-
-.formi-adsense-unit .adsbygoogle,
-.formi-adsense-unit iframe {
-  width: 100% !important;
-}

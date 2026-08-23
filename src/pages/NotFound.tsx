@@ -5,8 +5,8 @@ export default function NotFound() {
   const location = useLocation();
 
   useSEO({
-    title: 'Página não encontrada',
-    description: 'A página que você procura não foi encontrada no AS Noticias. Navegue pelas notícias de Archena, Valle de Ricote y Murcia.',
+    title: 'Página no encontrada',
+    description: 'La página que buscas no se ha encontrado en AS Noticias. Navega por las noticias de Archena, Valle de Ricote y Murcia.',
     noIndex: true,
   });
 
@@ -16,18 +16,18 @@ export default function NotFound() {
         404
       </h1>
       <div className="relative z-10">
-        <h2 className="text-xl md:text-2xl font-semibold text-foreground-950 mt-6 font-heading">Página não encontrada</h2>
+        <h2 className="text-xl md:text-2xl font-semibold text-foreground-950 mt-6 font-heading">Página no encontrada</h2>
         <p className="mt-2 text-base text-foreground-400 font-mono text-sm">{location.pathname}</p>
         <p className="mt-4 text-base text-foreground-500 max-w-md">
-          A página que você procura pode ter sido removida ou o endereço está incorreto.
+          La página que buscas puede haber sido eliminada o la dirección es incorrecta.
         </p>
         <Link
           to="/"
           className="mt-8 inline-flex items-center gap-2 bg-primary-500 text-background-50 px-6 py-3 rounded-full font-semibold text-sm hover:bg-primary-600 transition-all whitespace-nowrap cursor-pointer"
-          title="Voltar para a portada do AS Noticias"
+          title="Volver a la portada de AS Noticias"
         >
           <i className="ri-arrow-left-line"></i>
-          Voltar para a home
+          Volver a la portada
         </Link>
       </div>
     </main>

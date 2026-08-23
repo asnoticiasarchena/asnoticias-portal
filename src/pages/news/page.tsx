@@ -297,7 +297,7 @@ function MarkdownBlock({ block }: { block: string }) {
           />
         </div>
         <figcaption className="mt-3 text-center text-sm text-foreground-400 italic">
-          Publicação pública incorporada como referência visual da notícia.
+          Publicación pública incorporada como referencia visual de la noticia.
         </figcaption>
       </figure>
     );
@@ -311,7 +311,7 @@ function MarkdownBlock({ block }: { block: string }) {
     return (
       <figure className="my-10">
         <div className="rounded-xl overflow-hidden bg-background-100">
-          <NewsImage src={src.trim()} alt={alt || 'Imagem da notícia'} className="w-full h-auto object-cover" loading="lazy" />
+          <NewsImage src={src.trim()} alt={alt || 'Imagen de la noticia'} className="w-full h-auto object-cover" loading="lazy" />
         </div>
         {alt && <figcaption className="mt-3 text-center text-sm text-foreground-400 italic">{alt}</figcaption>}
       </figure>
@@ -404,7 +404,7 @@ export default function NewsDetail() {
   useSEO({
     title: news ? news.title : 'Noticia no encontrada',
     description: articleDescription,
-    keywords: news ? getCategoryKeywords(news.category) : 'AS Noticias, AS Noticias, notícias',
+    keywords: news ? getCategoryKeywords(news.category) : 'AS Noticias, noticias, Archena',
     canonicalUrl: news ? getNewsUrl(news) : `${BRAND.portalUrl}/`,
     ogType: 'article',
     ogTitle: news ? `${news.title} — AS Noticias` : 'AS Noticias',
@@ -465,7 +465,7 @@ export default function NewsDetail() {
       try {
         await supabase.rpc('increment_post_view', { p_slug: slug });
       } catch {
-        // métrica não deve quebrar leitura da notícia
+        // La métrica no debe interrumpir la lectura de la noticia.
       }
     };
     void trackView();
@@ -478,7 +478,7 @@ export default function NewsDetail() {
         <header><Navbar /></header>
         <main className="pt-24 pb-20 text-center">
           <div className="w-10 h-10 mx-auto mb-4 border-2 border-background-200 border-t-accent-500 rounded-full animate-spin" />
-          <p className="text-foreground-500">Carregando notícia...</p>
+          <p className="text-foreground-500">Cargando noticia...</p>
         </main>
         <Footer />
       </div>
@@ -598,7 +598,7 @@ export default function NewsDetail() {
           </nav>
 
           {/* Banner reduzido */}
-          <section className="google-anno-skip relative flex h-[580px] w-full items-end overflow-hidden md:h-[640px]" aria-label="Banner da notícia" google-side-rail-overlap="false">
+          <section className="google-anno-skip relative flex h-[580px] w-full items-end overflow-hidden md:h-[640px]" aria-label="Imagen principal de la noticia" google-side-rail-overlap="false">
             <div className="absolute inset-0">
               <NewsImage
                 src={news.imageUrl}
@@ -656,8 +656,8 @@ export default function NewsDetail() {
             </div>
           </section>
 
-          {/* Conteúdo principal + sidebars */}
-          <section className="w-full bg-background-50" aria-label="Conteúdo do artigo">
+          {/* Contenido principal + sidebars */}
+          <section className="w-full bg-background-50" aria-label="Contenido del artículo">
             <div className="max-w-[1200px] mx-auto px-4 md:px-6">
               <div className="flex items-stretch gap-0">
                 {/* Sidebar esquerda - Redes sociais */}
@@ -667,45 +667,45 @@ export default function NewsDetail() {
                       <button
                         onClick={() => handleShare('twitter')}
                         className="w-10 h-10 rounded-full bg-background-100 hover:bg-foreground-950 hover:text-background-50 text-foreground-600 flex items-center justify-center transition-all cursor-pointer"
-                        title="Compartilhar no Twitter/X"
-                        aria-label="Compartilhar no Twitter"
+                        title="Compartir en Twitter/X"
+                        aria-label="Compartir en Twitter"
                       >
                         <i className="ri-twitter-x-line text-lg"></i>
                       </button>
                       <button
                         onClick={() => handleShare('facebook')}
                         className="w-10 h-10 rounded-full bg-background-100 hover:bg-[#1877F2] hover:text-background-50 text-foreground-600 flex items-center justify-center transition-all cursor-pointer"
-                        title="Compartilhar no Facebook"
-                        aria-label="Compartilhar no Facebook"
+                        title="Compartir en Facebook"
+                        aria-label="Compartir en Facebook"
                       >
                         <i className="ri-facebook-fill text-lg"></i>
                       </button>
                       <button
                         onClick={() => handleShare('linkedin')}
                         className="w-10 h-10 rounded-full bg-background-100 hover:bg-[#0A66C2] hover:text-background-50 text-foreground-600 flex items-center justify-center transition-all cursor-pointer"
-                        title="Compartilhar no LinkedIn"
-                        aria-label="Compartilhar no LinkedIn"
+                        title="Compartir en LinkedIn"
+                        aria-label="Compartir en LinkedIn"
                       >
                         <i className="ri-linkedin-fill text-lg"></i>
                       </button>
                       <button
                         onClick={() => handleShare('whatsapp')}
                         className="w-10 h-10 rounded-full bg-background-100 hover:bg-[#25D366] hover:text-background-50 text-foreground-600 flex items-center justify-center transition-all cursor-pointer"
-                        title="Compartilhar no WhatsApp"
-                        aria-label="Compartilhar no WhatsApp"
+                        title="Compartir en WhatsApp"
+                        aria-label="Compartir en WhatsApp"
                       >
                         <i className="ri-whatsapp-line text-lg"></i>
                       </button>
                       <button
                         onClick={handleCopyLink}
                         className="w-10 h-10 rounded-full bg-background-100 hover:bg-foreground-950 hover:text-background-50 text-foreground-600 flex items-center justify-center transition-all cursor-pointer relative"
-                        title="Copiar link da notícia"
-                        aria-label="Copiar link"
+                        title="Copiar enlace de la noticia"
+                        aria-label="Copiar enlace"
                       >
                         <i className={`text-lg ${copied ? 'ri-check-line' : 'ri-link'}`}></i>
                       </button>
                       {copied && (
-                        <span className="text-xs text-accent-600 font-medium whitespace-nowrap">Link copiado!</span>
+                        <span className="text-xs text-accent-600 font-medium whitespace-nowrap">Enlace copiado</span>
                       )}
                     </div>
                   </div>
@@ -718,23 +718,23 @@ export default function NewsDetail() {
                 <article className="google-anno-skip flex-1 min-w-0 max-w-[720px] py-10 md:py-14 lg:px-6" itemScope itemType="https://schema.org/NewsArticle">
                   {/* Mobile share bar */}
                   <div className="flex lg:hidden items-center gap-3 mb-8 pb-6 border-b border-background-200/70">
-                    <button onClick={() => handleShare('twitter')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-foreground-950 hover:text-background-50 transition-all cursor-pointer" aria-label="Compartilhar no Twitter">
+                    <button onClick={() => handleShare('twitter')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-foreground-950 hover:text-background-50 transition-all cursor-pointer" aria-label="Compartir en Twitter">
                       <i className="ri-twitter-x-line"></i>
                     </button>
-                    <button onClick={() => handleShare('facebook')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-[#1877F2] hover:text-background-50 transition-all cursor-pointer" aria-label="Compartilhar no Facebook">
+                    <button onClick={() => handleShare('facebook')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-[#1877F2] hover:text-background-50 transition-all cursor-pointer" aria-label="Compartir en Facebook">
                       <i className="ri-facebook-fill"></i>
                     </button>
-                    <button onClick={() => handleShare('linkedin')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-[#0A66C2] hover:text-background-50 transition-all cursor-pointer" aria-label="Compartilhar no LinkedIn">
+                    <button onClick={() => handleShare('linkedin')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-[#0A66C2] hover:text-background-50 transition-all cursor-pointer" aria-label="Compartir en LinkedIn">
                       <i className="ri-linkedin-fill"></i>
                     </button>
-                    <button onClick={() => handleShare('whatsapp')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-[#25D366] hover:text-background-50 transition-all cursor-pointer" aria-label="Compartilhar no WhatsApp">
+                    <button onClick={() => handleShare('whatsapp')} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-[#25D366] hover:text-background-50 transition-all cursor-pointer" aria-label="Compartir en WhatsApp">
                       <i className="ri-whatsapp-line"></i>
                     </button>
-                    <button onClick={handleCopyLink} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-foreground-950 hover:text-background-50 transition-all cursor-pointer" aria-label="Copiar link">
+                    <button onClick={handleCopyLink} className="w-9 h-9 rounded-full bg-background-100 text-foreground-600 flex items-center justify-center hover:bg-foreground-950 hover:text-background-50 transition-all cursor-pointer" aria-label="Copiar enlace">
                       <i className={`text-sm ${copied ? 'ri-check-line' : 'ri-link'}`}></i>
                     </button>
                     {copied && (
-                      <span className="text-xs text-accent-600 font-medium">Link copiado!</span>
+                      <span className="text-xs text-accent-600 font-medium">Enlace copiado</span>
                     )}
                   </div>
 
@@ -852,7 +852,7 @@ export default function NewsDetail() {
                 <div className="hidden lg:block w-px bg-background-300/60 self-stretch shrink-0" aria-hidden="true"></div>
 
                 {/* Right sidebar - More news */}
-                <aside className="hidden lg:block w-[300px] xl:w-[320px] shrink-0 py-10 pl-6 md:py-14" aria-label="Mais notícias relacionadas">
+                <aside className="hidden lg:block w-[300px] xl:w-[320px] shrink-0 py-10 pl-6 md:py-14" aria-label="Más noticias relacionadas">
                   <div className="sticky top-28">
                     <AdSenseUnit
                       slot={ADSENSE_SLOTS.articleSidebar}
@@ -863,7 +863,7 @@ export default function NewsDetail() {
                     />
                     <SponsorSidebarStack className="mb-8" />
                     <h3 className="text-base font-bold text-foreground-950 font-heading mb-5">
-                      Mais Notícias
+                      Más noticias
                     </h3>
                     <div className="flex flex-col gap-5">
                       {relatedNews.map((item) => (
@@ -896,7 +896,7 @@ export default function NewsDetail() {
                       to="/"
                       className="flex items-center gap-1 text-sm font-medium text-foreground-500 hover:text-foreground-700 transition-colors mt-6 py-2"
                     >
-                      Ver todas as notícias
+                      Ver todas las noticias
                       <i className="ri-arrow-right-line text-xs"></i>
                     </Link>
                   </div>
@@ -906,10 +906,10 @@ export default function NewsDetail() {
           </section>
 
           {/* More news mobile */}
-          <section className="lg:hidden w-full bg-background-50 border-t border-background-200/70" aria-label="Mais notícias">
+          <section className="lg:hidden w-full bg-background-50 border-t border-background-200/70" aria-label="Más noticias">
             <div className="max-w-[1200px] mx-auto px-4 md:px-6 py-10">
               <h3 className="text-lg font-bold text-foreground-950 font-heading mb-6">
-                Mais Notícias
+                Más noticias
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {relatedNews.map((item) => (

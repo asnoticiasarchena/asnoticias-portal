@@ -43,7 +43,7 @@ export default function NewsGrid({ activeCategory }: NewsGridProps) {
               <Link
                 to={getNewsLink(news)}
                 className="group block"
-                title={`Ler notícia completa: ${news.title}`}
+                title={`Leer noticia completa: ${news.title}`}
               >
                 <div className="relative aspect-video">
                   <NewsImage
@@ -83,8 +83,8 @@ export default function NewsGrid({ activeCategory }: NewsGridProps) {
           <div className="w-16 h-16 mx-auto mb-4 bg-background-100 rounded-full flex items-center justify-center">
             <i className="ri-news-line text-2xl text-foreground-400"></i>
           </div>
-          <p className="text-foreground-500 text-lg">Não há notícias aqui.</p>
-          <p className="text-foreground-400 text-sm mt-1">Volte mais tarde para conferir as novidades.</p>
+          <p className="text-foreground-500 text-lg">No hay noticias aquí.</p>
+          <p className="text-foreground-400 text-sm mt-1">Vuelve más tarde para consultar las novedades.</p>
         </div>
       )}
 
@@ -94,7 +94,7 @@ export default function NewsGrid({ activeCategory }: NewsGridProps) {
             to="/destaques"
             className="inline-flex items-center gap-2 rounded-full border border-background-300 bg-background-50 px-5 py-3 text-sm font-bold text-foreground-700 transition-colors hover:border-accent-400 hover:text-accent-700"
           >
-            Ver mais destaques
+            Ver más destacados
             <i className="ri-arrow-right-line" />
           </Link>
         </div>

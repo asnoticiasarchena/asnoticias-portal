@@ -106,13 +106,13 @@ export default function Navbar({ isHome = false }: NavbarProps) {
       ],
     },
     {
-      label: 'Conteúdo',
+      label: 'Contenido',
       icon: 'ri-newspaper-line',
       links: [
         { to: '/noticias', label: 'Todas las noticias', icon: 'ri-newspaper-line' },
         { to: '/destaques', label: 'Destacados', icon: 'ri-star-line' },
         { to: '/categoria/opiniao', label: 'Opinión', icon: 'ri-quill-pen-line' },
-        { to: '/busca', label: 'Buscarr', icon: 'ri-search-line' },
+        { to: '/busca', label: 'Buscar', icon: 'ri-search-line' },
       ],
     },
     {
@@ -244,8 +244,8 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                     ? 'bg-background-100 text-foreground-600 hover:bg-background-200/70'
                     : 'bg-background-50/15 text-background-50/90 hover:bg-background-50/25'
                 }`}
-                aria-label="Buscarr notícias e temas"
-                title="Buscarr"
+                aria-label="Buscar noticias y temas"
+                title="Buscar"
               >
                 <i className="ri-search-line text-sm"></i>
               </button>
@@ -287,7 +287,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                     <i className="ri-search-line text-foreground-400"></i>
                     <input
                       type="text"
-                      placeholder="Buscarr notícias, marcas, tendências..."
+                      placeholder="Buscar noticias, municipios y temas..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       onKeyDown={(e) => {
@@ -380,7 +380,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
-                  placeholder="Pesquisar notícias, marcas e tendências..."
+                  placeholder="Buscar noticias, municipios y temas..."
                   className="flex-1 bg-transparent text-base text-foreground-900 placeholder:text-foreground-400 outline-none"
                 />
                 <button
@@ -391,7 +391,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                 </button>
               </div>
               <div className="px-5 py-4">
-                <p className="text-xs text-foreground-500 mb-3 font-semibold uppercase tracking-wider">Buscars rápidas</p>
+                <p className="text-xs text-foreground-500 mb-3 font-semibold uppercase tracking-wider">Búsquedas rápidas</p>
                 <div className="flex flex-wrap gap-2">
                   {['Archena', 'Valle de Ricote', 'Murcia', 'Deporte', 'Salud', 'Comercio', 'Fiestas', 'Sucesos', 'Agenda'].map((term) => (
                     <button

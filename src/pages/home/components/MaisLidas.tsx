@@ -113,7 +113,7 @@ export default function MaisLidas() {
             to="/noticias"
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground-600 hover:text-accent-600 transition-colors whitespace-nowrap cursor-pointer"
           >
-            Ver todas as notícias
+          Ver todas las noticias
             <i className="ri-arrow-right-line"></i>
           </Link>
         </div>

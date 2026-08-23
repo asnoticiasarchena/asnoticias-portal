@@ -71,7 +71,7 @@ export default function HighlightsPage() {
                 Las noticias seleccionadas para estar en portada del portal.
               </p>
               <p className="mt-3 text-xs text-foreground-400">
-                {highlightItems.length} {highlightItems.length === 1 ? 'notícia em destaque' : 'noticias destacadas'}
+                {highlightItems.length} {highlightItems.length === 1 ? 'noticia destacada' : 'noticias destacadas'}
               </p>
             </div>
           </section>

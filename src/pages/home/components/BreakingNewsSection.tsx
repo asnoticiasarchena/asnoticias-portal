@@ -70,7 +70,7 @@ export default function BreakingNewsSection() {
                 <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-foreground-600">{featured.summary}</p>
               </div>
               <span className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-accent-700">
-                Ler agora
+                Leer ahora
                 <i className="ri-arrow-right-line" />
               </span>
             </div>

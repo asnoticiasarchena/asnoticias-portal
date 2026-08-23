@@ -106,15 +106,15 @@ export default function LatestNewsSidebar() {
   const weekStories = useMemo(() => rankStories(newsItems, weekSlugs, 5), [newsItems, weekSlugs]);
 
   return (
-    <aside className="w-full shrink-0 lg:w-[320px] xl:w-[340px]" aria-label="Top matérias">
+    <aside className="w-full shrink-0 lg:w-[320px] xl:w-[340px]" aria-label="Noticias destacadas">
       <div className="lg:sticky lg:top-24">
         <AdSenseUnit slot={ADSENSE_SLOTS.homeSidebar} className="mb-6" />
-        <StoryList title="Top notícias da semana" stories={weekStories} />
+        <StoryList title="Noticias más leídas de la semana" stories={weekStories} />
         <Link
           to="/noticias"
           className="mt-3 flex items-center gap-1 py-2 text-sm font-bold text-foreground-500 transition-colors hover:text-foreground-700"
         >
-          Ver todas as notícias
+          Ver todas las noticias
           <i className="ri-arrow-right-line text-xs"></i>
         </Link>
       </div>

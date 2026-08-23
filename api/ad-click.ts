@@ -50,8 +50,8 @@ export default async function handler(request, response) {
 
   try {
     const body = await readPayload(request);
-    const placement = safeText(body.placement, 80) || 'formi_app';
-    if (placement !== 'formi_app') {
+    const placement = safeText(body.placement, 80) || 'asnoticias_whatsapp';
+    if (placement !== 'asnoticias_whatsapp') {
       response.status(400).json({ ok: false, error: 'Placement inválido.' });
       return;
     }

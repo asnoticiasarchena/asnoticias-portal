@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import Navbar from '@/components/feature/Navbar';
 import MarketTicker from './components/MarketTicker';
-import WeatherMapSection from './components/WeatherMapSection';
 import HeroSection from './components/HeroSection';
 import BreakingNewsSection from './components/BreakingNewsSection';
 import CategoryTabs from './components/CategoryTabs';
@@ -142,16 +141,13 @@ export default function Home() {
           {/* 2. Market Ticker */}
           <MarketTicker />
 
-          {/* 3. Weather map */}
-          <WeatherMapSection />
-
-          {/* 4. Breaking news */}
+          {/* 3. Breaking news */}
           {loading ? <HomeStripSkeleton /> : <BreakingNewsSection />}
 
-          {/* 5. Anuncios */}
+          {/* 4. Anuncios */}
           <SponsorsBand />
 
-          {/* 6. Category Tabs */}
+          {/* 5. Category Tabs */}
           <CategoryTabs activeCategory={activeCategory} onCategoryChange={setActiveCategory} />
 
           {/* Section anchors */}
@@ -160,8 +156,8 @@ export default function Home() {
           <div id="empresas"></div>
           <div id="geopolitica"></div>
 
-          {/* 6. Últimas Noticias + Sidebar */}
-          <section id="noticias" className="w-full scroll-mt-32 bg-background-50" aria-label="Grade de notícias">
+          {/* 6. Últimas noticias + sidebar */}
+          <section id="noticias" className="w-full scroll-mt-32 bg-background-50" aria-label="Listado de noticias">
             <div className="max-w-[1400px] mx-auto px-4 md:px-6 pt-10 md:pt-14 pb-10 md:pb-14">
               <div className="flex flex-col lg:flex-row gap-0">
                 {loading ? (
@@ -180,7 +176,7 @@ export default function Home() {
           {/* 7. Opinión */}
           <OpinionSection />
 
-          {/* 8. Análises e Estudos */}
+          {/* 8. Análisis */}
           <AnalysisStudiesSection />
 
           {/* 9. Mais Lidas */}

@@ -53,25 +53,25 @@ export default function SearchPage() {
   }, [newsItems, query]);
 
   useSEO({
-    title: query ? `Resultados para "${query}"` : 'Buscarr',
+    title: query ? `Resultados para "${query}"` : 'Buscar',
     description: query
-      ? `${results.length} resultados encontrados para "${query}" no AS Noticias.`
-      : 'Busca noticias, municipios, eventos y temas no AS Noticias.',
+      ? `${results.length} resultados encontrados para "${query}" en AS Noticias.`
+      : 'Busca noticias, municipios, eventos y temas en AS Noticias.',
     keywords: query
       ? `${query}, busca AS Noticias, Archena, Valle de Ricote, Murcia, actualidad local, noticias`
       : 'busca, AS Noticias, Archena, Valle de Ricote, Murcia, actualidad local, noticias',
     canonicalUrl: query ? `${BRAND.portalUrl}/busca?q=${encodeURIComponent(query)}` : `${BRAND.portalUrl}/busca`,
     ogType: 'website',
-    ogTitle: query ? `Resultados para "${query}" — AS Noticias` : 'Buscarr — AS Noticias',
+    ogTitle: query ? `Resultados para "${query}" — AS Noticias` : 'Buscar — AS Noticias',
     ogDescription: query
-      ? `${results.length} resultados para "${query}" no AS Noticias.`
-      : 'Busca noticias, municipios, eventos y temas no AS Noticias.',
+      ? `${results.length} resultados para "${query}" en AS Noticias.`
+      : 'Busca noticias, municipios, eventos y temas en AS Noticias.',
     ogImage: BASE_OG_IMAGE,
     ogUrl: query ? `${BRAND.portalUrl}/busca?q=${encodeURIComponent(query)}` : `${BRAND.portalUrl}/busca`,
-    twitterTitle: query ? `Resultados para "${query}" — AS Noticias` : 'Buscarr — AS Noticias',
+    twitterTitle: query ? `Resultados para "${query}" — AS Noticias` : 'Buscar — AS Noticias',
     twitterDescription: query
-      ? `${results.length} resultados para "${query}" no AS Noticias.`
-      : 'Busca noticias, municipios, eventos y temas no AS Noticias.',
+      ? `${results.length} resultados para "${query}" en AS Noticias.`
+      : 'Busca noticias, municipios, eventos y temas en AS Noticias.',
   });
 
   const itemList = results.map((item) => ({
@@ -97,7 +97,7 @@ export default function SearchPage() {
           <section className="w-full bg-background-50 border-b border-background-200/70 pt-20 pb-8 md:pb-10">
             <div className="max-w-[1400px] mx-auto px-4 md:px-6">
               <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-foreground-400 mb-4">
-                <Link to="/" className="hover:text-foreground-600 transition-colors" title="Portada do AS Noticias">AS Noticias</Link>
+                <Link to="/" className="hover:text-foreground-600 transition-colors" title="Portada de AS Noticias">AS Noticias</Link>
                 <i className="ri-arrow-right-s-line text-xs"></i>
                 <span className="text-foreground-700 font-medium">Buscar</span>
               </nav>
@@ -108,7 +108,7 @@ export default function SearchPage() {
                 </div>
                 <div>
                   <h1 className="font-heading text-2xl md:text-3xl font-bold text-foreground-950">
-                    {query ? `Resultados para "${query}"` : 'Buscarr notícias'}
+                    {query ? `Resultados para "${query}"` : 'Buscar noticias'}
                   </h1>
                   {query && (
                     <p className="text-foreground-500 text-sm md:text-base mt-1">
@@ -129,10 +129,10 @@ export default function SearchPage() {
                     <i className="ri-search-line text-3xl text-foreground-400"></i>
                   </div>
                   <h2 className="font-heading text-xl font-bold text-foreground-950 mb-2">
-                    Nenhum resultado encontrado
+                    No se encontraron resultados
                   </h2>
                   <p className="text-foreground-500 mb-6 max-w-md mx-auto">
-                    Não encontramos notícias correspondentes a "{query}". Tente um termo diferente ou navegue pelas categorias.
+                    No encontramos noticias correspondientes a "{query}". Prueba con otro término o navega por las categorías.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     {categories.map((cat) => (

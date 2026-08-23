@@ -1,4 +1,3 @@
-import { BRAND } from '@/lib/brand';
 import type { AdPlacement } from '@/lib/adTracking';
 
 export interface SponsorItem {
@@ -10,16 +9,15 @@ export interface SponsorItem {
   href: string;
 }
 
-const formiSiteUrl = String(import.meta.env.VITE_FORMI_AD_URL || '').trim()
-  || BRAND.siteUrl;
+const asNoticiasWhatsAppUrl = 'https://wa.me/34610159388?text=Hola%2C%20quiero%20anunciarme%20en%20AS%20Noticias.';
 
 export const sponsors: SponsorItem[] = [
   {
-    id: 'formi_app',
+    id: 'asnoticias_whatsapp',
     product: 'AS Noticias',
-    benefit: 'Anuncie sua empresa en Archena y el Valle de Ricote',
+    benefit: 'Anúnciate aquí',
     description: 'Lleve su comercio, servicio o evento a lectores locales con presencia destacada en AS Noticias.',
-    cta: 'Anunciar agora',
-    href: formiSiteUrl,
+    cta: 'Hablar por WhatsApp',
+    href: asNoticiasWhatsAppUrl,
   },
 ];

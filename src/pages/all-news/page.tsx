@@ -16,7 +16,7 @@ export default function AllNewsPage() {
   const { newsItems } = useNewsItems();
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Scroll pro topo quando muda de página dentro da /noticias
+  // Mantiene la lectura arriba al cambiar de página dentro de /noticias.
   useEffect(() => {
     window.scrollTo(0, 0);
     document.documentElement.scrollTop = 0;
@@ -63,10 +63,10 @@ export default function AllNewsPage() {
           {/* Page title */}
           <div className="flex items-center justify-between mb-8">
             <h1 className="font-heading text-2xl md:text-3xl text-foreground-950">
-              Todas as Notícias
+              Todas las noticias
             </h1>
             <span className="text-sm text-foreground-400">
-              {allItems.length} notícias · Página {currentPage} de {totalPages}
+              {allItems.length} noticias · Página {currentPage} de {totalPages}
             </span>
           </div>
 
@@ -77,7 +77,7 @@ export default function AllNewsPage() {
                 <Link
                   to={getNewsAccessPath(item)}
                   className="group flex flex-col sm:flex-row gap-4 sm:gap-5 py-5 hover:bg-background-100/50 transition-colors -mx-2 px-2"
-                  title={`Ler notícia completa: ${item.title}`}
+                  title={`Leer noticia completa: ${item.title}`}
                 >
                   <div className="relative w-full sm:w-[200px] md:w-[260px] rounded-lg overflow-hidden shrink-0 aspect-video">
                     <NewsImage
@@ -116,7 +116,7 @@ export default function AllNewsPage() {
 
           {/* Pagination */}
           {totalPages > 1 && (
-            <nav className="flex items-center justify-center gap-2 mt-10" aria-label="Paginação de notícias">
+            <nav className="flex items-center justify-center gap-2 mt-10" aria-label="Paginación de noticias">
               <button
                 onClick={() => goToPage(currentPage - 1)}
                 disabled={currentPage === 1}
@@ -140,7 +140,7 @@ export default function AllNewsPage() {
                         ? 'bg-accent-500 text-background-50'
                         : 'text-foreground-500 hover:bg-background-100 hover:text-foreground-900'
                     }`}
-                    aria-label={`Ir para página ${page}`}
+                    aria-label={`Ir a la página ${page}`}
                     aria-current={page === currentPage ? 'page' : undefined}
                   >
                     {page}
@@ -152,7 +152,7 @@ export default function AllNewsPage() {
                 onClick={() => goToPage(currentPage + 1)}
                 disabled={currentPage === totalPages}
                 className="w-10 h-10 rounded-lg flex items-center justify-center text-foreground-500 hover:bg-background-100 hover:text-foreground-900 transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                aria-label="Próxima página"
+                aria-label="Página siguiente"
               >
                 <i className="ri-arrow-right-s-line text-lg"></i>
               </button>

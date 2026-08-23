@@ -4011,16 +4011,16 @@ export default function EditorialPage() {
 	                  <div className="shrink-0 border-b border-background-200 bg-background-50 px-4 py-3 md:px-6">
 	                    <div className="flex w-full items-center gap-2">
 	                      <label className="relative block w-full sm:min-w-0 sm:flex-1">
-                        <span className="sr-only">Buscarr conteúdo</span>
+                        <span className="sr-only">Buscar contenido</span>
                         <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" />
                         <input
                           value={query}
                           onChange={(event) => setQuery(event.target.value)}
-                          placeholder="Buscarr por título, resumo ou autor"
+                          placeholder="Buscar por título, resumen o autor"
                           className="h-11 w-full rounded-md border border-background-300 bg-background-50 pl-10 pr-10 text-sm font-semibold text-foreground-900 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-100"
                         />
                         {query && (
-                          <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-foreground-400 hover:bg-background-100 hover:text-foreground-800" aria-label="Limpar busca">
+                          <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-foreground-400 hover:bg-background-100 hover:text-foreground-800" aria-label="Limpiar búsqueda">
                             <i className="ri-close-line" />
                           </button>
                         )}
