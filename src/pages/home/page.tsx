@@ -8,8 +8,6 @@ import CategoryTabs from './components/CategoryTabs';
 import NewsGrid from './components/NewsGrid';
 import LatestNewsSidebar from './components/LatestNewsSidebar';
 import MaisLidas from './components/MaisLidas';
-import OpinionSection from './components/OpinionSection';
-import AnalysisStudiesSection from './components/AnalysisStudiesSection';
 import EditorialHighlightsSection from './components/EditorialHighlightsSection';
 import Footer from './components/Footer';
 import { SponsorsBand } from '@/components/feature/SponsorPlacements';
@@ -178,16 +176,10 @@ export default function Home() {
             </div>
           </section>
 
-          {/* 8. Opinión */}
-          <OpinionSection />
-
-          {/* 9. Análisis */}
-          <AnalysisStudiesSection />
-
-          {/* 10. Dicas y artículos */}
+          {/* 8. Lecturas destacadas */}
           <EditorialHighlightsSection />
 
-          {/* 11. Mais Lidas */}
+          {/* 9. Mais Lidas */}
           <MaisLidas />
         </main>
 

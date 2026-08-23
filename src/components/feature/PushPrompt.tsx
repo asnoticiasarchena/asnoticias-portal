@@ -45,7 +45,7 @@ export default function PushPrompt() {
         <div className="mb-5 flex items-center justify-between gap-4 border-b border-background-200 pb-4">
           <div>
             <p className="font-heading text-2xl font-bold leading-none text-foreground-950">AS Noticias</p>
-            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.18em] text-accent-700">Alertas del portal</p>
+            <p className="mt-1 text-[11px] font-semibold text-accent-700">Alertas del portal</p>
           </div>
           <button
             onClick={dismiss}

@@ -307,7 +307,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                 </div>
                 {menuGroups.map((group) => (
                   <div key={group.label} className="border-t border-background-200/50 pt-3 first:border-t-0 first:pt-0">
-                    <p className="px-4 pb-1 text-[11px] font-bold uppercase tracking-wider text-foreground-400">{group.label}</p>
+                    <p className="px-4 pb-1 text-[11px] font-bold text-foreground-400">{group.label}</p>
                     {group.links.map((link) => (
                       link.external ? (
                         <a
@@ -391,7 +391,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                 </button>
               </div>
               <div className="px-5 py-4">
-                <p className="text-xs text-foreground-500 mb-3 font-semibold uppercase tracking-wider">Búsquedas rápidas</p>
+                <p className="text-xs text-foreground-500 mb-3 font-semibold">Búsquedas rápidas</p>
                 <div className="flex flex-wrap gap-2">
                   {['Archena', 'Valle de Ricote', 'Murcia', 'Deporte', 'Salud', 'Comercio', 'Fiestas', 'Sucesos', 'Agenda'].map((term) => (
                     <button

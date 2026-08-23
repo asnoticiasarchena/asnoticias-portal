@@ -47,7 +47,7 @@ export default function MarketTicker() {
         <div className="flex items-center">
           <div className="z-10 flex shrink-0 items-center gap-1.5 bg-accent-500 px-4 py-2 text-background-50">
             <i className="ri-flashlight-line text-sm"></i>
-            <span className="whitespace-nowrap text-xs font-bold uppercase tracking-wider">Últimas</span>
+            <span className="whitespace-nowrap text-xs font-bold">Últimas</span>
           </div>
           <div className="relative flex-1 overflow-hidden">
             <div

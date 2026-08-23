@@ -28,7 +28,7 @@ function AdCard({ compact = false }: { compact?: boolean }) {
       <div
         className={`relative z-10 min-w-0 ${compact ? 'max-w-[330px]' : 'flex min-h-[112px] max-w-[900px] flex-col justify-center'}`}
       >
-        <p className="mb-2 inline-flex w-fit items-center gap-2 rounded-full bg-[#e6f5fa] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[#087ea4]">
+        <p className="mb-2 inline-flex w-fit items-center gap-2 rounded-full bg-[#e6f5fa] px-3 py-1 text-[11px] font-bold text-[#087ea4]">
           <i className="ri-megaphone-line" aria-hidden="true"></i>
           Publicidad local
         </p>
@@ -91,7 +91,7 @@ function NewsletterCard() {
         </div>
       )}
       <div>
-        <p className="mb-2 inline-flex w-fit items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-white/80">
+        <p className="mb-2 inline-flex w-fit items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-white/80">
           <i className="ri-mail-send-line" aria-hidden="true"></i>
           Newsletter
         </p>
