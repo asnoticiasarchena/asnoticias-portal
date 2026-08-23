@@ -24,72 +24,31 @@ async function sendCode(email: string, code: string, purpose: CodePurpose) {
   const apiKey = Deno.env.get("SENDGRID_API_KEY");
   const fromEmail = Deno.env.get("SENDGRID_FROM_EMAIL") || "news@asnoticias.es";
   const templateId = Deno.env.get("SENDGRID_TEMPLATE_ACCOUNT_LOGIN_CODE");
-  if (!apiKey) throw new Error("SENDGRID_API_KEY ausente");
+  if (!apiKey) throw new Error("SENDGRID_API_KEY no configurada");
+  if (!templateId) throw new Error("Template SendGrid de código no configurado");
 
   const subject = purpose === "two_factor_setup"
-    ? "Código para ativar duas etapas"
-    : "Código de acesso AS Noticias";
+    ? "Código para activar dos pasos"
+    : "Código de acceso AS Noticias";
   const preheader = purpose === "two_factor_setup"
-    ? "Confirme a ativação da verificação em duas etapas da sua conta AS Noticias."
-    : "Confirme o acesso à sua conta AS Noticias.";
+    ? "Confirma la activación de la verificación en dos pasos de tu cuenta AS Noticias."
+    : "Confirma el acceso a tu cuenta AS Noticias.";
   const bodyText = purpose === "two_factor_setup"
-    ? "Use o código abaixo para ativar a verificação em duas etapas da sua conta AS Noticias. Ele expira em 10 minutos."
-    : "Use o código abaixo para concluir o acesso à sua conta AS Noticias. Ele expira em 10 minutos.";
-  const securityText = "Se você não solicitou este código, ignore este email.";
+    ? "Usa el código de abajo para activar la verificación en dos pasos de tu cuenta AS Noticias. Caduca en 10 minutos."
+    : "Usa el código de abajo para completar el acceso a tu cuenta AS Noticias. Caduca en 10 minutos.";
+  const securityText = "Si no has solicitado este código, ignora este email.";
 
-  const fallbackBody = {
-    personalizations: [{ to: [{ email }] }],
-    from: { email: fromEmail, name: "AS Noticias" },
-    subject,
-    content: [{
-      type: "text/html",
-      value: `
-        <!doctype html>
-        <html lang="es-ES">
-        <body style="margin:0;background:#ffffff;color:#111111;font-family:Arial,Helvetica,sans-serif;">
-          <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#ffffff;">
-            <tr>
-              <td align="center">
-                <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:560px;background:#ffffff;">
-                  <tr>
-                    <td style="padding:32px 24px 18px;border-bottom:1px solid #eeeeee;">
-                      <div style="font-family:Georgia,serif;font-size:24px;font-weight:700;color:#111111;">AS Noticias</div>
-                      <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#777777;margin-top:6px;">Mercados e economia global</div>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style="padding:30px 24px 34px;">
-                      <p style="margin:0 0 12px;color:#777777;font-size:12px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase">Conta AS Noticias</p>
-                      <h1 style="margin:0 0 16px;font-family:Georgia,serif;font-size:30px;line-height:1.18;color:#111111;">Confirme seu acesso</h1>
-                      <p style="font-size:16px;line-height:1.7;color:#333333;margin:0 0 24px;">${bodyText}</p>
-                      <div style="font-family:Arial,Helvetica,sans-serif;font-size:36px;line-height:1;letter-spacing:.24em;font-weight:700;color:#111111;border-top:1px solid #eeeeee;border-bottom:1px solid #eeeeee;padding:20px 0;text-align:center;">${code}</div>
-                      <p style="font-size:13px;line-height:1.6;color:#777777;margin:22px 0 0;">${securityText}</p>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style="padding:18px 24px 34px;border-top:1px solid #eeeeee;color:#777777;font-size:12px;line-height:1.6;">AS Noticias. Informação de marketing, branding e tecnologia.</td>
-                  </tr>
-                </table>
-              </td>
-            </tr>
-          </table>
-        </body>
-        </html>
-      `,
-    }],
-  };
-
-  const templateBody = templateId ? {
+  const templateBody = {
     personalizations: [{
       to: [{ email }],
 	      dynamic_template_data: {
 	        code,
           subject,
           preheader,
-          eyebrow: "Conta AS Noticias",
-          area: "Conta AS Noticias",
-          title: "Confirme seu acesso",
-          headline: "Confirme seu acesso",
+          eyebrow: "Cuenta AS Noticias",
+          area: "Cuenta AS Noticias",
+          title: "Confirma tu acceso",
+          headline: "Confirma tu acceso",
           body: bodyText,
           intro: bodyText,
           message: bodyText,
@@ -100,7 +59,7 @@ async function sendCode(email: string, code: string, purpose: CodePurpose) {
 	    }],
     from: { email: fromEmail, name: "AS Noticias" },
     template_id: templateId,
-  } : null;
+  };
 
   const send = async (body: unknown) => await fetch("https://api.sendgrid.com/v3/mail/send", {
     method: "POST",
@@ -111,11 +70,7 @@ async function sendCode(email: string, code: string, purpose: CodePurpose) {
     body: JSON.stringify(body),
   });
 
-  let response = templateBody ? await send(templateBody) : await send(fallbackBody);
-  if (!response.ok && templateBody) {
-    console.error(`SendGrid template failed ${response.status}: ${await response.text()}`);
-    response = await send(fallbackBody);
-  }
+  const response = await send(templateBody);
   if (!response.ok) throw new Error(`SendGrid ${response.status}: ${await response.text()}`);
 }
 
@@ -136,7 +91,7 @@ Deno.serve(async (req) => {
       global: { headers: { Authorization: authHeader } },
     });
     const { data: userData } = await userClient.auth.getUser();
-    if (!userData.user?.email) return json({ success: false, error: "Não autorizado" }, 401);
+    if (!userData.user?.email) return json({ success: false, error: "No autorizado" }, 401);
 
     const supabase = createClient(supabaseUrl, serviceKey);
 	    const { data: editorialProfile } = await supabase
@@ -149,7 +104,7 @@ Deno.serve(async (req) => {
 	      .select("id")
 	      .eq("id", userData.user.id)
 	      .maybeSingle();
-	    if (!editorialProfile?.active && !readerProfile?.id) return json({ success: false, error: "Não autorizado" }, 403);
+	    if (!editorialProfile?.active && !readerProfile?.id) return json({ success: false, error: "No autorizado" }, 403);
 
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
     const codeHash = await sha256(`${userData.user.id}:${code}:${otpSecret}`);
@@ -172,6 +127,6 @@ Deno.serve(async (req) => {
     return json({ success: true });
   } catch (error) {
     console.error("send-editorial-login-code error", error);
-    return json({ success: false, error: "Falha ao enviar código" }, 500);
+    return json({ success: false, error: "No se pudo enviar el código" }, 500);
   }
 });

@@ -1,8 +1,3 @@
-/**
- * Calcula o tempo relativo de uma data em relação ao momento atual.
- * Ex: "há 5 minutos", "há 2 horas", "há 3 dias"
- * Funciona em tempo real — quanto mais tempo passar, mais atualizado o display.
- */
 export function getRelativeTime(publishedAt: string | Date): string {
   const now = new Date();
   const published = typeof publishedAt === 'string' ? new Date(publishedAt) : publishedAt;
@@ -16,52 +11,52 @@ export function getRelativeTime(publishedAt: string | Date): string {
   const diffYears = Math.floor(diffDays / 365);
 
   if (diffSeconds < 60) {
-    return 'AGORA';
+    return 'Ahora';
   }
   if (diffMinutes < 60) {
-    return diffMinutes === 1 ? 'Há 1 minuto' : `Há ${diffMinutes} minutos`;
+    return diffMinutes === 1 ? 'Hace 1 minuto' : `Hace ${diffMinutes} minutos`;
   }
   if (diffHours < 24) {
-    return diffHours === 1 ? 'Há 1 hora' : `Há ${diffHours} horas`;
+    return diffHours === 1 ? 'Hace 1 hora' : `Hace ${diffHours} horas`;
   }
   if (diffDays < 7) {
-    return diffDays === 1 ? 'Há 1 dia' : `Há ${diffDays} dias`;
+    return diffDays === 1 ? 'Hace 1 día' : `Hace ${diffDays} días`;
   }
   if (diffWeeks < 5) {
-    return diffWeeks === 1 ? 'Há 1 semana' : `Há ${diffWeeks} semanas`;
+    return diffWeeks === 1 ? 'Hace 1 semana' : `Hace ${diffWeeks} semanas`;
   }
   if (diffMonths < 12) {
-    return diffMonths === 1 ? 'Há 1 mês' : `Há ${diffMonths} meses`;
+    return diffMonths === 1 ? 'Hace 1 mes' : `Hace ${diffMonths} meses`;
   }
-  return diffYears === 1 ? 'Há 1 ano' : `Há ${diffYears} anos`;
+  return diffYears === 1 ? 'Hace 1 año' : `Hace ${diffYears} años`;
 }
 
 function parseTimeToMinutes(timeStr: string): number {
   if (!timeStr) return Infinity;
   const t = timeStr.toLowerCase().trim();
 
-  if (t === 'agora' || t.includes('agora')) return 0;
+  if (t === 'ahora' || t.includes('ahora') || t === 'agora' || t.includes('agora')) return 0;
 
-  const minMatch = t.match(/h[aá]\s+(\d+)\s*min/);
+  const minMatch = t.match(/(?:hace|h[aá])\s+(\d+)\s*min/);
   if (minMatch) return parseInt(minMatch[1], 10);
 
-  const hourMatch = t.match(/h[aá]\s+(\d+)\s*hor?a?/);
+  const hourMatch = t.match(/(?:hace|h[aá])\s+(\d+)\s*hor?a?/);
   if (hourMatch) return parseInt(hourMatch[1], 10) * 60;
 
-  const hMatch = t.match(/h[aá]\s+(\d+)\s*h/);
+  const hMatch = t.match(/(?:hace|h[aá])\s+(\d+)\s*h/);
   if (hMatch) return parseInt(hMatch[1], 10) * 60;
 
-  const dayMatch = t.match(/h[aá]\s+(\d+)\s*dia/);
+  const dayMatch = t.match(/(?:hace|h[aá])\s+(\d+)\s*d[ií]a/);
   if (dayMatch) return parseInt(dayMatch[1], 10) * 1440;
 
-  const weekMatch = t.match(/h[aá]\s+(\d+)\s*semana/);
+  const weekMatch = t.match(/(?:hace|h[aá])\s+(\d+)\s*semana/);
   if (weekMatch) return parseInt(weekMatch[1], 10) * 10080;
 
   const dateMatch = t.match(/(\d{1,2})\s+([a-z]{3,})\s+(\d{4})/i);
   if (dateMatch) {
     const months: Record<string, number> = {
-      jan: 0, fev: 1, 'fév': 1, mar: 2, abr: 3, mai: 4, jun: 5, jul: 6,
-      ago: 7, 'aôu': 7, set: 8, out: 9, nov: 10, dez: 11,
+      ene: 0, jan: 0, feb: 1, fev: 1, 'fév': 1, mar: 2, abr: 3, may: 4, mai: 4, jun: 5, jul: 6,
+      ago: 7, 'aôu': 7, sep: 8, set: 8, oct: 9, out: 9, nov: 10, dic: 11, dez: 11,
     };
     const day = parseInt(dateMatch[1], 10);
     const monthStr = dateMatch[2].toLowerCase().substring(0, 3);

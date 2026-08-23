@@ -3015,14 +3015,14 @@ export default function EditorialPage() {
         }),
       });
       const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
-      if (!response.ok || payload?.success !== true) throw new Error(String(payload?.error || 'Não foi possível enviar o convite agora.'));
+      if (!response.ok || payload?.success !== true) throw new Error(String(payload?.error || 'No se pudo enviar la invitación ahora.'));
       setInviteForm({ name: '', email: '', role: 'creative_partner' });
-      showToast('Convite enviado com sucesso.');
+      showToast('Invitación enviada correctamente.');
       await loadTeamMembers();
     } catch (inviteError) {
       const safeMessage = inviteError instanceof Error
-        ? cleanEditorialFunctionMessage(inviteError.message, 'Não foi possível enviar o convite agora.')
-        : 'Não foi possível enviar o convite agora.';
+        ? cleanEditorialFunctionMessage(inviteError.message, 'No se pudo enviar la invitación ahora.')
+        : 'No se pudo enviar la invitación ahora.';
       showToast(safeMessage, 'error');
     } finally {
       setInviteLoading(false);
@@ -3033,10 +3033,10 @@ export default function EditorialPage() {
     event.preventDefault();
     if (!isAdmin) return;
     openConfirmDialog({
-      title: 'Enviar convite do AS Noticias?',
-      description: `O convidado receberá um email do AS Noticias para criar a senha e entrar no portal como ${formiAccessLabels[inviteForm.role].toLowerCase()}.`,
+      title: '¿Enviar invitación de AS Noticias?',
+      description: `El invitado recibirá un email de AS Noticias para crear la contraseña y entrar en el portal como ${formiAccessLabels[inviteForm.role].toLowerCase()}.`,
       detail: `${inviteForm.name.trim()} · ${inviteForm.email.trim()} · ${formiAccessLabels[inviteForm.role]}`,
-      confirmLabel: 'Enviar convite',
+      confirmLabel: 'Enviar invitación',
       tone: 'primary',
       onConfirm: () => sendInviteTo(inviteForm),
     });
@@ -3045,10 +3045,10 @@ export default function EditorialPage() {
   const confirmResendInvite = (member: EditorialProfile) => {
     const inviteRole = memberFormiAccessRole(member);
     openConfirmDialog({
-      title: 'Reenviar convite?',
-      description: 'Um novo email do AS Noticias será enviado com o botão para criar senha e acessar o AS Noticias.',
+      title: '¿Reenviar invitación?',
+      description: 'Se enviará un nuevo email de AS Noticias con el botón para crear contraseña y acceder a AS Noticias.',
       detail: `${member.display_name} · ${member.email}`,
-      confirmLabel: 'Reenviar convite',
+      confirmLabel: 'Reenviar invitación',
       tone: 'primary',
       onConfirm: () => sendInviteTo({ name: member.display_name, email: member.email, role: inviteRole }),
     });
@@ -3336,7 +3336,7 @@ export default function EditorialPage() {
 	        ? 'Esses dados aparecem publicamente no perfil do autor e nas notícias assinadas por esta conta.'
 	        : 'Esses dados aparecem publicamente no seu perfil AS Noticias.',
 	      detail: `@${normalizePublicSlug(profileDraft.slug || profileDraft.display_name || profile?.display_name || 'perfil')}`,
-	      confirmLabel: 'Salvar perfil',
+	      confirmLabel: 'Guardar perfil',
       tone: 'primary',
 	      onConfirm: saveEditorialProfile,
 	    });
@@ -3346,7 +3346,7 @@ export default function EditorialPage() {
     const nextPassword = passwordForm.password.trim();
     const cleanCurrentPassword = String(currentPassword || '');
     if (!profile?.email || !cleanCurrentPassword) {
-      showToast('Informe sua senha atual.', 'error');
+      showToast('Introduce tu contraseña actual.', 'error');
       return false;
     }
 
@@ -3358,17 +3358,17 @@ export default function EditorialPage() {
       });
 
       if (verifyError) {
-        showToast('Senha atual incorreta.', 'error');
+        showToast('Contraseña actual incorrecta.', 'error');
         return false;
       }
 
       const { error: updateError } = await supabase.auth.updateUser({ password: nextPassword });
       if (updateError) throw updateError;
       setPasswordForm({ password: '', confirm: '' });
-      showToast('Senha atualizada.');
+      showToast('Contraseña actualizada.');
       return true;
     } catch {
-      showToast('Não foi possível atualizar a senha agora.', 'error');
+      showToast('No se pudo actualizar la contraseña ahora.', 'error');
       return false;
     } finally {
       setPasswordSaving(false);
@@ -3379,18 +3379,18 @@ export default function EditorialPage() {
     event.preventDefault();
     const nextPassword = passwordForm.password.trim();
     if (nextPassword.length < 8) {
-      showToast('A nova senha precisa ter pelo menos 8 caracteres.', 'error');
+      showToast('La nueva contraseña debe tener al menos 8 caracteres.', 'error');
       return;
     }
     if (nextPassword !== passwordForm.confirm.trim()) {
-      showToast('As senhas não conferem.', 'error');
+      showToast('Las contraseñas no coinciden.', 'error');
       return;
     }
 
     openConfirmDialog({
-      title: 'Confirmar alteração de senha',
-      description: 'Informe sua senha atual para concluir a troca com segurança.',
-      confirmLabel: 'Atualizar senha',
+      title: 'Confirmar cambio de contraseña',
+      description: 'Introduce tu contraseña actual para concluir el cambio con seguridad.',
+      confirmLabel: 'Actualizar contraseña',
       tone: 'primary',
       currentPasswordRequired: true,
       onConfirm: updatePasswordWithCurrentPassword,
@@ -3952,12 +3952,12 @@ export default function EditorialPage() {
                     )}
                     {!editing.id && !isPartner && (
                       <p className="mt-3 border-l-2 border-accent-500 pl-3 text-xs leading-relaxed text-foreground-500">
-                        Sem data futura publica agora. Com data futura agenda automaticamente.
+                        Sin fecha futura publica ahora. Con fecha futura se agenda automáticamente.
                       </p>
                     )}
                     {isPartner && (
                       <p className="mt-3 border-l-2 border-violet-500 pl-3 text-xs leading-relaxed text-violet-700">
-                        Seu conteúdo será enviado para aprovação antes de aparecer no portal.
+                        Tu contenido se enviará para aprobación antes de aparecer en el portal.
                       </p>
                     )}
 	                  </section>
@@ -3966,7 +3966,7 @@ export default function EditorialPage() {
 		                    <div className="block">
 	                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Data e horário</span>
 	                      <SchedulePicker value={editing.publishedAt} onChange={(publishedAt) => setEditing({ ...editing, publishedAt })} />
-	                      <span className="mt-2 block text-[11px] text-foreground-400">Referência: horário de São Paulo.</span>
+	                      <span className="mt-2 block text-[11px] text-foreground-400">Referencia: horario de Madrid.</span>
 	                    </div>
 	                  </section>
 	                  <section className="space-y-4 border-b border-background-200 px-4 py-5 md:px-6">
@@ -4336,8 +4336,8 @@ export default function EditorialPage() {
                     <div className="grid h-full min-h-0 grid-cols-1 bg-background-50 xl:grid-cols-[380px_minmax(0,1fr)]">
                       <form onSubmit={confirmSendInvite} className="flex min-h-0 flex-col border-b border-background-200 xl:border-b-0 xl:border-r">
 	                        <div className="px-5 py-5">
-	                          <h3 className="font-heading text-xl font-bold">Convidar para o AS Noticias</h3>
-	                          <p className="mt-2 text-sm text-foreground-500">O convidado recebe um email do AS Noticias para criar a senha e entrar com o tipo de acesso selecionado.</p>
+	                          <h3 className="font-heading text-xl font-bold">Invitar a AS Noticias</h3>
+	                          <p className="mt-2 text-sm text-foreground-500">El invitado recibe un email de AS Noticias para crear la contraseña y entrar con el tipo de acceso seleccionado.</p>
 	                          {message && (
 	                            <p className="mt-4 break-all rounded-md border border-sky-100 bg-sky-50 px-3 py-2 text-xs font-semibold leading-5 text-sky-800">
 	                              {message}
@@ -4345,8 +4345,8 @@ export default function EditorialPage() {
 	                          )}
 		                          <div className="mt-6 space-y-3">
 		                            <label className="block">
-		                              <span className="mb-1 block text-xs font-semibold text-foreground-600">Nome</span>
-		                              <input value={inviteForm.name} onChange={(event) => setInviteForm({ ...inviteForm, name: event.target.value })} placeholder="Nome" className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500" required />
+		                              <span className="mb-1 block text-xs font-semibold text-foreground-600">Nombre</span>
+		                              <input value={inviteForm.name} onChange={(event) => setInviteForm({ ...inviteForm, name: event.target.value })} placeholder="Nombre" className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500" required />
 		                            </label>
 		                            <label className="block">
 		                              <span className="mb-1 block text-xs font-semibold text-foreground-600">Email</span>
@@ -4493,10 +4493,10 @@ export default function EditorialPage() {
 	                          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
 	                            <i className="ri-checkbox-circle-line text-xl" />
 	                          </div>
-	                          <p className="mt-5 text-xs font-bold uppercase tracking-wide text-foreground-400">Conta ativa</p>
-	                          <h3 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Conta gratuita</h3>
+	                          <p className="mt-5 text-xs font-bold uppercase tracking-wide text-foreground-400">Cuenta activa</p>
+	                          <h3 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cuenta gratuita</h3>
 	                          <p className="mx-auto mt-3 max-w-[520px] text-sm leading-relaxed text-foreground-500">
-	                            Seu acesso gratuito ao AS Noticias está ativo.
+	                            Tu acceso gratuito a AS Noticias está activo.
 	                          </p>
 	                        </section>
 	                      </div>
@@ -4509,38 +4509,38 @@ export default function EditorialPage() {
 		                            <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-full bg-background-100 text-foreground-700">
 		                              <i className="ri-lock-password-line text-xl" />
 		                            </div>
-		                            <h3 className="font-heading text-2xl font-bold text-foreground-950">Alterar senha</h3>
-		                            <p className="mt-2 text-sm leading-relaxed text-foreground-500">Use uma senha forte para proteger sua conta AS Noticias.</p>
+		                            <h3 className="font-heading text-2xl font-bold text-foreground-950">Cambiar contraseña</h3>
+		                            <p className="mt-2 text-sm leading-relaxed text-foreground-500">Usa una contraseña fuerte para proteger tu cuenta AS Noticias.</p>
 		                          </div>
 		                          <div className="mt-5 space-y-3">
 	                            <label className="block">
-	                              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Nova senha</span>
+	                              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Nueva contraseña</span>
 	                              <div className="relative">
 	                                <input
 	                                  type={showPasswordFields.password ? 'text' : 'password'}
 	                                  value={passwordForm.password}
 	                                  onChange={(event) => setPasswordForm({ ...passwordForm, password: event.target.value })}
-	                                  placeholder="Crie uma senha com 8 caracteres"
+	                                  placeholder="Crea una contraseña de 8 caracteres"
 	                                  autoComplete="new-password"
 	                                  className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 pr-11 text-sm outline-none focus:border-accent-500"
 	                                />
-	                                <button type="button" onClick={() => setShowPasswordFields((current) => ({ ...current, password: !current.password }))} className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100" aria-label={showPasswordFields.password ? 'Ocultar senha' : 'Ver senha'}>
+	                                <button type="button" onClick={() => setShowPasswordFields((current) => ({ ...current, password: !current.password }))} className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100" aria-label={showPasswordFields.password ? 'Ocultar contraseña' : 'Ver contraseña'}>
 	                                  <i className={showPasswordFields.password ? 'ri-eye-off-line' : 'ri-eye-line'} />
 	                                </button>
 	                              </div>
 	                            </label>
 	                            <label className="block">
-	                              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Confirmar senha</span>
+	                              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Confirmar contraseña</span>
 	                              <div className="relative">
 	                                <input
 	                                  type={showPasswordFields.confirm ? 'text' : 'password'}
 	                                  value={passwordForm.confirm}
 	                                  onChange={(event) => setPasswordForm({ ...passwordForm, confirm: event.target.value })}
-	                                  placeholder="Repita a nova senha"
+	                                  placeholder="Repite la nueva contraseña"
 	                                  autoComplete="new-password"
 	                                  className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 pr-11 text-sm outline-none focus:border-accent-500"
 	                                />
-	                                <button type="button" onClick={() => setShowPasswordFields((current) => ({ ...current, confirm: !current.confirm }))} className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100" aria-label={showPasswordFields.confirm ? 'Ocultar senha' : 'Ver senha'}>
+	                                <button type="button" onClick={() => setShowPasswordFields((current) => ({ ...current, confirm: !current.confirm }))} className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100" aria-label={showPasswordFields.confirm ? 'Ocultar contraseña' : 'Ver contraseña'}>
 	                                  <i className={showPasswordFields.confirm ? 'ri-eye-off-line' : 'ri-eye-line'} />
 	                                </button>
 	                              </div>
@@ -4548,7 +4548,7 @@ export default function EditorialPage() {
 	                          </div>
 		                          <div className="mt-auto pt-6">
 		                            <button disabled={passwordSaving} className="h-11 w-full rounded-md bg-foreground-950 px-4 text-sm font-bold text-background-50 hover:bg-foreground-800 disabled:opacity-60">
-		                              {passwordSaving ? 'Atualizando...' : 'Atualizar senha'}
+		                              {passwordSaving ? 'Actualizando...' : 'Actualizar contraseña'}
 		                            </button>
 		                          </div>
 	                        </form>
@@ -4950,13 +4950,13 @@ export default function EditorialPage() {
 	            )}
 	            {confirmDialog.currentPasswordRequired && (
 	              <label className="mt-5 block">
-	                <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Senha atual</span>
+	                <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-foreground-500">Contraseña actual</span>
 	                <div className="relative">
 	                  <input
 	                    type={showConfirmCurrentPassword ? 'text' : 'password'}
 	                    value={confirmCurrentPassword}
 	                    onChange={(event) => setConfirmCurrentPassword(event.target.value)}
-	                    placeholder="Digite sua senha atual"
+	                    placeholder="Introduce tu contraseña actual"
 	                    autoComplete="current-password"
 	                    className="h-12 w-full rounded-md border border-background-200 bg-background-50 px-3 pr-11 text-sm outline-none focus:border-accent-500"
 	                    autoFocus
@@ -4965,7 +4965,7 @@ export default function EditorialPage() {
 	                    type="button"
 	                    onClick={() => setShowConfirmCurrentPassword((current) => !current)}
 	                    className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100"
-	                    aria-label={showConfirmCurrentPassword ? 'Ocultar senha' : 'Ver senha'}
+	                    aria-label={showConfirmCurrentPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
 	                  >
 	                    <i className={showConfirmCurrentPassword ? 'ri-eye-off-line' : 'ri-eye-line'} />
 	                  </button>

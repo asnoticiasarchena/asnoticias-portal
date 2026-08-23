@@ -3,12 +3,14 @@ import Navbar from '@/components/feature/Navbar';
 import MarketTicker from './components/MarketTicker';
 import HeroSection from './components/HeroSection';
 import BreakingNewsSection from './components/BreakingNewsSection';
+import WeatherMapSection from './components/WeatherMapSection';
 import CategoryTabs from './components/CategoryTabs';
 import NewsGrid from './components/NewsGrid';
 import LatestNewsSidebar from './components/LatestNewsSidebar';
 import MaisLidas from './components/MaisLidas';
 import OpinionSection from './components/OpinionSection';
 import AnalysisStudiesSection from './components/AnalysisStudiesSection';
+import EditorialHighlightsSection from './components/EditorialHighlightsSection';
 import Footer from './components/Footer';
 import { SponsorsBand } from '@/components/feature/SponsorPlacements';
 import { useSEO } from '@/hooks/useSEO';
@@ -144,10 +146,13 @@ export default function Home() {
           {/* 3. Breaking news */}
           {loading ? <HomeStripSkeleton /> : <BreakingNewsSection />}
 
-          {/* 4. Anuncios */}
+          {/* 4. Tiempo */}
+          <WeatherMapSection />
+
+          {/* 5. Anuncios */}
           <SponsorsBand />
 
-          {/* 5. Category Tabs */}
+          {/* 6. Category Tabs */}
           <CategoryTabs activeCategory={activeCategory} onCategoryChange={setActiveCategory} />
 
           {/* Section anchors */}
@@ -156,7 +161,7 @@ export default function Home() {
           <div id="empresas"></div>
           <div id="geopolitica"></div>
 
-          {/* 6. Últimas noticias + sidebar */}
+          {/* 7. Últimas noticias + sidebar */}
           <section id="noticias" className="w-full scroll-mt-32 bg-background-50" aria-label="Listado de noticias">
             <div className="max-w-[1400px] mx-auto px-4 md:px-6 pt-10 md:pt-14 pb-10 md:pb-14">
               <div className="flex flex-col lg:flex-row gap-0">
@@ -173,13 +178,16 @@ export default function Home() {
             </div>
           </section>
 
-          {/* 7. Opinión */}
+          {/* 8. Opinión */}
           <OpinionSection />
 
-          {/* 8. Análisis */}
+          {/* 9. Análisis */}
           <AnalysisStudiesSection />
 
-          {/* 9. Mais Lidas */}
+          {/* 10. Dicas y artículos */}
+          <EditorialHighlightsSection />
+
+          {/* 11. Mais Lidas */}
           <MaisLidas />
         </main>
 

@@ -38,7 +38,7 @@ function normalizeSubscriptionType(value: unknown) {
   return "newsletter";
 }
 
-const ALLOWED_CATEGORIES = new Set(["mercados", "economia", "empresas", "geopolitica", "opiniao", "agro"]);
+const ALLOWED_CATEGORIES = new Set(["archena", "valle_de_ricote", "murcia", "deportes", "salud", "comercio", "fiestas", "opinion"]);
 
 function normalizeCategories(value: unknown) {
   if (!Array.isArray(value)) return [];
@@ -69,9 +69,10 @@ async function sendWelcomeEmail(email: string, name: string, type: string) {
   const fromEmail = Deno.env.get("SENDGRID_FROM_EMAIL") || "news@asnoticias.es";
   const templateId = getTemplateId(type);
   const asmGroupId = getAsmGroupId(type);
-  if (!apiKey) return;
+  if (!apiKey) throw new Error("SENDGRID_API_KEY no configurada");
+  if (!templateId) throw new Error("Template SendGrid de newsletter no configurado");
 
-  const payload = templateId ? {
+  const payload = {
     personalizations: [{
       to: [{ email }],
       dynamic_template_data: {
@@ -82,33 +83,9 @@ async function sendWelcomeEmail(email: string, name: string, type: string) {
     from: { email: fromEmail, name: "AS Noticias" },
     template_id: templateId,
     ...(asmGroupId ? { asm: { group_id: asmGroupId, groups_to_display: [asmGroupId] } } : {}),
-  } : {
-    personalizations: [{ to: [{ email }] }],
-    from: { email: fromEmail, name: "AS Noticias" },
-    subject: type === "daily_briefing" ? "Tu resumen editorial de AS Noticias está confirmado" : "Suscripción confirmada en AS Noticias",
-    ...(asmGroupId ? { asm: { group_id: asmGroupId, groups_to_display: [asmGroupId] } } : {}),
-    content: [{
-      type: "text/html",
-      value: `
-        <div style="font-family:Arial,sans-serif;background:#f7f4ef;padding:28px;color:#191714">
-          <div style="max-width:620px;margin:0 auto;background:#fff;border:1px solid #e8e1d7;border-radius:10px;overflow:hidden">
-            <div style="padding:24px;border-bottom:1px solid #eee6dc">
-              <strong style="font-size:22px;color:#191714">AS Noticias</strong>
-            </div>
-            <div style="padding:28px">
-              <h1 style="font-size:24px;line-height:1.2;margin:0 0 12px">${type === "daily_briefing" ? "Briefing confirmado" : "Suscripción confirmada"}</h1>
-              <p style="font-size:16px;line-height:1.6;margin:0 0 18px;color:#4c4741">
-                ${type === "daily_briefing" ? "Recibirás el resumen editorial de AS Noticias con los principales movimientos de Archena, Valle de Ricote y Murcia." : "Ya formas parte de la newsletter de AS Noticias. Cuando publiquemos una noticia relevante, podrás recibir el aviso directamente en tu email."}
-              </p>
-              <a href="https://asnoticias.es" style="display:inline-block;background:#087ea4;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Abrir AS Noticias</a>
-            </div>
-          </div>
-        </div>
-      `,
-    }],
   };
 
-  await fetch("https://api.sendgrid.com/v3/mail/send", {
+  const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -116,6 +93,7 @@ async function sendWelcomeEmail(email: string, name: string, type: string) {
     },
     body: JSON.stringify(payload),
   });
+  if (!response.ok) throw new Error(`SendGrid ${response.status}: ${await response.text()}`);
 }
 
 Deno.serve(async (req) => {
@@ -127,11 +105,12 @@ Deno.serve(async (req) => {
     if (String(body.company_alt || "").trim()) return json({ success: true });
 
     const email = normalizeEmail(body.email);
-    if (!isValidEmail(email)) return json({ success: false, error: "Email inválido" }, 400);
+    if (!isValidEmail(email)) return json({ success: false, error: "Email no válido" }, 400);
     const subscriptionType = normalizeSubscriptionType(body.subscription_type);
     const firstName = cleanText(body.first_name, 60);
     const lastName = cleanText(body.last_name, 80);
-    const name = cleanText(body.name || `${firstName} ${lastName}`, 100);
+    const fallbackName = email.split("@")[0] || "Lector AS Noticias";
+    const name = cleanText(body.name || `${firstName} ${lastName}` || fallbackName, 100);
     const phoneCountryCode = cleanText(body.phone_country_code, 12);
     const phoneCountryName = cleanText(body.phone_country_name, 80);
     const phoneAreaCode = onlyDigits(body.phone_area_code, 8);
@@ -139,9 +118,6 @@ Deno.serve(async (req) => {
     const alertCategories = normalizeCategories(body.alert_categories);
 
     if (!name) return json({ success: false, error: "Nombre obligatorio" }, 400);
-    if (subscriptionType === "newsletter" && alertCategories.length === 0) {
-      return json({ success: false, error: "Selecciona al menos una categoría" }, 400);
-    }
     if (subscriptionType === "daily_briefing" && (!firstName || !lastName || !phoneCountryCode || !phoneNumber)) {
       return json({ success: false, error: "Teléfono obligatorio" }, 400);
     }
@@ -171,7 +147,7 @@ Deno.serve(async (req) => {
       source: body.source || "site",
       confirmed_at: now,
       ...(subscriptionType === "newsletter" ? {
-        alert_categories: alertCategories,
+        alert_categories: alertCategories.length ? alertCategories : ["archena", "valle_de_ricote", "murcia"],
         newsletter_subscribed_at: now,
       } : {}),
       ...(subscriptionType === "daily_briefing" ? {

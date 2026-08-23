@@ -10,7 +10,7 @@ type EditorialRole = "partner" | "admin";
 type FormiRole = "creative_partner" | "admin";
 
 const roleLabels: Record<EditorialRole, string> = {
-  partner: "parceiro criativo",
+  partner: "colaborador editorial",
   admin: "administrador AS Noticias",
 };
 
@@ -66,20 +66,12 @@ function jobTitleForRole(role: EditorialRole) {
 }
 
 function inviteEyebrowForRole(role: EditorialRole) {
-  if (role === "admin") return "Acesso AS Noticias";
-  return "Parceiro criativo";
+  if (role === "admin") return "Acceso AS Noticias";
+  return "Colaboración editorial";
 }
 
 function isValidEmail(email: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
-}
-
-function escapeHtml(value: string) {
-  return String(value || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function slugify(value: string) {
@@ -222,110 +214,49 @@ async function sendInviteEmail(email: string, name: string, accessUrl: string, r
   const apiKey = Deno.env.get("SENDGRID_API_KEY");
   const fromEmail = Deno.env.get("SENDGRID_FROM_EMAIL") || "news@asnoticias.es";
   const templateId = Deno.env.get("SENDGRID_TEMPLATE_EDITORIAL_INVITE");
-  if (!apiKey) throw new Error("SENDGRID_API_KEY ausente");
+  if (!apiKey) throw new Error("SENDGRID_API_KEY no configurada");
+  if (!templateId) throw new Error("SENDGRID_TEMPLATE_EDITORIAL_INVITE no configurado");
 
   const roleLabel = roleLabels[role];
-  const firstName = name.split(" ")[0] || name || "parceiro";
+  const firstName = name.split(" ")[0] || name || "colaborador";
   const accessDescription = role === "admin"
-    ? "Depois disso, você poderá acessar o AS Noticias, publicar conteúdos e gerenciar a equipe."
-    : "Depois disso, você poderá escrever notícias, acompanhar o status dos envios e mandar conteúdos para aprovação.";
+    ? "Después podrás acceder a AS Noticias, publicar contenidos y gestionar el equipo."
+    : "Después podrás escribir noticias, seguir el estado de los envíos y mandar contenidos para aprobación.";
   const thirdStep = role === "admin"
-    ? "3. Publique conteúdos e gerencie a operação do AS Noticias."
-    : "3. Escreva suas notícias e envie para aprovação.";
+    ? "3. Publica contenidos y gestiona la operación de AS Noticias."
+    : "3. Escribe tus noticias y envíalas para aprobación.";
   const dynamicData = {
-    subject: role === "admin" ? "Seu acesso ao AS Noticias" : "Seu convite para colaborar no AS Noticias",
-    preheader: "Crie sua senha para acessar o AS Noticias.",
+    subject: role === "admin" ? "Tu acceso a AS Noticias" : "Tu invitación para colaborar en AS Noticias",
+    preheader: "Crea tu contraseña para acceder a AS Noticias.",
     eyebrow: inviteEyebrowForRole(role),
-    title: "Bem-vindo ao AS Noticias",
-    intro: `Olá, ${firstName}. Seu acesso de ${roleLabel} ao AS Noticias foi criado.`,
-    body: `Use o botão abaixo para criar sua senha. ${accessDescription}`,
-    button_label: "Criar meu acesso",
+    title: "Bienvenido a AS Noticias",
+    intro: `Hola, ${firstName}. Tu acceso como ${roleLabel} en AS Noticias ha sido creado.`,
+    body: `Usa el botón de abajo para crear tu contraseña. ${accessDescription}`,
+    button_label: "Crear mi acceso",
     access_url: accessUrl,
-    note: "Por segurança, este link expira em pouco tempo. Se ele vencer, um administrador pode reenviar o convite pelo painel.",
+    note: "Por seguridad, este enlace caduca en poco tiempo. Si vence, un administrador puede reenviar la invitación desde el panel.",
     first_name: firstName,
     site_url: siteUrl(),
     role_label: roleLabel,
     third_step: thirdStep,
   };
 
-  const fallbackHtml = `
-    <!doctype html>
-    <html lang="es-ES">
-      <body style="margin:0;background:#ffffff;color:#111111;font-family:Arial,Helvetica,sans-serif;">
-        <div style="display:none;max-height:0;overflow:hidden;color:transparent">${escapeHtml(dynamicData.preheader)}</div>
-        <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#ffffff;">
-          <tr>
-            <td align="center">
-              <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:620px;background:#ffffff;">
-                <tr>
-                  <td style="padding:32px 24px 18px;border-bottom:1px solid #eeeeee;">
-                    <div style="color:#087ea4;font-family:Arial,Helvetica,sans-serif;font-size:24px;font-weight:700;">AS Noticias</div>
-                    <div style="color:#555555;font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin-top:6px;">Marketing, branding, design, tecnologia e criatividade</div>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding:30px 24px 34px;">
-                    <p style="margin:0 0 12px;color:#777777;font-size:12px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase">${escapeHtml(dynamicData.eyebrow)}</p>
-                    <h1 style="margin:0 0 18px;font-family:Georgia,serif;font-size:30px;line-height:1.18;color:#111111;">${escapeHtml(dynamicData.title)}</h1>
-                    <p style="font-size:16px;line-height:1.7;color:#333333;margin:0 0 16px;">${escapeHtml(dynamicData.intro)}</p>
-                    <p style="font-size:16px;line-height:1.7;color:#333333;margin:0 0 18px;">${escapeHtml(dynamicData.body)}</p>
-                    <div style="border:1px solid #eeeeee;padding:16px;margin:0 0 24px;">
-                      <p style="margin:0 0 8px;font-size:13px;font-weight:bold;color:#111111;">Como funciona</p>
-                      <p style="margin:0 0 8px;font-size:14px;line-height:1.6;color:#555555;">1. Clique no botão abaixo e crie sua senha.</p>
-                      <p style="margin:0 0 8px;font-size:14px;line-height:1.6;color:#555555;">2. Entre pelo login do AS Noticias.</p>
-                      <p style="margin:0;font-size:14px;line-height:1.6;color:#555555;">${escapeHtml(dynamicData.third_step)}</p>
-                    </div>
-                    <a href="${escapeHtml(accessUrl)}" style="display:inline-block;background:#087ea4;color:#ffffff;text-decoration:none;padding:12px 18px;font-weight:bold;border-radius:6px;">${escapeHtml(dynamicData.button_label)}</a>
-                    <p style="font-size:13px;line-height:1.6;color:#777777;margin:22px 0 0;">${escapeHtml(dynamicData.note)}</p>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding:18px 24px 34px;border-top:1px solid #eeeeee;color:#777777;font-size:12px;line-height:1.6;">
-                    AS Noticias. Informação sobre Archena, Valle de Ricote y Murcia.
-                    <br>
-                    <a href="${siteUrl()}" style="color:#111111;text-decoration:underline">asnoticias.es</a>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-      </body>
-    </html>
-  `;
-
-  const send = async (body: unknown) => await fetch("https://api.sendgrid.com/v3/mail/send", {
+  const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      personalizations: [{
+        to: [{ email, name }],
+        dynamic_template_data: dynamicData,
+      }],
+      from: { email: fromEmail, name: "AS Noticias" },
+      template_id: templateId,
+      ...accessLinkTrackingDisabled,
+    }),
   });
-
-  const fallbackPayload = {
-    personalizations: [{ to: [{ email, name }] }],
-    from: { email: fromEmail, name: "AS Noticias" },
-    subject: dynamicData.subject,
-    content: [{ type: "text/html", value: fallbackHtml }],
-    ...accessLinkTrackingDisabled,
-  };
-
-  const templatePayload = templateId ? {
-    personalizations: [{
-      to: [{ email, name }],
-      dynamic_template_data: dynamicData,
-    }],
-    from: { email: fromEmail, name: "AS Noticias" },
-    template_id: templateId,
-    ...accessLinkTrackingDisabled,
-  } : null;
-
-  let response = templatePayload ? await send(templatePayload) : await send(fallbackPayload);
-  if (!response.ok && templatePayload) {
-    console.error(`SendGrid invite template failed ${response.status}: ${await response.text()}`);
-    response = await send(fallbackPayload);
-  }
   if (!response.ok) throw new Error(`SendGrid ${response.status}: ${await response.text()}`);
 }
 
@@ -340,8 +271,8 @@ Deno.serve(async (req) => {
     const name = normalizeName(body.name);
     const role = normalizeRole(body.role);
 
-    if (!isValidEmail(email)) return json({ success: false, error: "Email inválido" }, 400);
-    if (name.length < 2) return json({ success: false, error: "Nome obrigatório" }, 400);
+    if (!isValidEmail(email)) return json({ success: false, error: "Email no válido" }, 400);
+    if (name.length < 2) return json({ success: false, error: "Nombre obligatorio" }, 400);
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -353,7 +284,7 @@ Deno.serve(async (req) => {
     const service = createClient(supabaseUrl, serviceKey);
 
     const { data: authData, error: authError } = await callerClient.auth.getUser();
-    if (authError || !authData.user) return json({ success: false, error: "Não autorizado" }, 401);
+    if (authError || !authData.user) return json({ success: false, error: "No autorizado" }, 401);
 
     const callerEmail = normalizeEmail(authData.user.email);
     const callerFormiUser = await findFormiUser(service, authData.user.id, callerEmail);
@@ -417,11 +348,11 @@ Deno.serve(async (req) => {
     const { data: linkData, error: linkError } = await service.auth.admin.generateLink({
       type: "recovery",
       email,
-      options: { redirectTo: `${siteUrl()}/login?modo=criar-senha` },
+      options: { redirectTo: `${siteUrl()}/login?modo=crear-contrasena` },
     });
     if (linkError) throw linkError;
     const actionLink = linkData.properties?.action_link;
-    if (!actionLink) throw new Error("Link de acesso ausente");
+    if (!actionLink) throw new Error("Falta el enlace de acceso");
 
     await sendInviteEmail(email, name, actionLink, role);
 
@@ -432,6 +363,6 @@ Deno.serve(async (req) => {
     });
   } catch (error) {
     console.error("invite-editorial-user error", error);
-    return json({ success: false, error: "Falha ao enviar convite editorial" }, 500);
+    return json({ success: false, error: "No se pudo enviar la invitación editorial" }, 500);
   }
 });

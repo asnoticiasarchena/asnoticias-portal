@@ -54,9 +54,9 @@ function normalizeFormiRole(value: unknown): FormiRole {
 function formiAccessLabel(value: unknown) {
   const role = normalizeFormiRole(value);
   if (role === 'admin') return 'Administrador AS Noticias';
-  if (role === 'creative_partner') return 'Parceiro criativo';
-  if (role === 'investor') return 'Investidor';
-  return 'Leitor / cliente';
+  if (role === 'creative_partner') return 'Colaborador editorial';
+  if (role === 'investor') return 'Cuenta AS Noticias';
+  return 'Lector';
 }
 
 function portalJobTitle(value: unknown) {
@@ -96,30 +96,31 @@ function isValidEmail(email: string) {
 
 async function sendInviteEmail(email: string, name: string, accessUrl: string, role: FormiRole) {
   const apiKey = readEnv('SENDGRID_API_KEY');
-  if (!apiKey) return false;
+  const templateId = readEnv('SENDGRID_TEMPLATE_EDITORIAL_INVITE');
+  if (!apiKey) throw new Error('SENDGRID_API_KEY no configurada');
+  if (!templateId) throw new Error('SENDGRID_TEMPLATE_EDITORIAL_INVITE no configurado');
 
-  const firstName = name.split(' ')[0] || name || 'parceiro';
+  const firstName = name.split(' ')[0] || name || 'colaborador';
   const roleLabel = formiAccessLabel(role).toLowerCase();
-  const html = `
-    <!doctype html>
-    <html lang="es-ES">
-      <body style="margin:0;background:#f6f7fb;color:#111111;font-family:Montserrat,Arial,sans-serif;">
-        <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#f6f7fb;padding:32px 0;">
-          <tr>
-            <td align="center">
-              <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:560px;background:#ffffff;border:1px solid #e9e9ef;">
-                <tr><td style="padding:30px 32px 12px;color:#087ea4;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;">AS Noticias</td></tr>
-                <tr><td style="padding:0 32px 12px;font-size:26px;line-height:1.18;font-weight:700;color:#111111;">Seu acesso ao AS Noticias</td></tr>
-                <tr><td style="padding:0 32px 22px;font-size:15px;line-height:1.7;color:#4b4b55;">Olá, ${firstName}. Su acceso como ${roleLabel} ha sido creado en AS Noticias. Use el botón para crear la contraseña y entrar en el portal.</td></tr>
-                <tr><td style="padding:0 32px 30px;"><a href="${accessUrl}" style="display:inline-block;background:#087ea4;color:#ffffff;text-decoration:none;padding:14px 20px;font-size:14px;font-weight:700;">Criar meu acesso</a></td></tr>
-                <tr><td style="padding:0 32px 30px;font-size:12px;line-height:1.6;color:#777783;">Se o botão não funcionar, abra este link: <br><a href="${accessUrl}" style="color:#087ea4;">${accessUrl}</a></td></tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-      </body>
-    </html>
-  `;
+  const dynamicData = {
+    subject: role === 'admin' ? 'Tu acceso a AS Noticias' : 'Tu invitación para colaborar en AS Noticias',
+    preheader: 'Crea tu contraseña para acceder a AS Noticias.',
+    eyebrow: role === 'admin' ? 'Acceso AS Noticias' : 'Colaboración editorial',
+    title: 'Bienvenido a AS Noticias',
+    intro: `Hola, ${firstName}. Tu acceso como ${roleLabel} en AS Noticias ha sido creado.`,
+    body: role === 'admin'
+      ? 'Usa el botón de abajo para crear tu contraseña. Después podrás acceder a AS Noticias, publicar contenidos y gestionar el equipo.'
+      : 'Usa el botón de abajo para crear tu contraseña. Después podrás escribir noticias, seguir el estado de los envíos y mandar contenidos para aprobación.',
+    button_label: 'Crear mi acceso',
+    access_url: accessUrl,
+    note: 'Por seguridad, este enlace caduca en poco tiempo. Si vence, un administrador puede reenviar la invitación desde el panel.',
+    first_name: firstName,
+    site_url: siteUrl(),
+    role_label: roleLabel,
+    third_step: role === 'admin'
+      ? '3. Publica contenidos y gestiona la operación de AS Noticias.'
+      : '3. Escribe tus noticias y envíalas para aprobación.',
+  };
 
   const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
     method: 'POST',
@@ -128,10 +129,9 @@ async function sendInviteEmail(email: string, name: string, accessUrl: string, r
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      personalizations: [{ to: [{ email, name }], dynamic_template_data: { firstName, roleLabel, accessUrl } }],
+      personalizations: [{ to: [{ email, name }], dynamic_template_data: dynamicData }],
       from: { email: readEnv('SENDGRID_FROM_EMAIL') || 'news@asnoticias.es', name: 'AS Noticias' },
-      subject: 'Seu acesso ao AS Noticias',
-      content: [{ type: 'text/html', value: html }],
+      template_id: templateId,
       tracking_settings: {
         click_tracking: { enable: false, enable_text: false },
         open_tracking: { enable: false },
@@ -142,7 +142,7 @@ async function sendInviteEmail(email: string, name: string, accessUrl: string, r
 
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    throw new Error(`SendGrid falhou: ${response.status} ${text}`);
+    throw new Error(`SendGrid falló: ${response.status} ${text}`);
   }
 
   return true;
@@ -157,17 +157,17 @@ function normalizeAction(value: unknown) {
 
 async function getAuthUser(request) {
   if (!supabaseUrl || !supabaseReadKey) {
-    return { errorStatus: 503, error: 'Configuração de autenticação ausente.' };
+    return { errorStatus: 503, error: 'Falta la configuración de autenticación.' };
   }
 
   const token = getBearerToken(request);
-  if (!token) return { errorStatus: 401, error: 'Sessão ausente.' };
+  if (!token) return { errorStatus: 401, error: 'Sesión ausente.' };
 
   const authClient = createClient(supabaseUrl, supabaseReadKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error } = await authClient.auth.getUser(token);
-  if (error || !data.user) return { errorStatus: 401, error: 'Sessão inválida.' };
+  if (error || !data.user) return { errorStatus: 401, error: 'Sesión no válida.' };
   return { authUser: data.user };
 }
 
@@ -312,9 +312,9 @@ function memberFromPendingInvite(profile) {
     id: cleanText(profile.id),
     formi_user_uid: null,
     formi_role: formiRole,
-    formi_role_label: `${formiAccessLabel(formiRole)} · convite pendente`,
+    formi_role_label: `${formiAccessLabel(formiRole)} · invitación pendiente`,
     email: cleanText(profile.email),
-    display_name: cleanText(profile.display_name, cleanText(profile.email, 'Convite')),
+    display_name: cleanText(profile.display_name, cleanText(profile.email, 'Invitación')),
     role: mapPortalRole(profile.role),
     active: profile.active !== false,
     slug: cleanText(profile.slug) || null,
@@ -380,7 +380,7 @@ async function upsertFormiUserForInvite(service, authId: string, email: string, 
 async function ensureAdmin(service, authUser) {
   const caller = await findFormiUser(service, authUser);
   if (mapPortalRole(caller?.role) !== 'admin') {
-    return { errorStatus: 403, error: 'Apenas administradores do AS Noticias podem gerenciar equipe.' };
+    return { errorStatus: 403, error: 'Solo los administradores de AS Noticias pueden gestionar el equipo.' };
   }
   return { caller };
 }
@@ -397,7 +397,7 @@ export default async function handler(request, response) {
 
   const service = serviceClient();
   if (!service) {
-    response.status(503).json({ members: [], error: 'Service role ausente para equipe.' });
+    response.status(503).json({ members: [], error: 'Falta la configuración de servicio para el equipo.' });
     return;
   }
 
@@ -419,11 +419,11 @@ export default async function handler(request, response) {
       const name = cleanText(body.name, email.split('@')[0] || 'Perfil AS Noticias').slice(0, 160);
       const formiRole = normalizeFormiRole(body.formi_role || body.role);
       if (!isValidEmail(email)) {
-        response.status(400).json({ error: 'Email inválido.' });
+        response.status(400).json({ error: 'Email no válido.' });
         return;
       }
       if (!formiEditorialTeamRoleValues.includes(formiRole)) {
-        response.status(400).json({ error: 'Convite editorial aceita apenas administrador ou parceiro criativo.' });
+        response.status(400).json({ error: 'La invitación editorial solo acepta administrador o colaborador editorial.' });
         return;
       }
 
@@ -435,7 +435,7 @@ export default async function handler(request, response) {
       };
       const redirectTo = `${siteUrl()}/conta`;
       if (!readEnv('SENDGRID_API_KEY')) {
-        response.status(503).json({ error: 'SendGrid ausente no ambiente do portal.' });
+        response.status(503).json({ error: 'Falta SendGrid en el entorno del portal.' });
         return;
       }
 
@@ -452,12 +452,12 @@ export default async function handler(request, response) {
       const authId = linkData.user?.id || '';
       const actionLink = linkData.properties?.action_link;
       if (!authId || !actionLink) {
-        response.status(500).json({ error: 'Não foi possível gerar o convite.' });
+        response.status(500).json({ error: 'No se pudo generar la invitación.' });
         return;
       }
 
       if (!authId) {
-        response.status(500).json({ error: 'Não foi possível criar o usuário convidado.' });
+        response.status(500).json({ error: 'No se pudo crear el usuario invitado.' });
         return;
       }
 
@@ -473,7 +473,7 @@ export default async function handler(request, response) {
       const targetUid = cleanText(body.formi_user_uid);
       const targetId = cleanText(body.user_id);
       if (!action) {
-        response.status(400).json({ error: 'Ação inválida.' });
+        response.status(400).json({ error: 'Acción no válida.' });
         return;
       }
 
@@ -485,7 +485,7 @@ export default async function handler(request, response) {
           .maybeSingle();
         if (targetError) throw targetError;
         if (!target) {
-          response.status(404).json({ error: 'Usuário AS Noticias não encontrado.' });
+          response.status(404).json({ error: 'Usuario AS Noticias no encontrado.' });
           return;
         }
         if (mapPortalRole(target.role) === 'admin' && action !== 'restore_access') {
@@ -496,7 +496,7 @@ export default async function handler(request, response) {
             .neq('uid', targetUid);
           if (countError) throw countError;
           if (!count) {
-            response.status(400).json({ error: 'Mantenha ao menos um administrador AS Noticias ativo.' });
+            response.status(400).json({ error: 'Mantén al menos un administrador AS Noticias activo.' });
             return;
           }
         }
@@ -507,7 +507,7 @@ export default async function handler(request, response) {
             ? 'creative_partner'
             : 'user';
         if (action === 'update_role' && !formiEditorialTeamRoleValues.includes(nextRole)) {
-          response.status(400).json({ error: 'Acesso editorial aceita apenas administrador ou parceiro criativo.' });
+          response.status(400).json({ error: 'El acceso editorial solo acepta administrador o colaborador editorial.' });
           return;
         }
         const { error } = await service.from('users').update({ role: nextRole, updated_at: new Date().toISOString() }).eq('uid', targetUid);
@@ -523,13 +523,13 @@ export default async function handler(request, response) {
         return;
       }
 
-      response.status(400).json({ error: 'Acesso inválido.' });
+      response.status(400).json({ error: 'Acceso no válido.' });
       return;
     }
 
-    response.status(405).json({ error: 'Método não permitido.' });
+    response.status(405).json({ error: 'Método no permitido.' });
   } catch (error) {
     console.error('formi-account-team error', error);
-    response.status(500).json({ members: [], error: 'Falha ao carregar equipe AS Noticias.' });
+    response.status(500).json({ members: [], error: 'No se pudo cargar el equipo AS Noticias.' });
   }
 }

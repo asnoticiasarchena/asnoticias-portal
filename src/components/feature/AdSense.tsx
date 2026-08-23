@@ -1,7 +1,12 @@
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { trackAdClick } from '@/lib/adTracking';
+import { ADSENSE_ENABLED, GOOGLE_ADSENSE_CLIENT } from '@/lib/adsense';
 
-const WHATSAPP_AD_URL = 'https://wa.me/34610159388?text=Hola%2C%20quiero%20anunciarme%20en%20AS%20Noticias.';
+declare global {
+  interface Window {
+    adsbygoogle?: unknown[];
+  }
+}
 
 interface AdSenseUnitProps {
   slot?: string;
@@ -14,40 +19,119 @@ interface AdSenseUnitProps {
   textAlign?: CSSProperties['textAlign'];
 }
 
+function hasAdSenseScript() {
+  return Boolean(
+    document.querySelector('script[data-asnoticias-adsense="true"]')
+    || document.querySelector('script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]'),
+  );
+}
+
+function loadAdSenseScript() {
+  if (!ADSENSE_ENABLED || hasAdSenseScript()) return;
+
+  const script = document.createElement('script');
+  script.async = true;
+  script.crossOrigin = 'anonymous';
+  script.dataset.asnoticiasAdsense = 'true';
+  script.dataset.overlays = 'collapsed-bottom';
+  script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(GOOGLE_ADSENSE_CLIENT)}`;
+  document.head.appendChild(script);
+}
+
 export function AdSenseUnit({
   slot,
   className = '',
-  adClassName = '',
+  adClassName = 'rounded-xl',
+  format = 'auto',
+  layout,
+  layoutKey,
+  responsive = true,
   textAlign,
 }: AdSenseUnitProps) {
-  const style: CSSProperties = textAlign ? { textAlign } : {};
+  const rootRef = useRef<HTMLElement | null>(null);
+  const pushedRef = useRef(false);
+  const [shouldLoad, setShouldLoad] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
+  const adStyle: CSSProperties = { display: 'block', width: '100%' };
+
+  if (textAlign) adStyle.textAlign = textAlign;
+
+  useEffect(() => {
+    if (!ADSENSE_ENABLED || !slot || shouldLoad) return;
+
+    const node = rootRef.current;
+    if (!node) return;
+
+    if (!('IntersectionObserver' in window)) {
+      setShouldLoad(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return;
+        setShouldLoad(true);
+        observer.disconnect();
+      },
+      { rootMargin: '420px 0px 420px 0px', threshold: 0.01 },
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shouldLoad, slot]);
+
+  useEffect(() => {
+    if (!ADSENSE_ENABLED || !slot || !shouldLoad || pushedRef.current) return;
+
+    try {
+      loadAdSenseScript();
+      window.adsbygoogle = window.adsbygoogle || [];
+      window.adsbygoogle.push({});
+      pushedRef.current = true;
+    } catch {
+      // Ad blockers and previews can block AdSense without affecting the portal.
+    }
+  }, [shouldLoad, slot]);
+
+  useEffect(() => {
+    if (!shouldLoad) return;
+
+    const adNode = rootRef.current?.querySelector<HTMLModElement>('ins.adsbygoogle');
+    if (!adNode) return;
+
+    const syncAdState = () => {
+      const adStatus = adNode.getAttribute('data-ad-status');
+      setIsCollapsed(adStatus === 'unfilled');
+    };
+
+    syncAdState();
+    const observer = new MutationObserver(syncAdState);
+    observer.observe(adNode, {
+      attributes: true,
+      attributeFilter: ['data-ad-status'],
+    });
+
+    return () => observer.disconnect();
+  }, [shouldLoad]);
+
+  if (!ADSENSE_ENABLED || !slot) return null;
 
   return (
-    <a
-      href={WHATSAPP_AD_URL}
-      target="_blank"
-      rel="sponsored noopener noreferrer"
-      onClick={() => void trackAdClick('asnoticias_whatsapp', { source: slot || 'portal_ad_cta', href: WHATSAPP_AD_URL })}
-      className={`group block w-full overflow-hidden rounded-lg border border-background-200 bg-white p-5 text-foreground-950 shadow-sm transition hover:border-[#087ea4]/60 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087ea4] ${className} ${adClassName}`}
-      aria-label="Anúnciate aquí en AS Noticias"
-      style={style}
+    <aside
+      ref={rootRef}
+      className={`asnoticias-adsense-unit w-full overflow-hidden rounded-xl ${isCollapsed ? 'hidden' : ''} ${className}`}
+      aria-label="Publicidad"
     >
-      <span className="flex items-start gap-4">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#087ea4] text-white">
-          <i className="ri-megaphone-line text-xl" aria-hidden="true"></i>
-        </span>
-        <span className="min-w-0">
-          <span className="block text-[11px] font-bold uppercase tracking-wide text-[#087ea4]">Publicidad local</span>
-          <span className="mt-1 block font-heading text-xl font-bold leading-tight">Anúnciate aquí</span>
-          <span className="mt-2 block text-sm leading-relaxed text-foreground-600">
-            Tu marca en AS Noticias, junto a la actualidad de Archena y el Valle de Ricote.
-          </span>
-          <span className="mt-4 inline-flex items-center gap-2 rounded-full bg-foreground-950 px-4 py-2 text-sm font-bold text-white transition group-hover:bg-[#087ea4]">
-            Hablar por WhatsApp
-            <i className="ri-whatsapp-line" aria-hidden="true"></i>
-          </span>
-        </span>
-      </span>
-    </a>
+      <ins
+        className={`adsbygoogle block w-full overflow-hidden ${adClassName}`}
+        data-ad-client={GOOGLE_ADSENSE_CLIENT}
+        data-ad-format={format}
+        data-ad-layout={layout}
+        data-ad-layout-key={layoutKey}
+        data-ad-slot={slot}
+        data-full-width-responsive={responsive ? 'true' : undefined}
+        style={adStyle}
+      />
+    </aside>
   );
 }

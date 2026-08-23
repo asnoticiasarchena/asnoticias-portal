@@ -29,14 +29,6 @@ function truncateText(value: unknown, maxLength: number) {
   return `${text.slice(0, Math.max(0, maxLength - 3)).trimEnd()}...`;
 }
 
-function escapeHtml(value: unknown) {
-  return String(value || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 function absolutePortalUrl(value: unknown) {
   const raw = String(value || "").trim();
   if (!raw) return "";
@@ -76,32 +68,27 @@ async function assertAuthorized(req: Request, supabase: any, anonKey: string, se
     global: { headers: { Authorization: authHeader } },
   });
   const { data: userData } = await userClient.auth.getUser();
-  if (!userData.user) throw new Response(JSON.stringify({ success: false, error: "Nao autorizado" }), { status: 401 });
+  if (!userData.user) throw new Response(JSON.stringify({ success: false, error: "No autorizado" }), { status: 401 });
 
   const { data: profile } = await supabase
     .from("editorial_profiles")
     .select("id, active")
     .eq("id", userData.user.id)
     .maybeSingle();
-  if (!profile?.active) throw new Response(JSON.stringify({ success: false, error: "Nao autorizado" }), { status: 403 });
+  if (!profile?.active) throw new Response(JSON.stringify({ success: false, error: "No autorizado" }), { status: 403 });
 }
 
 async function sendEmail(email: string, post: any) {
   const sendgridKey = Deno.env.get("SENDGRID_API_KEY");
-  if (!sendgridKey) return null;
+  const templateId = Deno.env.get("SENDGRID_TEMPLATE_NEW_POST");
+  if (!sendgridKey) throw new Error("SENDGRID_API_KEY no configurada");
+  if (!templateId) throw new Error("SENDGRID_TEMPLATE_NEW_POST no configurado");
 
   const postUrl = `${SITE_URL}/noticia/${post.slug}`;
   const imageUrl = absolutePortalUrl(post.image_url);
-  const html = `
-    <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#151515">
-      <p style="margin:0 0 10px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#087ea4;font-weight:bold">AS Noticias</p>
-      ${imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="" style="width:100%;border-radius:12px;margin:0 0 18px;display:block" />` : ""}
-      <h1 style="font-size:28px;line-height:1.15;margin:0 0 12px">${escapeHtml(post.title)}</h1>
-      <p style="font-size:16px;line-height:1.6;color:#555;margin:0 0 24px">${escapeHtml(post.summary)}</p>
-      <a href="${escapeHtml(postUrl)}" style="display:inline-block;background:#087ea4;color:#fff;text-decoration:none;padding:13px 18px;border-radius:8px;font-weight:bold">Leer en AS Noticias</a>
-      <p style="font-size:12px;color:#888;margin:26px 0 0">Has recibido este email porque sigues las actualizaciones de AS Noticias.</p>
-    </div>
-  `;
+  const publishedAt = post.published_at
+    ? new Date(post.published_at).toLocaleString("es-ES", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Madrid" })
+    : "";
 
   const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
     method: "POST",
@@ -110,13 +97,25 @@ async function sendEmail(email: string, post: any) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      personalizations: [{ to: [{ email }] }],
+      personalizations: [{
+        to: [{ email }],
+        dynamic_template_data: {
+          subject: `${post.is_breaking ? "Última hora: " : ""}${post.title}`,
+          preheader: truncateText(post.summary || post.subtitle || post.title, 140),
+          eyebrow: post.is_breaking ? "Última hora" : post.category || "AS Noticias",
+          title: post.title,
+          summary: post.summary || post.subtitle || "",
+          post_url: postUrl,
+          image_url: imageUrl,
+          image_alt: post.image_alt || post.title,
+          category: post.category || "",
+          published_at: publishedAt,
+          button_label: "Leer en AS Noticias",
+          site_url: SITE_URL,
+        },
+      }],
       from: { email: FROM_EMAIL, name: FROM_NAME },
-      subject: `${post.is_breaking ? "Breaking: " : ""}${post.title}`,
-      content: [
-        { type: "text/plain", value: `${post.title}\n\n${post.summary || ""}\n\n${postUrl}` },
-        { type: "text/html", value: html },
-      ],
+      template_id: templateId,
     }),
   });
   if (!response.ok) throw new Error(`SendGrid ${response.status}: ${await response.text()}`);
@@ -160,7 +159,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const postId = String(body.post_id || body.id || "").trim();
     const force = body.force === true;
-    if (!postId) return json({ success: false, error: "post_id obrigatorio" }, 400);
+    if (!postId) return json({ success: false, error: "post_id obligatorio" }, 400);
 
     const { data: post, error: postError } = await supabase
       .from("posts")

@@ -29,7 +29,8 @@ const NewsItemsContext = createContext<NewsItemsContextValue>({
   refresh: async () => undefined,
 });
 
-const NEWS_FEED_CACHE_KEY = 'formi.portal.news-feed.v1';
+const NEWS_FEED_CACHE_KEY = 'asnoticias.portal.news-feed.v2';
+const LEGACY_NEWS_FEED_CACHE_KEYS = ['formi.portal.news-feed.v1', 'asnoticias.portal.news-feed.v1'];
 const NEWS_FEED_REFRESH_INTERVAL_MS = 90 * 1000;
 const NEWS_FEED_FETCH_TIMEOUT_MS = 9000;
 let memoryNewsFeed: CachedNewsFeed | null = null;
@@ -49,6 +50,7 @@ function readCachedNewsFeed(): CachedNewsFeed | null {
   if (memoryNewsFeed?.items.length) return memoryNewsFeed;
   if (typeof window === 'undefined') return null;
   try {
+    LEGACY_NEWS_FEED_CACHE_KEYS.forEach((key) => window.localStorage.removeItem(key));
     const parsed = JSON.parse(window.localStorage.getItem(NEWS_FEED_CACHE_KEY) || 'null') as Partial<CachedNewsFeed> | null;
     if (!parsed || !Array.isArray(parsed.items) || !parsed.items.length) return null;
     memoryNewsFeed = {

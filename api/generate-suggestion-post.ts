@@ -7,8 +7,7 @@ const serviceRoleKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const openAiApiKey = readEnv('OPENAI_API_KEY', 'OPENAI_KEY', 'OPEN_AI_API_KEY', 'OPEN_AI_KEY');
 const openAiModel = readEnv('OPENAI_CHAT_MODEL', 'OPENAI_TEXT_MODEL') || 'gpt-5-mini';
 
-const DRAFT_IMAGE_URL = '/og/portal-share.png';
-const VALID_CATEGORIES = new Set(['mercados', 'economia', 'empresas', 'geopolitica', 'opiniao', 'agro']);
+const VALID_CATEGORIES = new Set(['noticias', 'deportes', 'salud', 'comercio', 'novedades', 'fiestas', 'opinion']);
 
 function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
   const rawHeader = request.headers.authorization || request.headers.Authorization;
@@ -28,7 +27,7 @@ function isAdminRole(value: unknown) {
 
 function safeCategory(value: unknown) {
   const category = String(value || '').trim().toLowerCase();
-  return VALID_CATEGORIES.has(category) ? category : 'mercados';
+  return VALID_CATEGORIES.has(category) ? category : 'noticias';
 }
 
 function slugify(value: string) {
@@ -57,8 +56,7 @@ function fallbackArticle(suggestion: Record<string, unknown>) {
   const content = [
     `${title}. AS Noticias ha incorporado esta pauta al radar editorial para revisar su alcance local en Archena, el Valle de Ricote y el entorno de la Región de Murcia.`,
     `${summary} La información será tratada con enfoque de servicio público, atendiendo a su posible impacto en vecinos, comercios, entidades deportivas, colectivos locales y visitantes.`,
-    `La redacción debe comprobar los datos principales, contrastar el contexto y completar la noticia con fuentes municipales, institucionales o sectoriales antes de publicarla. El objetivo es ofrecer una pieza útil, clara y centrada en lo que cambia para la vida cotidiana de la zona.`,
-    `Referencias: ${sourceName}${sourceUrl ? ` - ${sourceUrl}` : ''}.`,
+    'La redacción debe comprobar los datos principales, contrastar el contexto, añadir una imagen real de portada y completar la noticia con fuentes municipales, institucionales o sectoriales antes de publicarla. El objetivo es ofrecer una pieza útil, clara y centrada en lo que cambia para la vida cotidiana de la zona.',
   ];
   return { title, subtitle: '', summary, content, tags: ['Archena', 'Valle de Ricote', 'Murcia'] };
 }
@@ -105,11 +103,11 @@ async function generateArticle(suggestion: Record<string, unknown>) {
         messages: [
           {
             role: 'system',
-            content: 'Eres redactor jefe de AS Noticias, un portal local de Archena y el Valle de Ricote. Escribe en castellano de España. No inventes datos, no copies texto de terceros y termina siempre con referencias.',
+            content: 'Eres redactor jefe de AS Noticias, un portal local de Archena y el Valle de Ricote. Escribe en castellano de España. No inventes datos, no copies texto de terceros y no incluyas un párrafo final de referencias dentro del cuerpo.',
           },
           {
             role: 'user',
-            content: `Genera un borrador periodístico original de 500 a 750 palabras a partir de esta pauta. Devuelve JSON con title, subtitle, summary, content como array de párrafos y tags. Debe incluir un último párrafo de referencias con la fuente indicada.\n\n${JSON.stringify(prompt)}`,
+            content: `Genera un borrador periodístico original de 500 a 750 palabras a partir de esta pauta. Devuelve JSON con title, subtitle, summary, content como array de párrafos y tags. No pongas "Referencias:" ni fuentes dentro del texto: las fuentes se guardarán aparte en el CMS.\n\n${JSON.stringify(prompt)}`,
           },
         ],
       }),
@@ -208,9 +206,9 @@ export default async function handler(request, response) {
       content: article.content,
       category: safeCategory(suggestion.category),
       tags: Array.from(new Set([...(article.tags || []), 'Archena', 'Valle de Ricote'].map(String))).slice(0, 12),
-      image_url: DRAFT_IMAGE_URL,
+      image_url: null,
       image_alt: article.title,
-      image_caption: 'Imagen provisional de AS Noticias. Revisar antes de publicar.',
+      image_caption: 'Añadir imagen real antes de publicar.',
       author_name: 'Redacción',
       author_id: authUser.id,
       source_kind: 'automation',

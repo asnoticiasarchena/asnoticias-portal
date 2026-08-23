@@ -261,8 +261,8 @@ function ArticleSourceLinks({ links }: { links?: NewsSourceLink[] }) {
   if (!links?.length) return null;
   const visibleLinks = links.slice(0, 6);
   return (
-    <section className="mt-10 border-t border-background-200/70 pt-4 text-xs text-foreground-500" aria-label="Referências">
-      <p className="font-bold text-foreground-600">Referências</p>
+    <section className="mt-10 border-t border-background-200/70 pt-4 text-xs text-foreground-500" aria-label="Referencias">
+      <p className="font-bold text-foreground-600">Referencias</p>
       <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
         {visibleLinks.map((source) => (
           <li key={`${source.name}-${source.url}`}>

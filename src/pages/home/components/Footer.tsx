@@ -98,12 +98,6 @@ export default function Footer() {
 
         <div className="mt-8 flex flex-col items-center justify-between gap-4 border-t border-white/5 pt-6 sm:flex-row">
           <p className="text-xs text-white/25">&copy; {new Date().getFullYear()} AS Noticias. Todos los derechos reservados.</p>
-          <p className="text-xs text-white/25">
-            Hecho con <span aria-label="amor" role="img">❤️</span> por{' '}
-            <a href="https://oformi.com.br" target="_blank" rel="noopener noreferrer" className="font-semibold text-white/40 transition-colors hover:text-[#087ea4]">
-              Formi
-            </a>
-          </p>
         </div>
       </div>
     </footer>

@@ -51,36 +51,47 @@ async function sendAccessEmail(
   const apiKey = Deno.env.get("SENDGRID_API_KEY");
   const fromEmail = Deno.env.get("SENDGRID_FROM_EMAIL") || "news@asnoticias.es";
   const templateId = Deno.env.get("SENDGRID_TEMPLATE_PASSWORD_RESET");
-  if (!apiKey || !templateId) throw new Error("SendGrid access template não configurado");
+  if (!apiKey) throw new Error("SendGrid API key not configured");
+  if (!templateId) throw new Error("SendGrid password template not configured");
 
   const isFirstAccess = purpose === "first_access";
   const dynamicData = isFirstAccess
     ? {
-      subject: isEditorial ? "Seu primeiro acesso ao painel AS Noticias" : "Seu primeiro acesso ao AS Noticias",
-      preheader: isEditorial ? "Crie sua senha para acessar o painel editorial." : "Crie sua senha para acessar sua conta.",
-      eyebrow: isEditorial ? "Painel editorial" : "Conta AS Noticias",
-      title: isEditorial ? "Seu acesso editorial está pronto" : "Sua conta está pronta",
+      subject: isEditorial ? "Tu primer acceso al panel AS Noticias" : "Tu primer acceso a AS Noticias",
+      preheader: isEditorial ? "Crea tu contraseña para acceder al panel editorial." : "Crea tu contraseña para acceder a tu cuenta.",
+      eyebrow: isEditorial ? "Panel editorial" : "Cuenta AS Noticias",
+      title: isEditorial ? "Tu acceso editorial está listo" : "Tu cuenta está lista",
       intro: isEditorial
-        ? "Olá. Seu acesso ao painel editorial do AS Noticias foi criado."
-        : "Olá. Seu acesso ao AS Noticias foi criado.",
+        ? "Hola. Tu acceso al panel editorial de AS Noticias ha sido creado."
+        : "Hola. Tu acceso a AS Noticias ha sido creado.",
       body: isEditorial
-        ? "Use o botão abaixo para criar sua senha. Depois disso, você entra normalmente pelo Login do portal."
-        : "Use o botão abaixo para criar sua senha. Depois disso, você entra normalmente pelo Login do portal.",
-      button_label: "Criar minha senha",
+        ? "Usa el botón de abajo para crear tu contraseña. Después podrás entrar normalmente desde Acceso en el portal."
+        : "Usa el botón de abajo para crear tu contraseña. Después podrás entrar normalmente desde Acceso en el portal.",
+      button_label: "Crear mi contraseña",
       access_url: resetUrl,
-      note: "Este link expira por segurança. Se ele vencer, peça um novo acesso na tela de login.",
+      note: "Este enlace caduca por seguridad. Si vence, solicita un nuevo acceso desde la pantalla de acceso.",
     }
     : {
-      subject: "Crie uma nova senha no AS Noticias",
-      preheader: "Use este link para criar uma nova senha.",
-      eyebrow: isEditorial ? "Acesso editorial" : "Conta AS Noticias",
-      title: "Crie uma nova senha",
-      intro: "Recebemos uma solicitação para criar uma nova senha no AS Noticias.",
-      body: "Use o botão abaixo para continuar. Se você não pediu isso, pode ignorar este email.",
-      button_label: "Criar nova senha",
+      subject: "Crea una nueva contraseña en AS Noticias",
+      preheader: "Usa este enlace para crear una nueva contraseña.",
+      eyebrow: isEditorial ? "Acceso editorial" : "Cuenta AS Noticias",
+      title: "Crea una nueva contraseña",
+      intro: "Hemos recibido una solicitud para crear una nueva contraseña en AS Noticias.",
+      body: "Usa el botón de abajo para continuar. Si no lo has solicitado, puedes ignorar este email.",
+      button_label: "Crear nueva contraseña",
       access_url: resetUrl,
-      note: "Por segurança, este link expira em pouco tempo.",
+      note: "Por seguridad, este enlace caduca en poco tiempo.",
     };
+
+  const payload = {
+    personalizations: [{
+      to: [{ email }],
+      dynamic_template_data: dynamicData,
+    }],
+    from: { email: fromEmail, name: "AS Noticias" },
+    template_id: templateId,
+    ...accessLinkTrackingDisabled,
+  };
 
   const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
     method: "POST",
@@ -88,15 +99,7 @@ async function sendAccessEmail(
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      personalizations: [{
-        to: [{ email }],
-        dynamic_template_data: dynamicData,
-      }],
-      from: { email: fromEmail, name: "AS Noticias" },
-      template_id: templateId,
-      ...accessLinkTrackingDisabled,
-    }),
+    body: JSON.stringify(payload),
   });
   if (!response.ok) throw new Error(`SendGrid ${response.status}: ${await response.text()}`);
 }
@@ -111,7 +114,7 @@ Deno.serve(async (req) => {
     const purpose = normalizePurpose(body.purpose);
 
     if (!isValidEmail(email)) {
-      return json({ success: false, error: "Email inválido" }, 400);
+      return json({ success: false, error: "Email no válido" }, 400);
     }
 
     const supabase = createClient(
@@ -122,7 +125,7 @@ Deno.serve(async (req) => {
     const { data, error } = await supabase.auth.admin.generateLink({
       type: "recovery",
       email,
-      options: { redirectTo: `${siteUrl()}/login?modo=criar-senha` },
+      options: { redirectTo: `${siteUrl()}/login?modo=crear-contrasena` },
     });
 
     if (error) {
@@ -131,13 +134,13 @@ Deno.serve(async (req) => {
     }
 
     const resetUrl = data.properties?.action_link;
-    if (!resetUrl) throw new Error("Link de recuperação ausente");
+    if (!resetUrl) throw new Error("Missing recovery link");
 
     const editorialEmail = (Deno.env.get("EDITORIAL_EMAIL") || "redaccion@asnoticias.es").toLowerCase();
     await sendAccessEmail(email, resetUrl, purpose, email === editorialEmail);
     return json({ success: true });
   } catch (error) {
     console.error("request-password-reset error", error);
-    return json({ success: false, error: "Falha ao enviar acesso" }, 500);
+    return json({ success: false, error: "No se pudo enviar el acceso" }, 500);
   }
 });
