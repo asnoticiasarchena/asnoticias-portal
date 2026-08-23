@@ -9,6 +9,8 @@ const DEFAULT_SHARE_IMAGE = `${PORTAL_URL}/og/portal-share.png`;
 const DEFAULT_DESCRIPTION = 'Noticias, actualidad y servicio local de Archena, Valle de Ricote, Murcia, sucesos, deporte, salud, comercio y fiestas.';
 const DEFAULT_KEYWORDS = 'AS Noticias, AS Noticias, Archena, Valle de Ricote, Murcia, actualidad local, noticias, negócios, marcas';
 const databaseUrl = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL');
+const supabaseUrl = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL');
+const supabaseKey = readEnv('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY', 'VITE_PUBLIC_SUPABASE_ANON_KEY');
 
 const pool = databaseUrl
   ? new Pool({
@@ -90,7 +92,6 @@ function normalizeContent(content: unknown) {
   return content
     .map((item) => decodeHtmlEntities(item)
       .replace(/\r\n?/g, '\n')
-      .replace(/^#{1,6}\s+/, '')
       .replace(/\s+/g, ' ')
       .trim())
     .filter((item) => item.length > 0)
@@ -189,32 +190,58 @@ async function fetchIndexHtml(request) {
 }
 
 async function fetchPost(slug: string): Promise<SharePost | null> {
-  if (!pool || !slug) return null;
-  const { rows } = await pool.query(
-    `
-    select
-      slug,
-      title,
-      summary,
-      category,
-      tags,
-      content,
-      image_url,
-      image_alt,
-      author_name,
-      published_at,
-      updated_at,
-      created_at
-    from public.posts
-    where slug = $1
-      and status = 'published'::public.post_status
-      and deleted_at is null
-      and (published_at is null or published_at <= now())
-    limit 1
-    `,
-    [slug],
-  );
-  return rows[0] || null;
+  if (!slug) return null;
+
+  if (supabaseUrl && supabaseKey) {
+    const url = new URL('/rest/v1/posts', supabaseUrl);
+    url.searchParams.set('select', 'slug,title,summary,category,tags,content,image_url,image_alt,author_name,published_at,updated_at,created_at');
+    url.searchParams.set('slug', `eq.${slug}`);
+    url.searchParams.set('status', 'eq.published');
+    url.searchParams.set('deleted_at', 'is.null');
+    url.searchParams.set('limit', '1');
+    const result = await fetch(url.toString(), {
+      headers: {
+        apikey: supabaseKey,
+        Authorization: `Bearer ${supabaseKey}`,
+        Accept: 'application/json',
+      },
+    });
+    if (!result.ok) throw new Error(`Supabase REST ${result.status}: ${await result.text()}`);
+    const rows = await result.json();
+    return Array.isArray(rows) ? rows[0] || null : null;
+  }
+
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      `
+      select
+        slug,
+        title,
+        summary,
+        category,
+        tags,
+        content,
+        image_url,
+        image_alt,
+        author_name,
+        published_at,
+        updated_at,
+        created_at
+      from public.posts
+      where slug = $1
+        and status = 'published'::public.post_status
+        and deleted_at is null
+        and (published_at is null or published_at <= now())
+      limit 1
+      `,
+      [slug],
+    );
+    return rows[0] || null;
+  } catch (error) {
+    console.error('news-page postgres fallback error', error);
+    return null;
+  }
 }
 
 function buildArticleJsonLd(post: SharePost, canonicalUrl: string, imageUrl: string, description: string) {
@@ -322,7 +349,15 @@ function buildFallbackArticle(post: SharePost | null, slug: string) {
   const paragraphs = normalizeContent(post.content);
   const publishedAt = toIsoDate(post.published_at || post.created_at);
   const articleBody = paragraphs.length
-    ? paragraphs.map((paragraph) => `<p itemprop="articleBody" style="font-size:18px;line-height:1.72;margin:0 0 22px">${escapeHtml(paragraph)}</p>`).join('\n')
+    ? paragraphs.map((paragraph) => {
+      if (paragraph.startsWith('## ')) {
+        return `<h2 itemprop="articleBody" style="font-size:28px;line-height:1.18;margin:42px 0 16px;padding-top:22px;border-top:1px solid #e5e7eb">${escapeHtml(paragraph.slice(3).trim())}</h2>`;
+      }
+      if (paragraph.startsWith('### ')) {
+        return `<h3 itemprop="articleBody" style="font-size:23px;line-height:1.22;margin:34px 0 12px">${escapeHtml(paragraph.slice(4).trim())}</h3>`;
+      }
+      return `<p itemprop="articleBody" style="font-size:18px;line-height:1.72;margin:0 0 22px">${escapeHtml(paragraph)}</p>`;
+    }).join('\n')
     : `<p itemprop="articleBody" style="font-size:18px;line-height:1.72;margin:0 0 22px">${escapeHtml(description)}</p>`;
 
   return `<main class="seo-fallback" style="max-width:900px;margin:48px auto;padding:0 20px;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#171717">
