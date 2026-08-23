@@ -63,7 +63,6 @@ function normalizeContent(content: DatabasePost['content']): string[] {
     return content
       .map((item) => decodeHtmlEntities(item)
         .replace(/\r\n?/g, '\n')
-        .replace(/^#{1,6}\s+/, '')
         .replace(/\s+/g, ' ')
         .trim())
       .filter((item) => item.length > 0)
