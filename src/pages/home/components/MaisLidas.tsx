@@ -74,9 +74,9 @@ export default function MaisLidas() {
         <div className="w-full border-t border-background-200" aria-hidden="true"></div>
 
         <div className="mx-auto max-w-[1400px] px-4 pt-5 md:px-6">
-          <div className="grid overflow-hidden border-x border-background-200/70 md:grid-cols-2">
+          <div className="grid overflow-hidden md:grid-cols-2 md:gap-x-8">
             {[visibleItems.slice(0, 5), visibleItems.slice(5, 10)].filter((columnItems) => columnItems.length > 0).map((columnItems, columnIndex) => (
-              <div key={columnIndex} className={columnIndex === 0 ? 'md:border-r md:border-background-200/70' : ''}>
+              <div key={columnIndex}>
                 {columnItems.map((item, itemIndex) => {
                   const position = columnIndex * 5 + itemIndex + 1;
                   const highlighted = position <= 3;
@@ -85,7 +85,7 @@ export default function MaisLidas() {
                     <Link
                       key={item.id}
                       to={getNewsAccessPath(item)}
-                      className="group flex min-h-[112px] items-start gap-3 border-b border-background-200/70 bg-background-50 p-3 transition-colors hover:bg-background-100/70 md:min-h-[104px] md:gap-4 md:p-4"
+                      className="group flex min-h-[112px] items-start gap-3 rounded-md bg-background-50 p-3 transition-colors hover:bg-background-100/70 md:min-h-[104px] md:gap-4 md:p-4"
                     >
                       <span className={`shrink-0 font-heading text-xl font-bold leading-none tabular-nums transition-colors md:text-2xl ${
                         highlighted ? 'text-[#087ea4]' : 'text-foreground-300 group-hover:text-[#087ea4]'
