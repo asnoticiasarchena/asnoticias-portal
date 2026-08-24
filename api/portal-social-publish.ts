@@ -716,6 +716,7 @@ async function publishInstagramExternal(item: any, placement: 'instagram_feed' |
   if (!instagramPublishToken) throw new PermanentSocialPublishError('Token da API externa do Instagram ausente.');
   const mediaUrl = await uploadInstagramCreative(item.post, placement);
   const contentType = placement === 'instagram_story' ? 'story' : 'feed';
+  const description = socialDescription(item.post);
   const response = await fetch(instagramPublishUrl, {
     method: 'POST',
     headers: {
@@ -723,7 +724,8 @@ async function publishInstagramExternal(item: any, placement: 'instagram_feed' |
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      description: socialDescription(item.post),
+      description,
+      caption: description,
       media: mediaUrl,
       contentType,
     }),
