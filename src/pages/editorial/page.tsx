@@ -116,6 +116,7 @@ interface EditorialSuggestion {
   territory: string;
   sourcePublishedAt?: string;
   discoveredAt: string;
+  isFavorite: boolean;
 }
 
 interface NotificationPreferences {
@@ -2129,6 +2130,11 @@ export default function EditorialPage() {
   const [adClickSources, setAdClickSources] = useState<AdClickSource[]>([]);
   const [editorialSuggestions, setEditorialSuggestions] = useState<EditorialSuggestion[]>([]);
   const [radarOpen, setRadarOpen] = useState(false);
+  const [radarQuery, setRadarQuery] = useState('');
+  const [radarFilterOpen, setRadarFilterOpen] = useState(false);
+  const [radarTerritoryFilter, setRadarTerritoryFilter] = useState('all');
+  const [radarCategoryFilter, setRadarCategoryFilter] = useState('all');
+  const [radarFavoritesOnly, setRadarFavoritesOnly] = useState(false);
   const [pushPermission, setPushPermission] = useState<string>(() => (
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   ));
@@ -2136,6 +2142,7 @@ export default function EditorialPage() {
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences>(defaultNotificationPreferences);
   const [notificationSavingKey, setNotificationSavingKey] = useState<keyof NotificationPreferences | null>(null);
   const [generatingSuggestionId, setGeneratingSuggestionId] = useState<string | null>(null);
+  const [favoritingSuggestionId, setFavoritingSuggestionId] = useState<string | null>(null);
   const [accountInteractions, setAccountInteractions] = useState<AccountInteraction[]>([]);
   const [overviewDays, setOverviewDays] = useState(30);
   const [activeTab, setActiveTab] = useState<EditorialTab>(getAccountTabFromUrl(location.pathname, location.search) || 'posts');
@@ -2199,6 +2206,27 @@ export default function EditorialPage() {
       return aValue.localeCompare(bValue, 'es-ES', { sensitivity: 'base' }) * direction;
     });
   }, [posts, query, sortDirection, sortKey, statusFilter]);
+
+  const radarTerritoryOptions = useMemo(() => (
+    Array.from(new Set(editorialSuggestions.map((item) => item.territory).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'es-ES'))
+  ), [editorialSuggestions]);
+
+  const radarCategoryOptions = useMemo(() => (
+    Array.from(new Set(editorialSuggestions.map((item) => item.category).filter(Boolean))).sort((a, b) => (
+      getFormCategoryLabel(a).localeCompare(getFormCategoryLabel(b), 'es-ES')
+    ))
+  ), [editorialSuggestions]);
+
+  const filteredEditorialSuggestions = useMemo(() => {
+    const normalized = radarQuery.trim().toLowerCase();
+    return editorialSuggestions.filter((item) => {
+      const matchQuery = !normalized || `${item.title} ${item.summary} ${item.sourceName} ${item.territory} ${getFormCategoryLabel(item.category)}`.toLowerCase().includes(normalized);
+      const matchTerritory = radarTerritoryFilter === 'all' || item.territory === radarTerritoryFilter;
+      const matchCategory = radarCategoryFilter === 'all' || item.category === radarCategoryFilter;
+      const matchFavorite = !radarFavoritesOnly || item.isFavorite;
+      return matchQuery && matchTerritory && matchCategory && matchFavorite;
+    });
+  }, [editorialSuggestions, radarCategoryFilter, radarFavoritesOnly, radarQuery, radarTerritoryFilter]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -2302,6 +2330,7 @@ export default function EditorialPage() {
         territory: String(item.territory || ''),
         sourcePublishedAt: String(item.source_published_at || ''),
         discoveredAt: String(item.discovered_at || ''),
+        isFavorite: Boolean(item.is_favorite),
       })));
     } catch (error) {
       setPostMetrics({});
@@ -2547,6 +2576,39 @@ export default function EditorialPage() {
       setGeneratingSuggestionId(null);
     }
   }, [generatingSuggestionId, loadEditorialMetrics, showToast]);
+
+  const toggleSuggestionFavorite = useCallback(async (suggestion: EditorialSuggestion) => {
+    if (!suggestion.id || favoritingSuggestionId) return;
+    const nextFavorite = !suggestion.isFavorite;
+    setFavoritingSuggestionId(suggestion.id);
+    setEditorialSuggestions((current) => current.map((item) => (
+      item.id === suggestion.id ? { ...item, isFavorite: nextFavorite } : item
+    )));
+
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sesión ausente.');
+
+      const response = await fetch('/api/editorial-suggestion', {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ id: suggestion.id, is_favorite: nextFavorite }),
+      });
+      const payload = await response.json().catch(() => null) as { error?: string } | null;
+      if (!response.ok) throw new Error(payload?.error || 'No se pudo actualizar el favorito.');
+    } catch (error) {
+      setEditorialSuggestions((current) => current.map((item) => (
+        item.id === suggestion.id ? { ...item, isFavorite: suggestion.isFavorite } : item
+      )));
+      showToast(error instanceof Error ? error.message : 'No se pudo actualizar el favorito.', 'error');
+    } finally {
+      setFavoritingSuggestionId(null);
+    }
+  }, [favoritingSuggestionId, showToast]);
 
   const downloadPromotionKit = useCallback(async (post: DatabasePost) => {
     try {
@@ -5267,7 +5329,7 @@ export default function EditorialPage() {
               <div>
                 <p className="text-xs font-bold text-accent-700">Radar editorial</p>
                 <h2 className="font-heading text-xl font-bold text-foreground-950">Sugerencias de pautas</h2>
-                <p className="mt-1 text-sm text-foreground-500">Solo aparecen fuentes con fecha reciente y enlace revisable.</p>
+                <p className="mt-1 text-sm text-foreground-500">{filteredEditorialSuggestions.length} de {editorialSuggestions.length} pautas visibles.</p>
               </div>
               <button
                 type="button"
@@ -5278,16 +5340,104 @@ export default function EditorialPage() {
                 <i className="ri-close-line text-xl" />
               </button>
             </header>
+            <div className="border-b border-background-200 bg-white px-4 py-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <label className="relative min-w-0 flex-1">
+                  <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" />
+                  <input
+                    type="search"
+                    value={radarQuery}
+                    onChange={(event) => setRadarQuery(event.target.value)}
+                    placeholder="Buscar pauta, fuente o territorio"
+                    className="h-10 w-full rounded-md border border-background-200 bg-background-50 pl-9 pr-3 text-sm outline-none transition focus:border-accent-500"
+                  />
+                </label>
+                <div className="relative flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRadarFavoritesOnly((current) => !current)}
+                    className={`flex h-10 w-10 items-center justify-center rounded-md border transition ${radarFavoritesOnly ? 'border-amber-300 bg-amber-50 text-amber-600' : 'border-background-200 bg-background-50 text-foreground-500 hover:border-foreground-300'}`}
+                    aria-label={radarFavoritesOnly ? 'Mostrar todas las pautas' : 'Mostrar solo favoritas'}
+                    title={radarFavoritesOnly ? 'Mostrar todas' : 'Solo favoritas'}
+                  >
+                    <i className={radarFavoritesOnly ? 'ri-star-fill' : 'ri-star-line'} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRadarFilterOpen((current) => !current)}
+                    className="flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 bg-background-50 px-3 text-sm font-bold text-foreground-700 transition hover:border-foreground-300"
+                  >
+                    <i className="ri-filter-3-line" />
+                    Filtros
+                  </button>
+                  {radarFilterOpen && (
+                    <div className="absolute right-0 top-12 z-10 w-[280px] rounded-lg border border-background-200 bg-white p-3 shadow-xl">
+                      <label className="block">
+                        <span className="mb-1.5 block text-xs font-bold text-foreground-500">Territorio</span>
+                        <select
+                          value={radarTerritoryFilter}
+                          onChange={(event) => setRadarTerritoryFilter(event.target.value)}
+                          className="h-10 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500"
+                        >
+                          <option value="all">Todos</option>
+                          {radarTerritoryOptions.map((territory) => (
+                            <option key={territory} value={territory}>{territory}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="mt-3 block">
+                        <span className="mb-1.5 block text-xs font-bold text-foreground-500">Categoría</span>
+                        <select
+                          value={radarCategoryFilter}
+                          onChange={(event) => setRadarCategoryFilter(event.target.value)}
+                          className="h-10 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500"
+                        >
+                          <option value="all">Todas</option>
+                          {radarCategoryOptions.map((category) => (
+                            <option key={category} value={category}>{getFormCategoryLabel(category)}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRadarQuery('');
+                          setRadarTerritoryFilter('all');
+                          setRadarCategoryFilter('all');
+                          setRadarFavoritesOnly(false);
+                        }}
+                        className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-md text-sm font-bold text-foreground-600 hover:bg-background-100"
+                      >
+                        <i className="ri-refresh-line" />
+                        Limpiar filtros
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
             <div className="min-h-0 flex-1 overflow-auto p-4">
-              {editorialSuggestions.length ? (
+              {filteredEditorialSuggestions.length ? (
                 <div className="space-y-3">
-                  {editorialSuggestions.map((item) => (
+                  {filteredEditorialSuggestions.map((item) => (
                     <article key={item.id} className="rounded-lg border border-background-200 bg-white p-4 shadow-sm">
-                      <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
-                        <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
-                        {item.territory && <span className="rounded-full bg-[#087ea4]/10 px-2.5 py-1 text-[#087ea4]">{item.territory}</span>}
-                        <span className="rounded-full bg-background-100 px-2.5 py-1">{getFormCategoryLabel(item.category)}</span>
-                        <span className="rounded-full bg-background-100 px-2.5 py-1">{formatRadarDate(item.sourcePublishedAt)}</span>
+                      <div className="mb-3 flex items-start justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
+                          <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
+                          {item.territory && <span className="rounded-full bg-[#087ea4]/10 px-2.5 py-1 text-[#087ea4]">{item.territory}</span>}
+                          <span className="rounded-full bg-background-100 px-2.5 py-1">{getFormCategoryLabel(item.category)}</span>
+                          <span className="rounded-full bg-background-100 px-2.5 py-1">{formatRadarDate(item.sourcePublishedAt)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void toggleSuggestionFavorite(item)}
+                          disabled={favoritingSuggestionId === item.id}
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition ${item.isFavorite ? 'bg-amber-50 text-amber-600' : 'text-foreground-400 hover:bg-background-100 hover:text-foreground-800'} disabled:opacity-60`}
+                          aria-label={item.isFavorite ? 'Quitar de favoritas' : 'Marcar como favorita'}
+                          title={item.isFavorite ? 'Quitar favorita' : 'Favorita'}
+                        >
+                          <i className={favoritingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : item.isFavorite ? 'ri-star-fill' : 'ri-star-line'} />
+                        </button>
                       </div>
                       <h3 className="text-base font-bold leading-snug text-foreground-950">{item.title}</h3>
                       <p className="mt-2 text-sm leading-relaxed text-foreground-500">{item.summary}</p>
@@ -5312,8 +5462,8 @@ export default function EditorialPage() {
               ) : (
                 <div className="rounded-lg border border-dashed border-background-300 bg-white px-5 py-8 text-center">
                   <i className="ri-radar-line text-2xl text-accent-700" />
-                  <p className="mt-2 text-sm font-bold text-foreground-800">No hay pautas recientes para revisar ahora.</p>
-                  <p className="mt-1 text-sm text-foreground-500">El radar vuelve a buscar automáticamente cada 30 minutos.</p>
+                  <p className="mt-2 text-sm font-bold text-foreground-800">No hay pautas con estos filtros.</p>
+                  <p className="mt-1 text-sm text-foreground-500">Ajusta la búsqueda o limpia los filtros para ver más sugerencias.</p>
                 </div>
               )}
             </div>

@@ -197,6 +197,7 @@ export default async function handler(request, response) {
           status,
           reason,
           tags,
+          coalesce(is_favorite, false) as is_favorite,
           discovered_at
         from public.editorial_suggestions
         where status = 'new'

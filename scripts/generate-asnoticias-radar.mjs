@@ -274,6 +274,8 @@ function topicEventKey(value) {
   }
   if (has(/\bcieza\b/) && (has(/\bfiesta/) || has(/\bsan\b/) && has(/\bbartolome\b/))) return 'cieza-fiestas-san-bartolome';
   if (has(/\bturis(?:mo|tico|tica|ticos|ticas)\b/) && has(/\bempleo\b/) && (has(/\bjulio\b/) || has(/\btrabajador/))) return 'region-empleo-turistico-julio';
+  if ((has(/\bl[oó]pez miras\b/) || has(/\bmiras\b/)) && has(/\bs[aá]nchez\b/) && (has(/\bmigrant/) || has(/\binmigrant/) || has(/\blancha/) || has(/\bcosta/))) return 'region-murcia-lopez-miras-sanchez-costa-migracion';
+  if (has(/\brepintad/) && has(/\bcoleg/) && (has(/\bmunicipio de murcia\b/) || has(/\bmurcia\b/))) return 'murcia-repintado-entornos-colegios';
   if (has(/\babaran\b/) && has(/\babsentismo\b/) && has(/\bescolar\b/)) return 'abaran-prevencion-absentismo-escolar';
   if ((has(/\bzincaman\b/) || has(/\btandem\b/)) && (has(/\bareas\b/) || has(/\bindustrial/) || has(/\bempleo\b/))) return 'region-zincaman-tandem-empleo-industrial';
   if (has(/\bcieza\b/) && has(/\bcasco\b/) && has(/\bantiguo\b/)) return 'cieza-casco-antiguo';
