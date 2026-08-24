@@ -234,6 +234,86 @@ function scoreText(text) {
   return Math.min(score, 100);
 }
 
+const TOPIC_STOPWORDS = new Set([
+  'sobre', 'desde', 'hasta', 'para', 'como', 'este', 'esta', 'estos', 'estas', 'entre', 'tras',
+  'ante', 'todo', 'toda', 'todos', 'todas', 'cada', 'donde', 'cuando', 'porque', 'segun',
+  'noticia', 'noticias', 'ultima', 'ultimas', 'hora', 'region', 'murcia', 'archena',
+  'ayuntamiento', 'oficial', 'municipal', 'comunidad', 'autonoma', 'espana', 'europa',
+  'valle', 'ricote', 'vega', 'media', 'segura', 'noticias', 'asnoticias',
+]);
+
+function normalizeTopicText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/\b\d{1,2}[:/.-]\d{1,2}(?:[:/.-]\d{2,4})?\b/g, ' ')
+    .replace(/\b20\d{2}\b/g, ' ')
+    .replace(/[^a-z0-9ñ\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function topicTokensFromText(value) {
+  const words = normalizeTopicText(value).split(/\s+/).filter(Boolean);
+  const tokens = [];
+  const seen = new Set();
+  for (const word of words) {
+    if (word.length < 4) continue;
+    if (TOPIC_STOPWORDS.has(word)) continue;
+    if (/^\d+$/.test(word)) continue;
+    if (seen.has(word)) continue;
+    seen.add(word);
+    tokens.push(word);
+  }
+  return tokens;
+}
+
+function topicProfile(item) {
+  const tokens = topicTokensFromText(`${item?.title || ''} ${item?.summary || ''}`);
+  return {
+    title: normalizeTopicText(item?.title || ''),
+    territory: normalizeTopicText(item?.territory || ''),
+    tokens,
+    tokenSet: new Set(tokens),
+  };
+}
+
+function isSameTopic(a, b) {
+  const left = a?.tokenSet ? a : topicProfile(a);
+  const right = b?.tokenSet ? b : topicProfile(b);
+  if (!left.tokens.length || !right.tokens.length) return false;
+  if (left.title && right.title && left.title === right.title) return true;
+
+  let overlap = 0;
+  for (const token of left.tokenSet) {
+    if (right.tokenSet.has(token)) overlap += 1;
+  }
+
+  const shortest = Math.min(left.tokens.length, right.tokens.length);
+  const union = new Set([...left.tokens, ...right.tokens]).size || 1;
+  const sameTerritory = left.territory && right.territory && left.territory === right.territory;
+  if (overlap >= 5 && overlap / shortest >= 0.55) return true;
+  if (sameTerritory && overlap >= 4 && overlap / union >= 0.38) return true;
+  return false;
+}
+
+function dedupeCandidatesByTopic(candidates, existingTopics = []) {
+  const accepted = [];
+  const topicProfiles = existingTopics.map(topicProfile);
+
+  for (const candidate of candidates) {
+    const profile = topicProfile(candidate);
+    const duplicate = topicProfiles.some((existing) => isSameTopic(profile, existing));
+    if (duplicate) continue;
+    accepted.push(candidate);
+    topicProfiles.push(profile);
+  }
+
+  return accepted;
+}
+
 function detectTerritory(text, sourceName = '') {
   const haystack = String(text || '');
   for (const [territory, pattern] of COVERED_TERRITORIES) {
@@ -577,18 +657,63 @@ async function fetchSource(source) {
   }
 }
 
+async function fetchExistingTopics(pool) {
+  const result = await pool.query(`
+    select title, summary, territory
+    from public.editorial_suggestions
+    where status = 'new'
+      and discovered_at >= now() - interval '14 days'
+    union all
+    select title, coalesce(subtitle, ''), coalesce(editorial_meta->>'territory', '')
+    from public.posts
+    where status in ('published'::public.post_status, 'scheduled'::public.post_status, 'pending_review'::public.post_status)
+      and deleted_at is null
+      and created_at >= now() - interval '30 days'
+  `);
+  return result.rows || [];
+}
+
+async function supabaseQuery(sql) {
+  const response = await fetch(`https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/database/query`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${SUPABASE_ACCESS_TOKEN}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ query: sql }),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(`Supabase query failed: ${response.status}`);
+  return Array.isArray(data) ? data : [];
+}
+
+async function fetchExistingTopicsViaSupabase() {
+  return supabaseQuery(`
+    select title, summary, territory
+    from public.editorial_suggestions
+    where status = 'new'
+      and discovered_at >= now() - interval '14 days'
+    union all
+    select title, coalesce(subtitle, '') as summary, coalesce(editorial_meta->>'territory', '') as territory
+    from public.posts
+    where status in ('published'::public.post_status, 'scheduled'::public.post_status, 'pending_review'::public.post_status)
+      and deleted_at is null
+      and created_at >= now() - interval '30 days'
+  `);
+}
+
 async function main() {
   const batches = await Promise.all(SOURCES.map(fetchSource));
   const seen = new Set();
-  const candidates = batches.flat()
+  const uniqueByUrl = batches.flat()
     .filter((candidate) => {
       const key = candidate.source_url.toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 30);
+    .sort((a, b) => b.score - a.score);
+  let candidates = dedupeCandidatesByTopic(uniqueByUrl).slice(0, 30);
 
   let inserted = 0;
   if (DATABASE_URL) {
@@ -600,6 +725,9 @@ async function main() {
       idleTimeoutMillis: 5000,
       allowExitOnIdle: true,
     });
+
+    const existingTopics = await fetchExistingTopics(pool);
+    candidates = dedupeCandidatesByTopic(candidates, existingTopics);
 
     for (const candidate of candidates) {
       const result = await pool.query(
@@ -626,6 +754,9 @@ async function main() {
     }
     await pool.end();
   } else if (SUPABASE_ACCESS_TOKEN) {
+    const existingTopics = await fetchExistingTopicsViaSupabase();
+    candidates = dedupeCandidatesByTopic(candidates, existingTopics);
+
     for (const candidate of candidates) {
       const sql = `
         insert into public.editorial_suggestions
@@ -645,17 +776,8 @@ async function main() {
         on conflict (lower(source_url)) where source_url <> '' do nothing
         returning id;
       `
-      const response = await fetch(`https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/database/query`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${SUPABASE_ACCESS_TOKEN}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ query: sql }),
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(`Supabase query failed: ${response.status}`);
-      inserted += Array.isArray(data) ? data.length : 0;
+      const data = await supabaseQuery(sql);
+      inserted += data.length;
     }
   } else {
     throw new Error('DATABASE_URL ou SUPABASE_ACCESS_TOKEN ausente.');
