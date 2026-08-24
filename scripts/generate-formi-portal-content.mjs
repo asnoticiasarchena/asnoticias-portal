@@ -1194,13 +1194,8 @@ function topicAlreadyCovered(item, recentTopics) {
 }
 
 function articleAlreadyCovered(article, recentTopics) {
-  const articleText = [
-    article.title,
-    article.subtitle,
-    article.summary,
-    article.categoryTopic,
-    ...(Array.isArray(article.tags) ? article.tags : []),
-  ].join(' ');
+  const articleText = String(article.title || '');
+  if (!articleText.trim()) return false;
   return recentTopics.some((topic) => isClearlyDuplicateTopic(articleText, topic));
 }
 
