@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { canUsePushNotifications, requestPushNotifications } from '@/lib/pushNotifications';
 
-const PROMPT_STORAGE_KEY = 'asnoticias_portal_push_prompt_v2';
+const PROMPT_STORAGE_KEY = 'asnoticias_portal_push_prompt_v3';
 const DISMISS_MS = 12 * 60 * 60 * 1000;
 
 function promptDismissedRecently() {
@@ -30,10 +30,10 @@ export default function PushPrompt() {
 
   useEffect(() => {
     if (!canUsePushNotifications()) return;
-    if (Notification.permission !== 'default') return;
+    if (Notification.permission === 'granted') return;
     if (promptDismissedRecently()) return;
 
-    const timeout = window.setTimeout(() => setVisible(true), 3200);
+    const timeout = window.setTimeout(() => setVisible(true), 1600);
     return () => window.clearTimeout(timeout);
   }, []);
 
@@ -86,7 +86,9 @@ export default function PushPrompt() {
           <div className="min-w-0">
             <h2 className="font-heading text-xl font-bold leading-tight text-foreground-950">Recibe alertas importantes en cuanto se publiquen</h2>
             <p className="mt-2 text-sm leading-relaxed text-foreground-600">
-              Enviaremos solo notificaciones relevantes sobre Archena, Valle de Ricote, Murcia, sucesos, deporte, salud, comercio y fiestas.
+              {Notification.permission === 'denied'
+                ? 'Las notificaciones están bloqueadas en este navegador. Actívalas en la configuración del sitio para recibir alertas de AS Noticias.'
+                : 'Enviaremos solo notificaciones relevantes sobre Archena, Valle de Ricote, Murcia, sucesos, deporte, salud, comercio y fiestas.'}
             </p>
             {error && (
               <p className="mt-3 border border-red-200 bg-red-50 px-3 py-2 text-sm leading-relaxed text-red-700">
