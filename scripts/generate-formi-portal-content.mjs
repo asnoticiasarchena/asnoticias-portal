@@ -1200,12 +1200,11 @@ function articleAlreadyCovered(article, recentTopics) {
     article.summary,
     article.categoryTopic,
     ...(Array.isArray(article.tags) ? article.tags : []),
-    ...(Array.isArray(article.content) ? article.content : []),
   ].join(' ');
   return recentTopics.some((topic) => isClearlyDuplicateTopic(articleText, topic));
 }
 
-const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|cultura|agenda|evento|concierto|cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
+const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|carretera|contrato|adjudica|conservaci[oó]n|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|cultura|agenda|evento|concierto|cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
 const AUTOMATION_ABSTRACT_TOPIC_PATTERN = /(reflexi[oó]n|opini[oó]n|ensayo|manual|gu[ií]a|consejos|tendencias|balance|resumen|historia de|efem[eé]ride|sin fecha|atemporal|rumor|trasciende sin confirmar)/i;
 
 function hasConcreteAutomationSubject(article) {
