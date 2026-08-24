@@ -2,9 +2,21 @@
 <html lang="es-ES">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" href="/favicon-light.png" media="(prefers-color-scheme: light)" />
-    <link rel="icon" type="image/png" href="/favicon-dark.png" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" type="image/png" href="/favicon-light.png" />
+    <link id="dynamic-favicon" rel="icon" type="image/png" href="/favicon-light.png?v=2026082403" />
+    <link rel="icon" type="image/png" href="/favicon-light.png?v=2026082403" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" href="/favicon-dark.png?v=2026082403" media="(prefers-color-scheme: dark)" />
+    <script>
+      (() => {
+        const version = '2026082403';
+        const setFavicon = () => {
+          const dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          const icon = document.getElementById('dynamic-favicon');
+          if (icon) icon.setAttribute('href', `${dark ? '/favicon-dark.png' : '/favicon-light.png'}?v=${version}`);
+        };
+        setFavicon();
+        window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', setFavicon);
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
     <!-- Primary Meta Tags -->

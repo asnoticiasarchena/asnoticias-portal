@@ -571,6 +571,7 @@ export default function NewsDetail() {
     { name: news.title, url: getNewsUrl(news) },
   ]);
   const articleBlocks = news.content.flatMap((paragraph) => splitMarkdownDocument(paragraph));
+  const articleLead = stripRawHtml(news.summary);
 
   const handleShare = (platform: string) => {
     const url = window.location.href;
@@ -773,6 +774,14 @@ export default function NewsDetail() {
                     format="horizontal"
                     responsive
                   />
+
+                  {articleLead && (
+                    <div className="mb-10 border-l-4 border-accent-500 bg-white px-5 py-5 shadow-[0_18px_45px_rgba(15,23,42,0.06)] md:px-7 md:py-6">
+                      <p className="font-heading text-xl font-semibold leading-relaxed text-foreground-900 md:text-2xl">
+                        {renderInlineMarkdown(articleLead)}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Article body */}
                   <div itemProp="articleBody">

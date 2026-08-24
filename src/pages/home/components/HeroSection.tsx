@@ -88,9 +88,9 @@ export default function HeroSection() {
               <Link
                 to={getNewsAccessPath(currentItem)}
                 className="inline-flex items-center gap-2 bg-background-50 text-primary-500 px-5 py-2.5 rounded-full font-semibold text-sm hover:bg-background-100 transition-all whitespace-nowrap cursor-pointer shadow-lg"
-                title={`Ler reportagem completa: ${currentItem.title}`}
+                title={`Leer noticia completa: ${currentItem.title}`}
               >
-                Ler reportagem completa
+                Leer noticia completa
                 <i className="ri-arrow-right-line"></i>
               </Link>
               <span className="text-background-50/80 text-sm flex items-center gap-2 drop-shadow">

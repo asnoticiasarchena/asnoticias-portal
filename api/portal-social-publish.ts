@@ -17,8 +17,13 @@ const jwtSecret = readEnv('JWT_SECRET');
 const portalCompanyUid = readEnv('PORTAL_SOCIAL_COMPANY_UID') || 'D_ABDETNpc';
 const linkedinOrganizationUrnEnv = readEnv('PORTAL_SOCIAL_LINKEDIN_ORGANIZATION_URN', 'LINKEDIN_ORGANIZATION_URN');
 const cronSecret = readEnv('PORTAL_SOCIAL_CRON_SECRET');
+const instagramPublishUrl = readEnv('PORTAL_INSTAGRAM_PUBLISH_URL')
+  || 'https://app.oformi.com.br/api/external/instagram/as-noticias/publish';
+const instagramPublishToken = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN');
 
 const SOCIAL_BUCKET = 'post-images';
+const FEED_WIDTH = 1080;
+const FEED_HEIGHT = 1320;
 const STORY_WIDTH = 1080;
 const STORY_HEIGHT = 1920;
 const STORY_MAX_RECORDS = 5;
@@ -36,6 +41,13 @@ const pool = databaseUrl
   : null;
 
 class PermanentSocialPublishError extends Error {}
+
+function getSupabaseAdmin() {
+  if (!supabaseUrl || !supabaseServiceRoleKey) return null;
+  return createClient(supabaseUrl, supabaseServiceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
 
 function getHeader(request: { headers: Record<string, string | string[] | undefined> }, name: string) {
   const direct = request.headers[name] || request.headers[name.toLowerCase()];
@@ -165,17 +177,28 @@ async function loadLogoBuffer() {
 }
 
 async function loadStoryFontBase64() {
-  const localPath = path.join(process.cwd(), 'public', 'fonts', 'InterVariable.ttf');
+  const localPath = path.join(process.cwd(), 'public', 'fonts', 'Montserrat-SemiBold.ttf');
   try {
     return (await fs.readFile(localPath)).toString('base64');
   } catch {
     try {
-      const response = await fetch(`${siteUrl.replace(/\/+$/, '')}/fonts/InterVariable.ttf`);
+      const response = await fetch(`${siteUrl.replace(/\/+$/, '')}/fonts/Montserrat-SemiBold.ttf`);
       if (!response.ok) return '';
       return Buffer.from(await response.arrayBuffer()).toString('base64');
     } catch {
       return '';
     }
+  }
+}
+
+async function loadFontBase64(fileName: string) {
+  const localPath = path.join(process.cwd(), 'public', 'fonts', fileName);
+  try {
+    return (await fs.readFile(localPath)).toString('base64');
+  } catch {
+    const response = await fetch(`${siteUrl.replace(/\/+$/, '')}/fonts/${fileName}`);
+    if (!response.ok) return '';
+    return Buffer.from(await response.arrayBuffer()).toString('base64');
   }
 }
 
@@ -209,58 +232,186 @@ function textSpans(lines: string[], x: number, y: number, lineHeight: number) {
     .join('');
 }
 
-async function buildStoryImage(post: any) {
-  const coverUrl = absolutePortalUrl(post.image_url);
-  if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Stories.');
+const CATEGORY_LABELS: Record<string, string> = {
+  mercados: 'Noticias',
+  economia: 'Deporte',
+  empresas: 'Salud',
+  geopolitica: 'Comercio',
+  agro: 'Fiestas',
+  opiniao: 'Opinión',
+};
 
-  const [coverBuffer, logoBuffer, storyFontBase64] = await Promise.all([
+const CATEGORY_CHIP_COLORS: Record<string, string> = {
+  mercados: '#087ea4',
+  economia: '#f97316',
+  empresas: '#0ea5e9',
+  geopolitica: '#16a34a',
+  agro: '#db2777',
+  opiniao: '#7c3aed',
+};
+
+const REGION_CHIP_COLORS: Record<string, string> = {
+  archena: '#7c3aed',
+  'valle del segura': '#16a34a',
+  'valle de ricote': '#059669',
+  murcia: '#0ea5e9',
+  españa: '#2563eb',
+  europa: '#1d4ed8',
+};
+
+function stripMarkdown(value: unknown) {
+  return compactText(value)
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[#*_>`~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeHashTag(value: unknown) {
+  const clean = String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, 'y')
+    .replace(/[^a-z0-9]+/g, '')
+    .trim();
+  return clean ? `#${clean}` : '';
+}
+
+function postTags(post: any): string[] {
+  if (Array.isArray(post.tags)) return post.tags.map((tag) => compactText(tag)).filter(Boolean);
+  if (typeof post.tags === 'string') {
+    try {
+      const parsed = JSON.parse(post.tags);
+      if (Array.isArray(parsed)) return parsed.map((tag) => compactText(tag)).filter(Boolean);
+    } catch {
+      return post.tags.split(',').map((tag) => compactText(tag)).filter(Boolean);
+    }
+  }
+  return [];
+}
+
+function regionLabel(post: any) {
+  const tags = postTags(post).map((tag) => tag.toLowerCase());
+  const title = compactText(post.title).toLowerCase();
+  const haystack = [title, compactText(post.summary).toLowerCase(), ...tags].join(' ');
+  if (haystack.includes('archena')) return 'Archena';
+  if (haystack.includes('valle de ricote')) return 'Valle de Ricote';
+  if (haystack.includes('murcia')) return 'Murcia';
+  if (haystack.includes('españa') || haystack.includes('espana')) return 'España';
+  if (haystack.includes('europa')) return 'Europa';
+  return 'Valle del Segura';
+}
+
+function chipMarkup(label: string, x: number, y: number, color: string) {
+  const width = Math.max(112, label.length * 14 + 40);
+  return {
+    width,
+    svg: `
+      <g>
+        <rect x="${x}" y="${y}" width="${width}" height="42" rx="21" fill="${color}" opacity="0.96"/>
+        <text x="${x + width / 2}" y="${y + 28}" text-anchor="middle" class="chip">${escapeXml(label)}</text>
+      </g>`,
+  };
+}
+
+function buildChips(post: any) {
+  const category = String(post.category || '');
+  const region = regionLabel(post);
+  const chips = [
+    { label: CATEGORY_LABELS[category] || 'Noticias', color: CATEGORY_CHIP_COLORS[category] || '#087ea4' },
+    { label: region, color: REGION_CHIP_COLORS[region.toLowerCase()] || '#16a34a' },
+  ];
+  if (post.is_breaking) chips.unshift({ label: 'Última hora', color: '#e11d48' });
+  return chips.slice(0, 3);
+}
+
+function renderSocialChips(post: any, x: number, y: number) {
+  let cursor = x;
+  return buildChips(post)
+    .map((item) => {
+      const rendered = chipMarkup(item.label, cursor, y, item.color);
+      cursor += rendered.width + 14;
+      return rendered.svg;
+    })
+    .join('');
+}
+
+function socialDescription(post: any) {
+  const summary = truncateText(stripMarkdown(post.summary), 360);
+  const relatedTags = postTags(post)
+    .map(normalizeHashTag)
+    .filter(Boolean)
+    .filter((tag, index, all) => all.indexOf(tag) === index)
+    .slice(0, 6);
+  const fixedTags = ['#asnoticias', '#archenaseguranoticias'];
+  const hashtags = [...relatedTags, ...fixedTags].filter((tag, index, all) => all.indexOf(tag) === index).join(' ');
+  return [
+    summary,
+    `Lee la noticia completa y más contenidos en nuestro portal. Link en la BIO. ${hashtags}`,
+  ].filter(Boolean).join('\n\n');
+}
+
+async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story') {
+  const coverUrl = absolutePortalUrl(post.image_url);
+  if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
+
+  const [coverBuffer, logoBuffer, semiBoldFontBase64, mediumFontBase64, boldFontBase64] = await Promise.all([
     fetchBuffer(coverUrl),
     loadLogoBuffer(),
     loadStoryFontBase64(),
+    loadFontBase64('Montserrat-Medium.ttf'),
+    loadFontBase64('Montserrat-Bold.ttf'),
   ]);
+  const isStory = placement === 'instagram_story';
+  const width = isStory ? STORY_WIDTH : FEED_WIDTH;
+  const height = isStory ? STORY_HEIGHT : FEED_HEIGHT;
+  const margin = isStory ? 76 : 68;
+  const logoWidth = isStory ? 100 : 96;
+  const headlineSize = isStory ? 62 : 58;
+  const headlineLineHeight = isStory ? 76 : 70;
+  const titleLines = wrapText(post.title, isStory ? 22 : 24, 5);
+  const ctaY = height - (isStory ? 112 : 92);
+  const adjustedCtaY = ctaY - (isStory ? 238 : 30);
+  const headlineHeight = titleLines.length * headlineLineHeight;
+  const headlineY = adjustedCtaY - headlineHeight - (isStory ? 54 : 42);
+  const chipY = headlineY - 118;
+  const watermarkWidth = isStory ? 780 : 690;
+
   const background = await sharp(coverBuffer)
-    .resize(STORY_WIDTH, STORY_HEIGHT, { fit: 'cover', position: 'center' })
+    .resize(width, height, { fit: 'cover', position: 'center' })
+    .modulate({ brightness: 0.88, saturation: 0.95 })
     .jpeg({ quality: 92 })
     .toBuffer();
 
-  const title = compactText(post.title);
-  const summary = truncateText(post.summary, 130);
-  const postUrl = buildPostUrl(post);
-  const displayUrl = postUrl.replace(/^https?:\/\//i, '');
-  const titleLines = wrapText(title, title.length > 82 ? 23 : 25, 5);
-  const titleSize = titleLines.length >= 5 ? 54 : titleLines.length === 4 ? 60 : 68;
-  const titleLineHeight = Math.round(titleSize * 1.12);
-  const summaryLines = wrapText(summary, 38, 3);
   const logoBase64 = logoBuffer.toString('base64');
-  const fontStyle = storyFontBase64
-    ? `@font-face{font-family:AsNoticiasStory;src:url(data:font/truetype;base64,${storyFontBase64}) format('truetype');font-weight:100 900;} .storyText{font-family:AsNoticiasStory, Arial, sans-serif;}`
-    : `.storyText{font-family:Arial, sans-serif;}`;
-
+  const fontStyle = `
+    ${semiBoldFontBase64 ? `@font-face{font-family:Montserrat;src:url(data:font/truetype;base64,${semiBoldFontBase64}) format('truetype');font-weight:600;}` : ''}
+    ${mediumFontBase64 ? `@font-face{font-family:Montserrat;src:url(data:font/truetype;base64,${mediumFontBase64}) format('truetype');font-weight:500;}` : ''}
+    ${boldFontBase64 ? `@font-face{font-family:Montserrat;src:url(data:font/truetype;base64,${boldFontBase64}) format('truetype');font-weight:700;}` : ''}
+    .headline{font-family:Montserrat,Arial,sans-serif;font-size:${headlineSize}px;font-weight:700;fill:#fff;}
+    .chip{font-family:Montserrat,Arial,sans-serif;font-size:19px;font-weight:600;fill:#fff;}
+    .cta{font-family:Montserrat,Arial,sans-serif;font-size:${isStory ? 28 : 25}px;font-weight:500;fill:#fff;}
+    .domain{font-weight:700;fill:#fff;}
+  `;
   const overlaySvg = `
-    <svg width="${STORY_WIDTH}" height="${STORY_HEIGHT}" viewBox="0 0 ${STORY_WIDTH} ${STORY_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
+    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <style>${fontStyle}</style>
-        <linearGradient id="bottomFade" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#000000" stop-opacity="0" />
-          <stop offset="34%" stop-color="#000000" stop-opacity="0.48" />
-          <stop offset="70%" stop-color="#000000" stop-opacity="0.88" />
-          <stop offset="100%" stop-color="#000000" stop-opacity="0.96" />
-        </linearGradient>
-        <linearGradient id="topFade" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#000000" stop-opacity="0.58" />
-          <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+          <stop offset="46%" stop-color="#000000" stop-opacity="0.18" />
+          <stop offset="100%" stop-color="#000000" stop-opacity="0.88" />
         </linearGradient>
       </defs>
-      <rect width="1080" height="1920" fill="#000" opacity="0.12" />
-      <rect y="0" width="1080" height="360" fill="url(#topFade)" />
-      <rect y="520" width="1080" height="1400" fill="url(#bottomFade)" />
-      <image href="data:image/png;base64,${logoBase64}" x="72" y="76" width="208" height="68" preserveAspectRatio="xMinYMid meet" />
-      <text class="storyText" x="72" y="1206" font-size="28" font-weight="800" letter-spacing="4" fill="#FACC15">AS NOTICIAS</text>
-      <text class="storyText" x="72" y="1290" font-size="${titleSize}" font-weight="900" fill="#FFFFFF">${textSpans(titleLines, 72, 1290, titleLineHeight)}</text>
-      <text class="storyText" x="72" y="${1324 + titleLines.length * titleLineHeight}" font-size="34" font-weight="500" fill="#F4F4F5">${textSpans(summaryLines, 72, 1324 + titleLines.length * titleLineHeight, 44)}</text>
-      <rect x="72" y="1746" width="936" height="1.5" fill="#FFFFFF" opacity="0.38" />
-      <text class="storyText" x="72" y="1810" font-size="31" font-weight="800" fill="#FFFFFF">Lee la noticia completa</text>
-      <text class="storyText" x="72" y="1856" font-size="25" font-weight="600" fill="#FACC15">${escapeXml(displayUrl)}</text>
+      <rect width="${width}" height="${height}" fill="#000" opacity="0.10" />
+      <rect width="${width}" height="${height}" fill="url(#shade)" />
+      <image href="data:image/png;base64,${logoBase64}" x="${width - margin - logoWidth - (isStory ? 76 : 56)}" y="${isStory ? 122 : 104}" width="${logoWidth}" height="${logoWidth}" preserveAspectRatio="xMidYMid meet"/>
+      <image href="data:image/png;base64,${logoBase64}" x="${isStory ? -36 : -28}" y="${headlineY - (isStory ? 160 : 145)}" width="${watermarkWidth}" height="${watermarkWidth}" opacity="0.105" transform="rotate(25 ${isStory ? 354 : 317} ${headlineY + (isStory ? 190 : 170)})" preserveAspectRatio="xMidYMid meet"/>
+      ${renderSocialChips(post, margin, chipY)}
+      <text x="${margin}" y="${headlineY}" class="headline">${textSpans(titleLines, margin, headlineY, headlineLineHeight)}</text>
+      <text x="${margin}" y="${adjustedCtaY}" class="cta">Saber más en <tspan class="domain">asnoticias.es</tspan></text>
     </svg>
   `;
 
@@ -270,14 +421,14 @@ async function buildStoryImage(post: any) {
     .toBuffer();
 }
 
-async function uploadStoryImage(post: any) {
+async function uploadInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story') {
   if (!supabaseUrl || !supabaseServiceRoleKey) throw new Error('Supabase Storage nao configurado.');
   const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const storyBuffer = await buildStoryImage(post);
+  const storyBuffer = await buildInstagramCreative(post, placement);
   const date = new Date().toISOString().slice(0, 10);
-  const objectPath = `social-stories/${date}/${post.slug}-${post.id}.jpg`;
+  const objectPath = `social-instagram/${placement}/${date}/${post.slug}-${post.id}.jpg`;
   const { error } = await supabase.storage.from(SOCIAL_BUCKET).upload(objectPath, storyBuffer, {
     contentType: 'image/jpeg',
     cacheControl: '31536000',
@@ -286,6 +437,32 @@ async function uploadStoryImage(post: any) {
   if (error) throw error;
   const { data } = supabase.storage.from(SOCIAL_BUCKET).getPublicUrl(objectPath);
   return data.publicUrl;
+}
+
+async function publishInstagramExternal(item: any, placement: 'instagram_feed' | 'instagram_story') {
+  if (!instagramPublishToken) throw new PermanentSocialPublishError('Token da API externa do Instagram ausente.');
+  const mediaUrl = await uploadInstagramCreative(item.post, placement);
+  const response = await fetch(instagramPublishUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${instagramPublishToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      description: socialDescription(item.post),
+      media: mediaUrl,
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || data?.message || `Instagram externo ${response.status}`);
+  }
+  return {
+    providerId: String(data?.id || data?.postId || data?.publicationId || data?.mediaId || ''),
+    providerUrl: String(data?.url || data?.permalink || ''),
+    assetUrl: mediaUrl,
+    message: `${placement === 'instagram_story' ? 'Stories' : 'Feed'} enviado para Instagram.`,
+  };
 }
 
 async function refreshInstagramToken(client: pg.PoolClient, account: any, accessToken: string) {
@@ -367,7 +544,7 @@ async function publishInstagramStory(client: pg.PoolClient, item: any) {
   token = await refreshInstagramToken(client, account, token);
   const instagramAccountId = await resolveInstagramAccountId(client, account, token);
 
-  const storyImageUrl = await uploadStoryImage(item.post);
+  const storyImageUrl = await uploadInstagramCreative(item.post, 'instagram_story');
   const baseUrl = 'https://graph.instagram.com/v25.0';
   const createResponse = await fetch(`${baseUrl}/${instagramAccountId}/media`, {
     method: 'POST',
@@ -623,12 +800,111 @@ async function markFailed(client: pg.PoolClient, item: any, error: unknown) {
   return { status: nextStatus, error: message };
 }
 
+async function claimDueItemsSupabase(limit: number, postId?: string) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) throw new Error('Supabase admin nao configurado.');
+
+  await supabase
+    .from('portal_social_publications')
+    .update({
+      status: 'failed',
+      next_attempt_at: new Date().toISOString(),
+      last_error: 'Execucao anterior ficou presa em publishing.',
+      updated_at: new Date().toISOString(),
+    })
+    .eq('status', 'publishing')
+    .lt('updated_at', new Date(Date.now() - 20 * 60 * 1000).toISOString());
+
+  let query = supabase
+    .from('portal_social_publications')
+    .select('*, post:posts!inner(*)')
+    .in('status', ['pending', 'failed'])
+    .lte('next_attempt_at', new Date().toISOString())
+    .lt('attempts', 4)
+    .eq('post.status', 'published')
+    .is('post.deleted_at', null)
+    .order('created_at', { ascending: true })
+    .limit(limit);
+
+  if (postId) query = query.eq('post_id', postId);
+
+  const { data, error } = await query;
+  if (error) throw error;
+
+  const claimed: any[] = [];
+  for (const item of data || []) {
+    const attempts = Number(item.attempts || 0) + 1;
+    const { data: updated, error: updateError } = await supabase
+      .from('portal_social_publications')
+      .update({
+        status: 'publishing',
+        attempts,
+        last_error: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', item.id)
+      .in('status', ['pending', 'failed'])
+      .select('*, post:posts!inner(*)')
+      .single();
+    if (!updateError && updated) claimed.push(updated);
+  }
+
+  return claimed;
+}
+
+async function markPublishedSupabase(item: any, result: any) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) throw new Error('Supabase admin nao configurado.');
+  const { error } = await supabase
+    .from('portal_social_publications')
+    .update({
+      status: 'published',
+      provider_id: result.providerId || null,
+      provider_url: result.providerUrl || null,
+      asset_url: result.assetUrl || null,
+      last_error: null,
+      published_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', item.id);
+  if (error) throw error;
+}
+
+async function markFailedSupabase(item: any, error: unknown) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) throw new Error('Supabase admin nao configurado.');
+  const message = error instanceof Error ? error.message : String(error || 'Falha desconhecida');
+  const permanent = error instanceof PermanentSocialPublishError;
+  const nextStatus = permanent || Number(item.attempts || 0) >= Number(item.max_attempts || 4)
+    ? 'skipped'
+    : 'failed';
+  const delayMinutes = Math.min(60, Math.max(3, 2 ** Math.max(1, Number(item.attempts || 1))));
+  const { error: updateError } = await supabase
+    .from('portal_social_publications')
+    .update({
+      status: nextStatus,
+      last_error: message.slice(0, 1000),
+      next_attempt_at: nextStatus === 'failed'
+        ? new Date(Date.now() + delayMinutes * 60 * 1000).toISOString()
+        : item.next_attempt_at,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', item.id);
+  if (updateError) throw updateError;
+  return { status: nextStatus, error: message };
+}
+
 async function processItem(client: pg.PoolClient, claimedItem: any) {
   const item = await loadPublishContext(client, claimedItem);
   if (!item.post) throw new PermanentSocialPublishError('Post publicado nao encontrado.');
 
   if (item.platform === 'instagram_story') {
-    const result = await publishInstagramStory(client, item);
+    const result = await publishInstagramExternal(item, 'instagram_story');
+    await markPublished(client, item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
+  }
+  if (item.platform === 'instagram_feed') {
+    const result = await publishInstagramExternal(item, 'instagram_feed');
     await markPublished(client, item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
   }
@@ -636,6 +912,23 @@ async function processItem(client: pg.PoolClient, claimedItem: any) {
     const result = await publishLinkedInCompany(item);
     await markPublished(client, item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
+  }
+
+  throw new PermanentSocialPublishError(`Plataforma social desconhecida: ${item.platform}`);
+}
+
+async function processItemSupabase(item: any) {
+  if (!item.post) throw new PermanentSocialPublishError('Post publicado nao encontrado.');
+
+  if (item.platform === 'instagram_story') {
+    const result = await publishInstagramExternal(item, 'instagram_story');
+    await markPublishedSupabase(item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
+  }
+  if (item.platform === 'instagram_feed') {
+    const result = await publishInstagramExternal(item, 'instagram_feed');
+    await markPublishedSupabase(item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
   }
 
   throw new PermanentSocialPublishError(`Plataforma social desconhecida: ${item.platform}`);
@@ -649,7 +942,7 @@ export default async function handler(request, response) {
     response.status(405).json({ success: false, error: 'Method not allowed' });
     return;
   }
-  if (!pool || !supabaseUrl || !supabaseServiceRoleKey) {
+  if (!supabaseUrl || !supabaseServiceRoleKey) {
     response.status(503).json({ success: false, error: 'Configuracao social ausente.' });
     return;
   }
@@ -662,15 +955,14 @@ export default async function handler(request, response) {
   const body = request.method === 'POST' ? (request.body || {}) : {};
   const postId = String(body.post_id || body.postId || request.query?.post_id || '').trim();
 
-  const client = await pool.connect();
   try {
-    const claimed = await claimDueItems(client, limit, postId || undefined);
+    const claimed = await claimDueItemsSupabase(limit, postId || undefined);
     const results: any[] = [];
     for (const item of claimed) {
       try {
-        results.push(await processItem(client, item));
+        results.push(await processItemSupabase(item));
       } catch (error) {
-        const failed = await markFailed(client, item, error);
+        const failed = await markFailedSupabase(item, error);
         results.push({ id: item.id, platform: item.platform, ...failed });
       }
     }
@@ -682,7 +974,5 @@ export default async function handler(request, response) {
   } catch (error) {
     console.error('portal-social-publish error', error);
     response.status(500).json({ success: false, error: 'Falha ao publicar nas redes sociais.' });
-  } finally {
-    client.release();
   }
 }

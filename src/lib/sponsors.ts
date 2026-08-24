@@ -16,8 +16,8 @@ export const sponsors: SponsorItem[] = [
     id: 'asnoticias_whatsapp',
     product: 'AS Noticias',
     benefit: 'Anúnciate aquí',
-    description: 'Lleve su comercio, servicio o evento a lectores locales con presencia destacada en AS Noticias.',
-    cta: 'Hablar por WhatsApp',
+    description: 'Presencia destacada para comercios, servicios y eventos de Archena, Valle de Ricote y Murcia. Llegue a lectores locales con una campaña clara y directa.',
+    cta: 'Saber más',
     href: asNoticiasWhatsAppUrl,
   },
 ];

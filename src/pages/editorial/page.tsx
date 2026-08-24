@@ -2694,9 +2694,9 @@ export default function EditorialPage() {
       const selectedAuthor = isAdmin && editing.sourceKind !== 'automation'
         ? authorOptions.find((author) => author.id === editing.authorId)
         : null;
-      const currentUserAuthorName = profile?.display_name || editing.authorName.trim() || 'Redação';
+      const currentUserAuthorName = profile?.display_name || editing.authorName.trim() || 'Redacción';
       const resolvedAuthorName = editing.sourceKind === 'automation'
-        ? 'Redação'
+        ? 'Redacción'
         : isAdmin
           ? selectedAuthor?.display_name || editing.authorName.trim() || previousPost?.author_name || currentUserAuthorName
           : isExistingPost
@@ -3936,12 +3936,12 @@ export default function EditorialPage() {
                             setEditing({
                               ...editing,
                               authorId: nextAuthor?.id || '',
-                              authorName: nextAuthor?.display_name || 'Redação',
+                              authorName: nextAuthor?.display_name || 'Redacción',
                             });
                           }}
                           className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm"
                         >
-                          <option value="">Redação</option>
+                          <option value="">Redacción</option>
                           {authorOptions.map((author) => (
                             <option key={author.id} value={author.id}>
                               {author.display_name}{author.job_title ? ` · ${author.job_title}` : ''}

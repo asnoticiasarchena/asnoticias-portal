@@ -141,7 +141,7 @@ export function ProfileActivityFeed({
                 onClick={() => setVisibleCount((current) => Math.min(current + 10, items.length))}
                 className="inline-flex items-center gap-2 text-sm font-bold text-accent-700 underline-offset-4 hover:text-accent-800 hover:underline"
               >
-                Ver mais
+                Ver más
                 <i className="ri-arrow-down-line" />
               </button>
             </div>

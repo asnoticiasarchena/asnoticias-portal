@@ -34,7 +34,7 @@ function AdCard({ compact = false }: { compact?: boolean }) {
           <h3 className={`font-heading font-bold leading-tight text-foreground-950 ${compact ? 'max-w-[285px] text-xl' : 'text-xl md:text-2xl'}`}>
             {asNoticiasAd.benefit}
           </h3>
-          <p className={`mt-2 leading-relaxed text-foreground-600 ${compact ? 'max-w-[270px] text-sm' : 'max-w-[620px] text-sm'}`}>
+          <p className={`mt-3 leading-relaxed text-foreground-600 ${compact ? 'max-w-[270px] text-sm' : 'max-w-[680px] text-sm md:text-[15px]'}`}>
             {asNoticiasAd.description}
           </p>
         </div>
@@ -86,8 +86,8 @@ function NewsletterCard({ onToast }: { onToast: (toast: SiteToast) => void }) {
           Newsletter
         </p>
         <h3 className="font-heading text-xl font-bold leading-tight md:text-2xl">Recibe las noticias clave</h3>
-        <p className="mt-2 max-w-[560px] text-sm leading-relaxed text-white/65">
-          Archena, Valle de Ricote y Murcia en tu email cuando publiquemos una noticia relevante.
+        <p className="mt-3 max-w-[440px] text-sm leading-relaxed text-white/65 md:text-[15px]">
+          Archena, Valle de Ricote y Murcia en tu email, solo cuando publiquemos una noticia relevante.
         </p>
         <div className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
           <input
