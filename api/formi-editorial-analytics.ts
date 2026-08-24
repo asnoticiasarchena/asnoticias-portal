@@ -45,6 +45,22 @@ function clampDays(value: unknown) {
   return Math.min(Math.max(Math.round(parsed), 1), 180);
 }
 
+function todayMadridDateKey() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Madrid',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${byType.year}-${byType.month}-${byType.day}`;
+}
+
+function normalizeDateKey(value: unknown) {
+  const raw = String(value || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : todayMadridDateKey();
+}
+
 async function getAuthUser(request) {
   if (!supabaseUrl || !supabaseReadKey) {
     return { errorStatus: 503, error: 'Configuração de autenticação ausente.' };
@@ -105,6 +121,7 @@ export default async function handler(request, response) {
     }
 
     const days = clampDays(request.query?.days);
+    const radarDate = normalizeDateKey(request.query?.radarDate);
     const [metrics, overview, dailyViews, adClickSources, suggestions] = await Promise.all([
       pool.query(`
         select
@@ -216,11 +233,18 @@ export default async function handler(request, response) {
           and (
             (
               suggestion.status = 'new'
-              and source_published_at >= date_trunc('day', now() at time zone 'Europe/Madrid') at time zone 'Europe/Madrid'
+              and source_published_at >= (($1::date)::timestamp at time zone 'Europe/Madrid')
+              and source_published_at < ((($1::date + 1)::timestamp) at time zone 'Europe/Madrid')
             )
             or (
               suggestion.generation_status in ('running', 'draft_ready', 'completed', 'failed')
-              and coalesce(suggestion.generation_started_at, suggestion.generation_finished_at, suggestion.updated_at, suggestion.discovered_at) >= now() - interval '7 days'
+              and (
+                coalesce(suggestion.generation_started_at, suggestion.generation_finished_at, suggestion.updated_at, suggestion.discovered_at) >= now() - interval '7 days'
+                or (
+                  source_published_at >= (($1::date)::timestamp at time zone 'Europe/Madrid')
+                  and source_published_at < ((($1::date + 1)::timestamp) at time zone 'Europe/Madrid')
+                )
+              )
             )
             or (
               generated_post.id is not null
@@ -234,6 +258,7 @@ export default async function handler(request, response) {
           discovered_at desc
         limit 30
         `,
+        [radarDate],
       ).catch(() => ({ rows: [] })),
     ]);
 

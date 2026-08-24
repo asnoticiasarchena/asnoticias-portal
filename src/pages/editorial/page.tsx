@@ -294,6 +294,7 @@ const emptyForm: FormState = {
 };
 
 const SAO_PAULO_TIME_ZONE = 'America/Sao_Paulo';
+const MADRID_TIME_ZONE = 'Europe/Madrid';
 const WEEKDAY_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 const categoryLabels: Record<PostCategory, string> = {
@@ -1179,8 +1180,24 @@ function formatRadarDate(value?: string) {
   return new Intl.DateTimeFormat('es-ES', {
     dateStyle: 'medium',
     timeStyle: 'short',
-    timeZone: SAO_PAULO_TIME_ZONE,
+    timeZone: MADRID_TIME_ZONE,
   }).format(new Date(timestamp));
+}
+
+function getMadridDateKey(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: MADRID_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${byType.year}-${byType.month}-${byType.day}`;
+}
+
+function formatDateKeyForDisplay(value: string) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
 }
 
 function defaultNotificationPreferences(): NotificationPreferences {
@@ -2169,6 +2186,7 @@ export default function EditorialPage() {
   const [radarTerritoryFilter, setRadarTerritoryFilter] = useState('all');
   const [radarCategoryFilter, setRadarCategoryFilter] = useState('all');
   const [radarGenerationFilter, setRadarGenerationFilter] = useState<'active' | 'generated' | 'all'>('active');
+  const [radarDateFilter, setRadarDateFilter] = useState(() => getMadridDateKey());
   const [radarFavoritesOnly, setRadarFavoritesOnly] = useState(false);
   const [pushPermission, setPushPermission] = useState<string>(() => (
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
@@ -2310,7 +2328,11 @@ export default function EditorialPage() {
       const accessToken = data.session?.access_token;
       if (!accessToken) throw new Error('Sessão ausente.');
 
-      const response = await fetch(`/api/formi-editorial-analytics?days=${overviewDays}`, {
+      const params = new URLSearchParams({
+        days: String(overviewDays),
+        radarDate: radarDateFilter,
+      });
+      const response = await fetch(`/api/formi-editorial-analytics?${params.toString()}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
         },
@@ -2386,7 +2408,7 @@ export default function EditorialPage() {
       setAdClickSources([]);
       setEditorialSuggestions([]);
     }
-  }, [canPublish, overviewDays]);
+  }, [canPublish, overviewDays, radarDateFilter]);
 
   const loadTeamMembers = useCallback(async () => {
     if (!isAdmin) {
@@ -5396,7 +5418,7 @@ export default function EditorialPage() {
               <div>
                 <p className="text-xs font-bold text-accent-700">Radar editorial</p>
                 <h2 className="font-heading text-xl font-bold text-foreground-950">Sugerencias de pautas</h2>
-                <p className="mt-1 text-sm text-foreground-500">{filteredEditorialSuggestions.length} de {editorialSuggestions.length} pautas visibles.</p>
+                <p className="mt-1 text-sm text-foreground-500">{filteredEditorialSuggestions.length} de {editorialSuggestions.length} pautas visibles · {formatDateKeyForDisplay(radarDateFilter)}</p>
               </div>
               <button
                 type="button"
@@ -5440,6 +5462,24 @@ export default function EditorialPage() {
                   {radarFilterOpen && (
                     <div className="fixed right-6 top-[156px] z-[70] w-[300px] rounded-lg border border-background-200 bg-white p-3 shadow-xl max-sm:left-4 max-sm:right-4 max-sm:top-[170px] max-sm:w-auto">
                       <label className="block">
+                        <span className="mb-1.5 block text-xs font-bold text-foreground-500">Fecha</span>
+                        <div className="flex gap-2">
+                          <input
+                            type="date"
+                            value={radarDateFilter}
+                            onChange={(event) => setRadarDateFilter(event.target.value || getMadridDateKey())}
+                            className="h-10 min-w-0 flex-1 rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setRadarDateFilter(getMadridDateKey())}
+                            className="h-10 rounded-md border border-background-200 px-3 text-xs font-bold text-foreground-600 hover:border-accent-300 hover:text-accent-700"
+                          >
+                            Hoy
+                          </button>
+                        </div>
+                      </label>
+                      <label className="mt-3 block">
                         <span className="mb-1.5 block text-xs font-bold text-foreground-500">Territorio</span>
                         <select
                           value={radarTerritoryFilter}
@@ -5481,6 +5521,7 @@ export default function EditorialPage() {
                         type="button"
                         onClick={() => {
                           setRadarQuery('');
+                          setRadarDateFilter(getMadridDateKey());
                           setRadarTerritoryFilter('all');
                           setRadarCategoryFilter('all');
                           setRadarGenerationFilter('active');
