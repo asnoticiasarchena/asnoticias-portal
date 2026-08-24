@@ -5390,8 +5390,8 @@ export default function EditorialPage() {
       </div>
 
       {radarOpen && activeTab === 'posts' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4 py-6">
-          <section className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-3 py-3 md:px-6 md:py-5">
+          <section className="flex h-[94vh] w-full max-w-5xl flex-col rounded-xl border border-background-200 bg-background-50 shadow-2xl md:min-h-[680px]">
             <header className="flex items-start justify-between gap-4 border-b border-background-200 px-5 py-4">
               <div>
                 <p className="text-xs font-bold text-accent-700">Radar editorial</p>
@@ -5438,7 +5438,7 @@ export default function EditorialPage() {
                     Filtros
                   </button>
                   {radarFilterOpen && (
-                    <div className="absolute right-0 top-12 z-10 w-[280px] rounded-lg border border-background-200 bg-white p-3 shadow-xl">
+                    <div className="fixed right-6 top-[156px] z-[70] w-[300px] rounded-lg border border-background-200 bg-white p-3 shadow-xl max-sm:left-4 max-sm:right-4 max-sm:top-[170px] max-sm:w-auto">
                       <label className="block">
                         <span className="mb-1.5 block text-xs font-bold text-foreground-500">Territorio</span>
                         <select

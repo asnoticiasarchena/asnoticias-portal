@@ -212,12 +212,20 @@ export default async function handler(request, response) {
           on generated_post.id = suggestion.generated_post_id
           or generated_post.editorial_meta->>'generatedFromSuggestionId' = suggestion.id::text
         where source_published_at is not null
-          and source_published_at >= date_trunc('day', now() at time zone 'Europe/Madrid') at time zone 'Europe/Madrid'
           and coalesce(nullif(territory, ''), 'Sin territorio') <> 'Sin territorio'
           and (
-            suggestion.status = 'new'
-            or suggestion.generation_status in ('running', 'draft_ready', 'completed', 'failed')
-            or generated_post.id is not null
+            (
+              suggestion.status = 'new'
+              and source_published_at >= date_trunc('day', now() at time zone 'Europe/Madrid') at time zone 'Europe/Madrid'
+            )
+            or (
+              suggestion.generation_status in ('running', 'draft_ready', 'completed', 'failed')
+              and coalesce(suggestion.generation_started_at, suggestion.generation_finished_at, suggestion.updated_at, suggestion.discovered_at) >= now() - interval '7 days'
+            )
+            or (
+              generated_post.id is not null
+              and coalesce(generated_post.published_at, generated_post.created_at) >= now() - interval '7 days'
+            )
           )
         order by
           case when suggestion.generation_status = 'running' then 0 else 1 end,
