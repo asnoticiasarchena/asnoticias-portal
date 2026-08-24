@@ -22,7 +22,7 @@ const portalCompanyUid = readEnv('PORTAL_SOCIAL_COMPANY_UID') || 'D_ABDETNpc';
 const linkedinOrganizationUrnEnv = readEnv('PORTAL_SOCIAL_LINKEDIN_ORGANIZATION_URN', 'LINKEDIN_ORGANIZATION_URN');
 const cronSecret = readEnv('PORTAL_SOCIAL_CRON_SECRET');
 const instagramPublishUrl = readEnv('PORTAL_INSTAGRAM_PUBLISH_URL')
-  || 'https://app.oformi.com.br/api/external/instagram/as-noticias/publish';
+  || 'https://app.oformi.com.br/api/external/as-noticias/instagram/publish';
 const instagramPublishToken = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN');
 const whapiPublishUrl = readEnv('ASNOTICIAS_WHAPI_IMAGE_URL', 'WHAPI_IMAGE_URL')
   || 'https://gate.whapi.cloud/messages/image';
@@ -715,6 +715,7 @@ async function uploadInstagramCreative(post: any, placement: 'instagram_feed' | 
 async function publishInstagramExternal(item: any, placement: 'instagram_feed' | 'instagram_story') {
   if (!instagramPublishToken) throw new PermanentSocialPublishError('Token da API externa do Instagram ausente.');
   const mediaUrl = await uploadInstagramCreative(item.post, placement);
+  const contentType = placement === 'instagram_story' ? 'story' : 'feed';
   const response = await fetch(instagramPublishUrl, {
     method: 'POST',
     headers: {
@@ -724,6 +725,7 @@ async function publishInstagramExternal(item: any, placement: 'instagram_feed' |
     body: JSON.stringify({
       description: socialDescription(item.post),
       media: mediaUrl,
+      contentType,
     }),
   });
   const data = await response.json().catch(() => ({}));
@@ -731,8 +733,8 @@ async function publishInstagramExternal(item: any, placement: 'instagram_feed' |
     throw new Error(data?.error || data?.message || `Instagram externo ${response.status}`);
   }
   return {
-    providerId: String(data?.id || data?.postId || data?.publicationId || data?.mediaId || ''),
-    providerUrl: String(data?.url || data?.permalink || ''),
+    providerId: String(data?.scheduleUid || data?.postId || data?.id || data?.publicationId || data?.mediaId || ''),
+    providerUrl: String(data?.postUrl || data?.url || data?.permalink || ''),
     assetUrl: mediaUrl,
     message: `${placement === 'instagram_story' ? 'Stories' : 'Feed'} enviado para Instagram.`,
   };
