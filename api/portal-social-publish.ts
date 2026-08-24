@@ -243,6 +243,56 @@ function textWidth(value: string, fontSize: number, weight: 500 | 600 | 700) {
   return getTextRenderer(weight).getMetrics(value, { fontSize }).width;
 }
 
+function wrapTextByWidth(value: unknown, maxWidth: number, fontSize: number, weight: 500 | 600 | 700) {
+  const words = compactText(value).split(' ').filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (!current || textWidth(next, fontSize, weight) <= maxWidth) {
+      current = next;
+      continue;
+    }
+    lines.push(current);
+    current = word;
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function truncateLineToWidth(value: string, maxWidth: number, fontSize: number, weight: 500 | 600 | 700) {
+  let clean = compactText(value);
+  if (textWidth(clean, fontSize, weight) <= maxWidth) return clean;
+  while (clean.length > 8 && textWidth(`${clean}...`, fontSize, weight) > maxWidth) {
+    clean = clean.slice(0, -1).trimEnd();
+  }
+  return `${clean}...`;
+}
+
+function fitHeadline(value: unknown, maxWidth: number, maxLines: number, initialSize: number, minSize: number) {
+  for (let size = initialSize; size >= minSize; size -= 2) {
+    const lines = wrapTextByWidth(value, maxWidth, size, 700);
+    if (lines.length <= maxLines) {
+      return {
+        lines,
+        size,
+        lineHeight: Math.round(size * 1.2),
+      };
+    }
+  }
+
+  const size = minSize;
+  const wrapped = wrapTextByWidth(value, maxWidth, size, 700);
+  const lines = wrapped.slice(0, maxLines);
+  const remaining = wrapped.slice(maxLines - 1).join(' ');
+  lines[maxLines - 1] = truncateLineToWidth(remaining || lines[maxLines - 1] || '', maxWidth, size, 700);
+  return {
+    lines,
+    size,
+    lineHeight: Math.round(size * 1.2),
+  };
+}
+
 function textPathMarkup(value: unknown, x: number, y: number, options: { size: number; weight: 500 | 600 | 700; fill?: string; opacity?: number }) {
   const text = compactText(value);
   if (!text) return '';
@@ -413,13 +463,15 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const height = isStory ? STORY_HEIGHT : FEED_HEIGHT;
   const margin = isStory ? 76 : 68;
   const logoWidth = isStory ? 92 : 86;
-  const headlineSize = isStory ? 62 : 58;
-  const headlineLineHeight = isStory ? 76 : 70;
-  const titleLines = wrapText(post.title, isStory ? 22 : 24, 5);
+  const maxTextWidth = width - margin * 2;
+  const headline = fitHeadline(post.title, maxTextWidth, 3, isStory ? 62 : 58, isStory ? 48 : 44);
+  const headlineSize = headline.size;
+  const headlineLineHeight = headline.lineHeight;
+  const titleLines = headline.lines;
   const adjustedCtaY = height - (isStory ? 310 : 118);
   const headlineHeight = titleLines.length * headlineLineHeight;
   const headlineY = adjustedCtaY - headlineHeight - (isStory ? 40 : 34);
-  const chipY = headlineY - (isStory ? 96 : 88);
+  const chipY = headlineY - (isStory ? 106 : 98);
   const watermarkWidth = isStory ? 1320 : 1120;
 
   const background = await createSocialBackground(coverBuffer, width, height);
