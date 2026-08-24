@@ -471,7 +471,7 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const adjustedCtaY = height - (isStory ? 310 : 118);
   const headlineHeight = titleLines.length * headlineLineHeight;
   const headlineY = adjustedCtaY - headlineHeight - (isStory ? 40 : 34);
-  const chipY = headlineY - (isStory ? 106 : 98);
+  const chipY = headlineY - (isStory ? 132 : 124);
   const watermarkWidth = isStory ? 1320 : 1120;
 
   const background = await createSocialBackground(coverBuffer, width, height);
