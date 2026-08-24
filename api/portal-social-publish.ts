@@ -731,7 +731,7 @@ async function publishInstagramExternal(item: any, placement: 'instagram_feed' |
     }),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
+  if (!response.ok || data?.success === false || data?.ok === false || String(data?.status || '').toLowerCase() === 'failed') {
     throw new Error(data?.error || data?.message || `Instagram externo ${response.status}`);
   }
   return {
