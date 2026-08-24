@@ -167,6 +167,14 @@ async function fetchBuffer(url: string) {
   return Buffer.from(await response.arrayBuffer());
 }
 
+async function createSocialBackground(coverBuffer: Buffer, width: number, height: number) {
+  return sharp(coverBuffer)
+    .resize(width, height, { fit: 'cover', position: sharp.strategy.attention })
+    .modulate({ brightness: 0.88, saturation: 0.95 })
+    .jpeg({ quality: 92 })
+    .toBuffer();
+}
+
 async function loadLogoBuffer() {
   const localPath = path.join(process.cwd(), 'public', 'brand', 'asnoticias-logo-white.png');
   try {
@@ -379,11 +387,7 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const chipY = headlineY - 118;
   const watermarkWidth = isStory ? 780 : 690;
 
-  const background = await sharp(coverBuffer)
-    .resize(width, height, { fit: 'cover', position: 'center' })
-    .modulate({ brightness: 0.88, saturation: 0.95 })
-    .jpeg({ quality: 92 })
-    .toBuffer();
+  const background = await createSocialBackground(coverBuffer, width, height);
 
   const logoBase64 = logoBuffer.toString('base64');
   const fontStyle = `

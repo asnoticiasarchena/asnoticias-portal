@@ -77,6 +77,7 @@ const SOURCES = [
   ['Facebook oficial Ayuntamiento de Archena', 'https://www.facebook.com/archena.es/', 'official_social'],
   ['Instagram oficial Ayuntamiento de Archena', 'https://www.instagram.com/ayuntamientodearchena/', 'official_social'],
   ['X oficial Ayuntamiento de Archena', 'https://x.com/AytoArchena', 'official_social'],
+  ['SensaCine Cine de Verano de Archena', 'https://www.sensacine.com/cines/cine/E0962/', 'local_priority'],
   ['Cine de Verano Archena', 'https://www.facebook.com/cinearoca/', 'local_priority'],
   ['Facebook Cine de Verano Archena', 'https://www.facebook.com/groups/2532634160315816/', 'official_social'],
   ['Google News Cine de Verano Archena hoy', 'https://news.google.com/rss/search?q=%22Cine%20de%20Verano%20Archena%22%20OR%20%22Cine%20Aroca%22%20OR%20%22cinearoca%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es', 'local_priority'],
@@ -1014,6 +1015,46 @@ function extractFeedItems(xml, sourceName, sourceUrl, sourceTier) {
 }
 
 function extractHtmlItems(html, sourceName, sourceUrl, sourceTier) {
+  if (/SensaCine Cine de Verano de Archena/i.test(sourceName)) {
+    const movieTitle = stripHtml(String(html || '').match(/<h2 class="meta-title">[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)?.[1] || '');
+    const synopsis = stripHtml(String(html || '').match(/<div class="synopsis">([\s\S]*?)<\/div>\s*<\/div>/i)?.[1] || '');
+    const imageUrl = normalizePublicUrl(String(html || '').match(/<img[^>]+class="thumbnail-img"[^>]+src=["']([^"']+)["']/i)?.[1] || '', sourceUrl);
+    const showtimes = [...String(html || '').matchAll(/data-showtime-time=["']([^"']+)["'][\s\S]*?<span class="showtimes-hours-item-value">([^<]+)<\/span>/gi)];
+    const seen = new Set();
+    return showtimes.map((match) => {
+      const showtime = new Date(match[1]);
+      if (!movieTitle || Number.isNaN(showtime.getTime())) return null;
+      const dateKey = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Madrid',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(showtime);
+      const dateText = new Intl.DateTimeFormat('es-ES', {
+        dateStyle: 'long',
+        timeZone: 'Europe/Madrid',
+      }).format(showtime);
+      const timeText = new Intl.DateTimeFormat('es-ES', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: 'Europe/Madrid',
+      }).format(showtime);
+      const title = `Cine de Verano de Archena proyecta ${movieTitle} el ${dateText} a las ${timeText}`;
+      if (seen.has(title)) return null;
+      seen.add(title);
+      return {
+        sourceName,
+        sourceUrl,
+        sourceTier,
+        title,
+        link: `${sourceUrl.replace(/#.*$/, '')}#shwt_date=${dateKey}`,
+        description: `${movieTitle} figura en la cartelera del Cine de Verano de Archena para el ${dateText} a las ${timeText}. ${synopsis}`,
+        publishedAt: new Date().toISOString(),
+        imageUrl,
+      };
+    }).filter(Boolean);
+  }
   const titleMatches = [...html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]{20,240}?)<\/a>/gi)]
     .slice(0, 60)
     .map((match) => {

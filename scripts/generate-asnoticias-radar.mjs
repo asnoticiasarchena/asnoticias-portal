@@ -32,6 +32,7 @@ const SEARCH_SOURCE_TERRITORIES = new Map([
   ['Facebook oficial Ayuntamiento de Archena', 'Archena'],
   ['Instagram oficial Ayuntamiento de Archena', 'Archena'],
   ['X oficial Ayuntamiento de Archena', 'Archena'],
+  ['SensaCine Cine de Verano de Archena', 'Archena'],
   ['Cine de Verano Archena', 'Archena'],
   ['Facebook Cine de Verano Archena', 'Archena'],
   ['Google News Cine de Verano Archena hoy', 'Archena'],
@@ -82,6 +83,7 @@ const SOURCES = [
   ['Facebook oficial Ayuntamiento de Archena', 'https://www.facebook.com/archena.es/'],
   ['Instagram oficial Ayuntamiento de Archena', 'https://www.instagram.com/ayuntamientodearchena/'],
   ['X oficial Ayuntamiento de Archena', 'https://x.com/AytoArchena'],
+  ['SensaCine Cine de Verano de Archena', 'https://www.sensacine.com/cines/cine/E0962/'],
   ['Cine de Verano Archena', 'https://www.facebook.com/cinearoca/'],
   ['Facebook Cine de Verano Archena', 'https://www.facebook.com/groups/2532634160315816/'],
   ['Comunidad Autónoma Región de Murcia', 'https://www.carm.es/'],
@@ -433,6 +435,58 @@ function extractFeedCandidates(sourceName, sourceUrl, xml) {
   return candidates;
 }
 
+function formatSpanishDateTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return { dateText: '', dateKey: '', timeText: '' };
+  return {
+    dateText: new Intl.DateTimeFormat('es-ES', {
+      dateStyle: 'long',
+      timeZone: 'Europe/Madrid',
+    }).format(date),
+    dateKey: new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Madrid',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date),
+    timeText: new Intl.DateTimeFormat('es-ES', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Europe/Madrid',
+    }).format(date),
+  };
+}
+
+function extractSensacineCinemaCandidates(sourceName, sourceUrl, html) {
+  const movieTitle = stripHtml(String(html || '').match(/<h2 class="meta-title">[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)?.[1] || '');
+  if (!movieTitle) return [];
+  const synopsis = stripHtml(String(html || '').match(/<div class="synopsis">([\s\S]*?)<\/div>\s*<\/div>/i)?.[1] || '');
+  const showtimes = [...String(html || '').matchAll(/data-showtime-time=["']([^"']+)["'][\s\S]*?<span class="showtimes-hours-item-value">([^<]+)<\/span>/gi)];
+  const seen = new Set();
+  return showtimes.map((match) => {
+    const showtimeIso = match[1];
+    const { dateText, dateKey, timeText } = formatSpanishDateTime(showtimeIso);
+    if (!dateText || !dateKey || seen.has(`${movieTitle}-${showtimeIso}`)) return null;
+    seen.add(`${movieTitle}-${showtimeIso}`);
+    const title = `Cine de Verano de Archena proyecta ${movieTitle} el ${dateText} a las ${timeText}`;
+    const summary = `${movieTitle} figura en la cartelera del Cine de Verano de Archena para el ${dateText} a las ${timeText}${synopsis ? `. ${synopsis.slice(0, 180)}` : ''}.`;
+    return {
+      title,
+      summary,
+      category: 'agro',
+      source_name: sourceName,
+      source_url: `${sourceUrl.replace(/#.*$/, '')}#shwt_date=${dateKey}`,
+      source_published_at: new Date().toISOString(),
+      territory: 'Archena',
+      score: 100,
+      reason: `Territorio: Archena. Cartelera futura detectada en SensaCine para el ${dateText} a las ${timeText}.`,
+      tags: ['Archena', 'Cine de Verano', movieTitle, 'Agenda cultural'],
+      id: candidateId(`${sourceUrl}#${showtimeIso}`, title),
+    };
+  }).filter(Boolean);
+}
+
 function normalizeAbsoluteUrl(value, baseUrl = '') {
   const raw = decodeEntities(value).trim();
   if (!raw) return '';
@@ -455,6 +509,9 @@ function decodeEntities(value) {
 }
 
 function extractCandidates(sourceName, sourceUrl, html) {
+  if (/SensaCine Cine de Verano de Archena/i.test(sourceName)) {
+    return extractSensacineCinemaCandidates(sourceName, sourceUrl, html);
+  }
   if (/<(?:rss|feed)\b|<item\b|<entry\b/i.test(String(html || '').slice(0, 1000))) {
     return extractFeedCandidates(sourceName, sourceUrl, html);
   }
