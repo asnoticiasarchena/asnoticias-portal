@@ -24,6 +24,11 @@ const cronSecret = readEnv('PORTAL_SOCIAL_CRON_SECRET');
 const instagramPublishUrl = readEnv('PORTAL_INSTAGRAM_PUBLISH_URL')
   || 'https://app.oformi.com.br/api/external/instagram/as-noticias/publish';
 const instagramPublishToken = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN');
+const whapiPublishUrl = readEnv('ASNOTICIAS_WHAPI_IMAGE_URL', 'WHAPI_IMAGE_URL')
+  || 'https://gate.whapi.cloud/messages/image';
+const whapiPublishToken = readEnv('ASNOTICIAS_WHAPI_TOKEN', 'WHAPI_TOKEN');
+const whapiChannelId = readEnv('ASNOTICIAS_WHAPI_CHANNEL_ID', 'WHAPI_CHANNEL_ID')
+  || '120363430688931489@newsletter';
 
 const SOCIAL_BUCKET = 'post-images';
 const FEED_WIDTH = 1080;
@@ -511,6 +516,34 @@ function whatsappPromotionDescription(post: any) {
     truncateText(stripMarkdown(post.summary), 420),
     `Leer noticia completa: ${buildPostUrl(post)}`,
   ].filter(Boolean).join('\n\n');
+}
+
+async function publishWhatsAppChannel(item: any) {
+  if (!whapiPublishToken) throw new PermanentSocialPublishError('Token Whapi do canal AS Noticias ausente.');
+  const mediaUrl = await uploadInstagramCreative(item.post, 'instagram_feed');
+  const response = await fetch(whapiPublishUrl, {
+    method: 'POST',
+    headers: {
+      accept: 'application/json',
+      authorization: `Bearer ${whapiPublishToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      to: whapiChannelId,
+      media: mediaUrl,
+      caption: whatsappPromotionDescription(item.post),
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error?.message || data?.error || data?.message || `Whapi ${response.status}`);
+  }
+  return {
+    providerId: String(data?.id || data?.message?.id || data?.sent || ''),
+    providerUrl: '',
+    assetUrl: mediaUrl,
+    message: 'Imagem enviada ao canal do WhatsApp.',
+  };
 }
 
 const CRC_TABLE = (() => {
@@ -1148,6 +1181,11 @@ async function processItem(client: pg.PoolClient, claimedItem: any) {
     await markPublished(client, item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
   }
+  if (item.platform === 'whatsapp_channel') {
+    const result = await publishWhatsAppChannel(item);
+    await markPublished(client, item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
+  }
   if (item.platform === 'linkedin') {
     const result = await publishLinkedInCompany(item);
     await markPublished(client, item, result);
@@ -1167,6 +1205,11 @@ async function processItemSupabase(item: any) {
   }
   if (item.platform === 'instagram_feed') {
     const result = await publishInstagramExternal(item, 'instagram_feed');
+    await markPublishedSupabase(item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
+  }
+  if (item.platform === 'whatsapp_channel') {
+    const result = await publishWhatsAppChannel(item);
     await markPublishedSupabase(item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
   }
