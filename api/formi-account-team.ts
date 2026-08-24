@@ -57,20 +57,20 @@ function normalizeFormiRole(value: unknown): FormiRole {
 
 function formiAccessLabel(value: unknown) {
   const role = normalizeFormiRole(value);
-  if (role === 'admin') return 'Administrador AS Noticias';
+  if (role === 'admin') return 'Administrador';
   if (role === 'editor') return 'Editor';
-  if (role === 'creative_partner') return 'Colaborador editorial';
-  if (role === 'investor') return 'Cuenta AS Noticias';
+  if (role === 'creative_partner') return 'Colaborador';
+  if (role === 'investor') return 'Lector';
   return 'Lector';
 }
 
 function portalJobTitle(value: unknown) {
   const role = normalizeFormiRole(value);
-  if (role === 'admin') return 'Administrador AS Noticias';
-  if (role === 'editor') return 'Editor AS Noticias';
-  if (role === 'creative_partner') return 'Colaborador AS Noticias';
-  if (role === 'investor') return 'Conta AS Noticias';
-  return 'Conta AS Noticias';
+  if (role === 'admin') return 'Administrador';
+  if (role === 'editor') return 'Editor';
+  if (role === 'creative_partner') return 'Colaborador';
+  if (role === 'investor') return 'Lector';
+  return 'Lector';
 }
 
 function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
@@ -452,7 +452,7 @@ export default async function handler(request, response) {
         return;
       }
       if (!formiEditorialTeamRoleValues.includes(formiRole)) {
-        response.status(400).json({ error: 'La invitación editorial solo acepta administrador, editor o parceiro.' });
+        response.status(400).json({ error: 'La invitación editorial solo acepta administrador, editor o colaborador.' });
         return;
       }
 
@@ -547,7 +547,7 @@ export default async function handler(request, response) {
             ? 'editor'
             : 'user';
       if (action === 'update_role' && !formiEditorialTeamRoleValues.includes(nextRole)) {
-          response.status(400).json({ error: 'El acceso editorial solo acepta administrador, editor o parceiro.' });
+          response.status(400).json({ error: 'El acceso editorial solo acepta administrador, editor o colaborador.' });
           return;
         }
         const { error } = await service.from('users').update({ role: nextRole, updated_at: new Date().toISOString() }).eq('uid', targetUid);

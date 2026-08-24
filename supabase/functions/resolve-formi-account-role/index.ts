@@ -51,8 +51,8 @@ function slugify(value: string) {
 const formiUserSelect = "uid, email, name, username, role, avatar_url, profession, bio, website_url, linkedin_url, instagram_url, x_url, youtube_url, public_email, supabase_auth_id";
 
 function jobTitleForRole(role: PortalRole) {
-  if (role === "admin") return "Admin AS Noticias";
-  if (role === "partner") return "Colaborador AS Noticias";
+  if (role === "admin") return "Administrador";
+  if (role === "partner") return "Colaborador";
   return null;
 }
 

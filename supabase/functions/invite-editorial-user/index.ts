@@ -12,7 +12,7 @@ type FormiRole = "creative_partner" | "editor" | "admin";
 const roleLabels: Record<EditorialRole, string> = {
   partner: "colaborador editorial",
   editor: "editor",
-  admin: "administrador AS Noticias",
+  admin: "administrador",
 };
 
 const accessLinkTrackingDisabled = {
@@ -77,9 +77,9 @@ function randomId(length: number) {
 }
 
 function jobTitleForRole(role: EditorialRole) {
-  if (role === "admin") return "Administrador AS Noticias";
-  if (role === "editor") return "Editor AS Noticias";
-  return "Colaborador AS Noticias";
+  if (role === "admin") return "Administrador";
+  if (role === "editor") return "Editor";
+  return "Colaborador";
 }
 
 function inviteEyebrowForRole(role: EditorialRole) {

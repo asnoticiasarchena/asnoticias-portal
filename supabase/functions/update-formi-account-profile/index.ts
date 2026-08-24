@@ -77,8 +77,8 @@ function normalizeRole(value: unknown): PortalRole {
 }
 
 function jobTitleForRole(role: PortalRole) {
-  if (role === "admin") return "Administrador AS Noticias";
-  if (role === "partner") return "Colaborador AS Noticias";
+  if (role === "admin") return "Administrador";
+  if (role === "partner") return "Colaborador";
   return null;
 }
 

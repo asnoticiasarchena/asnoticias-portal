@@ -304,16 +304,16 @@ const statusStyles: Record<PostStatus, string> = {
 };
 
 const roleLabels: Record<EditorialRole, string> = {
-  admin: 'Administrador AS Noticias',
+  admin: 'Administrador',
   editor: 'Editor',
-  partner: 'Parceiro',
+  partner: 'Colaborador',
   reader: 'Lector',
 };
 
 const formiAccessLabels: Record<FormiAccessRole, string> = {
-  admin: 'Administrador AS Noticias',
+  admin: 'Administrador',
   editor: 'Editor',
-  creative_partner: 'Parceiro',
+  creative_partner: 'Colaborador',
 };
 
 const formiAccessOptions: Array<{ value: FormiAccessRole; label: string }> = [
@@ -473,9 +473,9 @@ function profileFromFormiRole(user: User, role: EditorialRole, source?: Record<s
     slug: String(sourceUsername || normalizePublicSlug(displayName) || user.id.slice(0, 8)),
     avatar_url: String(sourceAvatar || user.user_metadata?.avatar_url || '') || null,
     job_title: String(sourceJobTitle || '') || (role === 'admin'
-      ? 'Administrador AS Noticias'
+      ? 'Administrador'
       : role === 'partner'
-        ? 'Colaborador AS Noticias'
+        ? 'Colaborador'
         : null),
     bio: String(source?.bio || '') || null,
     website_url: String(source?.website_url || source?.websiteUrl || '') || null,
@@ -3266,8 +3266,8 @@ export default function EditorialPage() {
     event.preventDefault();
     if (!isAdmin) return;
     openConfirmDialog({
-      title: '¿Enviar invitación de AS Noticias?',
-      description: `El invitado recibirá un email de AS Noticias para crear la contraseña y entrar en el portal como ${formiAccessLabels[inviteForm.role].toLowerCase()}.`,
+      title: '¿Enviar invitación?',
+      description: '',
       detail: `${inviteForm.name.trim()} · ${inviteForm.email.trim()} · ${formiAccessLabels[inviteForm.role]}`,
       confirmLabel: 'Enviar invitación',
       tone: 'primary',
@@ -3279,7 +3279,7 @@ export default function EditorialPage() {
     const inviteRole = memberFormiAccessRole(member);
     openConfirmDialog({
       title: '¿Reenviar invitación?',
-      description: 'Se enviará un nuevo email de AS Noticias con el botón para crear contraseña y acceder a AS Noticias.',
+      description: '',
       detail: `${member.display_name} · ${member.email}`,
       confirmLabel: 'Reenviar invitación',
       tone: 'primary',
@@ -4547,8 +4547,7 @@ export default function EditorialPage() {
                     <div className="grid h-full min-h-0 grid-cols-1 bg-background-50 xl:grid-cols-[380px_minmax(0,1fr)]">
                       <form onSubmit={confirmSendInvite} className="flex min-h-0 flex-col border-b border-background-200 xl:border-b-0 xl:border-r">
 	                        <div className="px-5 py-5">
-	                          <h3 className="font-heading text-xl font-bold">Invitar a AS Noticias</h3>
-	                          <p className="mt-2 text-sm text-foreground-500">El invitado recibe un email de AS Noticias para crear la contraseña y entrar con el tipo de acceso seleccionado.</p>
+                          <h3 className="font-heading text-xl font-bold">Invitar</h3>
 	                          {message && (
 	                            <p className="mt-4 break-all rounded-md border border-sky-100 bg-sky-50 px-3 py-2 text-xs font-semibold leading-5 text-sky-800">
 	                              {message}
