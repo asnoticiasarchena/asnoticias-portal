@@ -23,7 +23,7 @@ const instagramPublishToken = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTIC
 
 const SOCIAL_BUCKET = 'post-images';
 const FEED_WIDTH = 1080;
-const FEED_HEIGHT = 1320;
+const FEED_HEIGHT = 1350;
 const STORY_WIDTH = 1080;
 const STORY_HEIGHT = 1920;
 const STORY_MAX_RECORDS = 5;
@@ -349,7 +349,7 @@ function socialDescription(post: any) {
   const hashtags = [...relatedTags, ...fixedTags].filter((tag, index, all) => all.indexOf(tag) === index).join(' ');
   return [
     summary,
-    `Lee la noticia completa y más contenidos en nuestro portal. Link en la BIO. ${hashtags}`,
+    `Noticia completa y más contenidos en el portal. Link en la BIO. ${hashtags}`,
   ].filter(Boolean).join('\n\n');
 }
 

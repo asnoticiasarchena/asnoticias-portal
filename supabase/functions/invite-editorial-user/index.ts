@@ -33,6 +33,20 @@ function siteUrl() {
   return (Deno.env.get("SITE_URL") || "https://asnoticias.es").replace(/\/+$/, "");
 }
 
+function accessRedirectUrl() {
+  return `${siteUrl()}/login?modo=crear-contrasena`;
+}
+
+function forcePortalRedirect(actionLink: string) {
+  try {
+    const url = new URL(actionLink);
+    url.searchParams.set("redirect_to", accessRedirectUrl());
+    return url.toString();
+  } catch {
+    return actionLink;
+  }
+}
+
 function normalizeEmail(value: unknown) {
   return String(value || "").trim().toLowerCase();
 }
@@ -348,10 +362,10 @@ Deno.serve(async (req) => {
     const { data: linkData, error: linkError } = await service.auth.admin.generateLink({
       type: "recovery",
       email,
-      options: { redirectTo: `${siteUrl()}/login?modo=crear-contrasena` },
+      options: { redirectTo: accessRedirectUrl() },
     });
     if (linkError) throw linkError;
-    const actionLink = linkData.properties?.action_link;
+    const actionLink = linkData.properties?.action_link ? forcePortalRedirect(linkData.properties.action_link) : "";
     if (!actionLink) throw new Error("Falta el enlace de acceso");
 
     await sendInviteEmail(email, name, actionLink, role);

@@ -17,6 +17,10 @@ function siteUrl() {
   return (Deno.env.get("SITE_URL") || "https://asnoticias.es").replace(/\/+$/, "");
 }
 
+function accessRedirectUrl() {
+  return `${siteUrl()}/login?modo=crear-contrasena`;
+}
+
 function normalizeEmail(value: unknown) {
   return String(value || "").trim().toLowerCase();
 }
@@ -104,6 +108,16 @@ async function sendAccessEmail(
   if (!response.ok) throw new Error(`SendGrid ${response.status}: ${await response.text()}`);
 }
 
+function forcePortalRedirect(actionLink: string) {
+  try {
+    const url = new URL(actionLink);
+    url.searchParams.set("redirect_to", accessRedirectUrl());
+    return url.toString();
+  } catch {
+    return actionLink;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ success: false, error: "Method not allowed" }, 405);
@@ -125,7 +139,7 @@ Deno.serve(async (req) => {
     const { data, error } = await supabase.auth.admin.generateLink({
       type: "recovery",
       email,
-      options: { redirectTo: `${siteUrl()}/login?modo=crear-contrasena` },
+      options: { redirectTo: accessRedirectUrl() },
     });
 
     if (error) {
@@ -133,7 +147,7 @@ Deno.serve(async (req) => {
       throw error;
     }
 
-    const resetUrl = data.properties?.action_link;
+    const resetUrl = data.properties?.action_link ? forcePortalRedirect(data.properties.action_link) : "";
     if (!resetUrl) throw new Error("Missing recovery link");
 
     const { data: editorialProfile } = await supabase

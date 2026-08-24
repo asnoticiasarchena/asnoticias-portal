@@ -16,7 +16,6 @@ function isValidEmail(email: string) {
 function resolvePortalRedirect(rawRedirect: string | null) {
   if (!rawRedirect) return buildPortalUrl('/conta');
   if (rawRedirect.startsWith('https://asnoticias.es')) return rawRedirect;
-  if (/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\//i.test(rawRedirect)) return rawRedirect;
   if (rawRedirect.startsWith('/')) return buildPortalUrl(rawRedirect);
   return buildPortalUrl('/conta');
 }
@@ -58,9 +57,20 @@ export default function LoginPage() {
 
     const completeRecoveryIfNeeded = async () => {
       const code = searchParams.get('code');
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const accessToken = hashParams.get('access_token');
+      const refreshToken = hashParams.get('refresh_token');
+
       if (code) {
         const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
         if (exchangeError && active) setError('El enlace de acceso ha caducado. Solicita uno nuevo.');
+      } else if (accessToken && refreshToken) {
+        const { error: sessionError } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+        if (sessionError && active) setError('El enlace de acceso ha caducado. Solicita uno nuevo.');
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
       }
 
       const { data } = await supabase.auth.getSession();

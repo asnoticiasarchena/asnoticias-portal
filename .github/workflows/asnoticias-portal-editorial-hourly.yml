@@ -2,7 +2,7 @@ name: AS Noticias Editorial Automation
 
 on:
   schedule:
-    - cron: '7 * * * *'
+    - cron: '7 */2 * * *'
   workflow_dispatch:
     inputs:
       preflight_only:
@@ -79,8 +79,8 @@ jobs:
           OPENAI_TEXT_RETRY_ATTEMPTS: 1
           OPENAI_IMAGE_RETRY_ATTEMPTS: 1
           OPENAI_IMAGE_QUALITY: high
-          AUTOMATION_MIN_INTERVAL_MINUTES: 60
-          RECENT_NEWS_WINDOW_MINUTES: 60
+          AUTOMATION_MIN_INTERVAL_MINUTES: 110
+          RECENT_NEWS_WINDOW_MINUTES: 120
           RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 1440
         run: npm run generate:asnoticias-radar
 
@@ -96,7 +96,11 @@ jobs:
           OPENAI_TEXT_RETRY_ATTEMPTS: 1
           OPENAI_IMAGE_RETRY_ATTEMPTS: 1
           OPENAI_IMAGE_QUALITY: high
-          AUTOMATION_MIN_INTERVAL_MINUTES: 60
-          RECENT_NEWS_WINDOW_MINUTES: 60
+          AUTOMATION_MIN_INTERVAL_MINUTES: 110
+          RECENT_NEWS_WINDOW_MINUTES: 120
           RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 1440
         run: npm run generate:asnoticias-portal-content
+
+      - name: Publicar noticia generada validada
+        if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
+        run: npm run publish:generated-news
