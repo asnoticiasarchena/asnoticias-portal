@@ -27,6 +27,52 @@ const SUPABASE_PROJECT_REF = readEnv('SUPABASE_PROJECT_REF', 'SUPABASE_PROJECT_I
 const { Pool } = pg;
 const RADAR_MAX_AGE_HOURS = Number.parseInt(process.env.ASNOTICIAS_RADAR_MAX_AGE_HOURS || '168', 10);
 const RADAR_MAX_AGE_MS = Math.max(1, Number.isFinite(RADAR_MAX_AGE_HOURS) ? RADAR_MAX_AGE_HOURS : 168) * 60 * 60 * 1000;
+const SEARCH_SOURCE_TERRITORIES = new Map([
+  ['Ayuntamiento de Archena', 'Archena'],
+  ['Facebook oficial Ayuntamiento de Archena', 'Archena'],
+  ['Instagram oficial Ayuntamiento de Archena', 'Archena'],
+  ['X oficial Ayuntamiento de Archena', 'Archena'],
+  ['Murcia.com Archena', 'Archena'],
+  ['La Opinión de Murcia Archena', 'Archena'],
+  ['La Verdad Archena', 'Archena'],
+  ['Ayuntamiento de Ricote', 'Valle de Ricote'],
+  ['Ayuntamiento de Villanueva del Río Segura', 'Valle de Ricote'],
+  ['Ayuntamiento de Ojós', 'Valle de Ricote'],
+  ['Ayuntamiento de Ulea', 'Valle de Ricote'],
+  ['Ayuntamiento de Blanca', 'Valle de Ricote'],
+  ['Instagram oficial Ayuntamiento de Blanca', 'Valle de Ricote'],
+  ['X oficial Ayuntamiento de Blanca', 'Valle de Ricote'],
+  ['Ayuntamiento de Abarán', 'Valle de Ricote'],
+  ['Facebook oficial Ayuntamiento de Abarán', 'Valle de Ricote'],
+  ['Instagram oficial Ayuntamiento de Abarán', 'Valle de Ricote'],
+  ['X oficial Ayuntamiento de Abarán', 'Valle de Ricote'],
+  ['Ayuntamiento de Cieza', 'Valle de Ricote'],
+  ['Murcia.com Cieza', 'Valle de Ricote'],
+  ['Murcia.com Blanca', 'Valle de Ricote'],
+  ['Murcia.com Abarán', 'Valle de Ricote'],
+  ['Ayuntamiento de Molina de Segura', 'Molina de Segura'],
+  ['Facebook oficial Ayuntamiento de Molina de Segura', 'Molina de Segura'],
+  ['Instagram oficial Ayuntamiento de Molina de Segura', 'Molina de Segura'],
+  ['X oficial Ayuntamiento de Molina de Segura', 'Molina de Segura'],
+  ['Murcia.com Molina de Segura', 'Molina de Segura'],
+  ['Ayuntamiento de Ceutí', 'Vega Media del Segura'],
+  ['Facebook oficial Ayuntamiento de Ceutí', 'Vega Media del Segura'],
+  ['YouTube oficial Ayuntamiento de Ceutí', 'Vega Media del Segura'],
+  ['Murcia.com Ceutí', 'Vega Media del Segura'],
+  ['Ayuntamiento de Alguazas', 'Vega Media del Segura'],
+  ['Facebook oficial Ayuntamiento de Alguazas', 'Vega Media del Segura'],
+  ['YouTube oficial Ayuntamiento de Alguazas', 'Vega Media del Segura'],
+  ['Murcia.com Alguazas', 'Vega Media del Segura'],
+  ['Ayuntamiento de Lorquí', 'Vega Media del Segura'],
+  ['Instagram oficial Ayuntamiento de Lorquí', 'Vega Media del Segura'],
+  ['X oficial Ayuntamiento de Lorquí', 'Vega Media del Segura'],
+  ['Murcia.com Lorquí', 'Vega Media del Segura'],
+  ['Ayuntamiento de Murcia', 'Murcia ciudad'],
+  ['Facebook oficial Ayuntamiento de Murcia', 'Murcia ciudad'],
+  ['Instagram oficial Ayuntamiento de Murcia', 'Murcia ciudad'],
+  ['X oficial Ayuntamiento de Murcia', 'Murcia ciudad'],
+  ['Murcia.com Murcia', 'Murcia ciudad'],
+]);
 
 const SOURCES = [
   ['Ayuntamiento de Archena', 'https://www.archena.es/'],
@@ -103,6 +149,12 @@ const SOURCES = [
   ['Facebook oficial Ayuntamiento de Murcia', 'https://www.facebook.com/AyuntamientoDeMurcia'],
   ['Instagram oficial Ayuntamiento de Murcia', 'https://www.instagram.com/ayuntamientodemurcia'],
   ['X oficial Ayuntamiento de Murcia', 'https://x.com/aytomurcia'],
+  ['Google News Archena hoy', 'https://news.google.com/rss/search?q=Archena%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
+  ['Google News Valle de Ricote hoy', 'https://news.google.com/rss/search?q=%22Valle%20de%20Ricote%22%20OR%20Ricote%20OR%20Oj%C3%B3s%20OR%20Ulea%20OR%20%22Blanca%20Murcia%22%20OR%20%22Blanca%20Regi%C3%B3n%20de%20Murcia%22%20OR%20Abar%C3%A1n%20OR%20Cieza%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
+  ['Google News Molina de Segura hoy', 'https://news.google.com/rss/search?q=%22Molina%20de%20Segura%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
+  ['Google News Vega Media hoy', 'https://news.google.com/rss/search?q=Ceut%C3%AD%20OR%20Alguazas%20OR%20Lorqu%C3%AD%20OR%20%22Vega%20Media%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
+  ['Google News Murcia ciudad hoy', 'https://news.google.com/rss/search?q=%22Murcia%20ciudad%22%20OR%20%22Ayuntamiento%20de%20Murcia%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
+  ['Google News Región de Murcia hoy', 'https://news.google.com/rss/search?q=%22Regi%C3%B3n%20de%20Murcia%22%20%28sanidad%20OR%20educaci%C3%B3n%20OR%20transporte%20OR%20alerta%20OR%20112%20OR%20ayudas%20OR%20empleo%29%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
 ];
 
 const LOCAL_TERMS = [
@@ -114,17 +166,19 @@ const LOCAL_TERMS = [
 
 const COVERED_TERRITORIES = [
   ['Archena', /\barchena\b/i],
-  ['Valle de Ricote', /\bvalle de ricote\b|\bricote\b|\bvillanueva del r[ií]o segura\b|\boj[oó]s\b|\bulea\b|\bblanca\b|\babar[aá]n\b|\bcieza\b/i],
+  ['Valle de Ricote', /\bvalle de ricote\b|\bricote\b|\bvillanueva del r[ií]o segura\b|\boj[oó]s\b|\bulea\b|\bblanca\s+(?:murcia|regi[oó]n de murcia)\b|\babar[aá]n\b|\bcieza\b/i],
   ['Molina de Segura', /\bmolina de segura\b/i],
   ['Vega Media del Segura', /\bceut[ií]\b|\balguazas\b|\blorqu[ií]\b|\bvega media\b/i],
   ['Murcia ciudad', /\bmurcia ciudad\b|\bayuntamiento de murcia\b|\bmunicipio de murcia\b/i],
   ['Región de Murcia', /\bregi[oó]n de murcia\b|\bcarm\b|\b112 regi[oó]n\b|\bmurcia\b/i],
 ];
 
-const BROAD_IMPORTANCE_PATTERN = /\b(terremoto|se[ií]smo|dana|inundaci[oó]n|incendio forestal|alerta roja|emergencia nacional|papa|vaticano|barcelona|madrid|gobierno de espa[ñn]a|boe|estado de alarma|protecci[oó]n civil|sanidad alerta|guardia civil|polic[ií]a nacional)\b/i;
+const BROAD_IMPORTANCE_PATTERN = /\b(terremoto|se[ií]smo|dana|inundaci[oó]n|incendio forestal|alerta roja|emergencia nacional|papa|vaticano|barcelona|madrid|gobierno de espa[ñn]a|boe|estado de alarma|protecci[oó]n civil|sanidad alerta)\b/i;
 const GENERIC_BULLETIN_PATTERN = /^(la\s*7\s*noticias|regi[oó]n de murcia noticias|informativos?|bolet[ií]n|edici[oó]n\s+(matinal|tarde|mediod[ií]a)|noticias\s*\([^)]*\))\b/i;
-const OUT_OF_COVERAGE_LOCAL_PATTERN = /\b(cartagena|lorca|alcantarilla|san javier|san pedro del pinatar|yecla|jumilla|mazarr[oó]n|[aá]guilas|totana|alhama de murcia|torre pacheco|fuente [aá]lamo|caravaca|bullas|moratalla|ceheg[ií]n|mula|pliego|campos del r[ií]o|las torres de cotillas|santomera|alcantarilla|beniel|los alc[aá]zares|la uni[oó]n)\b/i;
+const NON_NEWS_FORMAT_PATTERN = /\b(t\d{2}c\d+|podcast|episodio|programa completo|tertulia|magazine)\b/i;
+const OUT_OF_COVERAGE_LOCAL_PATTERN = /\b(cartagena|lorca|alcantarilla|san javier|san pedro del pinatar|yecla|jumilla|mazarr[oó]n|[aá]guilas|totana|alhama de murcia|torre pacheco|fuente [aá]lamo|caravaca|bullas|moratalla|ceheg[ií]n|mula|pliego|campos del r[ií]o|las torres de cotillas|santomera|alcantarilla|beniel|los alc[aá]zares|la uni[oó]n|librilla|fortuna|ca[ñn]ada gallego|matalasca[ñn]as|huelva|cantabria|santander|buenavista de valdavia|jorquera|salto|malague[ñn]o|san juan)\b/i;
 const REGIONAL_SCOPE_PATTERN = /\b(regi[oó]n de murcia|carm|asamblea regional|gobierno regional|l[oó]pez miras|sanidad|educaci[oó]n|transportes|carreteras|protecci[oó]n civil|112|meteorolog[ií]a|alerta|turismo regional|empleo regional|ayudas regionales|comunidad aut[oó]noma)\b/i;
+const FALSE_POSITIVE_LOCAL_TERM_PATTERN = /\b(arma blanca|fiesta blanca|blanca li|do[ñn]a blanca|carta blanca|marca blanca|ropa blanca)\b/i;
 
 const CATEGORY_RULES = [
   ['economia', /deporte|fútbol|baloncesto|club|campeonato|carrera|torneo|liga/i],
@@ -172,10 +226,12 @@ function scoreText(text) {
 }
 
 function detectTerritory(text, sourceName = '') {
-  const haystack = `${text} ${sourceName}`;
+  const haystack = String(text || '');
   for (const [territory, pattern] of COVERED_TERRITORIES) {
     if (pattern.test(haystack)) return territory;
   }
+  const sourceTerritory = SEARCH_SOURCE_TERRITORIES.get(sourceName);
+  if (sourceTerritory) return sourceTerritory;
   if (BROAD_IMPORTANCE_PATTERN.test(haystack)) {
     if (/\beuropa|uni[oó]n europea|bruselas|comisi[oó]n europea\b/i.test(haystack)) return 'Europa';
     if (/\bespa[ñn]a|madrid|barcelona|boe|gobierno de espa[ñn]a\b/i.test(haystack)) return 'España';
@@ -185,11 +241,13 @@ function detectTerritory(text, sourceName = '') {
 }
 
 function isCoveredOrHighlyRelevant(text, sourceName = '') {
+  if (FALSE_POSITIVE_LOCAL_TERM_PATTERN.test(text)) return false;
+  if (OUT_OF_COVERAGE_LOCAL_PATTERN.test(text) && !BROAD_IMPORTANCE_PATTERN.test(text)) return false;
   const territory = detectTerritory(text, sourceName);
   if (!territory) return false;
   if (territory === 'Región de Murcia' && OUT_OF_COVERAGE_LOCAL_PATTERN.test(text) && !REGIONAL_SCOPE_PATTERN.test(text) && !BROAD_IMPORTANCE_PATTERN.test(text)) return false;
   if (!['España', 'Europa', 'Interés general'].includes(territory)) return true;
-  return BROAD_IMPORTANCE_PATTERN.test(`${text} ${sourceName}`);
+  return BROAD_IMPORTANCE_PATTERN.test(text);
 }
 
 function buildSuggestionSummary(title, sourceName, territory) {
@@ -282,6 +340,13 @@ function parseMachineDateFromText(value) {
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
+function parseFeedDate(value) {
+  const raw = stripHtml(value);
+  if (!raw) return null;
+  const timestamp = Date.parse(raw);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
 function inferReliablePublishedAt(url, title, anchorHtml, contextHtml) {
   const urlInfo = inferDateFromUrlInfo(url);
   if (urlInfo.precision === 'day' && urlInfo.timestamp) return urlInfo.timestamp;
@@ -298,7 +363,14 @@ function inferReliablePublishedAt(url, title, anchorHtml, contextHtml) {
 function isRecentTimestamp(timestamp) {
   if (!timestamp) return false;
   const ageMs = Date.now() - timestamp;
-  return ageMs >= 0 && ageMs <= RADAR_MAX_AGE_MS;
+  if (ageMs < 0 || ageMs > RADAR_MAX_AGE_MS) return false;
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Madrid',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return formatter.format(new Date(timestamp)) === formatter.format(new Date());
 }
 
 function sqlLiteral(value) {
@@ -310,7 +382,75 @@ function sqlArray(values) {
   return `array[${safeValues.map(sqlLiteral).join(',')}]::text[]`;
 }
 
+function feedTagValue(item, tagName) {
+  const match = String(item || '').match(new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)<\\/${tagName}>`, 'i'));
+  if (!match) return '';
+  return stripHtml(match[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'));
+}
+
+function extractFeedCandidates(sourceName, sourceUrl, xml) {
+  const items = [...String(xml || '').matchAll(/<(item|entry)\b[\s\S]*?<\/\1>/gi)].map((match) => match[0]);
+  const candidates = [];
+  for (const item of items) {
+    const title = feedTagValue(item, 'title');
+    if (title.includes('�')) continue;
+    if (GENERIC_BULLETIN_PATTERN.test(title)) continue;
+    if (NON_NEWS_FORMAT_PATTERN.test(title)) continue;
+    if (title.length < 28 || title.length > 180) continue;
+    const linkTag = feedTagValue(item, 'link');
+    const hrefMatch = item.match(/<link\b[^>]*href=["']([^"']+)["'][^>]*\/?>/i)?.[1];
+    const url = normalizeAbsoluteUrl(linkTag || hrefMatch, sourceUrl);
+    if (!url) continue;
+    const publishedAt = parseFeedDate(feedTagValue(item, 'pubDate') || feedTagValue(item, 'published') || feedTagValue(item, 'updated'));
+    if (!isRecentTimestamp(publishedAt)) continue;
+    const description = feedTagValue(item, 'description') || feedTagValue(item, 'summary');
+    const relevanceText = `${title} ${description}`;
+    const territory = detectTerritory(relevanceText, sourceName);
+    if (!isCoveredOrHighlyRelevant(relevanceText, sourceName)) continue;
+    const score = scoreText(`${relevanceText} ${sourceName}`) + 6;
+    if (score < 24) continue;
+    candidates.push({
+      title,
+      summary: buildSuggestionSummary(title, sourceName, territory),
+      category: categorize(`${title} ${description} ${sourceName}`),
+      source_name: sourceName,
+      source_url: url,
+      source_published_at: new Date(publishedAt).toISOString(),
+      territory,
+      score: Math.min(score, 100),
+      reason: `${territory ? `Territorio: ${territory}. ` : ''}Coincidencia reciente en fuente RSS (${Math.min(score, 100)}/100).`,
+      tags: [...new Set([territory, 'AS Noticias', sourceName.split(/\s+/)[0]].filter(Boolean))],
+      id: candidateId(url, title),
+    });
+  }
+  return candidates;
+}
+
+function normalizeAbsoluteUrl(value, baseUrl = '') {
+  const raw = decodeEntities(value).trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw, baseUrl || undefined);
+    if (!['http:', 'https:'].includes(url.protocol)) return '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function decodeEntities(value) {
+  return String(value || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'");
+}
+
 function extractCandidates(sourceName, sourceUrl, html) {
+  if (/<(?:rss|feed)\b|<item\b|<entry\b/i.test(String(html || '').slice(0, 1000))) {
+    return extractFeedCandidates(sourceName, sourceUrl, html);
+  }
   const anchors = [...String(html || '').matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
   const candidates = [];
   const sourceHtml = String(html || '');
