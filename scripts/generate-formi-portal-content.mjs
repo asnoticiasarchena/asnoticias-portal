@@ -632,7 +632,7 @@ async function fetchOpenAiWithRetry(label, url, options, attemptsValue) {
 
   for (let attempt = 1; attempt <= retryAttempts; attempt += 1) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 180000);
+    const timeout = setTimeout(() => controller.abort(), article.manualSuggestion === true ? 60000 : 180000);
     try {
       response = await fetch(url, {
         ...options,
@@ -2266,6 +2266,20 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   }
 
   if (concreteReferenceCandidates.length) {
+    if (article.manualSuggestion === true) {
+      for (const candidate of concreteReferenceCandidates) {
+        const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
+        if (isSupabasePostImageUrl(mirroredUrl)) {
+          console.log(`Capa IA falhou; pauta manual usou imagem real da fonte em 16:9: ${article.title || 'sem titulo'}`);
+          return {
+            url: mirroredUrl,
+            caption: candidate.caption,
+            source: 'manual_source_image',
+            originalUrl: candidate.url,
+          };
+        }
+      }
+    }
     console.log(`Capa gerada a partir de referência falhou; foto crua não será usada como capa: ${article.title || 'sem titulo'}`);
     return {
       url: '',
@@ -2498,6 +2512,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
 
   const post = await normalizeArticle({
     ...article,
+    manualSuggestion: true,
     primarySourceName: article.primarySourceName || researchItem.sourceName,
     primarySourceUrl: article.primarySourceUrl || researchItem.link,
   }, [researchItem], internalLinks);
