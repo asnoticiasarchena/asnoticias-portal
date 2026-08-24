@@ -400,6 +400,17 @@ function getArticleMetaDescription(news: NewsItem) {
   return truncateDescription(news.editorialMeta?.metaDescription || news.summary, 158);
 }
 
+function formatArticlePublishedDate(value?: string) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('es-ES', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone: 'Europe/Madrid',
+  }).format(date);
+}
+
 function isGenericInlineImageCaption(value: string) {
   return /refer[êe]ncia visual p[úu]blica|imagem p[úu]blica relacionada [àa] pauta|imagem relacionada pendente|imagem editorial gerada especificamente/i.test(String(value || ''));
 }
@@ -414,6 +425,7 @@ export default function NewsDetail() {
   const canonicalPath = news ? getNewsPath(news) : '';
   const shouldRedirectToCanonical = Boolean(news && id && canonicalPath !== `/noticia/${id}`);
   const articleDate = news?.publishedAt || new Date().toISOString();
+  const articlePublishedDate = formatArticlePublishedDate(news?.publishedAt);
   const isInstitutionalByline = isInstitutionalAuthor(news?.author);
   const effectiveAuthorProfile = !isInstitutionalByline && authorProfileMatchesPost(authorProfile, news?.author) ? authorProfile : null;
   const authorSlug = effectiveAuthorProfile?.slug || '';
@@ -828,6 +840,11 @@ export default function NewsDetail() {
                   <ArticleSourceLinks links={news.sourceLinks} />
 
                   <div className="mt-12 border-t border-background-200/70 pt-8 lg:-mx-6 lg:px-6" itemProp="author" itemScope itemType={isInstitutionalByline ? 'https://schema.org/Organization' : 'https://schema.org/Person'}>
+                    {articlePublishedDate && (
+                      <time dateTime={news.publishedAt} className="mb-6 block text-sm font-semibold text-foreground-500">
+                        Publicado el {articlePublishedDate}
+                      </time>
+                    )}
                     <div className="p-0">
 		                      <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
 		                        {isInstitutionalByline ? (

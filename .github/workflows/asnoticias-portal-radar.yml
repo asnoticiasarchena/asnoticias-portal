@@ -38,7 +38,11 @@ jobs:
         run: npm ci
 
       - name: Verificar configuracion obligatoria
-        run: node scripts/check-editorial-env.mjs
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "DATABASE_URL ausente"
+            exit 1
+          fi
 
       - name: Encontrar pautas para revision de AS Noticias
         run: npm run generate:asnoticias-radar

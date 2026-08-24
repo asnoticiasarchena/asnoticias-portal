@@ -58,10 +58,20 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || serviceKey;
     const supabase = createClient(supabaseUrl, serviceKey);
+    const authHeader = req.headers.get("Authorization") || "";
+    const bearerToken = authHeader.replace(/^Bearer\s+/i, "");
+    let authenticatedUser: { id: string; email?: string | null } | null = null;
+    if (bearerToken && !isServiceRoleJwt(authHeader)) {
+      const authClient = createClient(supabaseUrl, anonKey, {
+        global: { headers: { Authorization: authHeader } },
+      });
+      const { data: userData } = await authClient.auth.getUser(bearerToken).catch(() => ({ data: { user: null } } as any));
+      authenticatedUser = userData?.user ? { id: userData.user.id, email: userData.user.email } : null;
+    }
 
     if (body.test_latest === true) {
-      const authHeader = req.headers.get("Authorization") || "";
       const isServiceRoleCall = authHeader === `Bearer ${serviceKey}` || isServiceRoleJwt(authHeader);
       if (!isServiceRoleCall) return json({ success: false, error: "No autorizado" }, 401);
 
@@ -106,6 +116,8 @@ Deno.serve(async (req) => {
         endpoint,
         p256dh,
         auth,
+        user_id: authenticatedUser?.id || null,
+        email: authenticatedUser?.email || null,
         user_agent: String(body.user_agent || "").slice(0, 500),
         source: String(body.source || "site").slice(0, 80),
         status: "active",

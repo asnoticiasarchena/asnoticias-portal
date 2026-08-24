@@ -117,6 +117,16 @@ interface EditorialSuggestion {
   discoveredAt: string;
 }
 
+interface NotificationPreferences {
+  newsEmail: boolean;
+  newsPush: boolean;
+  breakingPush: boolean;
+  commentsEmail: boolean;
+  commentsPush: boolean;
+  newsletterEmail: boolean;
+  marketingEmail: boolean;
+}
+
 interface EditorialProfileDraft {
   display_name: string;
   slug: string;
@@ -1141,6 +1151,32 @@ function formatRadarDate(value?: string) {
   }).format(new Date(timestamp));
 }
 
+function defaultNotificationPreferences(): NotificationPreferences {
+  return {
+    newsEmail: true,
+    newsPush: false,
+    breakingPush: false,
+    commentsEmail: true,
+    commentsPush: false,
+    newsletterEmail: true,
+    marketingEmail: false,
+  };
+}
+
+function normalizeNotificationPreferences(row?: Record<string, unknown> | null): NotificationPreferences {
+  const defaults = defaultNotificationPreferences();
+  if (!row) return defaults;
+  return {
+    newsEmail: Boolean(row.news_email ?? defaults.newsEmail),
+    newsPush: Boolean(row.news_push ?? defaults.newsPush),
+    breakingPush: Boolean(row.breaking_push ?? defaults.breakingPush),
+    commentsEmail: Boolean(row.comments_email ?? defaults.commentsEmail),
+    commentsPush: Boolean(row.comments_push ?? defaults.commentsPush),
+    newsletterEmail: Boolean(row.newsletter_email ?? defaults.newsletterEmail),
+    marketingEmail: Boolean(row.marketing_email ?? defaults.marketingEmail),
+  };
+}
+
 function getMonthLabel(year: number, month: number) {
   return new Intl.DateTimeFormat('es-ES', {
     month: 'long',
@@ -2096,6 +2132,8 @@ export default function EditorialPage() {
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   ));
   const [pushSaving, setPushSaving] = useState(false);
+  const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences>(defaultNotificationPreferences);
+  const [notificationSavingKey, setNotificationSavingKey] = useState<keyof NotificationPreferences | null>(null);
   const [generatingSuggestionId, setGeneratingSuggestionId] = useState<string | null>(null);
   const [accountInteractions, setAccountInteractions] = useState<AccountInteraction[]>([]);
   const [overviewDays, setOverviewDays] = useState(30);
@@ -2293,12 +2331,126 @@ export default function EditorialPage() {
     }
   }, [isAdmin, profile?.id]);
 
+  const loadNotificationPreferences = useCallback(async (user: User | null = authUser) => {
+    if (!user?.id || !user.email) {
+      setNotificationPreferences(defaultNotificationPreferences());
+      return;
+    }
+
+    const { data, error: loadError } = await supabase
+      .from('account_notification_preferences')
+      .select('*')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (loadError) {
+      setNotificationPreferences(defaultNotificationPreferences());
+      return;
+    }
+
+    if (data) {
+      setNotificationPreferences(normalizeNotificationPreferences(data));
+      return;
+    }
+
+    const defaults = defaultNotificationPreferences();
+    const { data: inserted } = await supabase
+      .from('account_notification_preferences')
+      .insert({
+        user_id: user.id,
+        email: user.email,
+        news_email: defaults.newsEmail,
+        news_push: defaults.newsPush,
+        breaking_push: defaults.breakingPush,
+        comments_email: defaults.commentsEmail,
+        comments_push: defaults.commentsPush,
+        newsletter_email: defaults.newsletterEmail,
+        marketing_email: defaults.marketingEmail,
+      })
+      .select('*')
+      .maybeSingle();
+
+    setNotificationPreferences(normalizeNotificationPreferences(inserted));
+  }, [authUser]);
+
+  const saveNotificationPreference = useCallback(async (key: keyof NotificationPreferences, value: boolean) => {
+    if (!authUser?.id || !authUser.email) return;
+    setNotificationSavingKey(key);
+    try {
+      const nextPreferences = { ...notificationPreferences, [key]: value };
+
+      if (value && (key === 'newsPush' || key === 'breakingPush' || key === 'commentsPush')) {
+        const result = await requestPushNotifications();
+        const currentPermission = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+        setPushPermission(currentPermission);
+        if (!result.ok) {
+          showToast('No se pudieron activar las notificaciones push en este navegador.', 'error');
+          return;
+        }
+        nextPreferences.newsPush = key === 'newsPush' ? true : nextPreferences.newsPush;
+      }
+
+      if (value && key === 'newsletterEmail') {
+        await supabase.functions.invoke('subscribe-newsletter', {
+          body: {
+            email: authUser.email,
+            subscription_type: 'newsletter',
+            source: 'account_notifications',
+          },
+        }).catch(() => null);
+      }
+
+      if (value && key === 'marketingEmail') {
+        await supabase.functions.invoke('subscribe-newsletter', {
+          body: {
+            email: authUser.email,
+            subscription_type: 'marketing',
+            source: 'account_notifications',
+          },
+        }).catch(() => null);
+      }
+
+      const { error: saveError } = await supabase
+        .from('account_notification_preferences')
+        .upsert({
+          user_id: authUser.id,
+          email: authUser.email,
+          news_email: nextPreferences.newsEmail,
+          news_push: nextPreferences.newsPush,
+          breaking_push: nextPreferences.breakingPush,
+          comments_email: nextPreferences.commentsEmail,
+          comments_push: nextPreferences.commentsPush,
+          newsletter_email: nextPreferences.newsletterEmail,
+          marketing_email: nextPreferences.marketingEmail,
+        }, { onConflict: 'user_id' });
+
+      if (saveError) throw saveError;
+      setNotificationPreferences(nextPreferences);
+      showToast('Preferencia guardada.');
+    } catch {
+      showToast('No se pudo guardar la preferencia.', 'error');
+    } finally {
+      setNotificationSavingKey(null);
+    }
+  }, [authUser, notificationPreferences, showToast]);
+
   const enableAccountPushNotifications = async () => {
     setPushSaving(true);
     try {
       const result = await requestPushNotifications();
       setPushPermission(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
       if (result.ok) {
+        setNotificationPreferences((current) => ({ ...current, newsPush: true, breakingPush: true }));
+        if (authUser?.id && authUser.email) {
+          await supabase
+            .from('account_notification_preferences')
+            .upsert({
+              user_id: authUser.id,
+              email: authUser.email,
+              news_push: true,
+              breaking_push: true,
+            }, { onConflict: 'user_id' });
+        }
         showToast('Notificaciones activadas.');
       } else {
         showToast('No se pudieron activar las notificaciones en este navegador.', 'error');
@@ -2506,6 +2658,11 @@ export default function EditorialPage() {
     void loadEditorialMetrics();
     void loadTeamMembers();
   }, [loadEditorialMetrics, loadTeamMembers, otpVerified, profile]);
+
+  useEffect(() => {
+    if (!otpVerified || !authUser) return;
+    void loadNotificationPreferences(authUser);
+  }, [authUser, loadNotificationPreferences, otpVerified]);
 
   useEffect(() => {
     if (!otpVerified || loading) return;
@@ -4528,39 +4685,117 @@ export default function EditorialPage() {
 	                    </div>
 	                  ) : activeTab === 'notifications' ? (
 		                    <div className="min-h-[calc(100vh-7rem)] bg-background-50 px-5 py-6 pb-24 md:h-full md:overflow-auto md:px-8 md:pb-6">
-	                      <div className="mx-auto grid max-w-[920px] gap-4 lg:grid-cols-2">
-	                        <section className="rounded-xl border border-background-200 bg-background-50 p-6">
-	                          <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-full bg-accent-50 text-accent-700">
-	                            <i className="ri-notification-3-line text-xl" />
+	                      <div className="mx-auto max-w-[860px]">
+	                        <section className="rounded-xl border border-background-200 bg-white shadow-sm">
+	                          <header className="border-b border-background-200 px-5 py-5 md:px-6">
+	                            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+	                              <div>
+	                                <h3 className="font-heading text-2xl font-bold text-foreground-950">Notificaciones</h3>
+	                                <p className="mt-1 text-sm leading-relaxed text-foreground-500">
+	                                  Gestiona qué avisos quieres recibir por email y por navegador.
+	                                </p>
+	                              </div>
+	                              <button
+	                                type="button"
+	                                onClick={() => void enableAccountPushNotifications()}
+	                                disabled={pushSaving || pushPermission === 'granted' || !canUsePushNotifications()}
+	                                className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md bg-accent-500 px-4 text-sm font-bold text-background-50 hover:bg-accent-600 disabled:cursor-not-allowed disabled:opacity-60"
+	                              >
+	                                <i className={pushSaving ? 'ri-loader-4-line animate-spin' : 'ri-notification-badge-line'} />
+	                                {pushSaving ? 'Activando...' : pushPermission === 'granted' ? 'Push activo' : 'Activar push'}
+	                              </button>
+	                            </div>
+	                            <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
+	                              <span className={`rounded-full px-3 py-1 ${pushPermission === 'granted' ? 'bg-emerald-50 text-emerald-700' : pushPermission === 'denied' ? 'bg-red-50 text-red-700' : 'bg-background-100 text-foreground-600'}`}>
+	                                Navegador: {pushPermission === 'granted' ? 'autorizado' : pushPermission === 'denied' ? 'bloqueado' : canUsePushNotifications() ? 'pendiente' : 'no disponible'}
+	                              </span>
+	                              <span className="rounded-full bg-background-100 px-3 py-1 text-foreground-600">
+	                                Email: {authUser?.email || profile?.email || 'cuenta'}
+	                              </span>
+	                            </div>
+	                          </header>
+	                          <div className="divide-y divide-background-100">
+	                            {[
+	                              {
+	                                key: 'newsEmail' as const,
+	                                icon: 'ri-mail-send-line',
+	                                title: 'Noticias por email',
+	                                description: 'Recibir avisos editoriales importantes y resúmenes enviados con los templates de AS Noticias.',
+	                                channel: 'Email',
+	                              },
+	                              {
+	                                key: 'newsPush' as const,
+	                                icon: 'ri-notification-3-line',
+	                                title: 'Noticias por push',
+	                                description: 'Avisos en el navegador cuando se publique una noticia relevante.',
+	                                channel: 'Push',
+	                              },
+	                              {
+	                                key: 'breakingPush' as const,
+	                                icon: 'ri-alarm-warning-line',
+	                                title: 'Última hora por push',
+	                                description: 'Alertas inmediatas solo para noticias urgentes o de servicio público.',
+	                                channel: 'Push',
+	                              },
+	                              {
+	                                key: 'commentsEmail' as const,
+	                                icon: 'ri-chat-3-line',
+	                                title: 'Comentarios por email',
+	                                description: 'Respuestas, actividad y avisos relacionados con tus comentarios.',
+	                                channel: 'Email',
+	                              },
+	                              {
+	                                key: 'commentsPush' as const,
+	                                icon: 'ri-message-3-line',
+	                                title: 'Comentarios por push',
+	                                description: 'Avisos del navegador cuando haya actividad en conversaciones donde participas.',
+	                                channel: 'Push',
+	                              },
+	                              {
+	                                key: 'newsletterEmail' as const,
+	                                icon: 'ri-newspaper-line',
+	                                title: 'Newsletter',
+	                                description: 'Recibir la newsletter principal de AS Noticias en tu email.',
+	                                channel: 'Email',
+	                              },
+	                              {
+	                                key: 'marketingEmail' as const,
+	                                icon: 'ri-megaphone-line',
+	                                title: 'Comunicaciones comerciales',
+	                                description: 'Recibir campañas, promociones y novedades de anunciantes o colaboradores.',
+	                                channel: 'Email',
+	                              },
+	                            ].map((item) => {
+	                              const enabled = notificationPreferences[item.key];
+	                              const savingThis = notificationSavingKey === item.key;
+	                              return (
+	                                <div key={item.key} className="flex items-center gap-4 px-5 py-4 md:px-6">
+	                                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-background-100 text-foreground-700">
+	                                    <i className={item.icon} />
+	                                  </span>
+	                                  <div className="min-w-0 flex-1">
+	                                    <div className="flex flex-wrap items-center gap-2">
+	                                      <p className="font-bold text-foreground-950">{item.title}</p>
+	                                      <span className="rounded-full bg-accent-50 px-2 py-0.5 text-[11px] font-bold text-accent-700">{item.channel}</span>
+	                                    </div>
+	                                    <p className="mt-1 text-sm leading-relaxed text-foreground-500">{item.description}</p>
+	                                  </div>
+	                                  <button
+	                                    type="button"
+	                                    role="switch"
+	                                    aria-checked={enabled}
+	                                    disabled={Boolean(notificationSavingKey)}
+	                                    onClick={() => void saveNotificationPreference(item.key, !enabled)}
+	                                    className={`relative h-7 w-12 shrink-0 rounded-full transition disabled:cursor-not-allowed disabled:opacity-60 ${enabled ? 'bg-accent-500' : 'bg-background-300'}`}
+	                                  >
+	                                    <span className={`absolute top-1 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[10px] shadow transition ${enabled ? 'left-6 text-accent-700' : 'left-1 text-foreground-400'}`}>
+	                                      {savingThis ? <i className="ri-loader-4-line animate-spin" /> : enabled ? <i className="ri-check-line" /> : null}
+	                                    </span>
+	                                  </button>
+	                                </div>
+	                              );
+	                            })}
 	                          </div>
-	                          <h3 className="font-heading text-2xl font-bold text-foreground-950">Notificaciones del navegador</h3>
-	                          <p className="mt-2 text-sm leading-relaxed text-foreground-500">
-	                            Recibe avisos cuando AS Noticias publique una noticia relevante.
-	                          </p>
-	                          <div className="mt-5 rounded-lg border border-background-200 bg-background-100 px-4 py-3 text-sm">
-	                            <span className="font-bold text-foreground-700">Estado: </span>
-	                            <span className="font-semibold text-foreground-600">
-	                              {pushPermission === 'granted' ? 'activadas' : pushPermission === 'denied' ? 'bloqueadas en el navegador' : canUsePushNotifications() ? 'pendientes' : 'no disponibles'}
-	                            </span>
-	                          </div>
-	                          <button
-	                            type="button"
-	                            onClick={() => void enableAccountPushNotifications()}
-	                            disabled={pushSaving || pushPermission === 'granted' || !canUsePushNotifications()}
-	                            className="mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-md bg-accent-500 px-5 text-sm font-bold text-background-50 hover:bg-accent-600 disabled:cursor-not-allowed disabled:opacity-60"
-	                          >
-	                            <i className={pushSaving ? 'ri-loader-4-line animate-spin' : 'ri-notification-badge-line'} />
-	                            {pushSaving ? 'Activando...' : pushPermission === 'granted' ? 'Activadas' : 'Activar notificaciones'}
-	                          </button>
-	                        </section>
-	                        <section className="rounded-xl border border-background-200 bg-background-50 p-6">
-	                          <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-full bg-background-100 text-foreground-700">
-	                            <i className="ri-mail-send-line text-xl" />
-	                          </div>
-	                          <h3 className="font-heading text-2xl font-bold text-foreground-950">Emails de noticias</h3>
-	                          <p className="mt-2 text-sm leading-relaxed text-foreground-500">
-	                            Las alertas por email se gestionan desde la newsletter y se envían con los templates de AS Noticias.
-	                          </p>
 	                        </section>
 	                      </div>
 	                    </div>
