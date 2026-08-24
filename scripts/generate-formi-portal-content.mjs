@@ -1001,6 +1001,17 @@ async function fetchWithTimeout(url, timeoutMs = 9000) {
   }
 }
 
+async function responseTextWithCharset(response) {
+  const buffer = Buffer.from(await response.arrayBuffer());
+  const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+  const charset = contentType.match(/charset=([^;\s]+)/i)?.[1]?.trim().replace(/["']/g, '') || '';
+  const preferLatin = /iso-8859-1|latin1|windows-1252/.test(charset);
+  const primary = new TextDecoder(preferLatin ? 'windows-1252' : 'utf-8').decode(buffer);
+  if (!primary.includes('�')) return primary;
+  const fallback = new TextDecoder(preferLatin ? 'utf-8' : 'windows-1252').decode(buffer);
+  return fallback.includes('�') && primary.length >= fallback.length ? primary : fallback;
+}
+
 function extractFeedItems(xml, sourceName, sourceUrl, sourceTier) {
   const blocks = [...xml.matchAll(/<item\b[\s\S]*?<\/item>|<entry\b[\s\S]*?<\/entry>/gi)]
     .map((match) => match[0])
@@ -1092,7 +1103,7 @@ async function discoverItemsForSource([sourceName, sourceUrl, sourceTier = 'bran
     try {
       const response = await fetchWithTimeout(candidate);
       if (!response.ok) continue;
-      const text = await response.text();
+      const text = await responseTextWithCharset(response);
       const items = /<rss|<feed|<item|<entry/i.test(text)
         ? extractFeedItems(text, sourceName, sourceUrl, sourceTier)
         : extractHtmlItems(text, sourceName, sourceUrl, sourceTier);
@@ -1273,19 +1284,19 @@ function buildEditorialPrompt(items, internalLinks = [], recentTopics = []) {
   return `
 Você é a redação do AS Noticias, um portal local de Archena, Valle de Ricote e Región de Murcia.
 
-Use as pautas abaixo apenas como referência jornalística. Não copie frases, não traduza literalmente e não reescreva matéria de terceiros. Produza uma matéria original em espanhol da Espanha, com foco local, serviço público e impacto real para moradores, comércios, visitantes, associações, clubes, saúde, festas, acontecimentos, ayuntamientos e entorno do Valle de Ricote.
+Use as pautas abaixo apenas como referência jornalística. Não copie frases, não traduza literalmente e não reescreva matéria de terceiros. Produza uma matéria original em espanhol da Espanha, com foco local, serviço público e impacto real para moradores, comércios, visitantes, associações, clubes, saúde, festas, acontecimentos, ayuntamientos e entorno do Valle de Ricote, Molina de Segura, Vega Media, Murcia ciudad e Región de Murcia.
 
-Evite temas nacionais, genéricos ou frios quando não houver impacto claro para Archena e arredores. Se a pauta não tiver relevância local concreta, retorne "skip": true.
+Evite temas nacionais, genéricos ou frios quando não houver impacto claro para Archena e arredores. Se a pauta for de Archena, Valle de Ricote, Cieza, Blanca, Abarán, Ricote, Ojós, Ulea, Villanueva del Río Segura, Molina de Segura, Ceutí, Alguazas, Lorquí, Murcia ciudad ou Región de Murcia, trate como dentro do território coberto. Só retorne "skip": true quando ela não tiver fato concreto, data recente ou utilidade real para leitores desses territórios.
 
 Regras obrigatórias do texto:
 - Escreva como portal de notícias. Não use fórmula de artigo de opinião, aula, consultoria ou "manual".
 - A headline precisa ser própria do AS Noticias: não copie a manchete da fonte, não traduza literalmente, não mantenha a mesma estrutura e não use a fonte como sujeito principal quando o fato puder ser contado pelo impacto local.
 - A escrita também precisa ser própria: jornalística, clara e verificável, com tom 50/50 entre formal e natural. Deve soar profissional, mas amigável para moradores e leitores locais.
 - A pauta 1 da lista é a pauta âncora desta tentativa. Use a pauta 1 como assunto principal da matéria. Se a pauta 1 não for publicável, retorne "skip": true. Nunca substitua a pauta 1 por outra pauta da lista.
-- O foco editorial é local: noticias, deporte, salud, comercio, novedades, fiestas, cine de verano/cartelera, sucesos, agenda, avisos públicos, turismo, servicios municipales e temas relevantes para Archena e municípios próximos.
-- A automação só deve cobrir fatos concretos, verificáveis e recentes. Não transforme opinião, ensaio, rumor, tendência abstrata ou conteúdo sem data confiável em matéria automática.
+- O foco editorial é local: noticias, deporte, salud, comercio, novedades, fiestas, cine de verano/cartelera, sucesos, agenda, avisos públicos, turismo, servicios municipales e temas relevantes para Archena, Valle de Ricote, Molina de Segura, Vega Media, Murcia ciudad e Región de Murcia.
+- A automação só deve cobrir fatos concretos, verificáveis e recentes. Declarações públicas de governos, partidos, ayuntamientos, entidades, serviços públicos, clubes e órgãos oficiais podem ser notícia quando o fato for recente e verificável, mas escreva com atribuição, contexto e cautela. Não transforme ensaio, rumor, tendência abstrata ou conteúdo sem data confiável em matéria automática.
 - Use somente pautas publicadas na janela recente configurada (${recentWindowLabel}) nas fontes monitoradas. Não use pauta antiga, atemporal ou sem data confiável.
-- Se a pauta âncora for abstrata, fria, opinativa, duplicada, antiga ou sem relevância local concreta, retorne JSON com "skip": true e "skipReason": "sem pauta factual concreta".
+- Se a pauta âncora for abstrata, fria, duplicada, antiga ou sem relevância local concreta, retorne JSON com "skip": true e "skipReason": "sem pauta factual concreta". Não pule uma pauta só porque a fonte tem tom político, crítico ou institucional; nesses casos, transforme o fato verificável em notícia equilibrada.
 - Considere duplicidade apenas quando a pauta, o fato ou a manchete forem essencialmente a mesma notícia já publicada. Nunca descarte uma pauta por palavras soltas, tema amplo, categoria parecida ou empresa citada em outro contexto.
 - Nunca use títulos com "Quando..." como abertura recorrente, "playbook", "manual para CMOs", "CMOs brasileiros" ou variações desse formato.
 - O título precisa parecer manchete factual para negócios: marca/empresa/plataforma + ação/notícia + consequência editorial. Evite agência como sujeito da manchete, exceto quando a notícia tiver impacto de negócio claro.
@@ -2038,7 +2049,7 @@ async function fetchVisualReferenceFromUrl(url) {
     if (!response.ok) return '';
     const contentType = response.headers.get('content-type') || '';
     if (contentType.startsWith('image/')) return normalizedUrl;
-    const html = await response.text();
+    const html = await responseTextWithCharset(response);
     return extractImageUrlFromMarkup(html, normalizedUrl);
   } catch {
     return '';
