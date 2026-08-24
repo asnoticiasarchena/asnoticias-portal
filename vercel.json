@@ -42,14 +42,6 @@
       "destination": "/api/news-sitemap"
     },
     {
-      "source": "/feed.xml",
-      "destination": "/api/rss"
-    },
-    {
-      "source": "/rss.xml",
-      "destination": "/api/rss"
-    },
-    {
       "source": "/storage/:bucket/:path*",
       "destination": "/api/storage-image?bucket=:bucket&path=:path*"
     },
