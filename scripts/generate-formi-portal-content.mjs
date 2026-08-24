@@ -46,6 +46,7 @@ const EDITORIAL_ATTEMPT_BATCH_SIZE = Number.parseInt(process.env.EDITORIAL_ATTEM
 const DB_QUERY_RETRY_ATTEMPTS = Number.parseInt(process.env.DB_QUERY_RETRY_ATTEMPTS || '5', 10);
 const RECENT_NEWS_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_WINDOW_MINUTES || '60', 10);
 const RECENT_NEWS_FALLBACK_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_FALLBACK_WINDOW_MINUTES || '1440', 10);
+const MANUAL_SUGGESTION_ID = readEnv('MANUAL_SUGGESTION_ID', 'EDITORIAL_SUGGESTION_ID', 'SUGGESTION_ID');
 const { Pool } = pg;
 const GENERATED_ARTICLE_MANIFEST = process.env.GENERATED_ARTICLE_MANIFEST || path.join(process.cwd(), '.asnoticias-portal', 'latest-generated-post.json');
 const PORTAL_ORIGIN = (process.env.PORTAL_PUBLIC_URL || 'https://asnoticias.es').replace(/\/+$/, '');
@@ -1278,6 +1279,8 @@ Evite temas nacionais, genéricos ou frios quando não houver impacto claro para
 
 Regras obrigatórias do texto:
 - Escreva como portal de notícias. Não use fórmula de artigo de opinião, aula, consultoria ou "manual".
+- A headline precisa ser própria do AS Noticias: não copie a manchete da fonte, não traduza literalmente, não mantenha a mesma estrutura e não use a fonte como sujeito principal quando o fato puder ser contado pelo impacto local.
+- A escrita também precisa ser própria: jornalística, clara e verificável, com tom 50/50 entre formal e natural. Deve soar profissional, mas amigável para moradores e leitores locais.
 - A pauta 1 da lista é a pauta âncora desta tentativa. Use a pauta 1 como assunto principal da matéria. As demais pautas entram apenas como contexto e não podem substituir a pauta âncora.
 - O foco editorial é local: noticias, deporte, salud, comercio, novedades, fiestas, cine de verano/cartelera, sucesos, agenda, avisos públicos, turismo, servicios municipales e temas relevantes para Archena e municípios próximos.
 - A automação só deve cobrir fatos concretos, verificáveis e recentes. Não transforme opinião, ensaio, rumor, tendência abstrata ou conteúdo sem data confiável em matéria automática.
@@ -2413,10 +2416,111 @@ async function writeManifest(post) {
       id: post.id,
       slug: post.slug,
       title: post.title,
+      suggestionId: post.editorial_meta?.generatedFromSuggestionId || '',
       generatedAt: new Date().toISOString(),
     }, null, 2)}\n`,
     'utf8',
   );
+}
+
+function suggestionToResearchItem(suggestion) {
+  const tags = Array.isArray(suggestion.tags) ? suggestion.tags.join(', ') : String(suggestion.tags || '');
+  const territory = String(suggestion.territory || '').trim();
+  return {
+    sourceName: String(suggestion.source_name || 'Pauta del radar AS Noticias'),
+    sourceUrl: String(suggestion.source_url || ''),
+    sourceTier: 'local_priority',
+    title: String(suggestion.title || '').trim(),
+    link: normalizePublicUrl(suggestion.source_url),
+    description: [
+      String(suggestion.summary || '').trim(),
+      territory ? `Territorio: ${territory}.` : '',
+      tags ? `Tags: ${tags}.` : '',
+    ].filter(Boolean).join(' '),
+    publishedAt: suggestion.source_published_at || suggestion.discovered_at || new Date().toISOString(),
+    imageUrl: '',
+    territory,
+    category: suggestion.category,
+  };
+}
+
+async function fetchManualSuggestion(pool, suggestionId) {
+  const { rows } = await queryWithRetry(pool,
+    `
+    select *
+    from public.editorial_suggestions
+    where id = $1
+    limit 1
+    `,
+    [suggestionId],
+    'pauta manual',
+  );
+  return rows[0] || null;
+}
+
+async function markManualSuggestionAccepted(pool, suggestionId, postId) {
+  if (!suggestionId) return;
+  await queryWithRetry(pool,
+    `
+    update public.editorial_suggestions
+    set status = 'accepted',
+        reviewed_at = now(),
+        reason = concat(coalesce(reason, ''), case when coalesce(reason, '') = '' then '' else E'\n' end, $2)
+    where id = $1
+    `,
+    [suggestionId, `Publicada por GitHub Actions como post ${postId}.`],
+    'marcação de pauta manual',
+  );
+}
+
+async function generatePostFromManualSuggestion(pool, suggestionId, internalLinks) {
+  const suggestion = await fetchManualSuggestion(pool, suggestionId);
+  if (!suggestion) {
+    await writeSkippedManifest('manual_suggestion_not_found');
+    console.log(`Pauta manual nao encontrada: ${suggestionId}`);
+    return { status: 'skipped', reason: 'manual_suggestion_not_found' };
+  }
+
+  const researchItem = suggestionToResearchItem(suggestion);
+  if (!researchItem.link) {
+    await writeSkippedManifest('manual_suggestion_missing_source_url');
+    console.log(`Pauta manual sem URL de fonte: ${suggestionId}`);
+    return { status: 'skipped', reason: 'manual_suggestion_missing_source_url' };
+  }
+
+  activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
+  console.log(`Geracao manual acionada pela pauta: ${suggestion.title} (${suggestionId})`);
+  const article = await generateArticle([researchItem], internalLinks, []);
+  if (article?.skip === true) {
+    await writeSkippedManifest(article.skipReason || 'manual_suggestion_skipped_by_ai');
+    return { status: 'skipped', reason: article.skipReason || 'manual_suggestion_skipped_by_ai' };
+  }
+
+  const post = await normalizeArticle({
+    ...article,
+    primarySourceName: article.primarySourceName || researchItem.sourceName,
+    primarySourceUrl: article.primarySourceUrl || researchItem.link,
+  }, [researchItem], internalLinks);
+  post.status = 'draft';
+  post.editorial_meta = {
+    ...post.editorial_meta,
+    generatedFromSuggestionId: suggestion.id,
+    generationMode: 'manual_suggestion_github_action',
+    manualSuggestion: true,
+    suggestionTerritory: suggestion.territory || '',
+    suggestionScore: suggestion.score || null,
+  };
+
+  if (!post.image_url || ['missing'].includes(String(post.editorial_meta?.coverImageSource || ''))) {
+    await writeSkippedManifest('manual_suggestion_missing_concrete_cover_image');
+    return { status: 'skipped', reason: 'manual_suggestion_missing_concrete_cover_image' };
+  }
+
+  const inserted = await insertPost(pool, post);
+  await markManualSuggestionAccepted(pool, suggestion.id, inserted.id);
+  await writeManifest(inserted);
+  console.log(`Rascunho manual gerado no Supabase: ${inserted.title} (${inserted.slug})`);
+  return { status: 'published', reason: '', post: inserted };
 }
 
 async function writeSkippedManifest(reason) {
@@ -2510,6 +2614,12 @@ async function main() {
   if (!pool) throw new Error('DATABASE_URL ausente. A automação do Formi grava no banco Supabase via Postgres.');
 
   try {
+    if (MANUAL_SUGGESTION_ID) {
+      const internalLinks = await fetchInternalLinkCandidates(pool);
+      await generatePostFromManualSuggestion(pool, MANUAL_SUGGESTION_ID, internalLinks);
+      return;
+    }
+
     if (await shouldSkipForInterval(pool)) {
       console.log(`Última automação tem menos de ${MIN_INTERVAL_MINUTES} minutos. Nada a fazer.`);
       await writeSkippedManifest('min_interval');

@@ -1,0 +1,120 @@
+import { createClient } from '@supabase/supabase-js';
+import { readEnv } from './_env.js';
+
+const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL').replace(/\/+$/, '');
+const supabaseAnonKey = readEnv('VITE_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY');
+const serviceRoleKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
+const githubToken = readEnv('GITHUB_DISPATCH_TOKEN', 'ASNOTICIAS_GITHUB_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN');
+const githubOwner = readEnv('GITHUB_OWNER') || 'asnoticiasarchena';
+const githubRepo = readEnv('GITHUB_REPO') || 'asnoticias-portal';
+const githubRef = readEnv('GITHUB_REF_NAME', 'GITHUB_REF') || 'main';
+const workflowId = readEnv('GITHUB_EDITORIAL_WORKFLOW_ID') || 'asnoticias-portal-editorial-hourly.yml';
+
+function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
+  const rawHeader = request.headers.authorization || request.headers.Authorization;
+  const header = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  const match = String(header || '').match(/^Bearer\s+(.+)$/i);
+  return match?.[1] || '';
+}
+
+function normalizeRole(value: unknown) {
+  return String(value || '').trim().toLowerCase().replace(/\s+/g, '_').replace(/-/g, '_');
+}
+
+function isEditorRole(value: unknown) {
+  const role = normalizeRole(value);
+  return role === 'admin' || role === 'administrator' || role === 'owner' || role === 'super_admin' || role === 'editor';
+}
+
+export default async function handler(request, response) {
+  response.setHeader('Content-Type', 'application/json; charset=utf-8');
+  response.setHeader('Cache-Control', 'no-store');
+
+  if (request.method !== 'POST') {
+    response.status(405).json({ error: 'Método no permitido.' });
+    return;
+  }
+
+  if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey || !githubToken) {
+    response.status(503).json({ error: 'Configuración de dispatch editorial ausente.' });
+    return;
+  }
+
+  const token = getBearerToken(request);
+  if (!token) {
+    response.status(401).json({ error: 'Sesión ausente.' });
+    return;
+  }
+
+  const suggestionId = String(request.body?.suggestion_id || request.body?.suggestionId || '').trim();
+  if (!suggestionId) {
+    response.status(400).json({ error: 'Pauta ausente.' });
+    return;
+  }
+
+  const service = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const authClient = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: authData, error: authError } = await authClient.auth.getUser(token);
+  const authUser = authData.user;
+  if (authError || !authUser) {
+    response.status(401).json({ error: 'Sesión inválida.' });
+    return;
+  }
+
+  const { data: appUser, error: userError } = await service
+    .from('users')
+    .select('uid,email,role,supabase_auth_id')
+    .or(`supabase_auth_id.eq.${authUser.id},email.eq.${String(authUser.email || '').toLowerCase()}`)
+    .maybeSingle();
+
+  if (userError || !isEditorRole(appUser?.role)) {
+    response.status(403).json({ error: 'Solo editores y administradores pueden enviar pautas al generador.' });
+    return;
+  }
+
+  const { data: suggestion, error: suggestionError } = await service
+    .from('editorial_suggestions')
+    .select('id,title,status')
+    .eq('id', suggestionId)
+    .maybeSingle();
+
+  if (suggestionError || !suggestion) {
+    response.status(404).json({ error: 'Pauta no encontrada.' });
+    return;
+  }
+
+  const dispatchResponse = await fetch(`https://api.github.com/repos/${githubOwner}/${githubRepo}/actions/workflows/${workflowId}/dispatches`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${githubToken}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/json',
+      'User-Agent': 'ASNoticias-Editorial-Dispatch',
+    },
+    body: JSON.stringify({
+      ref: githubRef.replace(/^refs\/heads\//, ''),
+      inputs: { suggestion_id: suggestionId },
+    }),
+  });
+
+  if (!dispatchResponse.ok) {
+    const detail = await dispatchResponse.text().catch(() => '');
+    response.status(502).json({ error: `No se pudo activar GitHub Actions (${dispatchResponse.status}).`, detail });
+    return;
+  }
+
+  response.status(202).json({
+    ok: true,
+    suggestion_id: suggestionId,
+    title: suggestion.title,
+    workflow: workflowId,
+    repository: `${githubOwner}/${githubRepo}`,
+    message: 'Pauta enviada al generador editorial.',
+  });
+}

@@ -12,6 +12,7 @@ interface PostActionsMenuProps {
   onReject: (post: DatabasePost) => void;
   onEdit: (post: DatabasePost) => void;
   onDelete: (post: DatabasePost) => void;
+  onDownloadPromotionKit: (post: DatabasePost) => void;
 }
 
 export default function PostActionsMenu({
@@ -23,6 +24,7 @@ export default function PostActionsMenu({
   onReject,
   onEdit,
   onDelete,
+  onDownloadPromotionKit,
 }: PostActionsMenuProps) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0 });
@@ -34,7 +36,7 @@ export default function PostActionsMenu({
     if (!rect) return;
 
     const menuWidth = 176;
-    const menuHeight = showReviewActions && canPublish ? 220 : 148;
+    const menuHeight = showReviewActions && canPublish ? 268 : 196;
     const viewportPadding = 12;
     const preferredTop = rect.bottom + 8;
     const top = preferredTop + menuHeight > window.innerHeight
@@ -116,6 +118,10 @@ export default function PostActionsMenu({
               Ver post
             </Link>
           )}
+          <button type="button" onClick={() => { close(); onDownloadPromotionKit(post); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
+            <i className="ri-download-cloud-2-line" />
+            Divulgação
+          </button>
           <button type="button" onClick={() => { close(); onEdit(post); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
             <i className="ri-edit-line" />
             Editar

@@ -190,6 +190,21 @@ async function notifyPost(postId) {
   return data;
 }
 
+async function markSuggestionPublished(pool, manifest, post) {
+  const suggestionId = String(manifest?.suggestionId || '').trim();
+  if (!suggestionId) return;
+  await pool.query(
+    `
+    update public.editorial_suggestions
+    set status = 'accepted',
+        reviewed_at = now(),
+        reason = concat(coalesce(reason, ''), case when coalesce(reason, '') = '' then '' else E'\n' end, $2)
+    where id = $1
+    `,
+    [suggestionId, `Publicada y validada como ${post.slug}.`],
+  );
+}
+
 async function main() {
   const manifest = await readManifest();
   if (manifest?.skipped) {
@@ -201,6 +216,7 @@ async function main() {
     const post = await loadPost(pool, manifest.id);
     await validatePost(pool, post);
     const published = await publishPost(pool, post);
+    await markSuggestionPublished(pool, manifest, published);
     const notify = await notifyPost(published.id);
     console.log(`Post publicado apos validacao: ${published.title} (${published.slug})`);
     if (notify?.skipped) console.log(`Notificacao: ${notify.skipped}`);

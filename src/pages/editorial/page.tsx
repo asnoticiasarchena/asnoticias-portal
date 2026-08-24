@@ -2527,7 +2527,7 @@ export default function EditorialPage() {
       const accessToken = sessionData.session?.access_token;
       if (!accessToken) throw new Error('Sesión ausente.');
 
-      const response = await fetch('/api/generate-suggestion-post', {
+      const response = await fetch('/api/dispatch-suggestion-workflow', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -2535,20 +2535,46 @@ export default function EditorialPage() {
         },
         body: JSON.stringify({ suggestion_id: suggestion.id }),
       });
-      const payload = await response.json().catch(() => null) as { post?: DatabasePost; error?: string } | null;
-      if (!response.ok || !payload?.post) throw new Error(payload?.error || 'No se pudo publicar la pauta.');
+      const payload = await response.json().catch(() => null) as { ok?: boolean; post?: DatabasePost; error?: string } | null;
+      if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'No se pudo enviar la pauta al generador.');
 
-      showToast('Noticia publicada desde la pauta.', 'success', payload.post);
+      showToast('Pauta enviada al generador de GitHub Actions.', 'success');
       setEditorialSuggestions((current) => current.filter((item) => item.id !== suggestion.id));
-      await loadPosts();
       await loadEditorialMetrics();
-      navigate(getPostPath(payload.post));
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'No se pudo publicar la pauta.', 'error');
+      showToast(error instanceof Error ? error.message : 'No se pudo enviar la pauta al generador.', 'error');
     } finally {
       setGeneratingSuggestionId(null);
     }
-  }, [generatingSuggestionId, getPostPath, loadEditorialMetrics, loadPosts, navigate, showToast]);
+  }, [generatingSuggestionId, loadEditorialMetrics, showToast]);
+
+  const downloadPromotionKit = useCallback(async (post: DatabasePost) => {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sesión ausente.');
+
+      const response = await fetch(`/api/promotion-kit?post_id=${encodeURIComponent(post.id)}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const blob = await response.blob();
+      if (!response.ok) {
+        const message = await blob.text().catch(() => '');
+        throw new Error(message || 'No se pudo generar el kit de divulgación.');
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `kit-divulgacion-${post.slug || slugifyNewsTitle(post.title)}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      showToast('Kit de divulgación descargado.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo generar el kit de divulgación.', 'error');
+    }
+  }, [showToast]);
 
   const loadAccountInteractions = useCallback(async (profileId: string) => {
     const { data } = await supabase.rpc('get_public_account_interactions', {
@@ -5220,6 +5246,7 @@ export default function EditorialPage() {
                                     onReject={(targetPost) => confirmModeration(targetPost, 'reject')}
                                     onEdit={(targetPost) => navigate(`/conta/${targetPost.id}/editar`)}
                                     onDelete={confirmDeletePost}
+                                    onDownloadPromotionKit={downloadPromotionKit}
                                   />
                                 </td>
                               </tr>
@@ -5273,7 +5300,7 @@ export default function EditorialPage() {
                         <button
                           type="button"
                           onClick={() => void generatePostFromSuggestion(item)}
-                          disabled={Boolean(generatingSuggestionId)}
+                          disabled={generatingSuggestionId === item.id}
                           className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <i className={generatingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />

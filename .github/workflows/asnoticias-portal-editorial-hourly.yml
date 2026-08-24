@@ -5,6 +5,11 @@ on:
     - cron: '0 */2 * * *'
   workflow_dispatch:
     inputs:
+      suggestion_id:
+        description: 'ID da pauta do radar para publicar manualmente'
+        required: false
+        type: string
+        default: ''
       preflight_only:
         description: 'Apenas testar a chave OpenAI, sem gerar/publicar matéria'
         required: false
@@ -31,6 +36,7 @@ jobs:
       VITE_PUBLIC_SUPABASE_URL: ${{ secrets.VITE_PUBLIC_SUPABASE_URL }}
       VITE_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.VITE_PUBLIC_SUPABASE_ANON_KEY }}
       SITE_URL: ${{ secrets.SITE_URL }}
+      MANUAL_SUGGESTION_ID: ${{ github.event.inputs.suggestion_id || '' }}
 
     steps:
       - name: Checkout
