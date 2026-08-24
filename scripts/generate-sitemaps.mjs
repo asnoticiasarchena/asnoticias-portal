@@ -277,7 +277,14 @@ function toAbsoluteImageUrl(value) {
   const raw = String(value || '').trim();
   if (!raw) return '';
   try {
-    return new URL(raw, BASE_URL).toString();
+    const url = new URL(raw, BASE_URL);
+    const marker = '/storage/v1/object/public/post-images/';
+    const markerIndex = url.pathname.indexOf(marker);
+    if (/\.supabase\.co$/i.test(url.hostname) && markerIndex >= 0) {
+      const objectPath = url.pathname.slice(markerIndex + marker.length).replace(/^\/+/, '');
+      return `${BASE_URL}/storage/post-images/${objectPath}`;
+    }
+    return url.toString();
   } catch {
     return '';
   }
