@@ -11,6 +11,7 @@ const { Pool } = pg;
 
 const databaseUrl = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL');
 const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL').replace(/\/+$/, '');
+const supabaseAnonKey = readEnv('VITE_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY');
 const supabaseServiceRoleKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const siteUrl = readEnv('SITE_URL', 'VITE_SITE_URL') || 'https://asnoticias.es';
 const jwtSecret = readEnv('JWT_SECRET');
@@ -24,6 +25,8 @@ const instagramPublishToken = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTIC
 const SOCIAL_BUCKET = 'post-images';
 const FEED_WIDTH = 1080;
 const FEED_HEIGHT = 1350;
+const WIDE_WIDTH = 1600;
+const WIDE_HEIGHT = 900;
 const STORY_WIDTH = 1080;
 const STORY_HEIGHT = 1920;
 const STORY_MAX_RECORDS = 5;
@@ -64,6 +67,15 @@ function isAuthorized(request: { headers: Record<string, string | string[] | und
   if (supabaseServiceRoleKey && bearer === supabaseServiceRoleKey) return true;
   const receivedCronSecret = getHeader(request, 'x-cron-secret');
   return Boolean(cronSecret && receivedCronSecret && receivedCronSecret === cronSecret);
+}
+
+function normalizeRole(value: unknown) {
+  return String(value || '').trim().toLowerCase().replace(/\s+/g, '_').replace(/-/g, '_');
+}
+
+function canAccessPromotionKit(value: unknown) {
+  const role = normalizeRole(value);
+  return ['admin', 'administrator', 'owner', 'super_admin', 'editor', 'creative_partner'].includes(role);
 }
 
 function parseLimit(value: unknown) {
@@ -372,11 +384,12 @@ function socialDescription(post: any) {
   const hashtags = [...relatedTags, ...fixedTags].filter((tag, index, all) => all.indexOf(tag) === index).slice(0, 5).join(' ');
   return [
     summary,
-    `Noticia completa y más contenidos en el portal. Link en la BIO. ${hashtags}`,
+    'Noticia completa y más contenidos en el portal. Link en la BIO.',
+    hashtags,
   ].filter(Boolean).join('\n\n');
 }
 
-async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story') {
+async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story' | 'promotion_wide') {
   const coverUrl = absolutePortalUrl(post.image_url);
   if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
 
@@ -388,19 +401,20 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
     loadFontBase64('Montserrat-Bold.ttf'),
   ]);
   const isStory = placement === 'instagram_story';
-  const width = isStory ? STORY_WIDTH : FEED_WIDTH;
-  const height = isStory ? STORY_HEIGHT : FEED_HEIGHT;
-  const margin = isStory ? 76 : 68;
-  const logoWidth = isStory ? 100 : 96;
-  const headlineSize = isStory ? 62 : 58;
-  const headlineLineHeight = isStory ? 76 : 70;
-  const titleLines = wrapText(post.title, isStory ? 22 : 24, 5);
-  const ctaY = height - (isStory ? 112 : 92);
-  const adjustedCtaY = ctaY - (isStory ? 238 : 30);
+  const isWide = placement === 'promotion_wide';
+  const width = isStory ? STORY_WIDTH : isWide ? WIDE_WIDTH : FEED_WIDTH;
+  const height = isStory ? STORY_HEIGHT : isWide ? WIDE_HEIGHT : FEED_HEIGHT;
+  const margin = isStory ? 76 : isWide ? 84 : 68;
+  const logoWidth = isStory ? 100 : isWide ? 92 : 96;
+  const headlineSize = isStory ? 62 : isWide ? 62 : 58;
+  const headlineLineHeight = isStory ? 76 : isWide ? 74 : 70;
+  const titleLines = wrapText(post.title, isStory ? 22 : isWide ? 34 : 24, isWide ? 4 : 5);
+  const ctaY = height - (isStory ? 112 : isWide ? 76 : 92);
+  const adjustedCtaY = ctaY - (isStory ? 238 : isWide ? 0 : 30);
   const headlineHeight = titleLines.length * headlineLineHeight;
   const headlineY = adjustedCtaY - headlineHeight - (isStory ? 54 : 42);
   const chipY = headlineY - 118;
-  const watermarkWidth = isStory ? 780 : 690;
+  const watermarkWidth = isStory ? 780 : isWide ? 520 : 690;
 
   const background = await createSocialBackground(coverBuffer, width, height);
 
@@ -411,7 +425,7 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
     ${boldFontBase64 ? `@font-face{font-family:Montserrat;src:url(data:font/truetype;base64,${boldFontBase64}) format('truetype');font-weight:700;}` : ''}
     .headline{font-family:Montserrat,Arial,sans-serif;font-size:${headlineSize}px;font-weight:700;fill:#fff;}
     .chip{font-family:Montserrat,Arial,sans-serif;font-size:19px;font-weight:600;fill:#fff;}
-    .cta{font-family:Montserrat,Arial,sans-serif;font-size:${isStory ? 28 : 25}px;font-weight:500;fill:#fff;}
+    .cta{font-family:Montserrat,Arial,sans-serif;font-size:${isStory ? 28 : isWide ? 24 : 25}px;font-weight:500;fill:#fff;}
     .domain{font-weight:700;fill:#fff;}
   `;
   const overlaySvg = `
@@ -426,8 +440,8 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
       </defs>
       <rect width="${width}" height="${height}" fill="#000" opacity="0.10" />
       <rect width="${width}" height="${height}" fill="url(#shade)" />
-      <image href="data:image/png;base64,${logoBase64}" x="${width - margin - logoWidth - (isStory ? 76 : 56)}" y="${isStory ? 122 : 104}" width="${logoWidth}" height="${logoWidth}" preserveAspectRatio="xMidYMid meet"/>
-      <image href="data:image/png;base64,${logoBase64}" x="${isStory ? -36 : -28}" y="${headlineY - (isStory ? 160 : 145)}" width="${watermarkWidth}" height="${watermarkWidth}" opacity="0.105" transform="rotate(25 ${isStory ? 354 : 317} ${headlineY + (isStory ? 190 : 170)})" preserveAspectRatio="xMidYMid meet"/>
+      <image href="data:image/png;base64,${logoBase64}" x="${width - margin - logoWidth - (isStory ? 76 : isWide ? 20 : 56)}" y="${isStory ? 122 : isWide ? 62 : 104}" width="${logoWidth}" height="${logoWidth}" preserveAspectRatio="xMidYMid meet"/>
+      <image href="data:image/png;base64,${logoBase64}" x="${isStory ? -36 : isWide ? -10 : -28}" y="${headlineY - (isStory ? 160 : isWide ? 96 : 145)}" width="${watermarkWidth}" height="${watermarkWidth}" opacity="0.105" transform="rotate(25 ${isStory ? 354 : isWide ? 250 : 317} ${headlineY + (isStory ? 190 : isWide ? 150 : 170)})" preserveAspectRatio="xMidYMid meet"/>
       ${renderSocialChips(post, margin, chipY)}
       <text x="${margin}" y="${headlineY}" class="headline">${textSpans(titleLines, margin, headlineY, headlineLineHeight)}</text>
       <text x="${margin}" y="${adjustedCtaY}" class="cta">Saber más en <tspan class="domain">asnoticias.es</tspan></text>
@@ -438,6 +452,161 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
     .composite([{ input: Buffer.from(overlaySvg), top: 0, left: 0 }])
     .jpeg({ quality: 90, progressive: true })
     .toBuffer();
+}
+
+function whatsappPromotionDescription(post: any) {
+  return [
+    `🗞️ ${compactText(post.title)}`,
+    truncateText(stripMarkdown(post.summary), 420),
+    `Leer noticia completa: ${buildPostUrl(post)}`,
+  ].filter(Boolean).join('\n\n');
+}
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let index = 0; index < 256; index += 1) {
+    let crc = index;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc & 1) ? (0xedb88320 ^ (crc >>> 1)) : (crc >>> 1);
+    table[index] = crc >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buffer: Buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function dosDateTime(date = new Date()) {
+  const year = Math.max(1980, date.getFullYear());
+  const dosTime = (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2);
+  const dosDate = ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+  return { dosTime, dosDate };
+}
+
+function createZip(files: Array<{ name: string; data: Buffer }>) {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+  const { dosTime, dosDate } = dosDateTime();
+  for (const file of files) {
+    const name = Buffer.from(file.name, 'utf8');
+    const data = file.data;
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(0, 8);
+    local.writeUInt16LE(dosTime, 10);
+    local.writeUInt16LE(dosDate, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(0, 28);
+    localParts.push(local, name, data);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(dosTime, 12);
+    central.writeUInt16LE(dosDate, 14);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(0, 38);
+    central.writeUInt32LE(offset, 42);
+    centralParts.push(central, name);
+    offset += local.length + name.length + data.length;
+  }
+  const centralOffset = offset;
+  const centralDirectory = Buffer.concat(centralParts);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(0, 4);
+  end.writeUInt16LE(0, 6);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(centralDirectory.length, 12);
+  end.writeUInt32LE(centralOffset, 16);
+  end.writeUInt16LE(0, 20);
+  return Buffer.concat([...localParts, centralDirectory, end]);
+}
+
+function slugifyFileName(value: unknown) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 90) || 'as-noticias';
+}
+
+async function getPromotionKitUser(request: { headers: Record<string, string | string[] | undefined> }) {
+  if (!supabaseAnonKey || !supabaseServiceRoleKey) return null;
+  const token = getBearerToken(request);
+  if (!token) return null;
+  const authClient = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const service = getSupabaseAdmin();
+  if (!service) return null;
+  const { data: authData, error: authError } = await authClient.auth.getUser(token);
+  if (authError || !authData.user) return null;
+  const { data: user } = await service
+    .from('users')
+    .select('role,supabase_auth_id,email')
+    .or(`supabase_auth_id.eq.${authData.user.id},email.eq.${String(authData.user.email || '').toLowerCase()}`)
+    .maybeSingle();
+  return canAccessPromotionKit(user?.role) ? user : null;
+}
+
+async function handlePromotionKit(request, response) {
+  const user = await getPromotionKitUser(request);
+  if (!user) {
+    response.status(401).json({ success: false, error: 'Sem acesso ao kit de divulgação.' });
+    return;
+  }
+  const service = getSupabaseAdmin();
+  const postId = String(request.query?.post_id || request.query?.postId || '').trim();
+  const slug = String(request.query?.slug || '').trim();
+  if (!service || (!postId && !slug)) {
+    response.status(400).json({ success: false, error: 'Post ausente.' });
+    return;
+  }
+  let query = service
+    .from('posts')
+    .select('id,slug,title,summary,category,tags,image_url,is_breaking,status,deleted_at')
+    .is('deleted_at', null)
+    .limit(1);
+  query = postId ? query.eq('id', postId) : query.eq('slug', slug);
+  const { data: posts, error } = await query;
+  const post = posts?.[0];
+  if (error || !post) {
+    response.status(404).json({ success: false, error: 'Post não encontrado.' });
+    return;
+  }
+  const safeSlug = slugifyFileName(post.slug || post.title);
+  const zip = createZip([
+    { name: `${safeSlug}/instagram-feed-4x5.jpg`, data: await buildInstagramCreative(post, 'instagram_feed') },
+    { name: `${safeSlug}/divulgacion-16x9.jpg`, data: await buildInstagramCreative(post, 'promotion_wide') },
+    { name: `${safeSlug}/legenda-instagram.txt`, data: Buffer.from(socialDescription(post), 'utf8') },
+    { name: `${safeSlug}/legenda-whatsapp.txt`, data: Buffer.from(whatsappPromotionDescription(post), 'utf8') },
+  ]);
+  response.setHeader('Content-Type', 'application/zip');
+  response.setHeader('Content-Disposition', `attachment; filename="kit-divulgacion-${safeSlug}.zip"`);
+  response.setHeader('Content-Length', String(zip.length));
+  response.status(200).send(zip);
 }
 
 async function uploadInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story') {
@@ -963,6 +1132,10 @@ export default async function handler(request, response) {
   }
   if (!supabaseUrl || !supabaseServiceRoleKey) {
     response.status(503).json({ success: false, error: 'Configuracao social ausente.' });
+    return;
+  }
+  if (request.method === 'GET' && String(request.query?.action || '') === 'promotion-kit') {
+    await handlePromotionKit(request, response);
     return;
   }
   if (!isAuthorized(request)) {

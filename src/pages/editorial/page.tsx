@@ -2527,13 +2527,13 @@ export default function EditorialPage() {
       const accessToken = sessionData.session?.access_token;
       if (!accessToken) throw new Error('Sesión ausente.');
 
-      const response = await fetch('/api/dispatch-suggestion-workflow', {
+      const response = await fetch('/api/generate-suggestion-post', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ suggestion_id: suggestion.id }),
+        body: JSON.stringify({ suggestion_id: suggestion.id, mode: 'dispatch' }),
       });
       const payload = await response.json().catch(() => null) as { ok?: boolean; post?: DatabasePost; error?: string } | null;
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'No se pudo enviar la pauta al generador.');
@@ -2554,7 +2554,7 @@ export default function EditorialPage() {
       const accessToken = sessionData.session?.access_token;
       if (!accessToken) throw new Error('Sesión ausente.');
 
-      const response = await fetch(`/api/promotion-kit?post_id=${encodeURIComponent(post.id)}`, {
+      const response = await fetch(`/api/portal-social-publish?action=promotion-kit&post_id=${encodeURIComponent(post.id)}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       const blob = await response.blob();

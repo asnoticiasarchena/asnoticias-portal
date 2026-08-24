@@ -8,6 +8,11 @@ const supabaseAnonKey = readEnv('VITE_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_ANON_
 const serviceRoleKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const openAiApiKey = readEnv('OPENAI_API_KEY', 'OPENAI_KEY', 'OPEN_AI_API_KEY', 'OPEN_AI_KEY');
 const openAiModel = readEnv('OPENAI_CHAT_MODEL', 'OPENAI_TEXT_MODEL') || 'gpt-5-mini';
+const githubToken = readEnv('GITHUB_DISPATCH_TOKEN', 'ASNOTICIAS_GITHUB_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN');
+const githubOwner = readEnv('GITHUB_OWNER') || 'asnoticiasarchena';
+const githubRepo = readEnv('GITHUB_REPO') || 'asnoticias-portal';
+const githubRef = readEnv('GITHUB_REF_NAME', 'GITHUB_REF') || 'main';
+const githubWorkflowId = readEnv('GITHUB_EDITORIAL_WORKFLOW_ID') || 'asnoticias-portal-editorial-hourly.yml';
 
 const VALID_CATEGORIES = new Set(['mercados', 'economia', 'empresas', 'geopolitica', 'agro', 'opiniao']);
 const CATEGORY_ALIASES: Record<string, string> = {
@@ -45,6 +50,11 @@ function normalizeRole(value: unknown) {
 function isAdminRole(value: unknown) {
   const role = normalizeRole(value);
   return role === 'admin' || role === 'administrator' || role === 'owner' || role === 'super_admin';
+}
+
+function isEditorRole(value: unknown) {
+  const role = normalizeRole(value);
+  return isAdminRole(role) || role === 'editor';
 }
 
 function safeCategory(value: unknown) {
@@ -369,6 +379,28 @@ async function generateArticle(suggestion: Record<string, unknown>, internalLink
   }
 }
 
+async function dispatchSuggestionWorkflow(suggestionId: string) {
+  if (!githubToken) throw new Error('Token de GitHub ausente para activar el generador.');
+  const dispatchResponse = await fetch(`https://api.github.com/repos/${githubOwner}/${githubRepo}/actions/workflows/${githubWorkflowId}/dispatches`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${githubToken}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/json',
+      'User-Agent': 'ASNoticias-Editorial-Dispatch',
+    },
+    body: JSON.stringify({
+      ref: githubRef.replace(/^refs\/heads\//, ''),
+      inputs: { suggestion_id: suggestionId },
+    }),
+  });
+  if (!dispatchResponse.ok) {
+    const detail = await dispatchResponse.text().catch(() => '');
+    throw new Error(`No se pudo activar GitHub Actions (${dispatchResponse.status}). ${detail}`.trim());
+  }
+}
+
 export default async function handler(request, response) {
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
   response.setHeader('Cache-Control', 'no-store');
@@ -409,8 +441,8 @@ export default async function handler(request, response) {
     .or(`supabase_auth_id.eq.${authUser.id},email.eq.${String(authUser.email || '').toLowerCase()}`)
     .maybeSingle();
 
-  if (userError || !isAdminRole(appUser?.role)) {
-    response.status(403).json({ error: 'Solo administradores de AS Noticias pueden publicar desde pautas.' });
+  if (userError || !isEditorRole(appUser?.role)) {
+    response.status(403).json({ error: 'Solo editores y administradores de AS Noticias pueden publicar desde pautas.' });
     return;
   }
 
@@ -428,6 +460,19 @@ export default async function handler(request, response) {
 
   if (suggestionError || !suggestion) {
     response.status(404).json({ error: 'Pauta no encontrada.' });
+    return;
+  }
+
+  if (String(request.body?.mode || '').trim().toLowerCase() === 'dispatch') {
+    await dispatchSuggestionWorkflow(suggestionId);
+    response.status(202).json({
+      ok: true,
+      suggestion_id: suggestionId,
+      title: suggestion.title,
+      workflow: githubWorkflowId,
+      repository: `${githubOwner}/${githubRepo}`,
+      message: 'Pauta enviada al generador editorial.',
+    });
     return;
   }
 
