@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import pg from 'pg';
 import sharp from 'sharp';
@@ -8,6 +9,8 @@ import { pgPoolConfig } from './_database.js';
 import { readEnv } from './_env.js';
 
 const { Pool } = pg;
+const requireModule = createRequire(import.meta.url);
+const TextToSVG = requireModule('text-to-svg');
 
 const databaseUrl = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL');
 const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL').replace(/\/+$/, '');
@@ -194,32 +197,6 @@ async function loadLogoBuffer() {
   }
 }
 
-async function loadStoryFontBase64() {
-  const localPath = path.join(process.cwd(), 'public', 'fonts', 'Montserrat-SemiBold.ttf');
-  try {
-    return (await fs.readFile(localPath)).toString('base64');
-  } catch {
-    try {
-      const response = await fetch(`${siteUrl.replace(/\/+$/, '')}/fonts/Montserrat-SemiBold.ttf`);
-      if (!response.ok) return '';
-      return Buffer.from(await response.arrayBuffer()).toString('base64');
-    } catch {
-      return '';
-    }
-  }
-}
-
-async function loadFontBase64(fileName: string) {
-  const localPath = path.join(process.cwd(), 'public', 'fonts', fileName);
-  try {
-    return (await fs.readFile(localPath)).toString('base64');
-  } catch {
-    const response = await fetch(`${siteUrl.replace(/\/+$/, '')}/fonts/${fileName}`);
-    if (!response.ok) return '';
-    return Buffer.from(await response.arrayBuffer()).toString('base64');
-  }
-}
-
 function wrapText(value: unknown, maxChars: number, maxLines: number) {
   const words = compactText(value).split(' ').filter(Boolean);
   const lines: string[] = [];
@@ -244,9 +221,43 @@ function wrapText(value: unknown, maxChars: number, maxLines: number) {
   return lines;
 }
 
-function textSpans(lines: string[], x: number, y: number, lineHeight: number, className = 'headline') {
+const textRendererCache = new Map<string, any>();
+
+function fontFileForWeight(weight: 500 | 600 | 700) {
+  if (weight === 700) return 'Montserrat-Bold.ttf';
+  if (weight === 600) return 'Montserrat-SemiBold.ttf';
+  return 'Montserrat-Medium.ttf';
+}
+
+function getTextRenderer(weight: 500 | 600 | 700) {
+  const fileName = fontFileForWeight(weight);
+  const cached = textRendererCache.get(fileName);
+  if (cached) return cached;
+  const fontPath = path.join(process.cwd(), 'public', 'fonts', fileName);
+  const renderer = TextToSVG.loadSync(fontPath);
+  textRendererCache.set(fileName, renderer);
+  return renderer;
+}
+
+function textWidth(value: string, fontSize: number, weight: 500 | 600 | 700) {
+  return getTextRenderer(weight).getMetrics(value, { fontSize }).width;
+}
+
+function textPathMarkup(value: unknown, x: number, y: number, options: { size: number; weight: 500 | 600 | 700; fill?: string; opacity?: number }) {
+  const text = compactText(value);
+  if (!text) return '';
+  const d = getTextRenderer(options.weight).getD(text, {
+    x,
+    y,
+    fontSize: options.size,
+    anchor: 'left baseline',
+  });
+  return `<path d="${d}" fill="${options.fill || '#ffffff'}"${options.opacity == null ? '' : ` opacity="${options.opacity}"`}/>`;
+}
+
+function textSpans(lines: string[], x: number, y: number, lineHeight: number, size: number, weight: 500 | 600 | 700) {
   return lines
-    .map((line, index) => `<text x="${x}" y="${y + index * lineHeight}" class="${className}">${escapeXml(line)}</text>`)
+    .map((line, index) => textPathMarkup(line, x, y + index * lineHeight, { size, weight }))
     .join('');
 }
 
@@ -339,13 +350,15 @@ function regionLabel(post: any) {
 }
 
 function chipMarkup(label: string, x: number, y: number, color: string) {
-  const width = Math.max(112, label.length * 14 + 40);
+  const fontSize = 19;
+  const width = Math.max(112, Math.ceil(textWidth(label, fontSize, 600) + 48));
+  const textX = x + Math.max(0, (width - textWidth(label, fontSize, 600)) / 2);
   return {
     width,
     svg: `
       <g>
         <rect x="${x}" y="${y}" width="${width}" height="42" rx="21" fill="${color}" opacity="0.96"/>
-        <text x="${x + width / 2}" y="${y + 28}" text-anchor="middle" class="chip">${escapeXml(label)}</text>
+        ${textPathMarkup(label, textX, y + 28, { size: fontSize, weight: 600 })}
       </g>`,
   };
 }
@@ -391,12 +404,9 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const coverUrl = absolutePortalUrl(post.image_url);
   if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
 
-  const [coverBuffer, logoBuffer, semiBoldFontBase64, mediumFontBase64, boldFontBase64] = await Promise.all([
+  const [coverBuffer, logoBuffer] = await Promise.all([
     fetchBuffer(coverUrl),
     loadLogoBuffer(),
-    loadStoryFontBase64(),
-    loadFontBase64('Montserrat-Medium.ttf'),
-    loadFontBase64('Montserrat-Bold.ttf'),
   ]);
   const isStory = placement === 'instagram_story';
   const width = isStory ? STORY_WIDTH : FEED_WIDTH;
@@ -415,19 +425,12 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const background = await createSocialBackground(coverBuffer, width, height);
 
   const logoBase64 = logoBuffer.toString('base64');
-  const fontStyle = `
-    ${semiBoldFontBase64 ? `@font-face{font-family:Montserrat;src:url(data:font/truetype;base64,${semiBoldFontBase64}) format('truetype');font-weight:600;}` : ''}
-    ${mediumFontBase64 ? `@font-face{font-family:Montserrat;src:url(data:font/truetype;base64,${mediumFontBase64}) format('truetype');font-weight:500;}` : ''}
-    ${boldFontBase64 ? `@font-face{font-family:Montserrat;src:url(data:font/truetype;base64,${boldFontBase64}) format('truetype');font-weight:700;}` : ''}
-    .headline{font-family:Montserrat,Arial,sans-serif;font-size:${headlineSize}px;font-weight:700;fill:#fff;}
-    .chip{font-family:Montserrat,Arial,sans-serif;font-size:19px;font-weight:600;fill:#fff;}
-    .cta{font-family:Montserrat,Arial,sans-serif;font-size:${isStory ? 28 : 25}px;font-weight:500;fill:#fff;}
-    .domain{font-weight:700;fill:#fff;}
-  `;
+  const ctaPrefix = 'Saber más en ';
+  const ctaSize = isStory ? 28 : 25;
+  const ctaDomainX = margin + textWidth(ctaPrefix, ctaSize, 500) + 6;
   const overlaySvg = `
     <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <style>${fontStyle}</style>
         <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#000000" stop-opacity="0" />
           <stop offset="46%" stop-color="#000000" stop-opacity="0.18" />
@@ -439,8 +442,9 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
       <image href="data:image/png;base64,${logoBase64}" x="${width - margin - logoWidth - (isStory ? 42 : 36)}" y="${isStory ? 132 : 104}" width="${logoWidth}" height="${logoWidth}" preserveAspectRatio="xMidYMid meet"/>
       <image href="data:image/png;base64,${logoBase64}" x="${isStory ? -360 : -270}" y="${headlineY - (isStory ? 250 : 205)}" width="${watermarkWidth}" height="${watermarkWidth}" opacity="0.105" transform="rotate(25 ${isStory ? 260 : 220} ${headlineY + (isStory ? 275 : 230)})" preserveAspectRatio="xMidYMid meet"/>
       ${renderSocialChips(post, margin, chipY)}
-      ${textSpans(titleLines, margin, headlineY, headlineLineHeight)}
-      <text x="${margin}" y="${adjustedCtaY}" class="cta">Saber más en <tspan class="domain">asnoticias.es</tspan></text>
+      ${textSpans(titleLines, margin, headlineY, headlineLineHeight, headlineSize, 700)}
+      ${textPathMarkup(ctaPrefix, margin, adjustedCtaY, { size: ctaSize, weight: 500 })}
+      ${textPathMarkup('asnoticias.es', ctaDomainX, adjustedCtaY, { size: ctaSize, weight: 700 })}
     </svg>
   `;
 
