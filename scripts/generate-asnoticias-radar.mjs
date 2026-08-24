@@ -575,32 +575,43 @@ function formatSpanishDateTime(value) {
 }
 
 function extractSensacineCinemaCandidates(sourceName, sourceUrl, html) {
-  const movieTitle = stripHtml(String(html || '').match(/<h2 class="meta-title">[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)?.[1] || '');
-  if (!movieTitle) return [];
-  const synopsis = stripHtml(String(html || '').match(/<div class="synopsis">([\s\S]*?)<\/div>\s*<\/div>/i)?.[1] || '');
-  const showtimes = [...String(html || '').matchAll(/data-showtime-time=["']([^"']+)["'][\s\S]*?<span class="showtimes-hours-item-value">([^<]+)<\/span>/gi)];
+  const sourceHtml = String(html || '');
+  const movieBlocks = [...sourceHtml.matchAll(/<h2 class="meta-title">[\s\S]*?(?=<h2 class="meta-title">|<div class="meta-title">|$)/gi)]
+    .map((match) => match[0]);
   const seen = new Set();
-  return showtimes.map((match) => {
-    const showtimeIso = match[1];
-    const { dateText, dateKey, timeText } = formatSpanishDateTime(showtimeIso);
-    if (!dateText || !dateKey || seen.has(`${movieTitle}-${showtimeIso}`)) return null;
-    seen.add(`${movieTitle}-${showtimeIso}`);
-    const title = `Cine de Verano de Archena proyecta ${movieTitle} el ${dateText} a las ${timeText}`;
-    const summary = `${movieTitle} figura en la cartelera del Cine de Verano de Archena para el ${dateText} a las ${timeText}${synopsis ? `. ${synopsis.slice(0, 180)}` : ''}.`;
-    return {
-      title,
-      summary,
-      category: 'agro',
-      source_name: sourceName,
-      source_url: `${sourceUrl.replace(/#.*$/, '')}#shwt_date=${dateKey}`,
-      source_published_at: new Date().toISOString(),
-      territory: 'Archena',
-      score: 100,
-      reason: `Territorio: Archena. Cartelera futura detectada en SensaCine para el ${dateText} a las ${timeText}.`,
-      tags: ['Archena', 'Cine de Verano', movieTitle, 'Agenda cultural'],
-      id: candidateId(`${sourceUrl}#${showtimeIso}`, title),
-    };
-  }).filter(Boolean);
+  const candidates = [];
+
+  for (const block of movieBlocks) {
+    const movieTitle = stripHtml(block.match(/<a[^>]*class=["'][^"']*meta-title-link[^"']*["'][^>]*>([\s\S]*?)<\/a>/i)?.[1] || '');
+    if (!movieTitle) continue;
+
+    const synopsis = stripHtml(block.match(/<div class="synopsis">([\s\S]*?)<\/div>\s*<\/div>/i)?.[1] || '');
+    const showtimes = [...block.matchAll(/data-showtime-time=["']([^"']+)["'][\s\S]*?<span class="showtimes-hours-item-value">([^<]+)<\/span>/gi)];
+    for (const match of showtimes) {
+      const showtimeIso = match[1];
+      const { dateText, dateKey, timeText } = formatSpanishDateTime(showtimeIso);
+      if (!dateText || !dateKey || seen.has(`${movieTitle}-${showtimeIso}`)) continue;
+      seen.add(`${movieTitle}-${showtimeIso}`);
+      const movieKey = normalizeTopicText(movieTitle).replace(/\s+/g, '-').slice(0, 80) || candidateId('', movieTitle);
+      const title = `Cine de Verano de Archena proyecta ${movieTitle} el ${dateText} a las ${timeText}`;
+      const summary = `${movieTitle} figura en la cartelera del Cine de Verano de Archena para el ${dateText} a las ${timeText}${synopsis ? `. ${synopsis.slice(0, 180)}` : ''}.`;
+      candidates.push({
+        title,
+        summary,
+        category: 'agro',
+        source_name: sourceName,
+        source_url: `${sourceUrl.replace(/#.*$/, '')}#shwt_date=${dateKey}&movie=${movieKey}`,
+        source_published_at: new Date().toISOString(),
+        territory: 'Archena',
+        score: 100,
+        reason: `Territorio: Archena. Cartelera futura detectada en SensaCine para el ${dateText} a las ${timeText}.`,
+        tags: ['Archena', 'Cine de Verano', movieTitle, 'Agenda cultural'],
+        id: candidateId(`${sourceUrl}#${showtimeIso}`, title),
+      });
+    }
+  }
+
+  return candidates;
 }
 
 function normalizeAbsoluteUrl(value, baseUrl = '') {
