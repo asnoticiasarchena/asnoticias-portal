@@ -1,6 +1,28 @@
 import { useEffect, useState } from 'react';
 import { canUsePushNotifications, requestPushNotifications } from '@/lib/pushNotifications';
 
+const PROMPT_STORAGE_KEY = 'asnoticias_portal_push_prompt_v2';
+const DISMISS_MS = 12 * 60 * 60 * 1000;
+
+function promptDismissedRecently() {
+  try {
+    const raw = localStorage.getItem(PROMPT_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { dismissedUntil?: number };
+    return Number(parsed.dismissedUntil || 0) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function storePromptState(value: Record<string, unknown>) {
+  try {
+    localStorage.setItem(PROMPT_STORAGE_KEY, JSON.stringify(value));
+  } catch {
+    // Non-critical: the prompt can still work without persisted dismissal state.
+  }
+}
+
 export default function PushPrompt() {
   const [visible, setVisible] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -9,14 +31,14 @@ export default function PushPrompt() {
   useEffect(() => {
     if (!canUsePushNotifications()) return;
     if (Notification.permission !== 'default') return;
-    if (localStorage.getItem('asnoticias_portal_push_prompt')) return;
+    if (promptDismissedRecently()) return;
 
     const timeout = window.setTimeout(() => setVisible(true), 3200);
     return () => window.clearTimeout(timeout);
   }, []);
 
   const dismiss = () => {
-    localStorage.setItem('asnoticias_portal_push_prompt', 'dismissed');
+    storePromptState({ dismissedUntil: Date.now() + DISMISS_MS });
     setVisible(false);
   };
 
@@ -26,11 +48,12 @@ export default function PushPrompt() {
     const result = await requestPushNotifications();
     setLoading(false);
     if (result.ok) {
+      storePromptState({ acceptedAt: Date.now() });
       setVisible(false);
       return;
     }
     if (result.reason === 'denied') {
-      localStorage.setItem('asnoticias_portal_push_prompt', 'denied');
+      storePromptState({ deniedAt: Date.now() });
       setError('El permiso fue bloqueado en el navegador. Para activarlo, permite las notificaciones en la configuración del sitio.');
       return;
     }

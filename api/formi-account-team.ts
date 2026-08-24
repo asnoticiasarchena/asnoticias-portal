@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { pgPoolConfig } from './_database.js';
 import { readEnv } from './_env.js';
@@ -108,6 +108,19 @@ function forcePortalRedirect(actionLink: string) {
 
 function randomId(length: number) {
   return randomBytes(Math.ceil(length * 0.75) + 2).toString('base64url').slice(0, length);
+}
+
+async function findAuthUserByEmail(service, email: string) {
+  let page = 1;
+  while (page <= 20) {
+    const { data, error } = await service.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw error;
+    const found = data.users.find((user) => user.email?.toLowerCase() === email);
+    if (found) return found;
+    if (data.users.length < 1000) break;
+    page += 1;
+  }
+  return null;
 }
 
 function isValidEmail(email: string) {
@@ -391,7 +404,7 @@ async function upsertFormiUserForInvite(service, authId: string, email: string, 
   const { data, error } = await service
     .from('users')
     .insert({
-      uid: randomId(10),
+      uid: randomUUID(),
       open_id: `portal_${randomId(16)}`,
       email,
       name,
@@ -404,6 +417,35 @@ async function upsertFormiUserForInvite(service, authId: string, email: string, 
     .single();
   if (error) throw error;
   return data.uid;
+}
+
+function slugifyProfile(value: string) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 90) || randomId(8);
+}
+
+async function uniqueProfileSlug(service, baseValue: string, authId: string) {
+  const baseSlug = slugifyProfile(baseValue);
+  let slug = baseSlug;
+  let suffix = 2;
+  while (suffix <= 50) {
+    const { data, error } = await service
+      .from('editorial_profiles')
+      .select('id')
+      .eq('slug', slug)
+      .neq('id', authId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return slug;
+    slug = `${baseSlug}-${suffix}`;
+    suffix += 1;
+  }
+  return `${baseSlug}-${randomId(6)}`;
 }
 
 async function ensureAdmin(service, authUser) {
@@ -462,47 +504,77 @@ export default async function handler(request, response) {
         formi_role: formiRole,
         portal_role: mapPortalRole(formiRole),
       };
-      const redirectTo = accessRedirectUrl();
       if (!readEnv('SENDGRID_API_KEY')) {
         response.status(503).json({ error: 'Falta SendGrid en el entorno del portal.' });
         return;
       }
 
-      const { data: linkData, error: linkError } = await service.auth.admin.generateLink({
-        type: 'invite',
-        email,
-        options: {
-          data: authMetadata,
-          redirectTo,
-        },
-      });
-      if (linkError) throw linkError;
+      const existingProfile = await service
+        .from('editorial_profiles')
+        .select('id, role, active, invite_accepted_at')
+        .eq('email', email)
+        .maybeSingle();
+      if (existingProfile.error) throw existingProfile.error;
 
-      const authId = linkData.user?.id || '';
-      const actionLink = linkData.properties?.action_link ? forcePortalRedirect(linkData.properties.action_link) : '';
-      if (!authId || !actionLink) {
-        response.status(500).json({ error: 'No se pudo generar la invitación.' });
+      if (
+        existingProfile.data?.active
+        && existingProfile.data?.invite_accepted_at
+        && mapPortalRole(existingProfile.data.role) !== 'reader'
+      ) {
+        response.status(409).json({ error: 'Este usuario ya tiene acceso editorial activo.' });
         return;
       }
 
+      let invitedUser = await findAuthUserByEmail(service, email);
+      if (!invitedUser) {
+        const { data: created, error: createError } = await service.auth.admin.createUser({
+          email,
+          email_confirm: true,
+          user_metadata: authMetadata,
+        });
+        if (createError) throw createError;
+        invitedUser = created.user;
+      } else {
+        const { error: updateAuthError } = await service.auth.admin.updateUserById(invitedUser.id, {
+          email_confirm: true,
+          user_metadata: { ...invitedUser.user_metadata, ...authMetadata },
+        });
+        if (updateAuthError) throw updateAuthError;
+      }
+
+      const authId = invitedUser?.id || '';
       if (!authId) {
-        response.status(500).json({ error: 'No se pudo crear el usuario invitado.' });
+        response.status(500).json({ error: 'No se pudo preparar el usuario invitado.' });
         return;
       }
-
-      await sendInviteEmail(email, name, actionLink, formiRole);
       await upsertFormiUserForInvite(service, authId, email, name, formiRole);
+      const slug = await uniqueProfileSlug(service, name || email.split('@')[0], authId);
       await service.from('editorial_profiles').upsert({
         id: authId,
         email,
         display_name: name,
         role: mapPortalRole(formiRole),
         active: true,
-        slug: email.split('@')[0].replace(/[^a-z0-9]+/gi, '-').toLowerCase(),
+        slug,
         job_title: portalJobTitle(formiRole),
         invited_at: new Date().toISOString(),
-        invite_accepted_at: null,
+        invite_accepted_at: existingProfile.data?.invite_accepted_at || null,
       }, { onConflict: 'id' });
+
+      const { data: linkData, error: linkError } = await service.auth.admin.generateLink({
+        type: 'recovery',
+        email,
+        options: { redirectTo: accessRedirectUrl() },
+      });
+      if (linkError) throw linkError;
+
+      const actionLink = linkData.properties?.action_link ? forcePortalRedirect(linkData.properties.action_link) : '';
+      if (!actionLink) {
+        response.status(500).json({ error: 'No se pudo generar el enlace de acceso.' });
+        return;
+      }
+
+      await sendInviteEmail(email, name, actionLink, formiRole);
       response.status(200).json({ success: true, email_sent: true, role: mapPortalRole(formiRole), formi_role: formiRole });
       return;
     }
@@ -590,6 +662,11 @@ export default async function handler(request, response) {
     response.status(405).json({ error: 'Método no permitido.' });
   } catch (error) {
     console.error('formi-account-team error', error);
-    response.status(500).json({ members: [], error: 'No se pudo cargar el equipo AS Noticias.' });
+    const fallback = request.method === 'POST'
+      ? 'No se pudo enviar la invitación ahora.'
+      : request.method === 'PATCH'
+        ? 'No se pudo actualizar este acceso ahora.'
+        : 'No se pudo cargar el equipo.';
+    response.status(500).json({ members: [], error: fallback });
   }
 }
