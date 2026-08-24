@@ -374,7 +374,7 @@ function memberFromFormiUser(user) {
     public_email: null,
     invited_at: invitedAt,
     invite_accepted_at: inviteAcceptedAt,
-    account_source: 'formi',
+    account_source: invitedAt ? 'invite' : 'portal',
   };
 }
 
