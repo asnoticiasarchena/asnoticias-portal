@@ -264,10 +264,23 @@ async function listTeamMembers(service) {
       const [usersResult, invitesResult] = await Promise.all([
         pool.query(
           `
-          select uid, email, name, username, role::text as role, avatar_url, profession, supabase_auth_id
-          from public.users
-          where role::text = any($1::text[])
-          order by array_position($1::text[], role::text), name nulls last, email
+          select
+            app_user.uid,
+            app_user.email,
+            app_user.name,
+            coalesce(profile.slug, app_user.username) as username,
+            app_user.role::text as role,
+            coalesce(profile.avatar_url, app_user.avatar_url) as avatar_url,
+            coalesce(profile.job_title, app_user.profession) as profession,
+            app_user.supabase_auth_id,
+            profile.invited_at,
+            profile.invite_accepted_at
+          from public.users app_user
+          left join public.editorial_profiles profile
+            on profile.id::text = app_user.supabase_auth_id
+            or lower(profile.email) = lower(app_user.email)
+          where app_user.role::text = any($1::text[])
+          order by array_position($1::text[], app_user.role::text), app_user.name nulls last, app_user.email
           `,
           [formiEditorialTeamRoleValues],
         ),
@@ -310,9 +323,24 @@ async function listTeamMembers(service) {
   ]);
   if (usersError) throw usersError;
 
+  const inviteByEmail = new Map(
+    (pendingInvites || [])
+      .map((profile) => [cleanText(profile.email).toLowerCase(), profile])
+      .filter(([email]) => Boolean(email)),
+  );
   const existingEmails = new Set((formiUsers || []).map((user) => cleanText(user.email).toLowerCase()).filter(Boolean));
   return [
-    ...(formiUsers || []).map(memberFromFormiUser),
+    ...(formiUsers || []).map((user) => {
+      const invite = inviteByEmail.get(cleanText(user.email).toLowerCase());
+      return memberFromFormiUser({
+        ...user,
+        username: invite?.slug || user.username,
+        avatar_url: invite?.avatar_url || user.avatar_url,
+        profession: invite?.job_title || user.profession,
+        invited_at: invite?.invited_at || null,
+        invite_accepted_at: invite?.invite_accepted_at || null,
+      });
+    }),
     ...((pendingInvites || [])
       .filter((profile) => mapPortalRole(profile.role) !== 'reader')
       .filter((profile) => !existingEmails.has(cleanText(profile.email).toLowerCase()))
@@ -323,11 +351,13 @@ async function listTeamMembers(service) {
 function memberFromFormiUser(user) {
   const role = mapPortalRole(user.role);
   const displayName = cleanText(user.name, cleanText(user.email, 'Perfil AS Noticias'));
+  const invitedAt = user.invited_at || null;
+  const inviteAcceptedAt = user.invite_accepted_at || (invitedAt ? null : 'formi-user');
   return {
     id: cleanText(user.supabase_auth_id, cleanText(user.uid)),
     formi_user_uid: user.uid,
     formi_role: user.role,
-    formi_role_label: formiAccessLabel(user.role),
+    formi_role_label: inviteAcceptedAt ? formiAccessLabel(user.role) : `${formiAccessLabel(user.role)} · invitación pendiente`,
     email: cleanText(user.email),
     display_name: displayName,
     role,
@@ -342,8 +372,8 @@ function memberFromFormiUser(user) {
     x_url: null,
     youtube_url: null,
     public_email: null,
-    invited_at: null,
-    invite_accepted_at: 'formi-user',
+    invited_at: invitedAt,
+    invite_accepted_at: inviteAcceptedAt,
     account_source: 'formi',
   };
 }

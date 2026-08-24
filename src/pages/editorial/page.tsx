@@ -4583,14 +4583,14 @@ export default function EditorialPage() {
 	                        </div>
                         <div className="mt-auto border-t border-background-200 px-5 py-4">
                           <button disabled={inviteLoading} className="h-12 w-full rounded-md bg-foreground-950 px-4 text-sm font-bold text-background-50 hover:bg-foreground-800 disabled:opacity-60">
-                            {inviteLoading ? 'Enviando...' : 'Enviar convite'}
+                            {inviteLoading ? 'Enviando...' : 'Enviar invitación'}
                           </button>
                         </div>
                       </form>
                       <section className="flex min-h-0 flex-col">
                         <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-5">
                           <div>
-	                            <h3 className="font-heading text-xl font-bold">Equipe AS Noticias</h3>
+	                            <h3 className="font-heading text-xl font-bold">Equipo</h3>
 	                          </div>
 	                        </div>
                         <div className="min-h-0 flex-1 overflow-auto">
@@ -4609,7 +4609,7 @@ export default function EditorialPage() {
                                   <span className={`rounded-full px-2 py-1 text-[11px] font-bold ${
                                     !member.active
                                       ? 'bg-red-50 text-red-700'
-                                      : !member.formi_user_uid && !member.invite_accepted_at
+                                      : !member.invite_accepted_at
                                         ? 'bg-amber-50 text-amber-700'
                                       : memberHasEditorialAccess(member)
                                         ? 'bg-emerald-50 text-emerald-700'
@@ -4617,8 +4617,8 @@ export default function EditorialPage() {
                                   }`}>
                                     {!member.active
                                       ? 'Revogado'
-                                      : !member.formi_user_uid && !member.invite_accepted_at
-                                        ? 'Convite pendente'
+                                      : !member.invite_accepted_at
+                                        ? 'Invitación pendiente'
                                         : memberHasEditorialAccess(member)
                                           ? 'Acesso editorial'
                                           : 'Sem editorial'}
