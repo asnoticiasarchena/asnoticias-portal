@@ -201,7 +201,7 @@ export default async function handler(request, response) {
         from public.editorial_suggestions
         where status = 'new'
           and source_published_at is not null
-          and source_published_at >= now() - interval '7 days'
+          and source_published_at >= date_trunc('day', now() at time zone 'Europe/Madrid') at time zone 'Europe/Madrid'
           and coalesce(nullif(territory, ''), 'Sin territorio') <> 'Sin territorio'
         order by score desc, discovered_at desc
         limit 12

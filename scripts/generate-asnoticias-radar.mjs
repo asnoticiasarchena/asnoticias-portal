@@ -123,6 +123,8 @@ const COVERED_TERRITORIES = [
 
 const BROAD_IMPORTANCE_PATTERN = /\b(terremoto|se[ií]smo|dana|inundaci[oó]n|incendio forestal|alerta roja|emergencia nacional|papa|vaticano|barcelona|madrid|gobierno de espa[ñn]a|boe|estado de alarma|protecci[oó]n civil|sanidad alerta|guardia civil|polic[ií]a nacional)\b/i;
 const GENERIC_BULLETIN_PATTERN = /^(la\s*7\s*noticias|regi[oó]n de murcia noticias|informativos?|bolet[ií]n|edici[oó]n\s+(matinal|tarde|mediod[ií]a)|noticias\s*\([^)]*\))\b/i;
+const OUT_OF_COVERAGE_LOCAL_PATTERN = /\b(cartagena|lorca|alcantarilla|san javier|san pedro del pinatar|yecla|jumilla|mazarr[oó]n|[aá]guilas|totana|alhama de murcia|torre pacheco|fuente [aá]lamo|caravaca|bullas|moratalla|ceheg[ií]n|mula|pliego|campos del r[ií]o|las torres de cotillas|santomera|alcantarilla|beniel|los alc[aá]zares|la uni[oó]n)\b/i;
+const REGIONAL_SCOPE_PATTERN = /\b(regi[oó]n de murcia|carm|asamblea regional|gobierno regional|l[oó]pez miras|sanidad|educaci[oó]n|transportes|carreteras|protecci[oó]n civil|112|meteorolog[ií]a|alerta|turismo regional|empleo regional|ayudas regionales|comunidad aut[oó]noma)\b/i;
 
 const CATEGORY_RULES = [
   ['economia', /deporte|fútbol|baloncesto|club|campeonato|carrera|torneo|liga/i],
@@ -185,8 +187,19 @@ function detectTerritory(text, sourceName = '') {
 function isCoveredOrHighlyRelevant(text, sourceName = '') {
   const territory = detectTerritory(text, sourceName);
   if (!territory) return false;
+  if (territory === 'Región de Murcia' && OUT_OF_COVERAGE_LOCAL_PATTERN.test(text) && !REGIONAL_SCOPE_PATTERN.test(text) && !BROAD_IMPORTANCE_PATTERN.test(text)) return false;
   if (!['España', 'Europa', 'Interés general'].includes(territory)) return true;
   return BROAD_IMPORTANCE_PATTERN.test(`${text} ${sourceName}`);
+}
+
+function buildSuggestionSummary(title, sourceName, territory) {
+  const cleanTitle = stripHtml(title).replace(/\s+/g, ' ').trim();
+  if (!cleanTitle) return '';
+  const normalizedTitle = cleanTitle.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const normalizedTerritory = String(territory || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const territoryText = territory && normalizedTerritory && !normalizedTitle.includes(normalizedTerritory) ? ` en ${territory}` : '';
+  const sourceText = sourceName ? ` según ${sourceName}` : '';
+  return `${cleanTitle}${territoryText}${sourceText}.`;
 }
 
 function categorize(text) {
@@ -318,13 +331,13 @@ function extractCandidates(sourceName, sourceUrl, html) {
     const publishedAt = inferReliablePublishedAt(url, title, match[0], sourceHtml.slice(contextStart, contextEnd));
     if (!isRecentTimestamp(publishedAt)) continue;
     const text = `${title} ${sourceName}`;
-    const territory = detectTerritory(text, sourceName);
-    if (!isCoveredOrHighlyRelevant(text, sourceName)) continue;
+    const territory = detectTerritory(title, sourceName);
+    if (!isCoveredOrHighlyRelevant(title, sourceName)) continue;
     const score = scoreText(text);
     if (score < 18) continue;
     candidates.push({
       title,
-      summary: `Posible pauta detectada por el radar local de AS Noticias en ${sourceName}. Revisar la fuente, contrastar la información y redactar una pieza propia con referencias al final.`,
+      summary: buildSuggestionSummary(title, sourceName, territory),
       category: categorize(text),
       source_name: sourceName,
       source_url: url,
