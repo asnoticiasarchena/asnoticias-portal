@@ -19,6 +19,12 @@ const pool = databaseUrl
     })
   : null;
 
+const supabaseAdmin = supabaseUrl && supabaseReadKey
+  ? createClient(supabaseUrl, supabaseReadKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
+  : null;
+
 function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
   const rawHeader = request.headers.authorization || request.headers.Authorization;
   const header = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
@@ -59,6 +65,131 @@ function todayMadridDateKey() {
 function normalizeDateKey(value: unknown) {
   const raw = String(value || '').trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : todayMadridDateKey();
+}
+
+function madridDateKeyFromIso(value: unknown) {
+  const timestamp = new Date(String(value || '')).getTime();
+  if (!Number.isFinite(timestamp)) return '';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Madrid',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(timestamp));
+  const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${byType.year}-${byType.month}-${byType.day}`;
+}
+
+function toTime(value: unknown) {
+  const timestamp = new Date(String(value || '')).getTime();
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+async function loadEditorialSuggestions(radarDate: string) {
+  if (!supabaseAdmin) return [];
+
+  const { data: suggestions, error } = await supabaseAdmin
+    .from('editorial_suggestions')
+    .select(`
+      id,
+      title,
+      summary,
+      category,
+      source_name,
+      source_url,
+      source_published_at,
+      territory,
+      score,
+      status,
+      generation_status,
+      generation_started_at,
+      generation_finished_at,
+      generation_error,
+      reason,
+      tags,
+      is_favorite,
+      discovered_at,
+      updated_at,
+      generated_post_id
+    `)
+    .not('source_published_at', 'is', null)
+    .neq('territory', 'Sin territorio')
+    .order('discovered_at', { ascending: false })
+    .limit(250);
+
+  if (error) {
+    console.error('formi-editorial-analytics suggestions error', error);
+    throw error;
+  }
+
+  const generatedPostIds = Array.from(new Set(
+    (suggestions || [])
+      .map((suggestion) => String(suggestion.generated_post_id || ''))
+      .filter(Boolean),
+  ));
+
+  const generatedPostsById = new Map<string, any>();
+  if (generatedPostIds.length) {
+    const { data: generatedPosts, error: postsError } = await supabaseAdmin
+      .from('posts')
+      .select('id, slug, title, status, created_at, published_at')
+      .in('id', generatedPostIds);
+    if (postsError) {
+      console.error('formi-editorial-analytics generated posts error', postsError);
+    } else {
+      for (const post of generatedPosts || []) {
+        generatedPostsById.set(String(post.id), post);
+      }
+    }
+  }
+
+  const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  return (suggestions || [])
+    .map((suggestion) => {
+      const generatedPost = generatedPostsById.get(String(suggestion.generated_post_id || '')) || null;
+      return {
+        ...suggestion,
+        generated_post_slug: generatedPost?.slug || '',
+        generated_post_title: generatedPost?.title || '',
+        generated_post_status: generatedPost?.status || '',
+        generated_post_time: generatedPost ? toTime(generatedPost.published_at || generatedPost.created_at) : 0,
+      };
+    })
+    .filter((suggestion) => {
+      const territory = String(suggestion.territory || '').trim();
+      if (!territory || territory === 'Sin territorio') return false;
+
+      const sourceDateMatches = madridDateKeyFromIso(suggestion.source_published_at) === radarDate;
+      if (suggestion.status === 'new' && sourceDateMatches) return true;
+
+      const generationStatus = String(suggestion.generation_status || 'idle');
+      if (['running', 'draft_ready', 'completed', 'failed'].includes(generationStatus)) {
+        const activityTime = toTime(
+          suggestion.generation_started_at
+          || suggestion.generation_finished_at
+          || suggestion.updated_at
+          || suggestion.discovered_at,
+        );
+        if (activityTime >= sevenDaysAgo || sourceDateMatches) return true;
+      }
+
+      return suggestion.generated_post_time >= sevenDaysAgo;
+    })
+    .sort((a, b) => {
+      const aRunning = a.generation_status === 'running' ? 0 : 1;
+      const bRunning = b.generation_status === 'running' ? 0 : 1;
+      if (aRunning !== bRunning) return aRunning - bRunning;
+
+      const aNew = a.status === 'new' ? 0 : 1;
+      const bNew = b.status === 'new' ? 0 : 1;
+      if (aNew !== bNew) return aNew - bNew;
+
+      const scoreDiff = Number(b.score || 0) - Number(a.score || 0);
+      if (scoreDiff) return scoreDiff;
+
+      return toTime(b.discovered_at) - toTime(a.discovered_at);
+    })
+    .slice(0, 30);
 }
 
 async function getAuthUser(request) {
@@ -199,67 +330,7 @@ export default async function handler(request, response) {
         `,
         [days],
       ),
-      pool.query(
-        `
-        select
-          id,
-          title,
-          summary,
-          category,
-          source_name,
-          source_url,
-          source_published_at,
-          territory,
-          score,
-          status,
-          generation_status,
-          generation_started_at,
-          generation_finished_at,
-          generation_error,
-          reason,
-          tags,
-          coalesce(is_favorite, false) as is_favorite,
-          discovered_at,
-          generated_post_id,
-          generated_post.slug as generated_post_slug,
-          generated_post.title as generated_post_title,
-          generated_post.status::text as generated_post_status
-        from public.editorial_suggestions suggestion
-        left join public.posts generated_post
-          on generated_post.id = suggestion.generated_post_id
-          or generated_post.editorial_meta->>'generatedFromSuggestionId' = suggestion.id::text
-        where source_published_at is not null
-          and coalesce(nullif(territory, ''), 'Sin territorio') <> 'Sin territorio'
-          and (
-            (
-              suggestion.status = 'new'
-              and source_published_at >= (($1::date)::timestamp at time zone 'Europe/Madrid')
-              and source_published_at < ((($1::date + 1)::timestamp) at time zone 'Europe/Madrid')
-            )
-            or (
-              suggestion.generation_status in ('running', 'draft_ready', 'completed', 'failed')
-              and (
-                coalesce(suggestion.generation_started_at, suggestion.generation_finished_at, suggestion.updated_at, suggestion.discovered_at) >= now() - interval '7 days'
-                or (
-                  source_published_at >= (($1::date)::timestamp at time zone 'Europe/Madrid')
-                  and source_published_at < ((($1::date + 1)::timestamp) at time zone 'Europe/Madrid')
-                )
-              )
-            )
-            or (
-              generated_post.id is not null
-              and coalesce(generated_post.published_at, generated_post.created_at) >= now() - interval '7 days'
-            )
-          )
-        order by
-          case when suggestion.generation_status = 'running' then 0 else 1 end,
-          case when suggestion.status = 'new' then 0 else 1 end,
-          score desc,
-          discovered_at desc
-        limit 30
-        `,
-        [radarDate],
-      ).catch(() => ({ rows: [] })),
+      loadEditorialSuggestions(radarDate),
     ]);
 
     response.status(200).json({
@@ -267,7 +338,7 @@ export default async function handler(request, response) {
       overview: overview.rows[0] || null,
       dailyViews: dailyViews.rows,
       adClickSources: adClickSources.rows,
-      suggestions: suggestions.rows,
+      suggestions,
     });
   } catch (error) {
     console.error('formi-editorial-analytics error', error);
