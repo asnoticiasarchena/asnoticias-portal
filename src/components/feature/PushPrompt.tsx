@@ -30,7 +30,12 @@ export default function PushPrompt() {
 
   useEffect(() => {
     if (!canUsePushNotifications()) return;
-    if (Notification.permission === 'granted') return;
+    if (Notification.permission === 'granted') {
+      void requestPushNotifications().then((result) => {
+        if (result.ok) storePromptState({ acceptedAt: Date.now(), syncedAt: Date.now() });
+      });
+      return;
+    }
     if (promptDismissedRecently()) return;
 
     const timeout = window.setTimeout(() => setVisible(true), 1600);
