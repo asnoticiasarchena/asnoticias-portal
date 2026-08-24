@@ -32,16 +32,19 @@ export async function requestPushNotifications() {
   }
 
   let subscription = await registration.pushManager.getSubscription();
+  let createdSubscription = false;
   if (!subscription) {
     subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
     });
+    createdSubscription = true;
   }
 
   const { data, error } = await supabase.functions.invoke('subscribe-push', {
     body: {
       subscription,
+      send_welcome: createdSubscription,
       user_agent: navigator.userAgent,
       source: 'portal-asnoticias',
     },

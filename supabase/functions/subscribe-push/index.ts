@@ -110,6 +110,13 @@ Deno.serve(async (req) => {
       return json({ success: false, error: "Suscripción inválida" }, 400);
     }
 
+    const { data: existingSubscription, error: existingError } = await supabase
+      .from("push_subscriptions")
+      .select("id")
+      .eq("endpoint", endpoint)
+      .maybeSingle();
+    if (existingError) throw existingError;
+
     const { error } = await supabase
       .from("push_subscriptions")
       .upsert({
@@ -126,7 +133,11 @@ Deno.serve(async (req) => {
     if (error) throw error;
 
     let welcomeSent = false;
+    const shouldSendWelcome = body.send_welcome === true && !existingSubscription?.id;
     try {
+      if (!shouldSendWelcome) {
+        return json({ success: true, welcomeSent, synced: true });
+      }
       welcomeSent = await sendPush({ endpoint, p256dh, auth }, welcomePush);
       if (welcomeSent) {
         await supabase
