@@ -164,7 +164,7 @@ const legalCopy: Record<LegalKind, {
       {
         title: 'Publicidad, analítica y medición',
         body: [
-          'El portal puede usar Google AdSense y tecnologías publicitarias para mostrar anuncios, medir impresiones, evitar fraude y financiar el proyecto. Google y sus socios pueden tratar datos conforme a sus propias políticas y a tus ajustes de consentimiento y navegador.',
+          'El portal puede usar Google AdSense, Google tag/Google Analytics, Meta Pixel y tecnologías publicitarias o de medición para mostrar anuncios, medir impresiones, analizar visitas, evitar fraude y financiar el proyecto. Google, Meta y sus socios pueden tratar datos conforme a sus propias políticas y a tus ajustes de consentimiento y navegador.',
           'También podemos usar analítica propia o de terceros para entender rendimiento editorial, páginas leídas, contenidos populares, errores técnicos y uso general del sitio. Cuando sea posible, trabajaremos con datos agregados o minimizados.',
         ],
       },
@@ -243,15 +243,15 @@ const legalCopy: Record<LegalKind, {
       {
         title: 'Cookies de medición y analítica',
         body: [
-          'Nos ayudan a entender qué contenidos se leen, qué páginas funcionan mejor, errores técnicos, rendimiento, interacción con artículos, búsquedas, comentarios, likes y evolución editorial. Podemos usar medición propia y servicios de terceros.',
+          'Nos ayudan a entender qué contenidos se leen, qué páginas funcionan mejor, errores técnicos, rendimiento, interacción con artículos, búsquedas, comentarios, likes y evolución editorial. Podemos usar medición propia, Google tag/Google Analytics y servicios equivalentes.',
           'Cuando sea posible, se usan métricas agregadas o minimizadas. Algunas mediciones pueden depender de tu consentimiento, de la configuración del navegador o de políticas de terceros.',
         ],
       },
       {
         title: 'Cookies publicitarias',
         body: [
-          'El portal puede mostrar anuncios mediante Google AdSense y otros formatos. Estas tecnologías pueden medir impresiones, clics, prevenir fraude, limitar frecuencia, personalizar anuncios o seleccionar publicidad contextual.',
-          'Google y sus socios pueden instalar o leer cookies conforme a sus políticas, a tus ajustes de consentimiento y a la configuración de tu navegador. Puedes revisar la configuración publicitaria de Google desde sus herramientas oficiales.',
+          'El portal puede mostrar anuncios mediante Google AdSense, usar Meta Pixel y activar otras tecnologías de marketing. Estas herramientas pueden medir impresiones, clics, conversiones, rendimiento de campañas, prevenir fraude, limitar frecuencia, personalizar anuncios o seleccionar publicidad contextual.',
+          'Google, Meta/Facebook y sus socios pueden instalar o leer cookies conforme a sus políticas, a tus ajustes de consentimiento y a la configuración de tu navegador. Puedes revisar la configuración publicitaria de Google y Meta desde sus herramientas oficiales.',
         ],
       },
       {

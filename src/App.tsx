@@ -8,6 +8,7 @@ import { NewsItemsProvider } from "@/hooks/useNewsItems";
 import CookieConsent from "@/components/feature/CookieConsent";
 import PushPrompt from "@/components/feature/PushPrompt";
 import MetaPixel from "@/components/feature/MetaPixel";
+import GoogleTag from "@/components/feature/GoogleTag";
 
 function SupabaseHashErrorRedirect() {
   useEffect(() => {
@@ -36,6 +37,7 @@ function App() {
           <CookieConsent />
           <PushPrompt />
           <MetaPixel />
+          <GoogleTag />
         </BrowserRouter>
       </NewsItemsProvider>
     </I18nextProvider>
