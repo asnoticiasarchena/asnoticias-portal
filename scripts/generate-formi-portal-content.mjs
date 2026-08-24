@@ -632,7 +632,7 @@ async function fetchOpenAiWithRetry(label, url, options, attemptsValue) {
 
   for (let attempt = 1; attempt <= retryAttempts; attempt += 1) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), article.manualSuggestion === true ? 60000 : 180000);
+    const timeout = setTimeout(() => controller.abort(), 180000);
     try {
       response = await fetch(url, {
         ...options,
@@ -1555,7 +1555,7 @@ async function generateImage(article, referenceImages = []) {
 
   for (let attempt = 1; attempt <= retryAttempts; attempt += 1) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 180000);
+    const timeout = setTimeout(() => controller.abort(), article.manualSuggestion === true ? 60000 : 180000);
     try {
       response = await fetch('https://api.openai.com/v1/responses', {
         method: 'POST',
