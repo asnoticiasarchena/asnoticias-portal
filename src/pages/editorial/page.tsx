@@ -1644,7 +1644,11 @@ function escapeEditorHtml(value: string) {
 
 function inlineMarkdownToEditorHtml(value: string) {
   let html = escapeEditorHtml(value);
-  html = html.replace(/\[([^\]]+)\]\((https:\/\/portal\.oformi\.com\.br[^)]+|\/[^)]+)\)/g, '<a href="$2">$1</a>');
+  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)/g, (_match, label, href) => {
+    const safeHref = String(href || '');
+    if (!/^https?:\/\//i.test(safeHref) && !safeHref.startsWith('/')) return String(label || '');
+    return `<a href="${escapeEditorHtml(safeHref)}">${label}</a>`;
+  });
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
   html = html.replace(/==([^=]+)==/g, '<mark>$1</mark>');
@@ -1753,7 +1757,7 @@ function serializeInlineEditorNode(node: Node): string {
   if (tagName === 'mark') return `==${content}==`;
   if (tagName === 'a') {
     const href = node.getAttribute('href') || '';
-    return href.startsWith('/') || href.startsWith(BRAND.portalUrl) ? `[${content}](${href})` : content;
+    return href.startsWith('/') || /^https?:\/\//i.test(href) ? `[${content}](${href})` : content;
   }
   return content;
 }
