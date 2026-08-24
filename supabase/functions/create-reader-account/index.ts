@@ -224,12 +224,11 @@ Deno.serve(async (req) => {
         .eq("uid", appUserUid);
       if (updateAppUserError) throw updateAppUserError;
     } else {
-      appUserUid = randomId(10);
+      appUserUid = crypto.randomUUID();
       const { error: insertAppUserError } = await supabase
         .from("users")
         .insert({
           uid: appUserUid,
-          open_id: `portal_${created.user.id}`.slice(0, 64),
           email,
           name: displayName,
           username: resolvedSlug,

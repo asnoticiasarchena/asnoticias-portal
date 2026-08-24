@@ -159,14 +159,11 @@ async function ensureFormiUser(
   const { data, error } = await service
     .from("users")
     .insert({
-      uid: randomId(10),
-      open_id: `portal_${randomId(16)}`,
+      uid: crypto.randomUUID(),
       email,
       name,
       role: formiRole,
-      login_method: "portal_invite",
       supabase_auth_id: authId,
-      onboarding_completed: true,
     })
     .select("uid")
     .single();

@@ -405,13 +405,10 @@ async function upsertFormiUserForInvite(service, authId: string, email: string, 
     .from('users')
     .insert({
       uid: randomUUID(),
-      open_id: `portal_${randomId(16)}`,
       email,
       name,
       role,
-      login_method: 'portal_invite',
       supabase_auth_id: authId,
-      onboarding_completed: true,
     })
     .select('uid')
     .single();

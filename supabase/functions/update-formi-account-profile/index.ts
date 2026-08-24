@@ -219,8 +219,7 @@ Deno.serve(async (req) => {
       appUser = data as Record<string, unknown>;
     } else {
       const insertPayload = {
-        uid: randomId(10),
-        open_id: `portal_${authUser.id}`.slice(0, 64),
+        uid: crypto.randomUUID(),
         email: authEmail,
         role: "user",
         ...profilePayload,
