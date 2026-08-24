@@ -562,7 +562,7 @@ function isClearlyDuplicateTopic(candidateText, existingText) {
 function buildAttemptItems(anchor, rankedItems) {
   const batchSize = Number.isFinite(EDITORIAL_ATTEMPT_BATCH_SIZE) && EDITORIAL_ATTEMPT_BATCH_SIZE > 0
     ? EDITORIAL_ATTEMPT_BATCH_SIZE
-    : 5;
+    : 1;
   const selected = [anchor];
   const selectedUrls = new Set([normalizePublicUrl(anchor.link)]);
 
@@ -1281,11 +1281,11 @@ Regras obrigatórias do texto:
 - Escreva como portal de notícias. Não use fórmula de artigo de opinião, aula, consultoria ou "manual".
 - A headline precisa ser própria do AS Noticias: não copie a manchete da fonte, não traduza literalmente, não mantenha a mesma estrutura e não use a fonte como sujeito principal quando o fato puder ser contado pelo impacto local.
 - A escrita também precisa ser própria: jornalística, clara e verificável, com tom 50/50 entre formal e natural. Deve soar profissional, mas amigável para moradores e leitores locais.
-- A pauta 1 da lista é a pauta âncora desta tentativa. Use a pauta 1 como assunto principal da matéria. As demais pautas entram apenas como contexto e não podem substituir a pauta âncora.
+- A pauta 1 da lista é a pauta âncora desta tentativa. Use a pauta 1 como assunto principal da matéria. Se a pauta 1 não for publicável, retorne "skip": true. Nunca substitua a pauta 1 por outra pauta da lista.
 - O foco editorial é local: noticias, deporte, salud, comercio, novedades, fiestas, cine de verano/cartelera, sucesos, agenda, avisos públicos, turismo, servicios municipales e temas relevantes para Archena e municípios próximos.
 - A automação só deve cobrir fatos concretos, verificáveis e recentes. Não transforme opinião, ensaio, rumor, tendência abstrata ou conteúdo sem data confiável em matéria automática.
 - Use somente pautas publicadas na janela recente configurada (${recentWindowLabel}) nas fontes monitoradas. Não use pauta antiga, atemporal ou sem data confiável.
-- Se as pautas forem abstratas, frias ou opinativas, retorne uma notícia factual a partir de outra pauta concreta da lista. Se nenhuma pauta concreta existir, retorne JSON com "skip": true e "skipReason": "sem pauta factual concreta".
+- Se a pauta âncora for abstrata, fria, opinativa, duplicada, antiga ou sem relevância local concreta, retorne JSON com "skip": true e "skipReason": "sem pauta factual concreta".
 - Considere duplicidade apenas quando a pauta, o fato ou a manchete forem essencialmente a mesma notícia já publicada. Nunca descarte uma pauta por palavras soltas, tema amplo, categoria parecida ou empresa citada em outro contexto.
 - Nunca use títulos com "Quando..." como abertura recorrente, "playbook", "manual para CMOs", "CMOs brasileiros" ou variações desse formato.
 - O título precisa parecer manchete factual para negócios: marca/empresa/plataforma + ação/notícia + consequência editorial. Evite agência como sujeito da manchete, exceto quando a notícia tiver impacto de negócio claro.
