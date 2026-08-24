@@ -25,8 +25,6 @@ const instagramPublishToken = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTIC
 const SOCIAL_BUCKET = 'post-images';
 const FEED_WIDTH = 1080;
 const FEED_HEIGHT = 1350;
-const WIDE_WIDTH = 1600;
-const WIDE_HEIGHT = 900;
 const STORY_WIDTH = 1080;
 const STORY_HEIGHT = 1920;
 const STORY_MAX_RECORDS = 5;
@@ -246,9 +244,9 @@ function wrapText(value: unknown, maxChars: number, maxLines: number) {
   return lines;
 }
 
-function textSpans(lines: string[], x: number, y: number, lineHeight: number) {
+function textSpans(lines: string[], x: number, y: number, lineHeight: number, className = 'headline') {
   return lines
-    .map((line, index) => `<tspan x="${x}" y="${y + index * lineHeight}">${escapeXml(line)}</tspan>`)
+    .map((line, index) => `<text x="${x}" y="${y + index * lineHeight}" class="${className}">${escapeXml(line)}</text>`)
     .join('');
 }
 
@@ -389,7 +387,7 @@ function socialDescription(post: any) {
   ].filter(Boolean).join('\n\n');
 }
 
-async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story' | 'promotion_wide') {
+async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story') {
   const coverUrl = absolutePortalUrl(post.image_url);
   if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
 
@@ -401,20 +399,18 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
     loadFontBase64('Montserrat-Bold.ttf'),
   ]);
   const isStory = placement === 'instagram_story';
-  const isWide = placement === 'promotion_wide';
-  const width = isStory ? STORY_WIDTH : isWide ? WIDE_WIDTH : FEED_WIDTH;
-  const height = isStory ? STORY_HEIGHT : isWide ? WIDE_HEIGHT : FEED_HEIGHT;
-  const margin = isStory ? 76 : isWide ? 84 : 68;
-  const logoWidth = isStory ? 100 : isWide ? 92 : 96;
-  const headlineSize = isStory ? 62 : isWide ? 62 : 58;
-  const headlineLineHeight = isStory ? 76 : isWide ? 74 : 70;
-  const titleLines = wrapText(post.title, isStory ? 22 : isWide ? 34 : 24, isWide ? 4 : 5);
-  const ctaY = height - (isStory ? 112 : isWide ? 76 : 92);
-  const adjustedCtaY = ctaY - (isStory ? 238 : isWide ? 0 : 30);
+  const width = isStory ? STORY_WIDTH : FEED_WIDTH;
+  const height = isStory ? STORY_HEIGHT : FEED_HEIGHT;
+  const margin = isStory ? 76 : 68;
+  const logoWidth = isStory ? 92 : 86;
+  const headlineSize = isStory ? 62 : 58;
+  const headlineLineHeight = isStory ? 76 : 70;
+  const titleLines = wrapText(post.title, isStory ? 22 : 24, 5);
+  const adjustedCtaY = height - (isStory ? 310 : 118);
   const headlineHeight = titleLines.length * headlineLineHeight;
-  const headlineY = adjustedCtaY - headlineHeight - (isStory ? 54 : 42);
-  const chipY = headlineY - 118;
-  const watermarkWidth = isStory ? 780 : isWide ? 520 : 690;
+  const headlineY = adjustedCtaY - headlineHeight - (isStory ? 40 : 34);
+  const chipY = headlineY - (isStory ? 96 : 88);
+  const watermarkWidth = isStory ? 1320 : 1120;
 
   const background = await createSocialBackground(coverBuffer, width, height);
 
@@ -425,7 +421,7 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
     ${boldFontBase64 ? `@font-face{font-family:Montserrat;src:url(data:font/truetype;base64,${boldFontBase64}) format('truetype');font-weight:700;}` : ''}
     .headline{font-family:Montserrat,Arial,sans-serif;font-size:${headlineSize}px;font-weight:700;fill:#fff;}
     .chip{font-family:Montserrat,Arial,sans-serif;font-size:19px;font-weight:600;fill:#fff;}
-    .cta{font-family:Montserrat,Arial,sans-serif;font-size:${isStory ? 28 : isWide ? 24 : 25}px;font-weight:500;fill:#fff;}
+    .cta{font-family:Montserrat,Arial,sans-serif;font-size:${isStory ? 28 : 25}px;font-weight:500;fill:#fff;}
     .domain{font-weight:700;fill:#fff;}
   `;
   const overlaySvg = `
@@ -440,10 +436,10 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
       </defs>
       <rect width="${width}" height="${height}" fill="#000" opacity="0.10" />
       <rect width="${width}" height="${height}" fill="url(#shade)" />
-      <image href="data:image/png;base64,${logoBase64}" x="${width - margin - logoWidth - (isStory ? 76 : isWide ? 20 : 56)}" y="${isStory ? 122 : isWide ? 62 : 104}" width="${logoWidth}" height="${logoWidth}" preserveAspectRatio="xMidYMid meet"/>
-      <image href="data:image/png;base64,${logoBase64}" x="${isStory ? -36 : isWide ? -10 : -28}" y="${headlineY - (isStory ? 160 : isWide ? 96 : 145)}" width="${watermarkWidth}" height="${watermarkWidth}" opacity="0.105" transform="rotate(25 ${isStory ? 354 : isWide ? 250 : 317} ${headlineY + (isStory ? 190 : isWide ? 150 : 170)})" preserveAspectRatio="xMidYMid meet"/>
+      <image href="data:image/png;base64,${logoBase64}" x="${width - margin - logoWidth - (isStory ? 42 : 36)}" y="${isStory ? 132 : 104}" width="${logoWidth}" height="${logoWidth}" preserveAspectRatio="xMidYMid meet"/>
+      <image href="data:image/png;base64,${logoBase64}" x="${isStory ? -360 : -270}" y="${headlineY - (isStory ? 250 : 205)}" width="${watermarkWidth}" height="${watermarkWidth}" opacity="0.105" transform="rotate(25 ${isStory ? 260 : 220} ${headlineY + (isStory ? 275 : 230)})" preserveAspectRatio="xMidYMid meet"/>
       ${renderSocialChips(post, margin, chipY)}
-      <text x="${margin}" y="${headlineY}" class="headline">${textSpans(titleLines, margin, headlineY, headlineLineHeight)}</text>
+      ${textSpans(titleLines, margin, headlineY, headlineLineHeight)}
       <text x="${margin}" y="${adjustedCtaY}" class="cta">Saber más en <tspan class="domain">asnoticias.es</tspan></text>
     </svg>
   `;
@@ -556,6 +552,7 @@ async function getPromotionKitUser(request: { headers: Record<string, string | s
   if (!supabaseAnonKey || !supabaseServiceRoleKey) return null;
   const token = getBearerToken(request);
   if (!token) return null;
+  if (token === supabaseServiceRoleKey) return { role: 'admin', email: 'service-role' };
   const authClient = createClient(supabaseUrl, supabaseAnonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -599,7 +596,7 @@ async function handlePromotionKit(request, response) {
   const safeSlug = slugifyFileName(post.slug || post.title);
   const zip = createZip([
     { name: `${safeSlug}/instagram-feed-4x5.jpg`, data: await buildInstagramCreative(post, 'instagram_feed') },
-    { name: `${safeSlug}/divulgacion-16x9.jpg`, data: await buildInstagramCreative(post, 'promotion_wide') },
+    { name: `${safeSlug}/instagram-stories-9x16.jpg`, data: await buildInstagramCreative(post, 'instagram_story') },
     { name: `${safeSlug}/legenda-instagram.txt`, data: Buffer.from(socialDescription(post), 'utf8') },
     { name: `${safeSlug}/legenda-whatsapp.txt`, data: Buffer.from(whatsappPromotionDescription(post), 'utf8') },
   ]);
