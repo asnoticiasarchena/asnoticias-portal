@@ -65,6 +65,10 @@ const routes: RouteObject[] = [
     element: <AuthCallbackPage />,
   },
   {
+    path: "/terms-and-conditions",
+    element: <LegalPage kind="terms" />,
+  },
+  {
     path: "/privacy-policy",
     element: <LegalPage kind="privacy" />,
   },

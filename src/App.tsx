@@ -7,6 +7,7 @@ import ScrollToTop from "./router/ScrollToTop";
 import { NewsItemsProvider } from "@/hooks/useNewsItems";
 import CookieConsent from "@/components/feature/CookieConsent";
 import PushPrompt from "@/components/feature/PushPrompt";
+import MetaPixel from "@/components/feature/MetaPixel";
 
 function SupabaseHashErrorRedirect() {
   useEffect(() => {
@@ -34,6 +35,7 @@ function App() {
           <AppRoutes />
           <CookieConsent />
           <PushPrompt />
+          <MetaPixel />
         </BrowserRouter>
       </NewsItemsProvider>
     </I18nextProvider>

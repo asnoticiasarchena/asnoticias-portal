@@ -5,6 +5,9 @@ const STATIC_URLS: Array<[string, string, string]> = [
   ['/noticias', 'hourly', '0.9'],
   ['/destaques', 'hourly', '0.9'],
   ['/busca', 'daily', '0.7'],
+  ['/terms-and-conditions', 'monthly', '0.5'],
+  ['/privacy-policy', 'monthly', '0.5'],
+  ['/cookie-policy', 'monthly', '0.5'],
   ['/conta', 'daily', '0.5'],
   ['/categoria/mercados', 'hourly', '0.9'],
   ['/categoria/economia', 'hourly', '0.9'],
@@ -52,4 +55,3 @@ export default async function handler(_request, response) {
     response.status(503).send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>');
   }
 }
-

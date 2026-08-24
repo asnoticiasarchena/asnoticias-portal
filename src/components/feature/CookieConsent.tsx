@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BRAND } from '@/lib/brand';
 
 const STORAGE_KEY = 'asnoticias_portal_cookie_consent';
+export const COOKIE_CONSENT_EVENT = 'asnoticias:cookie-consent-updated';
 
 export default function CookieConsent() {
   const [visible, setVisible] = useState(false);
@@ -11,11 +12,13 @@ export default function CookieConsent() {
   }, []);
 
   const saveConsent = (value: 'accepted' | 'rejected') => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    const payload = {
       value,
       date: new Date().toISOString(),
-      version: '2026-07-28',
-    }));
+      version: '2026-08-25',
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    window.dispatchEvent(new CustomEvent(COOKIE_CONSENT_EVENT, { detail: payload }));
     setVisible(false);
   };
 
@@ -25,7 +28,7 @@ export default function CookieConsent() {
     <div className="fixed bottom-4 left-4 right-4 z-50 rounded-lg border border-black/10 bg-white p-4 shadow-2xl shadow-black/15 md:bottom-6 md:left-6 md:right-auto md:max-w-[540px]">
       <h2 className="font-heading text-base font-bold text-foreground-950">Privacidad y cookies</h2>
       <p className="mt-2 text-sm leading-relaxed text-foreground-600">
-        Usamos cookies necesarios para el funcionamiento del portal y, con tu permiso, cookies de mejora de experiencia y medición. Consulta la{' '}
+        Usamos cookies necesarias para el funcionamiento del portal y, con tu permiso, cookies de mejora de experiencia, medición y publicidad. Consulta la{' '}
         <a
           href={`${BRAND.siteUrl}/privacy-policy`}
           className="font-semibold text-[#087ea4] underline underline-offset-4 transition-colors hover:text-[#087ea4]"
