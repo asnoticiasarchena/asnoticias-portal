@@ -37,6 +37,7 @@ const OPENAI_IMAGE_QUALITY = ['low', 'medium', 'high'].includes(String(readEnv('
   : 'high';
 const OPENAI_TEXT_RETRY_ATTEMPTS = Number.parseInt(process.env.OPENAI_TEXT_RETRY_ATTEMPTS || '1', 10);
 const OPENAI_IMAGE_RETRY_ATTEMPTS = Number.parseInt(process.env.OPENAI_IMAGE_RETRY_ATTEMPTS || '1', 10);
+const OPENAI_REQUEST_TIMEOUT_MS = Number.parseInt(process.env.OPENAI_REQUEST_TIMEOUT_MS || '90000', 10);
 const DATABASE_URL = normalizeDatabaseUrlForPool(readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL'));
 const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL');
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
@@ -632,7 +633,7 @@ async function fetchOpenAiWithRetry(label, url, options, attemptsValue) {
 
   for (let attempt = 1; attempt <= retryAttempts; attempt += 1) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 180000);
+    const timeout = setTimeout(() => controller.abort(), Number.isFinite(OPENAI_REQUEST_TIMEOUT_MS) && OPENAI_REQUEST_TIMEOUT_MS > 0 ? OPENAI_REQUEST_TIMEOUT_MS : 90000);
     try {
       response = await fetch(url, {
         ...options,
