@@ -435,103 +435,112 @@ export default async function handler(request, response) {
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
   response.setHeader('Cache-Control', 'no-store');
 
-  if (request.method !== 'POST') {
-    response.status(405).json({ error: 'Método no permitido.' });
-    return;
-  }
-
-  if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
-    response.status(503).json({ error: 'Configuración de Supabase ausente.' });
-    return;
-  }
-
-  const token = getBearerToken(request);
-  if (!token) {
-    response.status(401).json({ error: 'Sesión ausente.' });
-    return;
-  }
-
-  const service = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const authClient = createClient(supabaseUrl, supabaseAnonKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data: authData, error: authError } = await authClient.auth.getUser(token);
-  const authUser = authData.user;
-
-  if (authError || !authUser) {
-    response.status(401).json({ error: 'Sesión inválida.' });
-    return;
-  }
-
-  const { data: appUser, error: userError } = await service
-    .from('users')
-    .select('uid,email,role,supabase_auth_id')
-    .or(`supabase_auth_id.eq.${authUser.id},email.eq.${String(authUser.email || '').toLowerCase()}`)
-    .maybeSingle();
-
-  if (userError || !isEditorRole(appUser?.role)) {
-    response.status(403).json({ error: 'Solo editores y administradores de AS Noticias pueden publicar desde pautas.' });
-    return;
-  }
-
-  const suggestionId = String(request.body?.suggestion_id || request.body?.suggestionId || '').trim();
-  if (!suggestionId) {
-    response.status(400).json({ error: 'Pauta ausente.' });
-    return;
-  }
-
-  const { data: suggestion, error: suggestionError } = await service
-    .from('editorial_suggestions')
-    .select('*')
-    .eq('id', suggestionId)
-    .maybeSingle();
-
-  if (suggestionError || !suggestion) {
-    response.status(404).json({ error: 'Pauta no encontrada.' });
-    return;
-  }
-
-  if (String(request.body?.mode || '').trim().toLowerCase() === 'dispatch') {
-    const { error: markError } = await service
-      .from('editorial_suggestions')
-      .update({
-        generation_status: 'running',
-        generation_started_at: new Date().toISOString(),
-        generation_finished_at: null,
-        generation_error: null,
-      })
-      .eq('id', suggestionId);
-    if (markError) {
-      response.status(500).json({ error: 'No se pudo preparar la pauta para el generador.' });
+  try {
+    if (request.method !== 'POST') {
+      response.status(405).json({ error: 'Método no permitido.' });
       return;
     }
 
-    try {
-      await dispatchSuggestionWorkflow(suggestionId);
-    } catch (error) {
-      await service
+    if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
+      response.status(503).json({ error: 'Configuración de Supabase ausente.' });
+      return;
+    }
+
+    const token = getBearerToken(request);
+    if (!token) {
+      response.status(401).json({ error: 'Sesión ausente.' });
+      return;
+    }
+
+    const service = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const authClient = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: authData, error: authError } = await authClient.auth.getUser(token);
+    const authUser = authData.user;
+
+    if (authError || !authUser) {
+      response.status(401).json({ error: 'Sesión inválida.' });
+      return;
+    }
+
+    const { data: appUser, error: userError } = await service
+      .from('users')
+      .select('uid,email,role,supabase_auth_id')
+      .or(`supabase_auth_id.eq.${authUser.id},email.eq.${String(authUser.email || '').toLowerCase()}`)
+      .maybeSingle();
+
+    if (userError || !isEditorRole(appUser?.role)) {
+      response.status(403).json({ error: 'Solo editores y administradores de AS Noticias pueden publicar desde pautas.' });
+      return;
+    }
+
+    const suggestionId = String(request.body?.suggestion_id || request.body?.suggestionId || '').trim();
+    if (!suggestionId) {
+      response.status(400).json({ error: 'Pauta ausente.' });
+      return;
+    }
+
+    const { data: suggestion, error: suggestionError } = await service
+      .from('editorial_suggestions')
+      .select('*')
+      .eq('id', suggestionId)
+      .maybeSingle();
+
+    if (suggestionError || !suggestion) {
+      response.status(404).json({ error: 'Pauta no encontrada.' });
+      return;
+    }
+
+    if (String(request.body?.mode || '').trim().toLowerCase() === 'dispatch') {
+      const { error: markError } = await service
         .from('editorial_suggestions')
         .update({
-          generation_status: 'failed',
-          generation_finished_at: new Date().toISOString(),
-          generation_error: error instanceof Error ? error.message.slice(0, 500) : 'No se pudo activar GitHub Actions.',
+          generation_status: 'running',
+          generation_started_at: new Date().toISOString(),
+          generation_finished_at: null,
+          generation_error: null,
         })
         .eq('id', suggestionId);
-      throw error;
-    }
-    response.status(202).json({
-      ok: true,
-      suggestion_id: suggestionId,
-      title: suggestion.title,
-      workflow: githubWorkflowId,
-      repository: `${githubOwner}/${githubRepo}`,
-      message: 'Pauta enviada al generador editorial.',
-    });
-    return;
-  }
+      if (markError) {
+        response.status(500).json({ error: 'No se pudo preparar la pauta para el generador.' });
+        return;
+      }
 
-  response.status(400).json({ error: 'Usa el generador editorial de GitHub Actions para publicar esta pauta.' });
-  return;
+      try {
+        await dispatchSuggestionWorkflow(suggestionId);
+      } catch (error) {
+        const message = error instanceof Error ? error.message.slice(0, 500) : 'No se pudo activar GitHub Actions.';
+        await service
+          .from('editorial_suggestions')
+          .update({
+            generation_status: 'failed',
+            generation_finished_at: new Date().toISOString(),
+            generation_error: message,
+          })
+          .eq('id', suggestionId);
+        response.status(502).json({ error: message });
+        return;
+      }
+      response.status(202).json({
+        ok: true,
+        suggestion_id: suggestionId,
+        title: suggestion.title,
+        workflow: githubWorkflowId,
+        repository: `${githubOwner}/${githubRepo}`,
+        message: 'Pauta enviada al generador editorial.',
+      });
+      return;
+    }
+
+    response.status(400).json({ error: 'Usa el generador editorial de GitHub Actions para publicar esta pauta.' });
+    return;
+  } catch (error) {
+    console.error('generate-suggestion-post error', error);
+    response.status(500).json({
+      error: error instanceof Error ? error.message.slice(0, 500) : 'No se pudo enviar la pauta al generador.',
+    });
+  }
 }
