@@ -2255,6 +2255,21 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     .filter((candidate) => scoreCoverCandidate(candidate) >= 0)
     .slice(0, 3);
 
+  if (article.manualSuggestion === true && concreteReferenceCandidates.length) {
+    for (const candidate of concreteReferenceCandidates) {
+      const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
+      if (isSupabasePostImageUrl(mirroredUrl)) {
+        console.log(`Pauta manual usou imagem real da fonte em 16:9: ${article.title || 'sem titulo'}`);
+        return {
+          url: mirroredUrl,
+          caption: candidate.caption,
+          source: 'manual_source_image',
+          originalUrl: candidate.url,
+        };
+      }
+    }
+  }
+
   const generatedFromReferenceUrl = await generateImage(article, concreteReferenceCandidates);
   if (generatedFromReferenceUrl) {
     return {
