@@ -204,7 +204,7 @@ export default async function handler(request, response) {
           and source_published_at >= date_trunc('day', now() at time zone 'Europe/Madrid') at time zone 'Europe/Madrid'
           and coalesce(nullif(territory, ''), 'Sin territorio') <> 'Sin territorio'
         order by score desc, discovered_at desc
-        limit 12
+        limit 30
         `,
       ).catch(() => ({ rows: [] })),
     ]);

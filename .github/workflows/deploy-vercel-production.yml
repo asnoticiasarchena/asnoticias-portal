@@ -25,7 +25,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -36,7 +36,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_PROJECT_ID: prj_po5DYeV76PHuCY3BAZjGWqtlPdIz
           EXPECTED_VERCEL_PROJECT_NAME: asnoticias-portal
           EXPECTED_VERCEL_DOMAIN: asnoticias.es
         run: |
@@ -55,7 +55,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_PROJECT_ID: prj_po5DYeV76PHuCY3BAZjGWqtlPdIz
           EXPECTED_VERCEL_PROJECT_NAME: asnoticias-portal
           EXPECTED_VERCEL_DOMAIN: asnoticias.es
         run: |
@@ -131,7 +131,7 @@ jobs:
             outputDirectory: resolvedProject?.outputDirectory || 'out',
             rootDirectory: resolvedProject?.rootDirectory ?? null,
             directoryListing: resolvedProject?.directoryListing ?? false,
-            nodeVersion: resolvedProject?.nodeVersion || '24.x',
+            nodeVersion: resolvedProject?.nodeVersion || '22.x',
           };
           fs.writeFileSync('.vercel/project.json', JSON.stringify({
             orgId,
