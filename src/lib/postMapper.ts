@@ -1,4 +1,5 @@
 import type { NewsItem, LatestNewsItem, NewsSourceLink } from '@/mocks/newsData';
+import { getRelativeTime } from '@/lib/timeUtils';
 
 export interface DatabasePost {
   id: string;
@@ -29,10 +30,10 @@ export interface DatabasePost {
 }
 
 function displayDate(value?: string | null) {
-  if (!value) return 'Sem data';
+  if (!value) return 'Sin fecha';
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Sem data';
-  return date.toLocaleDateString('es-ES');
+  if (Number.isNaN(date.getTime())) return 'Sin fecha';
+  return getRelativeTime(date);
 }
 
 function decodeHtmlEntities(value: unknown): string {

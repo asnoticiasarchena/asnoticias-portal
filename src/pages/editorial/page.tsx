@@ -18,6 +18,7 @@ import {
   type FormiAppSessionUser,
 } from '@/lib/formiAppSession';
 import { ensurePortalSupabaseSessionFromFormiApp } from '@/lib/portalAuth';
+import { getRelativeTime } from '@/lib/timeUtils';
 
 type PostStatus = 'draft' | 'pending_review' | 'published' | 'scheduled' | 'rejected' | 'archived' | 'cancelled';
 type PostCategory = 'mercados' | 'economia' | 'empresas' | 'geopolitica' | 'opiniao' | 'agro';
@@ -4153,55 +4154,13 @@ export default function EditorialPage() {
                   <div className="shrink-0 border-b border-background-200 bg-background-50 px-4 py-3 md:px-6">
                     <button
                       type="button"
-                      onClick={() => setRadarOpen((current) => !current)}
-                      className="flex w-full items-center justify-between gap-4 rounded-lg border border-background-200 bg-background-50 px-4 py-3 text-left transition hover:border-accent-300 hover:bg-background-100"
-                      aria-expanded={radarOpen}
+                      onClick={() => setRadarOpen(true)}
+                      className="inline-flex items-center gap-3 rounded-full border border-background-200 bg-white px-4 py-2.5 text-sm font-bold text-foreground-800 shadow-sm transition hover:border-accent-300 hover:text-accent-800"
                     >
-                      <span className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent-50 text-accent-700">
-                          <i className="ri-radar-line" />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block font-heading text-base font-bold text-foreground-950">Pautas del radar IA</span>
-                          <span className="block truncate text-xs font-semibold text-foreground-500">
-                            {editorialSuggestions.length ? `${editorialSuggestions.length} sugerencias listas para revisión` : 'Sin pautas nuevas en este momento'}
-                          </span>
-                        </span>
-                      </span>
-                      <i className={`ri-arrow-down-s-line shrink-0 text-xl text-foreground-500 transition-transform ${radarOpen ? 'rotate-180' : ''}`} />
+                      <i className="ri-radar-line text-base text-accent-700" />
+                      <span>Sugerencias de pautas</span>
+                      <span className="rounded-full bg-accent-50 px-2 py-0.5 text-xs text-accent-700">{editorialSuggestions.length}</span>
                     </button>
-                    {radarOpen && (
-                      <div className="mt-3 overflow-hidden rounded-lg border border-background-200 bg-background-50">
-                        {editorialSuggestions.length ? editorialSuggestions.map((item) => (
-                          <div key={item.id} className="grid gap-3 border-b border-background-100 px-4 py-4 last:border-b-0 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
-                            <div className="min-w-0">
-                              <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
-                                <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
-                                <span>{getFormCategoryLabel(item.category)}</span>
-                                <span>{formatRadarDate(item.sourcePublishedAt)}</span>
-                              </div>
-                              <h4 className="line-clamp-2 text-sm font-bold leading-snug text-foreground-950">{item.title}</h4>
-                              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-foreground-500">{item.summary}</p>
-                              <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex max-w-full items-center gap-1 text-xs font-bold text-accent-700 hover:text-accent-900">
-                                <i className="ri-external-link-line shrink-0" />
-                                <span className="truncate">{item.sourceName || item.sourceUrl}</span>
-                              </a>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => void generatePostFromSuggestion(item)}
-                              disabled={Boolean(generatingSuggestionId)}
-                              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-3 text-xs font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              <i className={generatingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
-                              {generatingSuggestionId === item.id ? 'Generando...' : 'Generar borrador'}
-                            </button>
-                          </div>
-                        )) : (
-                          <p className="px-4 py-5 text-sm font-semibold text-foreground-500">Todavía no hay pautas nuevas.</p>
-                        )}
-                      </div>
-                    )}
                   </div>
                 )}
 
@@ -4976,7 +4935,7 @@ export default function EditorialPage() {
                                   </span>
                                 </td>
                                 <td className="px-5 py-4 text-foreground-500 whitespace-nowrap">
-                                  {post.published_at ? new Date(post.published_at).toLocaleString('es-ES') : 'Sem publicação'}
+                                  {post.published_at ? getRelativeTime(post.published_at) : 'Sin publicación'}
                                 </td>
                                 <td className="px-5 py-4 text-foreground-500 whitespace-nowrap">{authorLabel}</td>
                                 {canPublish && (
@@ -5036,6 +4995,66 @@ export default function EditorialPage() {
 	          </section>
         )}
       </div>
+
+      {radarOpen && activeTab === 'posts' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4 py-6">
+          <section className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-2xl">
+            <header className="flex items-start justify-between gap-4 border-b border-background-200 px-5 py-4">
+              <div>
+                <p className="text-xs font-bold text-accent-700">Radar editorial</p>
+                <h2 className="font-heading text-xl font-bold text-foreground-950">Sugerencias de pautas</h2>
+                <p className="mt-1 text-sm text-foreground-500">Solo aparecen fuentes con fecha reciente y enlace revisable.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRadarOpen(false)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
+                aria-label="Cerrar sugerencias"
+              >
+                <i className="ri-close-line text-xl" />
+              </button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-auto p-4">
+              {editorialSuggestions.length ? (
+                <div className="space-y-3">
+                  {editorialSuggestions.map((item) => (
+                    <article key={item.id} className="rounded-lg border border-background-200 bg-white p-4 shadow-sm">
+                      <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
+                        <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
+                        <span className="rounded-full bg-background-100 px-2.5 py-1">{getFormCategoryLabel(item.category)}</span>
+                        <span className="rounded-full bg-background-100 px-2.5 py-1">{formatRadarDate(item.sourcePublishedAt)}</span>
+                      </div>
+                      <h3 className="text-base font-bold leading-snug text-foreground-950">{item.title}</h3>
+                      <p className="mt-2 text-sm leading-relaxed text-foreground-500">{item.summary}</p>
+                      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 text-sm font-bold text-accent-700 hover:text-accent-900">
+                          <i className="ri-external-link-line shrink-0" />
+                          <span className="truncate">{item.sourceName || item.sourceUrl}</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => void generatePostFromSuggestion(item)}
+                          disabled={Boolean(generatingSuggestionId)}
+                          className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <i className={generatingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
+                          {generatingSuggestionId === item.id ? 'Generando...' : 'Generar borrador'}
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-lg border border-dashed border-background-300 bg-white px-5 py-8 text-center">
+                  <i className="ri-radar-line text-2xl text-accent-700" />
+                  <p className="mt-2 text-sm font-bold text-foreground-800">No hay pautas recientes para revisar ahora.</p>
+                  <p className="mt-1 text-sm text-foreground-500">El radar vuelve a buscar automáticamente cada 30 minutos.</p>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
 
       {confirmDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4">

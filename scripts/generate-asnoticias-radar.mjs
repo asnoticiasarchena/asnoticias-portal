@@ -25,6 +25,8 @@ const DATABASE_URL = normalizeDatabaseUrlForPool(readEnv('DATABASE_URL', 'SUPABA
 const SUPABASE_ACCESS_TOKEN = readEnv('SUPABASE_ACCESS_TOKEN');
 const SUPABASE_PROJECT_REF = readEnv('SUPABASE_PROJECT_REF', 'SUPABASE_PROJECT_ID') || 'ruhstkkmkzxttxhowhjs';
 const { Pool } = pg;
+const RADAR_MAX_AGE_HOURS = Number.parseInt(process.env.ASNOTICIAS_RADAR_MAX_AGE_HOURS || '168', 10);
+const RADAR_MAX_AGE_MS = Math.max(1, Number.isFinite(RADAR_MAX_AGE_HOURS) ? RADAR_MAX_AGE_HOURS : 168) * 60 * 60 * 1000;
 
 const SOURCES = [
   ['Ayuntamiento de Archena', 'https://www.archena.es/'],
@@ -155,29 +157,92 @@ function candidateId(url, title) {
   return crypto.createHash('sha1').update(`${url}\n${title}`).digest('hex').slice(0, 12);
 }
 
-function inferDateFromUrl(value) {
+function normalizeTwoDigitYear(value) {
+  const year = Number(value);
+  if (year >= 100) return year;
+  return year >= 70 ? 1900 + year : 2000 + year;
+}
+
+function buildUtcDate(year, month, day) {
+  const timestamp = Date.UTC(Number(year), Number(month) - 1, Number(day));
+  const date = new Date(timestamp);
+  if (
+    date.getUTCFullYear() !== Number(year)
+    || date.getUTCMonth() !== Number(month) - 1
+    || date.getUTCDate() !== Number(day)
+  ) {
+    return null;
+  }
+  return timestamp;
+}
+
+function inferDateFromUrlInfo(value) {
   const normalized = String(value || '');
   const monthNames = {
     enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6,
     julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12,
+    jan: 1, ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6,
+    jul: 7, ago: 8, sep: 9, oct: 10, nov: 11, dic: 12,
   };
 
   let match = normalized.match(/\/(20\d{2})\/(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?:\/|-)/);
-  if (match) return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (match) return { timestamp: buildUtcDate(match[1], match[2], match[3]), precision: 'day' };
   match = normalized.match(/\/(20\d{2})\/(0?[1-9]|1[0-2])(?:\/|-)/);
-  if (match) return Date.UTC(Number(match[1]), Number(match[2]) - 1, 1);
+  if (match) return { timestamp: buildUtcDate(match[1], match[2], 1), precision: 'month' };
   match = normalized.match(/\/(0?[1-9]|[12]\d|3[01])[-_](0?[1-9]|1[0-2])[-_](20\d{2})(?:\/|-|\.)/);
-  if (match) return Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+  if (match) return { timestamp: buildUtcDate(match[3], match[2], match[1]), precision: 'day' };
   match = normalized.match(/\/(20\d{2})\/(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\//i);
-  if (match) return Date.UTC(Number(match[1]), (monthNames[match[2].toLowerCase()] || 1) - 1, 1);
-  return 0;
+  if (match) return { timestamp: buildUtcDate(match[1], monthNames[match[2].toLowerCase()] || 1, 1), precision: 'month' };
+  return { timestamp: null, precision: 'none' };
 }
 
-function isStaleDatedUrl(value) {
-  const timestamp = inferDateFromUrl(value);
+function inferDateFromUrl(value) {
+  return inferDateFromUrlInfo(value).timestamp || 0;
+}
+
+function parseSpanishDateFromText(value) {
+  const normalized = stripHtml(value);
+  const monthNames = {
+    enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6,
+    julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12,
+    ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, oct: 10, nov: 11, dic: 12,
+  };
+
+  let match = normalized.match(/\b([0-3]?\d)[/.-]([01]?\d)[/.-](20\d{2}|\d{2})\b/);
+  if (match) return buildUtcDate(normalizeTwoDigitYear(match[3]), match[2], match[1]);
+
+  match = normalized.match(/\b([0-3]?\d)\s*(?:de\s*)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)\s*(?:de\s*)?(20\d{2}|\d{2})\b/i);
+  if (match) return buildUtcDate(normalizeTwoDigitYear(match[3]), monthNames[match[2].toLowerCase()] || 1, match[1]);
+
+  return null;
+}
+
+function parseMachineDateFromText(value) {
+  const raw = String(value || '');
+  const match = raw.match(/\b(?:datetime|datePublished|dateModified|published_time|pubdate|content)=["']([^"']+)["']/i)
+    || raw.match(/\b(20\d{2}-[01]\d-[0-3]\d(?:[T\s][0-2]\d:[0-5]\d(?::[0-5]\d)?(?:\.\d+)?(?:Z|[+-][0-2]\d:?[0-5]\d)?)?)\b/);
+  if (!match) return null;
+  const timestamp = Date.parse(match[1]);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function inferReliablePublishedAt(url, title, anchorHtml, contextHtml) {
+  const urlInfo = inferDateFromUrlInfo(url);
+  if (urlInfo.precision === 'day' && urlInfo.timestamp) return urlInfo.timestamp;
+
+  const machineDate = parseMachineDateFromText(`${anchorHtml} ${contextHtml}`);
+  if (machineDate) return machineDate;
+
+  const textDate = parseSpanishDateFromText(`${title} ${contextHtml}`);
+  if (textDate) return textDate;
+
+  return null;
+}
+
+function isRecentTimestamp(timestamp) {
   if (!timestamp) return false;
   const ageMs = Date.now() - timestamp;
-  return ageMs > 45 * 24 * 60 * 60 * 1000;
+  return ageMs >= 0 && ageMs <= RADAR_MAX_AGE_MS;
 }
 
 function sqlLiteral(value) {
@@ -192,6 +257,7 @@ function sqlArray(values) {
 function extractCandidates(sourceName, sourceUrl, html) {
   const anchors = [...String(html || '').matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
   const candidates = [];
+  const sourceHtml = String(html || '');
   for (const match of anchors) {
     const href = match[1];
     const title = stripHtml(match[2]);
@@ -202,7 +268,10 @@ function extractCandidates(sourceName, sourceUrl, html) {
     } catch {
       continue;
     }
-    if (isStaleDatedUrl(url)) continue;
+    const contextStart = Math.max(0, Number(match.index || 0) - 900);
+    const contextEnd = Math.min(sourceHtml.length, Number(match.index || 0) + match[0].length + 900);
+    const publishedAt = inferReliablePublishedAt(url, title, match[0], sourceHtml.slice(contextStart, contextEnd));
+    if (!isRecentTimestamp(publishedAt)) continue;
     const text = `${title} ${sourceName}`;
     const score = scoreText(text);
     if (score < 18) continue;
@@ -212,7 +281,7 @@ function extractCandidates(sourceName, sourceUrl, html) {
       category: categorize(text),
       source_name: sourceName,
       source_url: url,
-      source_published_at: inferDateFromUrl(url) ? new Date(inferDateFromUrl(url)).toISOString() : null,
+      source_published_at: new Date(publishedAt).toISOString(),
       score,
       reason: `Coincidencia local detectada (${score}/100).`,
       tags: [...new Set(['Archena', 'Valle de Ricote', sourceName.split(/\s+/)[0]].filter(Boolean))],

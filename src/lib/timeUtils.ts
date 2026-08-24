@@ -1,7 +1,9 @@
 export function getRelativeTime(publishedAt: string | Date): string {
   const now = new Date();
   const published = typeof publishedAt === 'string' ? new Date(publishedAt) : publishedAt;
+  if (Number.isNaN(published.getTime())) return 'Sin fecha';
   const diffMs = now.getTime() - published.getTime();
+  if (diffMs < 0) return 'Programada';
   const diffSeconds = Math.floor(diffMs / 1000);
   const diffMinutes = Math.floor(diffSeconds / 60);
   const diffHours = Math.floor(diffMinutes / 60);
@@ -11,7 +13,7 @@ export function getRelativeTime(publishedAt: string | Date): string {
   const diffYears = Math.floor(diffDays / 365);
 
   if (diffSeconds < 60) {
-    return 'Ahora';
+    return 'Hace menos de 1 minuto';
   }
   if (diffMinutes < 60) {
     return diffMinutes === 1 ? 'Hace 1 minuto' : `Hace ${diffMinutes} minutos`;

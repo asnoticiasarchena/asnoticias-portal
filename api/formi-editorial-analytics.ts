@@ -199,6 +199,8 @@ export default async function handler(request, response) {
           discovered_at
         from public.editorial_suggestions
         where status = 'new'
+          and source_published_at is not null
+          and source_published_at >= now() - interval '7 days'
         order by score desc, discovered_at desc
         limit 12
         `,
