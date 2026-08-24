@@ -47,12 +47,18 @@ export function mapFormiAppRoleToPortalRole(value: unknown): FormiPortalRole | n
     || role === 'parceiro_editorial'
   ) return 'partner';
   if (
-    role === 'collaborator'
-    || role === 'creative_director'
-    || role === 'editor'
+    role === 'editor'
+    || role === 'editorial_editor'
+    || role === 'redactor'
+    || role === 'redator'
+    || role === 'periodista'
+    || role === 'jornalista'
     || role === 'guest_editor'
     || role === 'editor_convidado'
-    || role === 'redator'
+  ) return 'editor';
+  if (
+    role === 'collaborator'
+    || role === 'creative_director'
     || role === 'reader'
     || role === 'user'
     || role === 'cliente'

@@ -6,11 +6,12 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-type EditorialRole = "partner" | "admin";
-type FormiRole = "creative_partner" | "admin";
+type EditorialRole = "partner" | "editor" | "admin";
+type FormiRole = "creative_partner" | "editor" | "admin";
 
 const roleLabels: Record<EditorialRole, string> = {
   partner: "colaborador editorial",
+  editor: "editor",
   admin: "administrador AS Noticias",
 };
 
@@ -56,11 +57,12 @@ function normalizeName(value: unknown) {
 }
 
 function normalizeRole(value: unknown): EditorialRole {
-  return value === "admin" || value === "partner" ? value : "partner";
+  return value === "admin" || value === "editor" || value === "partner" ? value : "partner";
 }
 
 function formiRoleForInvite(role: EditorialRole): FormiRole {
   if (role === "admin") return "admin";
+  if (role === "editor") return "editor";
   return "creative_partner";
 }
 
@@ -76,11 +78,13 @@ function randomId(length: number) {
 
 function jobTitleForRole(role: EditorialRole) {
   if (role === "admin") return "Administrador AS Noticias";
+  if (role === "editor") return "Editor AS Noticias";
   return "Colaborador AS Noticias";
 }
 
 function inviteEyebrowForRole(role: EditorialRole) {
   if (role === "admin") return "Acceso AS Noticias";
+  if (role === "editor") return "Equipo editorial";
   return "Colaboración editorial";
 }
 
@@ -235,9 +239,13 @@ async function sendInviteEmail(email: string, name: string, accessUrl: string, r
   const firstName = name.split(" ")[0] || name || "colaborador";
   const accessDescription = role === "admin"
     ? "Después podrás acceder a AS Noticias, publicar contenidos y gestionar el equipo."
+    : role === "editor"
+      ? "Después podrás escribir, publicar y aprobar contenidos en AS Noticias."
     : "Después podrás escribir noticias, seguir el estado de los envíos y mandar contenidos para aprobación.";
   const thirdStep = role === "admin"
     ? "3. Publica contenidos y gestiona la operación de AS Noticias."
+    : role === "editor"
+      ? "3. Publica y aprueba contenidos desde el panel editorial."
     : "3. Escribe tus noticias y envíalas para aprobación.";
   const dynamicData = {
     subject: role === "admin" ? "Tu acceso a AS Noticias" : "Tu invitación para colaborar en AS Noticias",

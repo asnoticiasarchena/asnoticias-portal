@@ -28,6 +28,9 @@ const { Pool } = pg;
 
 const SOURCES = [
   ['Ayuntamiento de Archena', 'https://www.archena.es/'],
+  ['Facebook oficial Ayuntamiento de Archena', 'https://www.facebook.com/archena.es/'],
+  ['Instagram oficial Ayuntamiento de Archena', 'https://www.instagram.com/ayuntamientodearchena/'],
+  ['X oficial Ayuntamiento de Archena', 'https://x.com/AytoArchena'],
   ['Comunidad Autónoma Región de Murcia', 'https://www.carm.es/'],
   ['112 Región de Murcia', 'https://www.112rmurcia.es/'],
   ['Murcia.com Archena', 'https://www.murcia.com/archena/'],
@@ -49,12 +52,23 @@ const SOURCES = [
   ['La Verdad Archena', 'https://www.laverdad.es/murcia/archena/'],
   ['La Verdad Región de Murcia', 'https://www.laverdad.es/murcia/'],
   ['Cadena SER Murcia', 'https://cadenaser.com/murcia/'],
+  ['COPE Murcia', 'https://www.cope.es/emisoras/region-de-murcia/murcia-provincia/murcia'],
+  ['Onda Cero Murcia', 'https://www.ondacero.es/emisoras/murcia/murcia/'],
   ['Europa Press Murcia', 'https://www.europapress.es/murcia/'],
   ['MurciaEconomía', 'https://murciaeconomia.com/'],
   ['RTVE últimas noticias', 'https://www.rtve.es/noticias/ultimas-noticias/'],
   ['RTVE Región de Murcia', 'https://www.rtve.es/temas/region-de-murcia/1467/'],
   ['El País España', 'https://elpais.com/espana/'],
+  ['El Mundo España', 'https://www.elmundo.es/espana.html'],
+  ['ABC España', 'https://www.abc.es/espana/'],
+  ['20 Minutos España', 'https://www.20minutos.es/'],
+  ['elDiario.es España', 'https://www.eldiario.es/'],
   ['EFE España', 'https://efe.com/espana/'],
+  ['Europa Press España', 'https://www.europapress.es/nacional/'],
+  ['Euronews en español', 'https://es.euronews.com/'],
+  ['BBC Mundo', 'https://www.bbc.com/mundo'],
+  ['France 24 Español', 'https://www.france24.com/es/'],
+  ['DW Español', 'https://www.dw.com/es/'],
   ['Comisión Europea', 'https://ec.europa.eu/commission/presscorner/home/es'],
   ['Consejo Europeo', 'https://www.consilium.europa.eu/es/press/press-releases/'],
   ['Eurostat', 'https://ec.europa.eu/eurostat/web/products-eurostat-news'],
@@ -63,13 +77,30 @@ const SOURCES = [
   ['Ayuntamiento de Ojós', 'https://www.ojos.es/'],
   ['Ayuntamiento de Ulea', 'https://www.ulea.es/'],
   ['Ayuntamiento de Blanca', 'https://www.blanca.es/'],
+  ['Instagram oficial Ayuntamiento de Blanca', 'https://www.instagram.com/ayuntamientodeblanca/'],
+  ['X oficial Ayuntamiento de Blanca', 'https://x.com/ayto_blanca'],
   ['Ayuntamiento de Abarán', 'https://abaran.es/'],
+  ['Facebook oficial Ayuntamiento de Abarán', 'https://www.facebook.com/aytoabaran/'],
+  ['Instagram oficial Ayuntamiento de Abarán', 'https://www.instagram.com/ayto.abaran/'],
+  ['X oficial Ayuntamiento de Abarán', 'https://x.com/aytoAbaran'],
   ['Ayuntamiento de Cieza', 'https://www.cieza.es/'],
   ['Ayuntamiento de Ceutí', 'https://www.ceuti.es/'],
+  ['Facebook oficial Ayuntamiento de Ceutí', 'https://www.facebook.com/prensaytoceuti/'],
+  ['YouTube oficial Ayuntamiento de Ceutí', 'https://www.youtube.com/@ayuntamientodeceuti8621/streams'],
   ['Ayuntamiento de Alguazas', 'https://www.alguazas.es/'],
+  ['Facebook oficial Ayuntamiento de Alguazas', 'https://www.facebook.com/ayuntamientoalguazas/'],
+  ['YouTube oficial Ayuntamiento de Alguazas', 'https://www.youtube.com/@ayuntamientoalguazas7195'],
   ['Ayuntamiento de Lorquí', 'https://www.lorqui.es/'],
+  ['Instagram oficial Ayuntamiento de Lorquí', 'https://www.instagram.com/ayto.lorqui/'],
+  ['X oficial Ayuntamiento de Lorquí', 'https://x.com/AytoLorqui'],
   ['Ayuntamiento de Molina de Segura', 'https://www.molinadesegura.es/'],
+  ['Facebook oficial Ayuntamiento de Molina de Segura', 'https://www.facebook.com/AytoMolinaSegura'],
+  ['Instagram oficial Ayuntamiento de Molina de Segura', 'https://www.instagram.com/aytomolina/'],
+  ['X oficial Ayuntamiento de Molina de Segura', 'https://x.com/AytMolinaSegura'],
   ['Ayuntamiento de Murcia', 'https://www.murcia.es/'],
+  ['Facebook oficial Ayuntamiento de Murcia', 'https://www.facebook.com/AyuntamientoDeMurcia'],
+  ['Instagram oficial Ayuntamiento de Murcia', 'https://www.instagram.com/ayuntamientodemurcia'],
+  ['X oficial Ayuntamiento de Murcia', 'https://x.com/aytomurcia'],
 ];
 
 const LOCAL_TERMS = [
@@ -124,6 +155,31 @@ function candidateId(url, title) {
   return crypto.createHash('sha1').update(`${url}\n${title}`).digest('hex').slice(0, 12);
 }
 
+function inferDateFromUrl(value) {
+  const normalized = String(value || '');
+  const monthNames = {
+    enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6,
+    julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12,
+  };
+
+  let match = normalized.match(/\/(20\d{2})\/(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?:\/|-)/);
+  if (match) return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  match = normalized.match(/\/(20\d{2})\/(0?[1-9]|1[0-2])(?:\/|-)/);
+  if (match) return Date.UTC(Number(match[1]), Number(match[2]) - 1, 1);
+  match = normalized.match(/\/(0?[1-9]|[12]\d|3[01])[-_](0?[1-9]|1[0-2])[-_](20\d{2})(?:\/|-|\.)/);
+  if (match) return Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+  match = normalized.match(/\/(20\d{2})\/(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\//i);
+  if (match) return Date.UTC(Number(match[1]), (monthNames[match[2].toLowerCase()] || 1) - 1, 1);
+  return 0;
+}
+
+function isStaleDatedUrl(value) {
+  const timestamp = inferDateFromUrl(value);
+  if (!timestamp) return false;
+  const ageMs = Date.now() - timestamp;
+  return ageMs > 45 * 24 * 60 * 60 * 1000;
+}
+
 function sqlLiteral(value) {
   return `'${String(value ?? '').replace(/'/g, "''")}'`;
 }
@@ -146,6 +202,7 @@ function extractCandidates(sourceName, sourceUrl, html) {
     } catch {
       continue;
     }
+    if (isStaleDatedUrl(url)) continue;
     const text = `${title} ${sourceName}`;
     const score = scoreText(text);
     if (score < 18) continue;
@@ -155,6 +212,7 @@ function extractCandidates(sourceName, sourceUrl, html) {
       category: categorize(text),
       source_name: sourceName,
       source_url: url,
+      source_published_at: inferDateFromUrl(url) ? new Date(inferDateFromUrl(url)).toISOString() : null,
       score,
       reason: `Coincidencia local detectada (${score}/100).`,
       tags: [...new Set(['Archena', 'Valle de Ricote', sourceName.split(/\s+/)[0]].filter(Boolean))],
@@ -213,8 +271,8 @@ async function main() {
       const result = await pool.query(
         `
         insert into public.editorial_suggestions
-          (title, summary, category, source_name, source_url, score, reason, tags)
-        values ($1, $2, $3, $4, $5, $6, $7, $8)
+          (title, summary, category, source_name, source_url, source_published_at, score, reason, tags)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         on conflict (lower(source_url)) where source_url <> '' do nothing
         `,
         [
@@ -223,6 +281,7 @@ async function main() {
           candidate.category,
           candidate.source_name,
           candidate.source_url,
+          candidate.source_published_at,
           candidate.score,
           candidate.reason,
           candidate.tags,
@@ -235,13 +294,14 @@ async function main() {
     for (const candidate of candidates) {
       const sql = `
         insert into public.editorial_suggestions
-          (title, summary, category, source_name, source_url, score, reason, tags)
+          (title, summary, category, source_name, source_url, source_published_at, score, reason, tags)
         values (
           ${sqlLiteral(candidate.title)},
           ${sqlLiteral(candidate.summary)},
           ${sqlLiteral(candidate.category)},
           ${sqlLiteral(candidate.source_name)},
           ${sqlLiteral(candidate.source_url)},
+          ${candidate.source_published_at ? sqlLiteral(candidate.source_published_at) : 'null'},
           ${Number(candidate.score) || 0},
           ${sqlLiteral(candidate.reason)},
           ${sqlArray(candidate.tags)}

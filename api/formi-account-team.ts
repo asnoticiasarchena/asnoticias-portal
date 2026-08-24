@@ -11,20 +11,22 @@ const databaseUrl = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_D
 const { Pool } = pg;
 
 type PortalRole = 'admin' | 'partner' | 'editor' | 'reader';
-type FormiRole = 'admin' | 'creative_partner' | 'investor' | 'user';
+type FormiRole = 'admin' | 'editor' | 'creative_partner' | 'investor' | 'user';
 
 const formiRoleOrder: Record<FormiRole, number> = {
   admin: 0,
-  creative_partner: 1,
-  investor: 2,
-  user: 3,
+  editor: 1,
+  creative_partner: 2,
+  investor: 3,
+  user: 4,
 };
 
 const formiAdminRoleValues = ['admin', 'administrator', 'owner', 'super_admin'];
 const formiCreativePartnerRoleValues = ['creative_partner', 'parceiro_criativo', 'parceiro', 'partner', 'partner_editorial', 'parceiro_editorial'];
+const formiEditorRoleValues = ['editor', 'editorial_editor', 'redactor', 'redator', 'periodista', 'jornalista', 'guest_editor', 'editor_convidado'];
 const formiInvestorRoleValues = ['investor', 'investidor'];
-const formiReaderRoleValues = ['collaborator', 'creative_director', 'editor', 'editor_convidado', 'guest_editor', 'redator', 'user', 'reader', 'cliente', 'client', 'ondemand', 'on_demand', 'on_demand_user', 'customer', 'consumer'];
-const formiEditorialTeamRoleValues: FormiRole[] = ['admin', 'creative_partner'];
+const formiReaderRoleValues = ['collaborator', 'creative_director', 'user', 'reader', 'cliente', 'client', 'ondemand', 'on_demand', 'on_demand_user', 'customer', 'consumer'];
+const formiEditorialTeamRoleValues: FormiRole[] = ['admin', 'editor', 'creative_partner'];
 let cachedPool: InstanceType<typeof Pool> | null = null;
 
 function normalizeRole(value: unknown) {
@@ -38,6 +40,7 @@ function normalizeRole(value: unknown) {
 function mapPortalRole(value: unknown): PortalRole {
   const role = normalizeRole(value);
   if (formiAdminRoleValues.includes(role)) return 'admin';
+  if (formiEditorRoleValues.includes(role)) return 'editor';
   if (formiCreativePartnerRoleValues.includes(role)) return 'partner';
   return 'reader';
 }
@@ -45,6 +48,7 @@ function mapPortalRole(value: unknown): PortalRole {
 function normalizeFormiRole(value: unknown): FormiRole {
   const role = normalizeRole(value);
   if (formiAdminRoleValues.includes(role)) return 'admin';
+  if (formiEditorRoleValues.includes(role)) return 'editor';
   if (formiCreativePartnerRoleValues.includes(role)) return 'creative_partner';
   if (formiInvestorRoleValues.includes(role)) return 'investor';
   if (formiReaderRoleValues.includes(role)) return 'user';
@@ -54,6 +58,7 @@ function normalizeFormiRole(value: unknown): FormiRole {
 function formiAccessLabel(value: unknown) {
   const role = normalizeFormiRole(value);
   if (role === 'admin') return 'Administrador AS Noticias';
+  if (role === 'editor') return 'Editor';
   if (role === 'creative_partner') return 'Colaborador editorial';
   if (role === 'investor') return 'Cuenta AS Noticias';
   return 'Lector';
@@ -62,6 +67,7 @@ function formiAccessLabel(value: unknown) {
 function portalJobTitle(value: unknown) {
   const role = normalizeFormiRole(value);
   if (role === 'admin') return 'Administrador AS Noticias';
+  if (role === 'editor') return 'Editor AS Noticias';
   if (role === 'creative_partner') return 'Colaborador AS Noticias';
   if (role === 'investor') return 'Conta AS Noticias';
   return 'Conta AS Noticias';
@@ -84,6 +90,20 @@ function normalizeEmail(value: unknown) {
 
 function siteUrl() {
   return (readEnv('SITE_URL') || 'https://asnoticias.es').replace(/\/+$/, '');
+}
+
+function accessRedirectUrl() {
+  return `${siteUrl()}/login?modo=crear-contrasena`;
+}
+
+function forcePortalRedirect(actionLink: string) {
+  try {
+    const url = new URL(actionLink);
+    url.searchParams.set('redirect_to', accessRedirectUrl());
+    return url.toString();
+  } catch {
+    return actionLink;
+  }
 }
 
 function randomId(length: number) {
@@ -196,18 +216,22 @@ async function findFormiUser(service, authUser) {
   const email = String(authUser.email || '').toLowerCase();
   const pool = dbPool();
   if (pool) {
-    const { rows } = await pool.query(
-      `
-      select uid, email, name, username, role::text as role, avatar_url, profession, supabase_auth_id
-      from public.users
-      where supabase_auth_id = $1
-        or lower(email) = lower($2)
-      order by case when supabase_auth_id = $1 then 0 else 1 end
-      limit 1
-      `,
-      [authUser.id, email],
-    );
-    return rows[0] || null;
+    try {
+      const { rows } = await pool.query(
+        `
+        select uid, email, name, username, role::text as role, avatar_url, profession, supabase_auth_id
+        from public.users
+        where supabase_auth_id = $1
+          or lower(email) = lower($2)
+        order by case when supabase_auth_id = $1 then 0 else 1 end
+        limit 1
+        `,
+        [authUser.id, email],
+      );
+      if (rows[0]) return rows[0];
+    } catch (error) {
+      console.warn('formi-account-team users lookup fallback', error);
+    }
   }
 
   const { data, error } = await service
@@ -223,34 +247,39 @@ async function findFormiUser(service, authUser) {
 async function listTeamMembers(service) {
   const pool = dbPool();
   if (pool) {
-    const [usersResult, invitesResult] = await Promise.all([
-      pool.query(
-        `
-        select uid, email, name, username, role::text as role, avatar_url, profession, supabase_auth_id
-        from public.users
-        where role::text = any($1::text[])
-        order by array_position($1::text[], role::text), name nulls last, email
-        `,
-        [formiEditorialTeamRoleValues],
-      ),
-      pool.query(
-        `
-        select id, email, display_name, role::text as role, active, slug, avatar_url, invited_at, invite_accepted_at
-        from public.editorial_profiles
-        where invite_accepted_at is null
-        order by invited_at desc nulls last
-        `,
-      ),
-    ]);
+    try {
+      const [usersResult, invitesResult] = await Promise.all([
+        pool.query(
+          `
+          select uid, email, name, username, role::text as role, avatar_url, profession, supabase_auth_id
+          from public.users
+          where role::text = any($1::text[])
+          order by array_position($1::text[], role::text), name nulls last, email
+          `,
+          [formiEditorialTeamRoleValues],
+        ),
+        pool.query(
+          `
+          select id, email, display_name, role::text as role, active, slug, avatar_url, invited_at, invite_accepted_at
+          from public.editorial_profiles
+          where active = true
+             or invite_accepted_at is null
+          order by invited_at desc nulls last, display_name
+          `,
+        ),
+      ]);
 
-    const existingEmails = new Set(usersResult.rows.map((user) => cleanText(user.email).toLowerCase()).filter(Boolean));
-    return [
-      ...usersResult.rows.map(memberFromFormiUser),
-      ...invitesResult.rows
-        .filter((profile) => mapPortalRole(profile.role) !== 'reader')
-        .filter((profile) => !existingEmails.has(cleanText(profile.email).toLowerCase()))
-        .map(memberFromPendingInvite),
-    ].sort(sortMembers);
+      const existingEmails = new Set(usersResult.rows.map((user) => cleanText(user.email).toLowerCase()).filter(Boolean));
+      return [
+        ...usersResult.rows.map(memberFromFormiUser),
+        ...invitesResult.rows
+          .filter((profile) => mapPortalRole(profile.role) !== 'reader')
+          .filter((profile) => !existingEmails.has(cleanText(profile.email).toLowerCase()))
+          .map(memberFromPendingInvite),
+      ].sort(sortMembers);
+    } catch (error) {
+      console.warn('formi-account-team pool list fallback', error);
+    }
   }
 
   const [{ data: formiUsers, error: usersError }, { data: pendingInvites }] = await Promise.all([
@@ -260,10 +289,10 @@ async function listTeamMembers(service) {
       .in('role', formiEditorialTeamRoleValues)
       .order('role', { ascending: true })
       .order('name', { ascending: true }),
-    service
+      service
       .from('editorial_profiles')
       .select('id, email, display_name, role, active, slug, avatar_url, invited_at, invite_accepted_at')
-      .is('invite_accepted_at', null)
+      .or('active.eq.true,invite_accepted_at.is.null')
       .order('invited_at', { ascending: false }),
   ]);
   if (usersError) throw usersError;
@@ -423,7 +452,7 @@ export default async function handler(request, response) {
         return;
       }
       if (!formiEditorialTeamRoleValues.includes(formiRole)) {
-        response.status(400).json({ error: 'La invitación editorial solo acepta administrador o colaborador editorial.' });
+        response.status(400).json({ error: 'La invitación editorial solo acepta administrador, editor o parceiro.' });
         return;
       }
 
@@ -433,7 +462,7 @@ export default async function handler(request, response) {
         formi_role: formiRole,
         portal_role: mapPortalRole(formiRole),
       };
-      const redirectTo = `${siteUrl()}/conta`;
+      const redirectTo = accessRedirectUrl();
       if (!readEnv('SENDGRID_API_KEY')) {
         response.status(503).json({ error: 'Falta SendGrid en el entorno del portal.' });
         return;
@@ -450,7 +479,7 @@ export default async function handler(request, response) {
       if (linkError) throw linkError;
 
       const authId = linkData.user?.id || '';
-      const actionLink = linkData.properties?.action_link;
+      const actionLink = linkData.properties?.action_link ? forcePortalRedirect(linkData.properties.action_link) : '';
       if (!authId || !actionLink) {
         response.status(500).json({ error: 'No se pudo generar la invitación.' });
         return;
@@ -463,6 +492,17 @@ export default async function handler(request, response) {
 
       await sendInviteEmail(email, name, actionLink, formiRole);
       await upsertFormiUserForInvite(service, authId, email, name, formiRole);
+      await service.from('editorial_profiles').upsert({
+        id: authId,
+        email,
+        display_name: name,
+        role: mapPortalRole(formiRole),
+        active: true,
+        slug: email.split('@')[0].replace(/[^a-z0-9]+/gi, '-').toLowerCase(),
+        job_title: portalJobTitle(formiRole),
+        invited_at: new Date().toISOString(),
+        invite_accepted_at: null,
+      }, { onConflict: 'id' });
       response.status(200).json({ success: true, email_sent: true, role: mapPortalRole(formiRole), formi_role: formiRole });
       return;
     }
@@ -480,7 +520,7 @@ export default async function handler(request, response) {
       if (targetUid) {
         const { data: target, error: targetError } = await service
           .from('users')
-          .select('uid, role')
+          .select('uid, email, name, role, supabase_auth_id')
           .eq('uid', targetUid)
           .maybeSingle();
         if (targetError) throw targetError;
@@ -502,16 +542,36 @@ export default async function handler(request, response) {
         }
 
         const nextRole = action === 'update_role'
-          ? normalizeFormiRole(body.formi_role || body.role)
-          : action === 'restore_access'
-            ? 'creative_partner'
+        ? normalizeFormiRole(body.formi_role || body.role)
+        : action === 'restore_access'
+            ? 'editor'
             : 'user';
-        if (action === 'update_role' && !formiEditorialTeamRoleValues.includes(nextRole)) {
-          response.status(400).json({ error: 'El acceso editorial solo acepta administrador o colaborador editorial.' });
+      if (action === 'update_role' && !formiEditorialTeamRoleValues.includes(nextRole)) {
+          response.status(400).json({ error: 'El acceso editorial solo acepta administrador, editor o parceiro.' });
           return;
         }
         const { error } = await service.from('users').update({ role: nextRole, updated_at: new Date().toISOString() }).eq('uid', targetUid);
         if (error) throw error;
+        if (target.supabase_auth_id) {
+          const { error: profileError } = await service
+            .from('editorial_profiles')
+            .upsert({
+              id: target.supabase_auth_id,
+              email: target.email,
+              display_name: target.name || target.email,
+              role: mapPortalRole(nextRole),
+              active: mapPortalRole(nextRole) !== 'reader',
+              job_title: portalJobTitle(nextRole),
+            }, { onConflict: 'id' });
+          if (profileError) throw profileError;
+          await service.auth.admin.updateUserById(target.supabase_auth_id, {
+            user_metadata: {
+              display_name: target.name || target.email,
+              formi_role: nextRole,
+              portal_role: mapPortalRole(nextRole),
+            },
+          }).catch(() => null);
+        }
         response.status(200).json({ success: true, role: mapPortalRole(nextRole), formi_role: nextRole });
         return;
       }

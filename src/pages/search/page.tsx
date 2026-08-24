@@ -204,7 +204,7 @@ export default function SearchPage() {
                     Busca noticias por municipio, temas, eventos, servicios y actualidad local.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
-                    {['Archena', 'Valle de Ricote', 'Murcia', 'Deporte', 'Salud', 'Comercio', 'Fiestas', 'Sucesos', 'Agenda'].map((term) => (
+                    {['Archena', 'Valle de Ricote', 'Molina de Segura', 'Murcia', 'Región de Murcia', 'Deporte', 'Salud', 'Comercio', 'Fiestas', 'Sucesos', 'Agenda'].map((term) => (
                       <Link
                         key={term}
                         to={`/busca?q=${encodeURIComponent(term)}`}

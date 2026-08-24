@@ -11,6 +11,7 @@ import NewsImage from '@/components/feature/NewsImage';
 import { hasUsableNewsImage } from '@/lib/newsImages';
 import PostActionsMenu from './components/PostActionsMenu';
 import { BRAND, getFormCategoryLabel } from '@/lib/brand';
+import { canUsePushNotifications, requestPushNotifications } from '@/lib/pushNotifications';
 import {
   fetchFormiAppSessionUser,
   mapFormiAppRoleToPortalRole,
@@ -111,6 +112,7 @@ interface EditorialSuggestion {
   score: number;
   reason: string;
   tags: string[];
+  sourcePublishedAt?: string;
   discoveredAt: string;
 }
 
@@ -129,7 +131,7 @@ interface EditorialProfileDraft {
 }
 
 type EditorialRole = EditorialProfile['role'];
-type FormiAccessRole = 'admin' | 'creative_partner';
+type FormiAccessRole = 'admin' | 'editor' | 'creative_partner';
 
 interface InviteFormState {
   name: string;
@@ -138,7 +140,7 @@ interface InviteFormState {
 }
 
 type EditorialUserAction = 'update_role' | 'revoke_access' | 'restore_access' | 'delete_account';
-type EditorialTab = 'posts' | 'review' | 'analytics' | 'team' | 'profile' | 'subscriptions' | 'security';
+type EditorialTab = 'posts' | 'review' | 'analytics' | 'team' | 'profile' | 'subscriptions' | 'notifications' | 'security';
 type ToastVariant = 'success' | 'error' | 'info';
 
 interface EditorialTabItem {
@@ -156,6 +158,7 @@ const accountTabUrlSlugs: Record<EditorialTab, string> = {
   team: 'equipe',
   profile: 'perfil',
   subscriptions: 'assinaturas',
+  notifications: 'notificacoes',
   security: 'seguranca',
 };
 
@@ -172,6 +175,9 @@ const accountTabSlugMap: Record<string, EditorialTab> = {
   profile: 'profile',
   assinaturas: 'subscriptions',
   subscriptions: 'subscriptions',
+  notificacoes: 'notifications',
+  notificações: 'notifications',
+  notifications: 'notifications',
   seguranca: 'security',
   security: 'security',
 };
@@ -206,7 +212,8 @@ function getDefaultAccountTab(profile: EditorialProfile | null) {
 function canAccessAccountTab(tab: EditorialTab, profile: EditorialProfile | null) {
   if (!profile) return true;
   if (tab === 'posts') return profile.role !== 'reader';
-  if (tab === 'review' || tab === 'analytics' || tab === 'team') return profile.role === 'admin';
+  if (tab === 'review') return profile.role === 'admin' || profile.role === 'editor';
+  if (tab === 'analytics' || tab === 'team') return profile.role === 'admin';
   return true;
 }
 
@@ -287,17 +294,19 @@ const statusStyles: Record<PostStatus, string> = {
 const roleLabels: Record<EditorialRole, string> = {
   admin: 'Administrador AS Noticias',
   editor: 'Editor',
-  partner: 'Parceiro criativo',
-  reader: 'Leitor / cliente',
+  partner: 'Parceiro',
+  reader: 'Lector',
 };
 
 const formiAccessLabels: Record<FormiAccessRole, string> = {
   admin: 'Administrador AS Noticias',
-  creative_partner: 'Parceiro criativo',
+  editor: 'Editor',
+  creative_partner: 'Parceiro',
 };
 
 const formiAccessOptions: Array<{ value: FormiAccessRole; label: string }> = [
   { value: 'admin', label: formiAccessLabels.admin },
+  { value: 'editor', label: formiAccessLabels.editor },
   { value: 'creative_partner', label: formiAccessLabels.creative_partner },
 ];
 
@@ -394,12 +403,14 @@ function normalizeFormiAccessRole(value: unknown): FormiAccessRole {
     .replace(/\s+/g, '_')
     .replace(/-/g, '_');
   if (role === 'admin' || role === 'administrator' || role === 'owner' || role === 'super_admin') return 'admin';
+  if (role === 'editor' || role === 'editorial_editor' || role === 'redactor' || role === 'redator' || role === 'periodista' || role === 'jornalista' || role === 'guest_editor' || role === 'editor_convidado') return 'editor';
   if (role === 'creative_partner' || role === 'parceiro_criativo' || role === 'partner' || role === 'partner_editorial' || role === 'parceiro_editorial') return 'creative_partner';
   return 'creative_partner';
 }
 
 function formiAccessRoleFromPortalRole(role: EditorialRole): FormiAccessRole {
   if (role === 'admin') return 'admin';
+  if (role === 'editor') return 'editor';
   return 'creative_partner';
 }
 
@@ -409,7 +420,7 @@ function memberFormiAccessRole(member: EditorialProfile): FormiAccessRole {
 
 function memberHasEditorialAccess(member: EditorialProfile) {
   const role = memberFormiAccessRole(member);
-  return role === 'admin' || role === 'creative_partner';
+  return role === 'admin' || role === 'editor' || role === 'creative_partner';
 }
 
 function metadataFormiRole(user: Pick<User, 'user_metadata' | 'app_metadata'>) {
@@ -1116,6 +1127,17 @@ function formatScheduleValue(value: string) {
     timeStyle: 'short',
     timeZone: SAO_PAULO_TIME_ZONE,
   }).format(new Date(iso));
+}
+
+function formatRadarDate(value?: string) {
+  if (!value) return 'Fecha no detectada';
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return 'Fecha no detectada';
+  return new Intl.DateTimeFormat('es-ES', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: SAO_PAULO_TIME_ZONE,
+  }).format(new Date(timestamp));
 }
 
 function getMonthLabel(year: number, month: number) {
@@ -2068,6 +2090,11 @@ export default function EditorialPage() {
   const [dailyViews, setDailyViews] = useState<DailyViewPoint[]>([]);
   const [adClickSources, setAdClickSources] = useState<AdClickSource[]>([]);
   const [editorialSuggestions, setEditorialSuggestions] = useState<EditorialSuggestion[]>([]);
+  const [radarOpen, setRadarOpen] = useState(false);
+  const [pushPermission, setPushPermission] = useState<string>(() => (
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  ));
+  const [pushSaving, setPushSaving] = useState(false);
   const [generatingSuggestionId, setGeneratingSuggestionId] = useState<string | null>(null);
   const [accountInteractions, setAccountInteractions] = useState<AccountInteraction[]>([]);
   const [overviewDays, setOverviewDays] = useState(30);
@@ -2108,8 +2135,8 @@ export default function EditorialPage() {
   const isAdmin = profile?.role === 'admin';
   const isReader = profile?.role === 'reader';
   const hasEditorialAccess = Boolean(profile && profile.role !== 'reader');
-  const canPublish = isAdmin;
-  const isPartner = Boolean(profile && profile.role !== 'admin' && profile.role !== 'reader');
+  const canPublish = Boolean(profile && (profile.role === 'admin' || profile.role === 'editor'));
+  const isPartner = profile?.role === 'partner';
   const pendingReviewPosts = posts.filter((post) => post.status === 'pending_review');
 
   const filteredPosts = useMemo(() => {
@@ -2232,6 +2259,7 @@ export default function EditorialPage() {
         score: Number(item.score || 0),
         reason: String(item.reason || ''),
         tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
+        sourcePublishedAt: String(item.source_published_at || ''),
         discoveredAt: String(item.discovered_at || ''),
       })));
     } catch (error) {
@@ -2263,6 +2291,24 @@ export default function EditorialPage() {
       setTeamLoading(false);
     }
   }, [isAdmin, profile?.id]);
+
+  const enableAccountPushNotifications = async () => {
+    setPushSaving(true);
+    try {
+      const result = await requestPushNotifications();
+      setPushPermission(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
+      if (result.ok) {
+        showToast('Notificaciones activadas.');
+      } else {
+        showToast('No se pudieron activar las notificaciones en este navegador.', 'error');
+      }
+    } catch {
+      setPushPermission(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
+      showToast('No se pudieron activar las notificaciones en este navegador.', 'error');
+    } finally {
+      setPushSaving(false);
+    }
+  };
 
   useEffect(() => {
     profileRef.current = profile;
@@ -3653,12 +3699,13 @@ export default function EditorialPage() {
   const dailyViewTicks = [1, 0.66, 0.33, 0].map((ratio) => Math.round(maxDailyViews * ratio));
   const hasDailyViews = dailyViewTotal > 0;
   const editorialTabs: EditorialTabItem[] = ([
-    { id: 'posts', label: isPartner ? 'Meus conteúdos' : 'Conteúdos', icon: 'ri-article-line', visible: hasEditorialAccess },
-    { id: 'review', label: 'Aprovações', icon: 'ri-shield-check-line', visible: isAdmin },
-    { id: 'analytics', label: 'Analytics', icon: 'ri-bar-chart-2-line', visible: canPublish },
-    { id: 'team', label: 'Equipe', icon: 'ri-team-line', visible: isAdmin },
+    { id: 'posts', label: isPartner ? 'Mis contenidos' : 'Contenidos', icon: 'ri-article-line', visible: hasEditorialAccess },
+    { id: 'review', label: 'Aprobaciones', icon: 'ri-shield-check-line', visible: canPublish },
+    { id: 'analytics', label: 'Analytics', icon: 'ri-bar-chart-2-line', visible: isAdmin },
+    { id: 'team', label: 'Equipo', icon: 'ri-team-line', visible: isAdmin },
 	    { id: 'profile', label: 'Perfil', icon: 'ri-user-settings-line', visible: true },
-	    { id: 'subscriptions', label: 'Assinaturas', icon: 'ri-bank-card-line', visible: true },
+	    { id: 'subscriptions', label: 'Suscripciones', icon: 'ri-bank-card-line', visible: true },
+	    { id: 'notifications', label: 'Notificaciones', icon: 'ri-notification-3-line', visible: true },
 	    { id: 'security', label: 'Segurança', icon: 'ri-shield-keyhole-line', visible: true },
 	  ] satisfies EditorialTabItem[]).filter((tab) => tab.visible);
 	  const handleAccountTabChange = (tab: EditorialTab) => {
@@ -4102,8 +4149,64 @@ export default function EditorialPage() {
                   </div>
                 )}
 
-			                <div className={`flex-1 min-h-0 ${usesLockedPanelScroll ? 'overflow-hidden' : activeTab === 'profile' || activeTab === 'security' || activeTab === 'subscriptions' ? 'md:overflow-hidden' : 'overflow-auto px-4 py-5 md:px-6'}`}>
-		                  {activeTab === 'analytics' && canPublish ? (
+                {activeTab === 'posts' && (
+                  <div className="shrink-0 border-b border-background-200 bg-background-50 px-4 py-3 md:px-6">
+                    <button
+                      type="button"
+                      onClick={() => setRadarOpen((current) => !current)}
+                      className="flex w-full items-center justify-between gap-4 rounded-lg border border-background-200 bg-background-50 px-4 py-3 text-left transition hover:border-accent-300 hover:bg-background-100"
+                      aria-expanded={radarOpen}
+                    >
+                      <span className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent-50 text-accent-700">
+                          <i className="ri-radar-line" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-heading text-base font-bold text-foreground-950">Pautas del radar IA</span>
+                          <span className="block truncate text-xs font-semibold text-foreground-500">
+                            {editorialSuggestions.length ? `${editorialSuggestions.length} sugerencias listas para revisión` : 'Sin pautas nuevas en este momento'}
+                          </span>
+                        </span>
+                      </span>
+                      <i className={`ri-arrow-down-s-line shrink-0 text-xl text-foreground-500 transition-transform ${radarOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                    {radarOpen && (
+                      <div className="mt-3 overflow-hidden rounded-lg border border-background-200 bg-background-50">
+                        {editorialSuggestions.length ? editorialSuggestions.map((item) => (
+                          <div key={item.id} className="grid gap-3 border-b border-background-100 px-4 py-4 last:border-b-0 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+                            <div className="min-w-0">
+                              <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
+                                <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
+                                <span>{getFormCategoryLabel(item.category)}</span>
+                                <span>{formatRadarDate(item.sourcePublishedAt)}</span>
+                              </div>
+                              <h4 className="line-clamp-2 text-sm font-bold leading-snug text-foreground-950">{item.title}</h4>
+                              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-foreground-500">{item.summary}</p>
+                              <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex max-w-full items-center gap-1 text-xs font-bold text-accent-700 hover:text-accent-900">
+                                <i className="ri-external-link-line shrink-0" />
+                                <span className="truncate">{item.sourceName || item.sourceUrl}</span>
+                              </a>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void generatePostFromSuggestion(item)}
+                              disabled={Boolean(generatingSuggestionId)}
+                              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-3 text-xs font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              <i className={generatingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
+                              {generatingSuggestionId === item.id ? 'Generando...' : 'Generar borrador'}
+                            </button>
+                          </div>
+                        )) : (
+                          <p className="px-4 py-5 text-sm font-semibold text-foreground-500">Todavía no hay pautas nuevas.</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+			                <div className={`flex-1 min-h-0 ${usesLockedPanelScroll ? 'overflow-hidden' : activeTab === 'profile' || activeTab === 'security' || activeTab === 'subscriptions' || activeTab === 'notifications' ? 'md:overflow-hidden' : 'overflow-auto px-4 py-5 md:px-6'}`}>
+		                  {activeTab === 'analytics' && isAdmin ? (
 		                    <div className="h-full min-h-0 overflow-auto bg-background-50">
 		                      <section className="overflow-x-auto border-b border-background-200 bg-background-50 scrollbar-hide">
 			                        <div className="flex min-w-max divide-x divide-background-200">
@@ -4241,43 +4344,6 @@ export default function EditorialPage() {
 		                                )}
 		                              </div>
 			                            </div>
-
-			                            <div className="border-b border-background-200">
-			                              <div className="px-5 py-5">
-			                                <h3 className="font-heading text-xl font-bold">Pautas del radar IA</h3>
-			                                <p className="mt-1 text-sm text-foreground-500">Sugerencias locales encontradas automáticamente para revisión manual.</p>
-			                              </div>
-			                              <div className="divide-y divide-background-200">
-			                                {editorialSuggestions.length ? editorialSuggestions.map((item) => (
-			                                  <div key={item.id} className="px-5 py-4 hover:bg-background-100">
-			                                    <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="block">
-			                                      <span className="mb-2 inline-flex items-center gap-2 rounded-full bg-accent-50 px-2.5 py-1 text-[11px] font-bold uppercase text-accent-700">
-			                                        <i className="ri-radar-line" />
-			                                        {item.score}/100
-			                                      </span>
-			                                      <h4 className="line-clamp-2 text-sm font-bold leading-snug text-foreground-950">{item.title}</h4>
-			                                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-foreground-500">{item.summary}</p>
-			                                      <p className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-foreground-400">
-			                                        <span>{item.sourceName}</span>
-			                                        <span>{getFormCategoryLabel(item.category)}</span>
-			                                      </p>
-			                                    </a>
-			                                    <button
-			                                      type="button"
-			                                      onClick={() => void generatePostFromSuggestion(item)}
-			                                      disabled={Boolean(generatingSuggestionId)}
-			                                      className="mt-3 inline-flex items-center gap-2 rounded-md bg-[#087ea4] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
-			                                    >
-			                                      <i className={generatingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
-			                                      {generatingSuggestionId === item.id ? 'Generando...' : 'Generar borrador'}
-			                                    </button>
-			                                  </div>
-			                                )) : (
-			                                  <p className="px-5 py-6 text-sm text-foreground-500">Todavía no hay pautas nuevas.</p>
-			                                )}
-			                              </div>
-			                            </div>
-
 			                            <div className="border-b border-background-200">
 			                              <div className="px-5 py-5">
 			                                <h3 className="font-heading text-xl font-bold">Cliques nos anúncios</h3>
@@ -4497,6 +4563,44 @@ export default function EditorialPage() {
 	                          <h3 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cuenta gratuita</h3>
 	                          <p className="mx-auto mt-3 max-w-[520px] text-sm leading-relaxed text-foreground-500">
 	                            Tu acceso gratuito a AS Noticias está activo.
+	                          </p>
+	                        </section>
+	                      </div>
+	                    </div>
+	                  ) : activeTab === 'notifications' ? (
+		                    <div className="min-h-[calc(100vh-7rem)] bg-background-50 px-5 py-6 pb-24 md:h-full md:overflow-auto md:px-8 md:pb-6">
+	                      <div className="mx-auto grid max-w-[920px] gap-4 lg:grid-cols-2">
+	                        <section className="rounded-xl border border-background-200 bg-background-50 p-6">
+	                          <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-full bg-accent-50 text-accent-700">
+	                            <i className="ri-notification-3-line text-xl" />
+	                          </div>
+	                          <h3 className="font-heading text-2xl font-bold text-foreground-950">Notificaciones del navegador</h3>
+	                          <p className="mt-2 text-sm leading-relaxed text-foreground-500">
+	                            Recibe avisos cuando AS Noticias publique una noticia relevante.
+	                          </p>
+	                          <div className="mt-5 rounded-lg border border-background-200 bg-background-100 px-4 py-3 text-sm">
+	                            <span className="font-bold text-foreground-700">Estado: </span>
+	                            <span className="font-semibold text-foreground-600">
+	                              {pushPermission === 'granted' ? 'activadas' : pushPermission === 'denied' ? 'bloqueadas en el navegador' : canUsePushNotifications() ? 'pendientes' : 'no disponibles'}
+	                            </span>
+	                          </div>
+	                          <button
+	                            type="button"
+	                            onClick={() => void enableAccountPushNotifications()}
+	                            disabled={pushSaving || pushPermission === 'granted' || !canUsePushNotifications()}
+	                            className="mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-md bg-accent-500 px-5 text-sm font-bold text-background-50 hover:bg-accent-600 disabled:cursor-not-allowed disabled:opacity-60"
+	                          >
+	                            <i className={pushSaving ? 'ri-loader-4-line animate-spin' : 'ri-notification-badge-line'} />
+	                            {pushSaving ? 'Activando...' : pushPermission === 'granted' ? 'Activadas' : 'Activar notificaciones'}
+	                          </button>
+	                        </section>
+	                        <section className="rounded-xl border border-background-200 bg-background-50 p-6">
+	                          <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-full bg-background-100 text-foreground-700">
+	                            <i className="ri-mail-send-line text-xl" />
+	                          </div>
+	                          <h3 className="font-heading text-2xl font-bold text-foreground-950">Emails de noticias</h3>
+	                          <p className="mt-2 text-sm leading-relaxed text-foreground-500">
+	                            Las alertas por email se gestionan desde la newsletter y se envían con los templates de AS Noticias.
 	                          </p>
 	                        </section>
 	                      </div>

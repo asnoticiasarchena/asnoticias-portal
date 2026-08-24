@@ -59,10 +59,12 @@ let activeRecentNewsWindowMinutes = Number.isFinite(RECENT_NEWS_WINDOW_MINUTES) 
 
 const SOURCE_TIER_SCORE = {
   local_priority: 34,
+  official_social: 30,
   regional_priority: 28,
   regional_media: 22,
   national_priority: 12,
   european_priority: 8,
+  global_media: 6,
   executive_business: 12,
   business_brand: 10,
   brand_marketing: 6,
@@ -72,6 +74,9 @@ const SOURCE_TIER_SCORE = {
 
 const SOURCES = [
   ['Ayuntamiento de Archena', 'https://www.archena.es/', 'local_priority'],
+  ['Facebook oficial Ayuntamiento de Archena', 'https://www.facebook.com/archena.es/', 'official_social'],
+  ['Instagram oficial Ayuntamiento de Archena', 'https://www.instagram.com/ayuntamientodearchena/', 'official_social'],
+  ['X oficial Ayuntamiento de Archena', 'https://x.com/AytoArchena', 'official_social'],
   ['112 Región de Murcia', 'https://www.112rmurcia.es/', 'regional_priority'],
   ['Comunidad Autónoma Región de Murcia', 'https://www.carm.es/', 'regional_priority'],
   ['Murcia.com Archena', 'https://www.murcia.com/archena/', 'local_priority'],
@@ -93,12 +98,23 @@ const SOURCES = [
   ['La Verdad Archena', 'https://www.laverdad.es/murcia/archena/', 'local_priority'],
   ['La Verdad Región de Murcia', 'https://www.laverdad.es/murcia/', 'regional_media'],
   ['Cadena SER Murcia', 'https://cadenaser.com/murcia/', 'regional_media'],
+  ['COPE Murcia', 'https://www.cope.es/emisoras/region-de-murcia/murcia-provincia/murcia', 'regional_media'],
+  ['Onda Cero Murcia', 'https://www.ondacero.es/emisoras/murcia/murcia/', 'regional_media'],
   ['Europa Press Murcia', 'https://www.europapress.es/murcia/', 'regional_media'],
   ['MurciaEconomía', 'https://murciaeconomia.com/', 'regional_media'],
   ['RTVE Región de Murcia', 'https://www.rtve.es/temas/region-de-murcia/1467/', 'regional_media'],
   ['RTVE últimas noticias', 'https://www.rtve.es/noticias/ultimas-noticias/', 'national_priority'],
   ['El País España', 'https://elpais.com/espana/', 'national_priority'],
+  ['El Mundo España', 'https://www.elmundo.es/espana.html', 'national_priority'],
+  ['ABC España', 'https://www.abc.es/espana/', 'national_priority'],
+  ['20 Minutos España', 'https://www.20minutos.es/', 'national_priority'],
+  ['elDiario.es España', 'https://www.eldiario.es/', 'national_priority'],
   ['EFE España', 'https://efe.com/espana/', 'national_priority'],
+  ['Europa Press España', 'https://www.europapress.es/nacional/', 'national_priority'],
+  ['Euronews en español', 'https://es.euronews.com/', 'european_priority'],
+  ['BBC Mundo', 'https://www.bbc.com/mundo', 'global_media'],
+  ['France 24 Español', 'https://www.france24.com/es/', 'global_media'],
+  ['DW Español', 'https://www.dw.com/es/', 'global_media'],
   ['Comisión Europea', 'https://ec.europa.eu/commission/presscorner/home/es', 'european_priority'],
   ['Consejo Europeo', 'https://www.consilium.europa.eu/es/press/press-releases/', 'european_priority'],
   ['Eurostat', 'https://ec.europa.eu/eurostat/web/products-eurostat-news', 'european_priority'],
@@ -107,13 +123,30 @@ const SOURCES = [
   ['Ayuntamiento de Ojós', 'https://www.ojos.es/', 'local_priority'],
   ['Ayuntamiento de Ulea', 'https://www.ulea.es/', 'local_priority'],
   ['Ayuntamiento de Blanca', 'https://www.blanca.es/', 'local_priority'],
+  ['Instagram oficial Ayuntamiento de Blanca', 'https://www.instagram.com/ayuntamientodeblanca/', 'official_social'],
+  ['X oficial Ayuntamiento de Blanca', 'https://x.com/ayto_blanca', 'official_social'],
   ['Ayuntamiento de Abarán', 'https://abaran.es/', 'local_priority'],
+  ['Facebook oficial Ayuntamiento de Abarán', 'https://www.facebook.com/aytoabaran/', 'official_social'],
+  ['Instagram oficial Ayuntamiento de Abarán', 'https://www.instagram.com/ayto.abaran/', 'official_social'],
+  ['X oficial Ayuntamiento de Abarán', 'https://x.com/aytoAbaran', 'official_social'],
   ['Ayuntamiento de Cieza', 'https://www.cieza.es/', 'local_priority'],
   ['Ayuntamiento de Ceutí', 'https://www.ceuti.es/', 'local_priority'],
+  ['Facebook oficial Ayuntamiento de Ceutí', 'https://www.facebook.com/prensaytoceuti/', 'official_social'],
+  ['YouTube oficial Ayuntamiento de Ceutí', 'https://www.youtube.com/@ayuntamientodeceuti8621/streams', 'official_social'],
   ['Ayuntamiento de Alguazas', 'https://www.alguazas.es/', 'local_priority'],
+  ['Facebook oficial Ayuntamiento de Alguazas', 'https://www.facebook.com/ayuntamientoalguazas/', 'official_social'],
+  ['YouTube oficial Ayuntamiento de Alguazas', 'https://www.youtube.com/@ayuntamientoalguazas7195', 'official_social'],
   ['Ayuntamiento de Lorquí', 'https://www.lorqui.es/', 'local_priority'],
+  ['Instagram oficial Ayuntamiento de Lorquí', 'https://www.instagram.com/ayto.lorqui/', 'official_social'],
+  ['X oficial Ayuntamiento de Lorquí', 'https://x.com/AytoLorqui', 'official_social'],
   ['Ayuntamiento de Molina de Segura', 'https://www.molinadesegura.es/', 'local_priority'],
+  ['Facebook oficial Ayuntamiento de Molina de Segura', 'https://www.facebook.com/AytoMolinaSegura', 'official_social'],
+  ['Instagram oficial Ayuntamiento de Molina de Segura', 'https://www.instagram.com/aytomolina/', 'official_social'],
+  ['X oficial Ayuntamiento de Molina de Segura', 'https://x.com/AytMolinaSegura', 'official_social'],
   ['Ayuntamiento de Murcia', 'https://www.murcia.es/', 'regional_priority'],
+  ['Facebook oficial Ayuntamiento de Murcia', 'https://www.facebook.com/AyuntamientoDeMurcia', 'official_social'],
+  ['Instagram oficial Ayuntamiento de Murcia', 'https://www.instagram.com/ayuntamientodemurcia', 'official_social'],
+  ['X oficial Ayuntamiento de Murcia', 'https://x.com/aytomurcia', 'official_social'],
 ];
 
 function slugify(value) {
@@ -461,8 +494,10 @@ function isAgencyOnlyTopic(text) {
 }
 
 function hasStrategicPortalRelevance(text) {
-  if (isAgencyOnlyTopic(text)) return false;
-  return scoreStrategicAudienceRelevance(text) >= 28 || (hasKnownEnterpriseSubject(text) && ENTERPRISE_ACTION_SIGNALS.test(text));
+  const normalized = normalizeText(text);
+  const localMatchCount = (normalized.match(/archena|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|vega media|murcia|region de murcia|segura/g) || []).length;
+  const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|cultura|agenda|evento|turismo|policia|guardia civil|112/g) || []).length;
+  return localMatchCount >= 1 && topicMatchCount >= 1;
 }
 
 function isSimilarTopic(candidateText, existingText) {
@@ -719,6 +754,24 @@ function parsePublishedAt(value) {
   return timestamp;
 }
 
+function inferPublishedAtFromUrl(value) {
+  const normalized = String(value || '');
+  const monthNames = {
+    enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6,
+    julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12,
+  };
+
+  let match = normalized.match(/\/(20\d{2})\/(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?:\/|-)/);
+  if (match) return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))).toISOString();
+  match = normalized.match(/\/(20\d{2})\/(0?[1-9]|1[0-2])(?:\/|-)/);
+  if (match) return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1)).toISOString();
+  match = normalized.match(/\/(0?[1-9]|[12]\d|3[01])[-_](0?[1-9]|1[0-2])[-_](20\d{2})(?:\/|-|\.)/);
+  if (match) return new Date(Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1]))).toISOString();
+  match = normalized.match(/\/(20\d{2})\/(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\//i);
+  if (match) return new Date(Date.UTC(Number(match[1]), (monthNames[match[2].toLowerCase()] || 1) - 1, 1)).toISOString();
+  return '';
+}
+
 function isFromNewsWindow(item, minutes = activeRecentNewsWindowMinutes) {
   const timestamp = parsePublishedAt(item?.publishedAt);
   if (!timestamp) return false;
@@ -748,27 +801,25 @@ function scoreResearchItem(item) {
   const text = normalizeText(rawText);
   let score = Math.max(0, 90 - ageMinutes);
 
-  const subjects = extractNamedSubjects(`${item?.title || ''} ${item?.description || ''}`);
-  score += Math.min(subjects.length, 3) * 22;
   score += scoreSourceTier(item?.sourceTier);
-  score += scoreStrategicAudienceRelevance(rawText);
-  score -= scoreAgencyTradeRelevance(rawText);
+  const localMatches = (text.match(/archena|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|murcia|region de murcia|segura/g) || []).length;
+  score += Math.min(localMatches, 4) * 18;
 
   const relevanceSignals = [
-    /lan[cç]amento|estreia|apresenta|anuncia|revela|lan[cç]a/i,
-    /campanha|ativa[cç][aã]o|publicidade|propaganda/i,
-    /marca|branding|identidade|logo|logotipo|wordmark|rebrand|redesign/i,
-    /produto|plataforma|app|interface|embalagem|loja|sede|escrit[oó]rio/i,
-    /pesquisa|relat[oó]rio|estudo|dados|ranking/i,
-    /parceria|aquisi[cç][aã]o|fus[aã]o|contrata|nomeia/i,
+    /última hora|urgente|alerta|aviso|112|polic[ií]a|guardia civil|accidente|incendio|rescate/i,
+    /ayuntamiento|municipal|pleno|obra|servicio p[uú]blico|tr[aá]fico|transporte/i,
+    /deporte|f[uú]tbol|club|campeonato|carrera|torneo|liga/i,
+    /salud|sanidad|hospital|centro de salud|farmacia|bienestar/i,
+    /comercio|empresa|empleo|hosteler[ií]a|turismo|mercado/i,
+    /fiesta|feria|cultura|agenda|evento|concierto|tradici[oó]n/i,
   ];
   for (const signal of relevanceSignals) {
     if (signal.test(text)) score += 12;
   }
 
   if (AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text)) score -= 45;
-  if (isAgencyOnlyTopic(rawText)) score -= 120;
-  if (/newsletter|opini[aã]o|coluna|podcast|agenda|evento ao vivo/i.test(text)) score -= 20;
+  if (!hasStrategicPortalRelevance(rawText)) score -= 80;
+  if (/newsletter|opini[oó]n|columna|podcast/i.test(text)) score -= 25;
   if (item?.imageUrl) score += 10;
 
   return score;
@@ -860,40 +911,35 @@ function mapTopicToDbCategory(topic) {
     .toLowerCase();
 
   const startsWithTopic = (topicName) => normalized === topicName || normalized.startsWith(`${topicName} `);
-  const declaredTopic = ['marketing', 'branding', 'design', 'tecnologia', 'criatividade', 'opiniao']
+  const declaredTopic = ['noticias', 'deporte', 'salud', 'comercio', 'fiestas', 'opinion']
     .find((topicName) => startsWithTopic(topicName));
   const signalText = declaredTopic ? normalized.slice(declaredTopic.length).trim() : normalized;
 
-  if (declaredTopic === 'opiniao' || /\b(opiniao|coluna|ensaio)\b/i.test(signalText)) return 'opiniao';
+  if (declaredTopic === 'opinion' || /\b(opinion|columna|analisis|articulo)\b/i.test(signalText)) return 'opiniao';
 
   const countSignalMatches = (pattern) => (signalText.match(pattern) || []).length;
-  const brandingMatches = countSignalMatches(/\b(branding|brand strategy|brand refresh|brand identity|identidade visual|identidade de marca|sistema de marca|posicionamento|reposicionamento|reposiciona|reposicionar|reputacao|arquitetura de marca|logo|logotipo|wordmark|naming|slogan|tagline|plataforma de marca|ativo de marca|ativos de marca|brand asset|branding sonoro|sonic branding|jingle)\b/gi);
-  const techMatches = countSignalMatches(/\b(ia|ai|inteligencia artificial|modelo generativo|tecnologia|tech|plataforma|plataformas|app|aplicativo|software|automacao|algoritmo|dados|data|analytics|cloud|nuvem|chatbot|openai|chatgpt|google|meta|tiktok|youtube|linkedin|adobe|canva|figma|mozilla|firefox|nvidia|microsoft|apple|amazon ads|martech|adtech)\b/gi);
-  const marketMatches = countSignalMatches(/\b(marketing|midia|publicidade|varejo|consumo|consumidor|cliente|clientes|vendas|receita|mercado|categoria|preco|loja|lojas|shopping|canal|distribuicao|e-commerce|ecommerce|lanca|pre-lanca|relanca|produto|produtos|linha|portfolio|zero acucar|zero lactose|amplia alcance|expansao|reestruturacao|hard discount|supermercado|foodservice|mobilidade|servicos financeiros|carros eletricos|automotivo|estreia|chega)\b/gi);
-  const designMatches = countSignalMatches(/\b(design|ux|ui|interface|experiencia do usuario|layout|tipografia|sistema visual|embalagem|packaging|produto digital)\b/gi);
-  const creativeMatches = countSignalMatches(/\b(criatividade|campanha|conteudo|audiovisual|filme|creator|influenciador|social|cultura digital|ativacao|peca|anuncio|festival|cannes)\b/gi);
+  const newsMatches = countSignalMatches(/\b(actualidad|suceso|sucesos|policia|guardia civil|112|accidente|incendio|rescate|aviso|alerta|ayuntamiento|pleno|obra|trafico|servicio publico|municipal|seguridad|vecinos)\b/gi);
+  const sportMatches = countSignalMatches(/\b(deporte|deportivo|futbol|baloncesto|club|campeonato|torneo|liga|carrera|maraton|media maraton|atletismo|competicion)\b/gi);
+  const healthMatches = countSignalMatches(/\b(salud|sanidad|sanitario|hospital|centro de salud|consultorio|farmacia|bienestar|vacuna|medico|enfermeria)\b/gi);
+  const commerceMatches = countSignalMatches(/\b(comercio|comercial|empresa|empleo|hosteleria|turismo|tienda|mercado|negocio|autonomo|industria|economia local)\b/gi);
+  const fiestasMatches = countSignalMatches(/\b(fiesta|fiestas|feria|cultura|agenda|evento|concierto|procesion|tradicion|ocio|novedades|programacion|festival)\b/gi);
 
   const scores = {
-    mercados: marketMatches * 12,
-    economia: brandingMatches * 24,
-    empresas: designMatches * 15,
-    geopolitica: techMatches * 16,
-    agro: creativeMatches * 14,
+    mercados: newsMatches * 14,
+    economia: sportMatches * 18,
+    empresas: healthMatches * 18,
+    geopolitica: commerceMatches * 16,
+    agro: fiestasMatches * 16,
   };
 
   const declaredCategory = {
-    marketing: 'mercados',
-    branding: 'economia',
-    design: 'empresas',
-    tecnologia: 'geopolitica',
-    criatividade: 'agro',
+    noticias: 'mercados',
+    deporte: 'economia',
+    salud: 'empresas',
+    comercio: 'geopolitica',
+    fiestas: 'agro',
   }[declaredTopic];
-  if (declaredCategory) scores[declaredCategory] += declaredTopic === 'branding' ? 3 : 8;
-  if (marketMatches >= 3) scores.mercados += 10;
-  if (techMatches >= 2) scores.geopolitica += 8;
-  if (brandingMatches && /\b(identidade|rebrand|redesign|logo|logotipo|wordmark|posicionamento|reposicionamento|reposiciona|reposicionar|plataforma de marca|ativo de marca|ativos de marca|branding sonoro|jingle)\b/i.test(signalText)) {
-    scores.economia += 14;
-  }
+  if (declaredCategory) scores[declaredCategory] += 24;
 
   const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
   if (ranked[0]?.[1] > 0) return ranked[0][0];
@@ -967,16 +1013,19 @@ function extractFeedItems(xml, sourceName, sourceUrl, sourceTier) {
 function extractHtmlItems(html, sourceName, sourceUrl, sourceTier) {
   const titleMatches = [...html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]{20,240}?)<\/a>/gi)]
     .slice(0, 60)
-    .map((match) => ({
-      sourceName,
-      sourceUrl,
-      sourceTier,
-      title: stripHtml(match[2]),
-      link: new URL(match[1], sourceUrl).toString(),
-      description: '',
-      publishedAt: '',
-      imageUrl: '',
-    }))
+    .map((match) => {
+      const link = new URL(match[1], sourceUrl).toString();
+      return {
+        sourceName,
+        sourceUrl,
+        sourceTier,
+        title: stripHtml(match[2]),
+        link,
+        description: '',
+        publishedAt: inferPublishedAtFromUrl(link),
+        imageUrl: '',
+      };
+    })
     .filter((item) => item.title.length >= 30 && !/cookie|privacy|newsletter|login|subscribe/i.test(item.title));
   const seen = new Set();
   return titleMatches.filter((item) => {
@@ -1100,8 +1149,8 @@ function articleAlreadyCovered(article, recentTopics) {
   return recentTopics.some((topic) => isClearlyDuplicateTopic(articleText, topic));
 }
 
-const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(marca|brand|empresa|companhia|plataforma|app|aplicativo|produto|campanha|lan[cç]amento|an[uú]ncio|atualiza|mudan[cç]a|novo|nova|rebrand|redesign|identidade|logo|logotipo|wordmark|embalagem|packaging|interface|loja|sede|escrit[oó]rio|evento|festival|pr[eê]mio|pesquisa|relat[oó]rio|estudo|dados|ranking|aquisi[cç][aã]o|fus[aã]o|parceria|contrata|nomeia|expande|chega|apresenta|testa|remove|altera|encerra|abre|fecha)/i;
-const AUTOMATION_ABSTRACT_TOPIC_PATTERN = /(hiperfragmenta[cç][aã]o|relev[aâ]ncia cultural|governan[cç]a de marca|planos de rebrand|branding sozinho|estrat[eé]gia de marca|tend[eê]ncias de marketing|futuro da publicidade|reflex[aã]o|opini[aã]o|ensaio|manual|playbook|aprendizados|como marcas devem|desafio das marcas|press[aã]o por performance)/i;
+const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|cultura|agenda|evento|concierto|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
+const AUTOMATION_ABSTRACT_TOPIC_PATTERN = /(reflexi[oó]n|opini[oó]n|ensayo|manual|gu[ií]a|consejos|tendencias|balance|resumen|historia de|efem[eé]ride|sin fecha|atemporal|rumor|trasciende sin confirmar)/i;
 
 function hasConcreteAutomationSubject(article) {
   const text = [
@@ -1112,13 +1161,10 @@ function hasConcreteAutomationSubject(article) {
     article.primarySourceUrl,
     ...(Array.isArray(article.tags) ? article.tags : []),
   ].join(' ');
-  const subjects = getArticleSubjects(article);
-  const hasNamedSubject = subjects.length > 0;
   const hasConcreteTerm = AUTOMATION_CONCRETE_TOPIC_PATTERN.test(text);
   const hasStrategicRelevance = hasStrategicPortalRelevance(text);
-  const isAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text)
-    && !/(google|instagram|coca|kantar|waymo|meta|ray-ban|tiktok|youtube|netflix|spotify|nike|adidas|apple|microsoft|openai|cannes|d&ad|super bowl|superbowl)/i.test(text);
-  return hasNamedSubject && hasConcreteTerm && hasStrategicRelevance && !isAbstract;
+  const isAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text);
+  return hasConcreteTerm && hasStrategicRelevance && !isAbstract;
 }
 
 function hasConcreteResearchSubject(item) {
@@ -1127,12 +1173,10 @@ function hasConcreteResearchSubject(item) {
     item.description,
     item.link,
   ].join(' ');
-  const subjects = extractNamedSubjects(`${item.title || ''} ${item.description || ''}`);
-  const hasNamedSubject = subjects.length > 0;
   const hasConcreteTerm = AUTOMATION_CONCRETE_TOPIC_PATTERN.test(text);
   const hasStrategicRelevance = hasStrategicPortalRelevance(text);
   const isAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text);
-  return hasNamedSubject && hasConcreteTerm && hasStrategicRelevance && !isAbstract;
+  return hasConcreteTerm && hasStrategicRelevance && !isAbstract;
 }
 
 function hasTriageableResearchSubject(item) {
@@ -1141,12 +1185,10 @@ function hasTriageableResearchSubject(item) {
     item.description,
     item.link,
   ].join(' ');
-  const subjects = extractNamedSubjects(`${item.title || ''} ${item.description || ''}`);
-  const hasNamedSubject = subjects.length > 0 || hasKnownEnterpriseSubject(text);
-  const relevanceScore = scoreStrategicAudienceRelevance(text);
-  const hasBusinessSignal = relevanceScore >= 16 || /(marca|brand|empresa|companhia|produto|plataforma|app|varejo|consumo|cliente|dados|pesquisa|relat[oó]rio|IA\b|AI\b|marketing|neg[oó]cio|receita|crescimento|expans[aã]o)/i.test(text);
+  const hasNamedSubject = hasStrategicPortalRelevance(text);
+  const hasBusinessSignal = /(noticia|actualidad|municipal|servicio|deporte|salud|comercio|fiesta|evento|agenda|empleo|turismo|suceso|aviso|alerta|ayuntamiento|murcia|archena|molina de segura|valle de ricote)/i.test(text);
   const isColdAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !hasKnownEnterpriseSubject(text);
-  return hasNamedSubject && hasBusinessSignal && !isAgencyOnlyTopic(text) && !isColdAbstract;
+  return hasNamedSubject && hasBusinessSignal && !isColdAbstract;
 }
 
 async function fetchInternalLinkCandidates(pool) {
@@ -1222,16 +1264,16 @@ Regras obrigatórias do texto:
 - Não invente texto artificial, headline ou mockup genérico dentro da imagem. Texto só é aceitável quando faz parte da referência pública real citada.
 - Nunca escolha capa com texto excessivo (slogans, cartelas, chamadas em letras grandes, marcas d'água ou arte de apresentação). Busque enquadramento de fotografia real de marca/produto/evento.
 - Se a referência visual pública for uma publicação do Instagram, coloque também no array "content" um bloco separado exatamente neste formato: "[instagram](https://www.instagram.com/p/.../)". Esse bloco deve aparecer perto do trecho que comenta a referência visual.
-- Use "isBreaking": true apenas para notícia realmente quente: lançamento, mudança oficial de plataforma, atualização de marca, campanha recém-publicada, movimento relevante de mercado ou fato com urgência editorial. Caso seja análise fria, estudo, prêmio, contratação, bastidor de agência ou opinião, use false.
-- Use "isFeatured": true apenas quando a matéria realmente merecer chamada de destaque: marca/empresa grande, mudança estratégica, lançamento relevante, rebrand, campanha de alto impacto, produto/plataforma importante, aquisição/parceria estratégica ou dado forte para CMO/CEO. Rotina de agência, prêmio, contratação, estudo frio, tendência genérica ou notícia sem consequência clara deve ser false.
-- Classifique "categoryTopic" pelo assunto principal, não por palavras genéricas como "marca" ou "marcas": tecnologia para IA, dados, plataformas, software, apps e automação; marketing para varejo, consumo, mídia, publicidade, produto, lançamento comercial, crescimento, receita e movimentos de mercado; branding apenas quando a notícia for sobre identidade, posicionamento, reputação, rebrand, logo, naming, plataforma/ativo de marca ou arquitetura de marca; design para UX/UI, interface, sistema visual, embalagem ou produto digital; criatividade para campanha, conteúdo, audiovisual, creators, ativações e cultura digital; opiniao apenas para coluna/análise opinativa.
+- Use "isBreaking": true apenas para notícia realmente urgente e quente: alerta de segurança, acidente, incêndio, resgate, desaparecimento, corte importante, emergência, aviso 112, polícia/Guardia Civil, falecimento relevante, cancelamento urgente ou decisão pública com efeito imediato. Evento comum, agenda, obra rotineira, nota institucional, opinião e resumo frio devem ser false.
+- Use "isFeatured": true apenas quando a matéria realmente merecer destaque editorial: impacto forte para Archena, Molina de Segura, Murcia, Región de Murcia ou Valle de Ricote, serviço público relevante, segurança, saúde, trânsito, grande evento, obra/investimento importante, esporte de projeção, comércio/emprego com impacto local ou novidade útil. Rotina municipal simples, agenda menor, opinião ou conteúdo sem consequência clara deve ser false.
+- Classifique "categoryTopic" pelo assunto principal do portal: noticias para actualidad, sucesos, avisos, política municipal, obras e serviços públicos; deporte para clubes, competições, corridas e resultados; salud para saúde, sanidade e bem-estar; comercio para empresas, emprego, turismo, hostelería e economia local; fiestas para cultura, agenda, eventos, tradições e novidades; opinion apenas para coluna/análise opinativa.
 
 Retorne somente JSON válido, sem texto fora do JSON, neste formato:
 {
   "title": "título jornalístico com até 120 caracteres",
   "subtitle": "subtítulo opcional",
   "summary": "resumo entre 130 e 280 caracteres",
-  "categoryTopic": "marketing | branding | design | tecnologia | criatividade | opiniao",
+  "categoryTopic": "noticias | deporte | salud | comercio | fiestas | opinion",
   "tags": ["tag1", "tag2"],
   "isBreaking": false,
   "isFeatured": false,
@@ -1821,41 +1863,33 @@ function getArticleEditorialDecisionText(article, researchItems = []) {
 }
 
 function hasColdOrRoutineEditorialSignal(text) {
-  return /(estudo|pesquisa|relat[oó]rio|levantamento|dados|ranking|tend[eê]ncia|opini[aã]o|ensaio|coluna|pr[eê]mio|premia[cç][aã]o|awards?|j[uú]ri|festival|contrata|nomeia|promove|chega(?:m)? como|cco|ccos|diretor(?:a)? de cria[cç][aã]o|comando criativo)/i.test(text);
+  return /(opini[oó]n|opini[aã]o|art[ií]culo|ensaio|columna|tendencia|tend[eê]ncia|balance|resumen|recordatorio|agenda semanal|programaci[oó]n ordinaria|programa habitual|premio|premia[cç][aã]o|galard[oó]n|festival|nombramiento|contrata|nomeia|promove|designa)/i.test(text);
 }
 
 function hasHotEditorialSignal(text) {
-  return /(lan[cç]a|lan[cç]amento|estreia|apresenta|anuncia|revela|nova identidade|novo logo|novo logotipo|rebrand|redesign|reposiciona|campanha rec[eé]m|campanha nova|ativa[cç][aã]o|atualiza|mudan[cç]a oficial|muda (?:identidade|marca|logo|logotipo|plataforma|produto|app|aplicativo|pre[cç]o|modelo)|altera (?:identidade|marca|logo|logotipo|plataforma|produto|app|aplicativo|pre[cç]o|modelo)|remove|encerra|abre|expande|aquisi[cç][aã]o|fus[aã]o|parceria estrat[eé]gica|reestrutura[cç][aã]o)/i.test(text);
+  return /(última hora|urgente|alerta|aviso urgente|emergencia|emergencia|incendio|accidente|detenido|desaparecid|rescate|evacuaci[oó]n|corte de (?:tr[aá]fico|agua|luz)|carretera cortada|temporal|gota fr[ií]a|dana|riesgo|112|polic[ií]a|guardia civil|fallece|fallecimiento|suspensi[oó]n inmediata|cancelaci[oó]n|convocatoria extraordinaria)/i.test(text);
 }
 
 function hasFeaturedEditorialSignal(text) {
-  return /(lan[cç]a|lan[cç]amento|estreia|apresenta|anuncia|revela|nova identidade|novo logo|novo logotipo|rebrand|redesign|reposiciona|campanha|produto|plataforma|app|interface|embalagem|packaging|aquisi[cç][aã]o|fus[aã]o|parceria estrat[eé]gica|expans[aã]o|reestrutura[cç][aã]o|relat[oó]rio|estudo|pesquisa|dados|ranking)/i.test(text);
+  return /(archena|valle de ricote|molina de segura|murcia|regi[oó]n de murcia|ayuntamiento|pleno|obra|inversi[oó]n|servicio p[uú]blico|sanidad|salud|educaci[oó]n|colegio|instituto|deporte|campeonato|fiesta|feria|turismo|comercio|empleo|seguridad|suceso|polic[ií]a|guardia civil|112|tr[aá]fico|transporte|ayuda|subvenci[oó]n|vivienda|agua|limpieza|residuos|medio ambiente)/i.test(text);
 }
 
 function shouldMarkBreaking(article, researchItems = []) {
   if (article?.isBreaking !== true) return false;
   const text = getArticleEditorialDecisionText(article, researchItems);
-  if (!text || isAgencyOnlyTopic(text)) return false;
-  if (AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !hasKnownEnterpriseSubject(text)) return false;
-  if (hasColdOrRoutineEditorialSignal(text) && !/(lan[cç]a|lan[cç]amento|estreia|nova identidade|novo logo|novo logotipo|rebrand|redesign|aquisi[cç][aã]o|fus[aã]o|parceria estrat[eé]gica)/i.test(text)) return false;
-  const score = scoreStrategicAudienceRelevance(text);
-  const hasSubject = hasKnownEnterpriseSubject(text) || hasNamedNonAgencySubject(text);
-  return hasSubject && hasHotEditorialSignal(text) && score >= 44;
+  if (!text || hasColdOrRoutineEditorialSignal(text)) return false;
+  const hasRecentSource = researchItems.some((item) => isFromNewsWindow(item, Math.min(activeRecentNewsWindowMinutes, 180)));
+  return hasRecentSource && hasHotEditorialSignal(text);
 }
 
 function shouldMarkFeatured(article, researchItems = []) {
   if (article?.isFeatured !== true) return false;
   const text = getArticleEditorialDecisionText(article, researchItems);
-  if (!text || isAgencyOnlyTopic(text)) return false;
-  if (AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !hasKnownEnterpriseSubject(text)) return false;
-  const score = scoreStrategicAudienceRelevance(text);
-  const agencyScore = scoreAgencyTradeRelevance(text);
-  const hasSubject = hasKnownEnterpriseSubject(text) || hasNamedNonAgencySubject(text);
-  if (!hasSubject || !hasFeaturedEditorialSignal(text) || score < 54) return false;
-  if (agencyScore >= score && !/(cliente|anunciante|marca|empresa|categoria|mercado|varejo|consumo|plataforma|produto)/i.test(text)) return false;
-  if (/(pr[eê]mio|premia[cç][aã]o|awards?|j[uú]ri|festival|contrata|nomeia|promove|cco|ccos|comando criativo)/i.test(text) && score < 72) return false;
-  if (/(estudo|pesquisa|relat[oó]rio|levantamento|dados|ranking|tend[eê]ncia)/i.test(text) && score < 68) return false;
-  return true;
+  if (!text || hasColdOrRoutineEditorialSignal(text)) return false;
+  const hasRecentSource = researchItems.some((item) => isFromNewsWindow(item, getFallbackRecentNewsWindowMinutes()));
+  const localSignals = (normalizeText(text).match(/archena|valle de ricote|molina de segura|cieza|abaran|abaran|blanca|ricote|ojos|ojos|ulea|ceuti|lorqui|alguazas|murcia|region de murcia|regi[oó]n de murcia/g) || []).length;
+  const impactSignals = (normalizeText(text).match(/urgente|alerta|obra|inversion|servicio|sanidad|salud|educacion|deporte|campeonato|fiesta|feria|turismo|comercio|empleo|seguridad|suceso|trafico|transporte|ayuda|subvencion|vivienda|presupuesto|pleno|ayuntamiento|112|policia|guardia civil/g) || []).length;
+  return hasRecentSource && hasFeaturedEditorialSignal(text) && (localSignals >= 2 || impactSignals >= 2);
 }
 
 function sanitizeCoverImageCaption(value) {

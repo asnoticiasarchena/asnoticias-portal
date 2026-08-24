@@ -191,6 +191,7 @@ export default async function handler(request, response) {
           category,
           source_name,
           source_url,
+          source_published_at,
           score,
           status,
           reason,

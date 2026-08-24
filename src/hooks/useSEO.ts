@@ -26,25 +26,25 @@ export interface SEOProps {
 }
 
 const BASE_TITLE = BRAND.portalName;
-const BASE_DESCRIPTION = 'Noticias de Archena, Valle de Ricote, Murcia y alrededores: actualidad municipal, sucesos, deporte, salud, comercio, fiestas, agenda y servicio público.';
-const BASE_KEYWORDS = 'AS Noticias, Archena, noticias Archena, Valle de Ricote, Murcia, Ceutí, Villanueva del Río Segura, Ojós, Ulea, noticias locales, sucesos, deporte, salud, comercio, fiestas';
+const BASE_DESCRIPTION = 'Noticias de Archena, Valle de Ricote, Molina de Segura, Murcia y alrededores: actualidad municipal, sucesos, deporte, salud, comercio, fiestas, agenda y servicio público.';
+const BASE_KEYWORDS = 'AS Noticias, Archena, noticias Archena, Valle de Ricote, Molina de Segura, noticias Molina de Segura, Murcia, Ceutí, Villanueva del Río Segura, Ojós, Ulea, noticias locales, sucesos, deporte, salud, comercio, fiestas';
 const BASE_URL = BRAND.portalUrl;
 export const BASE_OG_IMAGE = `${BASE_URL}${BRAND.portalShareImage}`;
 
 const DEFAULT_SEO: SEOProps = {
-  title: 'Noticias de Archena, Valle de Ricote y Murcia',
+  title: 'Noticias de Archena, Valle de Ricote, Molina de Segura y Murcia',
   description: BASE_DESCRIPTION,
   keywords: BASE_KEYWORDS,
   canonicalUrl: `${BASE_URL}/`,
   ogType: 'website',
-  ogTitle: `${BASE_TITLE} — Noticias de Archena, Valle de Ricote y Murcia`,
+  ogTitle: `${BASE_TITLE} — Noticias de Archena, Valle de Ricote, Molina de Segura y Murcia`,
   ogDescription: BASE_DESCRIPTION,
   ogImage: BASE_OG_IMAGE,
   ogImageWidth: '1200',
   ogImageHeight: '630',
   ogUrl: `${BASE_URL}/`,
   twitterCard: 'summary_large_image',
-  twitterTitle: `${BASE_TITLE} — Noticias de Archena, Valle de Ricote y Murcia`,
+  twitterTitle: `${BASE_TITLE} — Noticias de Archena, Valle de Ricote, Molina de Segura y Murcia`,
   twitterDescription: BASE_DESCRIPTION,
   twitterImage: BASE_OG_IMAGE,
   noIndex: false,
