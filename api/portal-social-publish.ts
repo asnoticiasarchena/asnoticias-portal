@@ -464,14 +464,14 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const margin = isStory ? 76 : 68;
   const logoWidth = isStory ? 92 : 86;
   const maxTextWidth = width - margin * 2;
-  const headline = fitHeadline(post.title, maxTextWidth, 3, isStory ? 62 : 58, isStory ? 48 : 44);
+  const headline = fitHeadline(post.title, maxTextWidth, 4, isStory ? 62 : 58, isStory ? 48 : 44);
   const headlineSize = headline.size;
   const headlineLineHeight = headline.lineHeight;
   const titleLines = headline.lines;
   const adjustedCtaY = height - (isStory ? 310 : 118);
   const headlineHeight = titleLines.length * headlineLineHeight;
   const headlineY = adjustedCtaY - headlineHeight - (isStory ? 40 : 34);
-  const chipY = headlineY - (isStory ? 132 : 124);
+  const chipY = headlineY - (isStory ? 118 : 112);
   const watermarkWidth = isStory ? 1320 : 1120;
 
   const background = await createSocialBackground(coverBuffer, width, height);
