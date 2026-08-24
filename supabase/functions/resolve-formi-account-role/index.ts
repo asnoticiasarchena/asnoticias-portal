@@ -52,7 +52,7 @@ const formiUserSelect = "uid, email, name, username, role, avatar_url, professio
 
 function jobTitleForRole(role: PortalRole) {
   if (role === "admin") return "Administrador";
-  if (role === "partner") return "Colaborador";
+  if (role === "partner") return "Parceiro";
   return null;
 }
 

@@ -59,7 +59,7 @@ function formiAccessLabel(value: unknown) {
   const role = normalizeFormiRole(value);
   if (role === 'admin') return 'Administrador';
   if (role === 'editor') return 'Editor';
-  if (role === 'creative_partner') return 'Colaborador';
+  if (role === 'creative_partner') return 'Parceiro';
   if (role === 'investor') return 'Lector';
   return 'Lector';
 }
@@ -68,7 +68,7 @@ function portalJobTitle(value: unknown) {
   const role = normalizeFormiRole(value);
   if (role === 'admin') return 'Administrador';
   if (role === 'editor') return 'Editor';
-  if (role === 'creative_partner') return 'Colaborador';
+  if (role === 'creative_partner') return 'Parceiro';
   if (role === 'investor') return 'Lector';
   return 'Lector';
 }
@@ -120,10 +120,10 @@ async function sendInviteEmail(email: string, name: string, accessUrl: string, r
   if (!apiKey) throw new Error('SENDGRID_API_KEY no configurada');
   if (!templateId) throw new Error('SENDGRID_TEMPLATE_EDITORIAL_INVITE no configurado');
 
-  const firstName = name.split(' ')[0] || name || 'colaborador';
+  const firstName = name.split(' ')[0] || name || 'parceiro';
   const roleLabel = formiAccessLabel(role).toLowerCase();
   const dynamicData = {
-    subject: role === 'admin' ? 'Tu acceso a AS Noticias' : 'Tu invitación para colaborar en AS Noticias',
+    subject: role === 'admin' ? 'Tu acceso a AS Noticias' : 'Tu invitación de acceso a AS Noticias',
     preheader: 'Crea tu contraseña para acceder a AS Noticias.',
     eyebrow: role === 'admin' ? 'Acceso AS Noticias' : 'Colaboración editorial',
     title: 'Bienvenido a AS Noticias',
@@ -452,7 +452,7 @@ export default async function handler(request, response) {
         return;
       }
       if (!formiEditorialTeamRoleValues.includes(formiRole)) {
-        response.status(400).json({ error: 'La invitación editorial solo acepta administrador, editor o colaborador.' });
+        response.status(400).json({ error: 'La invitación editorial solo acepta administrador, editor o parceiro.' });
         return;
       }
 
@@ -547,7 +547,7 @@ export default async function handler(request, response) {
             ? 'editor'
             : 'user';
       if (action === 'update_role' && !formiEditorialTeamRoleValues.includes(nextRole)) {
-          response.status(400).json({ error: 'El acceso editorial solo acepta administrador, editor o colaborador.' });
+          response.status(400).json({ error: 'El acceso editorial solo acepta administrador, editor o parceiro.' });
           return;
         }
         const { error } = await service.from('users').update({ role: nextRole, updated_at: new Date().toISOString() }).eq('uid', targetUid);

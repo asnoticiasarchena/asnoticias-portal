@@ -10,7 +10,7 @@ type EditorialRole = "partner" | "editor" | "admin";
 type FormiRole = "creative_partner" | "editor" | "admin";
 
 const roleLabels: Record<EditorialRole, string> = {
-  partner: "colaborador editorial",
+  partner: "parceiro",
   editor: "editor",
   admin: "administrador",
 };
@@ -79,7 +79,7 @@ function randomId(length: number) {
 function jobTitleForRole(role: EditorialRole) {
   if (role === "admin") return "Administrador";
   if (role === "editor") return "Editor";
-  return "Colaborador";
+  return "Parceiro";
 }
 
 function inviteEyebrowForRole(role: EditorialRole) {
@@ -236,7 +236,7 @@ async function sendInviteEmail(email: string, name: string, accessUrl: string, r
   if (!templateId) throw new Error("SENDGRID_TEMPLATE_EDITORIAL_INVITE no configurado");
 
   const roleLabel = roleLabels[role];
-  const firstName = name.split(" ")[0] || name || "colaborador";
+  const firstName = name.split(" ")[0] || name || "parceiro";
   const accessDescription = role === "admin"
     ? "Después podrás acceder a AS Noticias, publicar contenidos y gestionar el equipo."
     : role === "editor"
@@ -248,7 +248,7 @@ async function sendInviteEmail(email: string, name: string, accessUrl: string, r
       ? "3. Publica y aprueba contenidos desde el panel editorial."
     : "3. Escribe tus noticias y envíalas para aprobación.";
   const dynamicData = {
-    subject: role === "admin" ? "Tu acceso a AS Noticias" : "Tu invitación para colaborar en AS Noticias",
+    subject: role === "admin" ? "Tu acceso a AS Noticias" : "Tu invitación de acceso a AS Noticias",
     preheader: "Crea tu contraseña para acceder a AS Noticias.",
     eyebrow: inviteEyebrowForRole(role),
     title: "Bienvenido a AS Noticias",

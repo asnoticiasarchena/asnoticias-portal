@@ -306,14 +306,14 @@ const statusStyles: Record<PostStatus, string> = {
 const roleLabels: Record<EditorialRole, string> = {
   admin: 'Administrador',
   editor: 'Editor',
-  partner: 'Colaborador',
+  partner: 'Parceiro',
   reader: 'Lector',
 };
 
 const formiAccessLabels: Record<FormiAccessRole, string> = {
   admin: 'Administrador',
   editor: 'Editor',
-  creative_partner: 'Colaborador',
+  creative_partner: 'Parceiro',
 };
 
 const formiAccessOptions: Array<{ value: FormiAccessRole; label: string }> = [
@@ -475,7 +475,7 @@ function profileFromFormiRole(user: User, role: EditorialRole, source?: Record<s
     job_title: String(sourceJobTitle || '') || (role === 'admin'
       ? 'Administrador'
       : role === 'partner'
-        ? 'Colaborador'
+        ? 'Parceiro'
         : null),
     bio: String(source?.bio || '') || null,
     website_url: String(source?.website_url || source?.websiteUrl || '') || null,
