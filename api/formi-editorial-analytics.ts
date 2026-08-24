@@ -67,6 +67,10 @@ function normalizeDateKey(value: unknown) {
   return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : todayMadridDateKey();
 }
 
+function shouldLoadAllSuggestions(value: unknown) {
+  return String(value || '').trim().toLowerCase() === 'all';
+}
+
 function madridDateKeyFromIso(value: unknown) {
   const timestamp = new Date(String(value || '')).getTime();
   if (!Number.isFinite(timestamp)) return '';
@@ -85,7 +89,7 @@ function toTime(value: unknown) {
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
-async function loadEditorialSuggestions(radarDate: string) {
+async function loadEditorialSuggestions(radarDate: string, options: { includeHistory?: boolean } = {}) {
   if (!supabaseAdmin) return [];
 
   const { data: suggestions, error } = await supabaseAdmin
@@ -115,7 +119,7 @@ async function loadEditorialSuggestions(radarDate: string) {
     .not('source_published_at', 'is', null)
     .neq('territory', 'Sin territorio')
     .order('discovered_at', { ascending: false })
-    .limit(250);
+    .limit(options.includeHistory ? 1000 : 250);
 
   if (error) {
     console.error('formi-editorial-analytics suggestions error', error);
@@ -158,6 +162,9 @@ async function loadEditorialSuggestions(radarDate: string) {
     .filter((suggestion) => {
       const territory = String(suggestion.territory || '').trim();
       if (!territory || territory === 'Sin territorio') return false;
+      if (options.includeHistory) {
+        return !['archived', 'rejected'].includes(String(suggestion.status || '').toLowerCase());
+      }
 
       const sourceDateMatches = madridDateKeyFromIso(suggestion.source_published_at) === radarDate;
       if (suggestion.status === 'new' && sourceDateMatches) return true;
@@ -189,7 +196,7 @@ async function loadEditorialSuggestions(radarDate: string) {
 
       return toTime(b.discovered_at) - toTime(a.discovered_at);
     })
-    .slice(0, 30);
+    .slice(0, options.includeHistory ? 250 : 30);
 }
 
 async function getAuthUser(request) {
@@ -253,6 +260,7 @@ export default async function handler(request, response) {
 
     const days = clampDays(request.query?.days);
     const radarDate = normalizeDateKey(request.query?.radarDate);
+    const includeSuggestionHistory = shouldLoadAllSuggestions(request.query?.suggestionScope);
     const [metrics, overview, dailyViews, adClickSources, suggestions] = await Promise.all([
       pool.query(`
         select
@@ -330,7 +338,7 @@ export default async function handler(request, response) {
         `,
         [days],
       ),
-      loadEditorialSuggestions(radarDate),
+      loadEditorialSuggestions(radarDate, { includeHistory: includeSuggestionHistory }),
     ]);
 
     response.status(200).json({

@@ -2332,6 +2332,9 @@ export default function EditorialPage() {
         days: String(overviewDays),
         radarDate: radarDateFilter,
       });
+      if (radarGenerationFilter === 'all') {
+        params.set('suggestionScope', 'all');
+      }
       const response = await fetch(`/api/formi-editorial-analytics?${params.toString()}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -2408,7 +2411,7 @@ export default function EditorialPage() {
       setAdClickSources([]);
       setEditorialSuggestions([]);
     }
-  }, [canPublish, overviewDays, radarDateFilter]);
+  }, [canPublish, overviewDays, radarDateFilter, radarGenerationFilter]);
 
   const loadTeamMembers = useCallback(async () => {
     if (!isAdmin) {

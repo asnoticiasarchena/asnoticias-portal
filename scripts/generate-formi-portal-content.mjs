@@ -1672,7 +1672,10 @@ async function generateImage(article, referenceImages = []) {
 
   for (let attempt = 1; attempt <= retryAttempts; attempt += 1) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), article.manualSuggestion === true ? 60000 : 180000);
+    const imageTimeoutMs = article.manualSuggestion === true
+      ? Math.max(180000, Number.isFinite(OPENAI_REQUEST_TIMEOUT_MS) ? OPENAI_REQUEST_TIMEOUT_MS : 0)
+      : 180000;
+    const timeout = setTimeout(() => controller.abort(), imageTimeoutMs);
     try {
       response = await fetch('https://api.openai.com/v1/responses', {
         method: 'POST',
@@ -1747,6 +1750,60 @@ async function generateImage(article, referenceImages = []) {
   }
   const { data } = supabase.storage.from('post-images').getPublicUrl(path);
   return data.publicUrl || '';
+}
+
+async function resolveFinalSourceUrl(url) {
+  const normalizedUrl = normalizePublicUrl(url);
+  if (!normalizedUrl) return '';
+  if (!/(^|\.)news\.google\.com$/i.test(new URL(normalizedUrl).hostname)) return normalizedUrl;
+
+  try {
+    const response = await fetchWithTimeout(normalizedUrl, 12000, {
+      headers: {
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'User-Agent': EDITORIAL_USER_AGENT,
+      },
+    });
+    const html = await response.text().catch(() => '');
+    const candidates = [
+      html.match(/<a[^>]+href=["'](https?:\/\/[^"']+)["'][^>]*>/i)?.[1],
+      html.match(/URL=([^"'>\s]+)/i)?.[1],
+      html.match(/"(https?:\/\/[^"]*laverdad\.es[^"]+)"/i)?.[1],
+      response.url,
+    ].map((candidate) => normalizePublicUrl(decodeURIComponent(String(candidate || ''))))
+      .filter(Boolean)
+      .filter((candidate) => !/(^|\.)news\.google\.com$/i.test(new URL(candidate).hostname));
+
+    return candidates[0] || normalizedUrl;
+  } catch {
+    return normalizedUrl;
+  }
+}
+
+function buildManualFallbackImagePrompt(article, researchItem) {
+  const title = cleanMarkdownLabel(article?.title || researchItem?.title || '', '');
+  const summary = cleanMarkdownLabel(article?.summary || researchItem?.description || '', '');
+  const territory = cleanMarkdownLabel(researchItem?.territory || '', '');
+  const source = cleanMarkdownLabel(article?.primarySourceName || researchItem?.sourceName || '', '');
+  return [
+    `Create a realistic 16:9 editorial news cover for this AS Noticias article: "${title}".`,
+    summary ? `Context: ${summary}.` : '',
+    territory ? `Territory: ${territory}.` : '',
+    source ? `Source context: ${source}.` : '',
+    'The cover must be concrete and article-specific, never abstract or generic.',
+    'If the story names public people, represent those named public figures in a credible journalistic scene related to the reported event.',
+    'For bullfighting or local event stories, show the real event context: bullring, toreros, audience, arena atmosphere, and local setting, without fake text, posters, logos or headline overlays.',
+    'No concept image, no symbolic stock photo, no generic city view, no unrelated people, no text card.',
+  ].filter(Boolean).join('\n');
+}
+
+function ensureManualArticleImagePrompt(article, researchItem) {
+  const prompt = String(article?.imagePrompt || '').trim();
+  if (prompt.length >= 80) return article;
+  return {
+    ...article,
+    imagePrompt: buildManualFallbackImagePrompt(article, researchItem),
+  };
 }
 
 function isSupabasePostImageUrl(url) {
@@ -2685,14 +2742,22 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     return { status: 'skipped', reason: 'manual_suggestion_missing_source_url' };
   }
 
+  const finalSourceUrl = await resolveFinalSourceUrl(researchItem.link);
+  if (finalSourceUrl && finalSourceUrl !== researchItem.link) {
+    researchItem.link = finalSourceUrl;
+    researchItem.sourceUrl = finalSourceUrl;
+  }
+  researchItem.imageUrl = researchItem.link ? await fetchVisualReferenceFromUrl(researchItem.link) : '';
+
   activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
   console.log(`Geracao manual acionada pela pauta: ${suggestion.title} (${suggestionId})`);
-  const article = await generateArticle([researchItem], internalLinks, []);
+  let article = await generateArticle([researchItem], internalLinks, []);
   if (article?.skip === true) {
     await writeSkippedManifest(article.skipReason || 'manual_suggestion_skipped_by_ai');
     await markManualSuggestionFailed(pool, suggestionId, article.skipReason || 'manual_suggestion_skipped_by_ai');
     return { status: 'skipped', reason: article.skipReason || 'manual_suggestion_skipped_by_ai' };
   }
+  article = ensureManualArticleImagePrompt(article, researchItem);
 
   const post = await normalizeArticle({
     ...article,
