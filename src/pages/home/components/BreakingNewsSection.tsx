@@ -49,7 +49,7 @@ export default function BreakingNewsSection() {
       <div className="mx-auto max-w-[1400px] px-4 md:px-6">
         <div className="mb-5 flex items-end justify-between gap-4">
           <h2 id="breaking-news-title" className="font-heading text-2xl font-bold leading-tight text-foreground-950 md:text-3xl">
-            Breaking
+            Última hora
           </h2>
           <Link to="/noticias" className="text-sm font-bold text-foreground-500 hover:text-accent-700">Ver todas</Link>
         </div>

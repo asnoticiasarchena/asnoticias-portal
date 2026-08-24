@@ -68,7 +68,7 @@ export default function HeroSection() {
             <div className="mb-3 flex flex-wrap items-center gap-3">
               {currentItem.isBreaking ? (
                 <span className="bg-red-600 text-background-50 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap shadow-sm">
-                  Breaking
+                  Última hora
                 </span>
               ) : (
                 <span className="bg-primary-500 text-background-50 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap shadow-sm">

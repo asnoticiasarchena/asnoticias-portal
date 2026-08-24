@@ -11,7 +11,7 @@ export default function BreakingNewsBadge({ compact = false, className = '' }: B
       } ${className}`}
     >
       <i className="ri-flashlight-fill text-[0.9em]" />
-      Breaking
+      Última hora
     </span>
   );
 }

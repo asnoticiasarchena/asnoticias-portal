@@ -3098,21 +3098,21 @@ export default function EditorialPage() {
       .eq('id', post.id);
     if (updateError) {
       setPosts((current) => current.map((item) => item.id === post.id ? { ...item, is_breaking: post.is_breaking } : item));
-      showToast('Não foi possível alterar Breaking news.', 'error');
+      showToast('No se pudo cambiar última hora.', 'error');
       return;
     }
-    showToast(nextValue ? 'Breaking news ativado.' : 'Breaking news removido.');
+    showToast(nextValue ? 'Última hora activada.' : 'Última hora quitada.');
   };
 
   const confirmBreakingToggle = (post: DatabasePost) => {
     const nextValue = !post.is_breaking;
     openConfirmDialog({
-      title: nextValue ? 'Ativar Breaking news?' : 'Remover Breaking news?',
+      title: nextValue ? 'Activar última hora?' : 'Quitar última hora?',
       description: nextValue
-        ? 'A notícia passa a aparecer nas áreas de Breaking news do portal.'
-        : 'A notícia deixa de aparecer nas áreas de Breaking news.',
+        ? 'La noticia pasa a aparecer en las áreas de última hora del portal.'
+        : 'La noticia deja de aparecer en las áreas de última hora.',
       detail: post.title,
-      confirmLabel: nextValue ? 'Ativar' : 'Remover',
+      confirmLabel: nextValue ? 'Activar' : 'Quitar',
       tone: nextValue ? 'warning' : 'primary',
       onConfirm: () => applyBreakingToggle(post),
     });
@@ -4242,8 +4242,8 @@ export default function EditorialPage() {
 	                    <ToggleSwitch
                       checked={editing.isBreaking}
                       onChange={(isBreaking) => setEditing({ ...editing, isBreaking })}
-                      label="Breaking"
-                      description="Destaca a notícia abaixo de Últimas e antes dos gráficos."
+                      label="Última hora"
+                      description="Destaca la noticia en las áreas de última hora del portal."
                       tone="danger"
                     />
                     <ToggleSwitch
@@ -5172,7 +5172,7 @@ export default function EditorialPage() {
                               </button>
                             </th>
                             {canPublish && <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Métricas</th>}
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Breaking</th>
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Última hora</th>
                             <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Destaque</th>
                             <th className="sticky right-0 top-0 z-30 border-b border-background-200 bg-background-100 px-5 py-3 text-right font-semibold">Ações</th>
                           </tr>
