@@ -3,3 +3,4 @@ Allow: /
 
 Sitemap: https://asnoticias.es/sitemap.xml
 Sitemap: https://asnoticias.es/news-sitemap.xml
+Sitemap: https://asnoticias.es/feed.xml

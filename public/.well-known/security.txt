@@ -1,0 +1,4 @@
+Contact: mailto:support@asnoticias.es
+Preferred-Languages: es, en, pt
+Canonical: https://asnoticias.es/.well-known/security.txt
+Policy: https://asnoticias.es/privacy-policy

@@ -61,12 +61,3 @@ export function buildPortalUrl(path = '/') {
   if (path.startsWith('http')) return path;
   return `${origin}${path.startsWith('/') ? path : `/${path}`}`;
 }
-
-export function buildFormiLoginUrl(redirectTo = buildPortalUrl('/conta')) {
-  const redirect = redirectTo.startsWith('http')
-    ? redirectTo
-    : buildPortalUrl(redirectTo);
-  const url = new URL('/login', BRAND.appUrl);
-  url.searchParams.set('redirect', redirect);
-  return url.toString();
-}

@@ -212,7 +212,7 @@ function buildNewsSitemap(items) {
     <news:news>
       <news:publication>
         <news:name>${PUBLICATION_NAME}</news:name>
-        <news:language>pt</news:language>
+        <news:language>es</news:language>
       </news:publication>
       <news:publication_date>${escapeXml(item.publishedAt)}</news:publication_date>
       <news:title>${escapeXml(item.title)}</news:title>

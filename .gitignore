@@ -1,6 +1,9 @@
 node_modules/
 out/
 dist/
+coverage/
+work/
+.asnoticias-portal/
 
 .DS_Store
 *.local

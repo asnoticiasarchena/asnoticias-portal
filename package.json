@@ -11,8 +11,9 @@
     "type-check": "tsc --noEmit --project tsconfig.app.json",
     "deadcode": "knip --reporter compact",
     "security:secrets": "node scripts/check-tracked-secrets.mjs",
+    "security:bundle": "node scripts/check-built-assets-secrets.mjs",
     "quality": "npm run lint && npm run type-check && npm run deadcode && npm run security:secrets && npm audit --audit-level=moderate",
-    "verify": "npm run quality && npm run build",
+    "verify": "npm run quality && npm run build && npm run security:bundle",
     "generate:asnoticias-radar": "node scripts/generate-asnoticias-radar.mjs",
     "generate:asnoticias-portal-content": "node scripts/generate-formi-portal-content.mjs",
     "publish:generated-news": "node scripts/publish-generated-news.mjs",
@@ -25,7 +26,6 @@
     "sendgrid:create-unsubscribe-groups": "node scripts/create-sendgrid-unsubscribe-groups.mjs"
   },
   "dependencies": {
-    "@lottiefiles/dotlottie-react": "^0.19.14",
     "@supabase/supabase-js": "2.57.4",
     "i18next": "^25.3.2",
     "i18next-browser-languagedetector": "^8.2.0",

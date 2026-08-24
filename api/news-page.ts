@@ -7,7 +7,7 @@ const { Pool } = pg;
 const PORTAL_URL = 'https://asnoticias.es';
 const DEFAULT_SHARE_IMAGE = `${PORTAL_URL}/og/portal-share.png`;
 const DEFAULT_DESCRIPTION = 'Noticias, actualidad y servicio local de Archena, Valle de Ricote, Murcia, sucesos, deporte, salud, comercio y fiestas.';
-const DEFAULT_KEYWORDS = 'AS Noticias, AS Noticias, Archena, Valle de Ricote, Murcia, actualidad local, noticias, negócios, marcas';
+const DEFAULT_KEYWORDS = 'AS Noticias, Archena, Valle de Ricote, Región de Murcia, Murcia, actualidad local, sucesos, deporte, salud, comercio, fiestas, agenda cultural';
 const databaseUrl = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL');
 const supabaseUrl = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL');
 const supabaseKey = readEnv('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY', 'VITE_PUBLIC_SUPABASE_ANON_KEY');
@@ -286,7 +286,7 @@ function buildArticleJsonLd(post: SharePost, canonicalUrl: string, imageUrl: str
       url: PORTAL_URL,
       logo: {
         '@type': 'ImageObject',
-        url: `${PORTAL_URL}/favicon.svg`,
+        url: `${PORTAL_URL}/brand/asnoticias-logo-positive.png`,
       },
     },
     mainEntityOfPage: {
@@ -298,13 +298,18 @@ function buildArticleJsonLd(post: SharePost, canonicalUrl: string, imageUrl: str
     keywords: post.tags || [],
     inLanguage: 'es-ES',
     isAccessibleForFree: true,
+    thumbnailUrl: imageUrl,
+    copyrightHolder: {
+      '@type': 'Organization',
+      name: 'AS Noticias',
+    },
   };
 }
 
 function buildShareTags(post: SharePost | null, slug: string) {
   const canonicalUrl = post ? `${PORTAL_URL}/noticia/${post.slug}` : `${PORTAL_URL}/noticias`;
   const title = post ? `${post.title} — AS Noticias` : 'Noticia no encontrada — AS Noticias';
-  const description = post ? truncate(post.summary || post.title) : 'Essa notícia não está disponível no AS Noticias.';
+  const description = post ? truncate(post.summary || post.title) : 'Esta noticia no está disponible en AS Noticias.';
   const imageUrl = toShareImageUrl(post?.image_url);
   const imageWidth = post?.image_url ? '1536' : '1200';
   const imageHeight = post?.image_url ? '864' : '630';
@@ -341,6 +346,7 @@ function buildShareTags(post: SharePost | null, slug: string) {
     `<meta name="twitter:title" content="${escapeHtml(post?.title || 'AS Noticias')}" />`,
     `<meta name="twitter:description" content="${escapeHtml(description)}" />`,
     `<meta name="twitter:image" content="${escapeHtml(imageUrl)}" />`,
+    '<link rel="alternate" type="application/rss+xml" title="AS Noticias" href="https://asnoticias.es/feed.xml" />',
   ];
 
   if (post) {
@@ -358,8 +364,8 @@ function buildFallbackArticle(post: SharePost | null, slug: string) {
   if (!post) {
     return `<main class="seo-fallback" style="max-width:760px;margin:56px auto;padding:0 20px;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#171717">
       <h1 style="font-size:36px;line-height:1.1;margin:0 0 16px">Noticia no encontrada</h1>
-      <p style="font-size:18px;line-height:1.6;margin:0 0 24px">La noticia solicitada no está disponible no AS Noticias.</p>
-      <a href="/noticias" style="color:#0f766e;font-weight:700">Ver últimas notícias</a>
+      <p style="font-size:18px;line-height:1.6;margin:0 0 24px">La noticia solicitada no está disponible en AS Noticias.</p>
+      <a href="/noticias" style="color:#087ea4;font-weight:700">Ver últimas noticias</a>
       <span hidden>${escapeHtml(slug)}</span>
     </main>`;
   }
@@ -399,7 +405,7 @@ function buildFallbackArticle(post: SharePost | null, slug: string) {
 
 export default async function handler(request, response) {
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
-  response.setHeader('Cache-Control', 'no-store, max-age=0');
+  response.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
 
   const slug = String(firstQueryValue(request.query?.slug) || '').trim();
 

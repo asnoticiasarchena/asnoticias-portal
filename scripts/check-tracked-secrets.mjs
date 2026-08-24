@@ -15,9 +15,11 @@ const binaryExtensions = new Set([
 
 const checks = [
   ['GitHub token', /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g],
+  ['OpenAI API key', /\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}\b/g],
   ['Supabase access token', /\bsbp_[A-Za-z0-9_]{20,}\b/g],
   ['SendGrid API key', /\bSG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b/g],
   ['Stripe secret key', /\bsk_(?:live|test)_[A-Za-z0-9]{20,}\b/g],
+  ['Vercel token', /\bvercel_[A-Za-z0-9]{20,}\b/g],
   ['Messaging bot token', /\b[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}\b/g],
   ['Google OAuth token', /\bya29\.[A-Za-z0-9_-]{20,}\b/g],
 ];

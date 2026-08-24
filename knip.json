@@ -15,6 +15,7 @@
   ],
   "ignoreDependencies": [
     "jsr",
-    "npm"
+    "npm",
+    "text-to-svg"
   ]
 }

@@ -26,8 +26,9 @@ function mapPortalRole(value: unknown) {
     .replace(/-/g, '_');
 
   if (role === 'admin' || role === 'administrator' || role === 'owner') return 'admin';
+  if (['editor', 'editorial_editor', 'redactor', 'redator', 'periodista', 'jornalista', 'guest_editor', 'editor_convidado'].includes(role)) return 'editor';
   if (role === 'creative_partner' || role === 'parceiro_criativo' || role === 'partner') return 'partner';
-  if (['collaborator', 'creative_director', 'editor', 'editor_convidado', 'guest_editor', 'redator', 'reader', 'user', 'cliente', 'client', 'ondemand', 'on_demand', 'customer', 'investor'].includes(role)) return 'reader';
+  if (['collaborator', 'creative_director', 'reader', 'user', 'cliente', 'client', 'ondemand', 'on_demand', 'customer', 'investor'].includes(role)) return 'reader';
   return null;
 }
 

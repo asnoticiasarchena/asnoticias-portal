@@ -26,8 +26,9 @@ function mapPortalRole(value: unknown) {
     .replace(/-/g, '_');
 
   if (role === 'admin' || role === 'administrator' || role === 'owner' || role === 'super_admin') return 'admin';
+  if (['editor', 'editorial_editor', 'redactor', 'redator', 'periodista', 'jornalista', 'guest_editor', 'editor_convidado'].includes(role)) return 'editor';
   if (['creative_partner', 'parceiro_criativo', 'parceiro', 'partner', 'partner_editorial', 'parceiro_editorial'].includes(role)) return 'partner';
-  if (['collaborator', 'creative_director', 'editor', 'editor_convidado', 'guest_editor', 'redator', 'reader', 'user', 'cliente', 'client', 'ondemand', 'on_demand', 'on_demand_user', 'customer', 'consumer', 'investor'].includes(role)) return 'reader';
+  if (['collaborator', 'creative_director', 'reader', 'user', 'cliente', 'client', 'ondemand', 'on_demand', 'on_demand_user', 'customer', 'consumer', 'investor'].includes(role)) return 'reader';
   return null;
 }
 
