@@ -122,7 +122,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
         { to: '/?categoria=economia#noticias', label: 'Deporte', icon: 'ri-football-line' },
         { to: '/?categoria=empresas#noticias', label: 'Salud', icon: 'ri-heart-pulse-line' },
         { to: '/?categoria=geopolitica#noticias', label: 'Comercio', icon: 'ri-store-2-line' },
-        { to: '/?categoria=agro#noticias', label: 'Fiestas', icon: 'ri-calendar-event-line' },
+        { to: '/?categoria=agro#noticias', label: 'Entretenimiento', icon: 'ri-calendar-event-line' },
       ],
     },
     {
@@ -418,7 +418,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
               <div className="px-5 py-4">
                 <p className="text-xs text-foreground-500 mb-3 font-semibold">Búsquedas rápidas</p>
                 <div className="flex flex-wrap gap-2">
-                  {['Archena', 'Valle de Ricote', 'Murcia', 'Deporte', 'Salud', 'Comercio', 'Fiestas', 'Sucesos', 'Agenda'].map((term) => (
+                  {['Archena', 'Valle de Ricote', 'Murcia', 'Deporte', 'Salud', 'Comercio', 'Entretenimiento', 'Sucesos', 'Agenda'].map((term) => (
                     <button
                       key={term}
                       onClick={() => {

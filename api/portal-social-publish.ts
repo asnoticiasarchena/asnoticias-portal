@@ -245,7 +245,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   economia: 'Deporte',
   empresas: 'Salud',
   geopolitica: 'Comercio',
-  agro: 'Fiestas',
+  agro: 'Entretenimiento',
   opiniao: 'Opinión',
 };
 
@@ -266,6 +266,22 @@ const REGION_CHIP_COLORS: Record<string, string> = {
   españa: '#2563eb',
   europa: '#1d4ed8',
 };
+
+function socialCategoryChip(post: any) {
+  const haystack = [
+    compactText(post.title),
+    compactText(post.summary),
+    ...postTags(post),
+  ].join(' ').toLowerCase();
+  if (/cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno/.test(haystack)) {
+    return { label: 'Entretenimiento', color: '#087ea4' };
+  }
+  const category = String(post.category || '');
+  return {
+    label: CATEGORY_LABELS[category] || 'Noticias',
+    color: CATEGORY_CHIP_COLORS[category] || '#087ea4',
+  };
+}
 
 function stripMarkdown(value: unknown) {
   return compactText(value)
@@ -325,10 +341,9 @@ function chipMarkup(label: string, x: number, y: number, color: string) {
 }
 
 function buildChips(post: any) {
-  const category = String(post.category || '');
   const region = regionLabel(post);
   const chips = [
-    { label: CATEGORY_LABELS[category] || 'Noticias', color: CATEGORY_CHIP_COLORS[category] || '#087ea4' },
+    socialCategoryChip(post),
     { label: region, color: REGION_CHIP_COLORS[region.toLowerCase()] || '#16a34a' },
   ];
   if (post.is_breaking) chips.unshift({ label: 'Última hora', color: '#e11d48' });

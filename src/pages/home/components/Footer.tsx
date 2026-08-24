@@ -12,7 +12,7 @@ const categoryLinks = [
   { label: 'Deporte', href: '/categoria/economia' },
   { label: 'Salud', href: '/categoria/empresas' },
   { label: 'Comercio', href: '/categoria/geopolitica' },
-  { label: 'Fiestas', href: '/categoria/agro' },
+  { label: 'Entretenimiento', href: '/categoria/agro' },
   { label: 'Opinión', href: '/categoria/opiniao' },
 ];
 

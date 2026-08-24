@@ -20,7 +20,7 @@ export const FORM_CATEGORY_LABELS: Record<NewsItem['category'], string> = {
   economia: 'Deporte',
   empresas: 'Salud',
   geopolitica: 'Comercio',
-  agro: 'Fiestas',
+  agro: 'Entretenimiento',
   opiniao: 'Opinión',
 };
 
@@ -29,7 +29,7 @@ export const FORM_CATEGORY_DESCRIPTIONS: Record<NewsItem['category'], string> = 
   economia: 'Deporte local, competiciones, clubes, eventos y resultados de la comarca',
   empresas: 'Salud, bienestar, avisos sanitarios y calidad de vida en la Región de Murcia',
   geopolitica: 'Comercio, empresas, empleo, hostelería y economía de proximidad',
-  agro: 'Fiestas, cultura, agenda, tradiciones, ocio y novedades del entorno',
+  agro: 'Entretenimiento, cultura, agenda, cine, ocio y novedades del entorno',
   opiniao: 'Análisis, columnas y lecturas editoriales sobre Archena y alrededores',
 };
 
