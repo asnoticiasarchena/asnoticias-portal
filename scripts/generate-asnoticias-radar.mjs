@@ -32,6 +32,9 @@ const SEARCH_SOURCE_TERRITORIES = new Map([
   ['Facebook oficial Ayuntamiento de Archena', 'Archena'],
   ['Instagram oficial Ayuntamiento de Archena', 'Archena'],
   ['X oficial Ayuntamiento de Archena', 'Archena'],
+  ['Cine de Verano Archena', 'Archena'],
+  ['Facebook Cine de Verano Archena', 'Archena'],
+  ['Google News Cine de Verano Archena hoy', 'Archena'],
   ['Murcia.com Archena', 'Archena'],
   ['La Opinión de Murcia Archena', 'Archena'],
   ['La Verdad Archena', 'Archena'],
@@ -79,6 +82,8 @@ const SOURCES = [
   ['Facebook oficial Ayuntamiento de Archena', 'https://www.facebook.com/archena.es/'],
   ['Instagram oficial Ayuntamiento de Archena', 'https://www.instagram.com/ayuntamientodearchena/'],
   ['X oficial Ayuntamiento de Archena', 'https://x.com/AytoArchena'],
+  ['Cine de Verano Archena', 'https://www.facebook.com/cinearoca/'],
+  ['Facebook Cine de Verano Archena', 'https://www.facebook.com/groups/2532634160315816/'],
   ['Comunidad Autónoma Región de Murcia', 'https://www.carm.es/'],
   ['112 Región de Murcia', 'https://www.112rmurcia.es/'],
   ['Murcia.com Archena', 'https://www.murcia.com/archena/'],
@@ -150,6 +155,7 @@ const SOURCES = [
   ['Instagram oficial Ayuntamiento de Murcia', 'https://www.instagram.com/ayuntamientodemurcia'],
   ['X oficial Ayuntamiento de Murcia', 'https://x.com/aytomurcia'],
   ['Google News Archena hoy', 'https://news.google.com/rss/search?q=Archena%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
+  ['Google News Cine de Verano Archena hoy', 'https://news.google.com/rss/search?q=%22Cine%20de%20Verano%20Archena%22%20OR%20%22Cine%20Aroca%22%20OR%20%22cinearoca%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
   ['Google News Valle de Ricote hoy', 'https://news.google.com/rss/search?q=%22Valle%20de%20Ricote%22%20OR%20Ricote%20OR%20Oj%C3%B3s%20OR%20Ulea%20OR%20%22Blanca%20Murcia%22%20OR%20%22Blanca%20Regi%C3%B3n%20de%20Murcia%22%20OR%20Abar%C3%A1n%20OR%20Cieza%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
   ['Google News Molina de Segura hoy', 'https://news.google.com/rss/search?q=%22Molina%20de%20Segura%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
   ['Google News Vega Media hoy', 'https://news.google.com/rss/search?q=Ceut%C3%AD%20OR%20Alguazas%20OR%20Lorqu%C3%AD%20OR%20%22Vega%20Media%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
@@ -158,7 +164,7 @@ const SOURCES = [
 ];
 
 const LOCAL_TERMS = [
-  'archena', 'valle de ricote', 'ricote', 'villanueva del rio segura', 'villanueva del río segura',
+  'archena', 'cine de verano archena', 'cine aroca', 'cinearoca', 'valle de ricote', 'ricote', 'villanueva del rio segura', 'villanueva del río segura',
   'ojos', 'ojós', 'ulea', 'blanca', 'abaran', 'abará', 'cieza', 'ceutí', 'ceuti', 'alguazas',
   'lorquí', 'lorqui', 'molina de segura', 'vega media', 'murcia', 'region de murcia', 'región de murcia',
   'segura',
@@ -184,7 +190,7 @@ const CATEGORY_RULES = [
   ['economia', /deporte|fútbol|baloncesto|club|campeonato|carrera|torneo|liga/i],
   ['empresas', /salud|sanidad|médic|hospital|farmacia|bienestar|alerta sanitaria/i],
   ['geopolitica', /comercio|empresa|hosteler|empleo|mercado|tienda|negocio/i],
-  ['agro', /fiesta|agenda|cultura|evento|feria|concierto|procesión|turismo/i],
+  ['agro', /fiesta|agenda|cultura|evento|feria|concierto|procesión|turismo|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n/i],
   ['mercados', /suceso|policía|guardia civil|ayuntamiento|obra|tráfico|servicio|aviso|pleno|municipal/i],
 ];
 
@@ -221,6 +227,7 @@ function scoreText(text) {
   }
   if (/última hora|urgente|aviso|convocatoria|abierto|corte|alerta|fallece|detenido|incendio|accidente|rescate|terremoto|112|policía|guardia civil/i.test(text)) score += 18;
   if (/programa|agenda|fiesta|campeonato|curso|ayuda|empleo|obra|servicio|salud|sanidad|comercio|turismo|colegio|educación/i.test(text)) score += 10;
+  if (/cine de verano|cine aroca|cinearoca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|film|largometraje/i.test(text)) score += 26;
   if (/cookie|privacy|newsletter|login|publicidad|contactar|aviso legal/i.test(text)) score -= 60;
   return Math.min(score, 100);
 }

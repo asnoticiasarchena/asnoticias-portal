@@ -77,6 +77,9 @@ const SOURCES = [
   ['Facebook oficial Ayuntamiento de Archena', 'https://www.facebook.com/archena.es/', 'official_social'],
   ['Instagram oficial Ayuntamiento de Archena', 'https://www.instagram.com/ayuntamientodearchena/', 'official_social'],
   ['X oficial Ayuntamiento de Archena', 'https://x.com/AytoArchena', 'official_social'],
+  ['Cine de Verano Archena', 'https://www.facebook.com/cinearoca/', 'local_priority'],
+  ['Facebook Cine de Verano Archena', 'https://www.facebook.com/groups/2532634160315816/', 'official_social'],
+  ['Google News Cine de Verano Archena hoy', 'https://news.google.com/rss/search?q=%22Cine%20de%20Verano%20Archena%22%20OR%20%22Cine%20Aroca%22%20OR%20%22cinearoca%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es', 'local_priority'],
   ['112 Región de Murcia', 'https://www.112rmurcia.es/', 'regional_priority'],
   ['Comunidad Autónoma Región de Murcia', 'https://www.carm.es/', 'regional_priority'],
   ['Murcia.com Archena', 'https://www.murcia.com/archena/', 'local_priority'],
@@ -495,8 +498,8 @@ function isAgencyOnlyTopic(text) {
 
 function hasStrategicPortalRelevance(text) {
   const normalized = normalizeText(text);
-  const localMatchCount = (normalized.match(/archena|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|vega media|murcia|region de murcia|segura/g) || []).length;
-  const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|cultura|agenda|evento|turismo|policia|guardia civil|112/g) || []).length;
+  const localMatchCount = (normalized.match(/archena|cine de verano archena|cine aroca|cinearoca|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|vega media|murcia|region de murcia|segura/g) || []).length;
+  const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|cultura|agenda|evento|turismo|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|policia|guardia civil|112/g) || []).length;
   return localMatchCount >= 1 && topicMatchCount >= 1;
 }
 
@@ -811,7 +814,7 @@ function scoreResearchItem(item) {
     /deporte|f[uú]tbol|club|campeonato|carrera|torneo|liga/i,
     /salud|sanidad|hospital|centro de salud|farmacia|bienestar/i,
     /comercio|empresa|empleo|hosteler[ií]a|turismo|mercado/i,
-    /fiesta|feria|cultura|agenda|evento|concierto|tradici[oó]n/i,
+    /fiesta|feria|cultura|agenda|evento|concierto|tradici[oó]n|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n|estreno/i,
   ];
   for (const signal of relevanceSignals) {
     if (signal.test(text)) score += 12;
@@ -922,7 +925,7 @@ function mapTopicToDbCategory(topic) {
   const sportMatches = countSignalMatches(/\b(deporte|deportivo|futbol|baloncesto|club|campeonato|torneo|liga|carrera|maraton|media maraton|atletismo|competicion)\b/gi);
   const healthMatches = countSignalMatches(/\b(salud|sanidad|sanitario|hospital|centro de salud|consultorio|farmacia|bienestar|vacuna|medico|enfermeria)\b/gi);
   const commerceMatches = countSignalMatches(/\b(comercio|comercial|empresa|empleo|hosteleria|turismo|tienda|mercado|negocio|autonomo|industria|economia local)\b/gi);
-  const fiestasMatches = countSignalMatches(/\b(fiesta|fiestas|feria|cultura|agenda|evento|concierto|procesion|tradicion|ocio|novedades|programacion|festival)\b/gi);
+  const fiestasMatches = countSignalMatches(/\b(fiesta|fiestas|feria|cultura|agenda|evento|concierto|procesion|tradicion|ocio|novedades|programacion|festival|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|largometraje)\b/gi);
 
   const scores = {
     mercados: newsMatches * 14,
@@ -1149,7 +1152,7 @@ function articleAlreadyCovered(article, recentTopics) {
   return recentTopics.some((topic) => isClearlyDuplicateTopic(articleText, topic));
 }
 
-const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|cultura|agenda|evento|concierto|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
+const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|cultura|agenda|evento|concierto|cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
 const AUTOMATION_ABSTRACT_TOPIC_PATTERN = /(reflexi[oó]n|opini[oó]n|ensayo|manual|gu[ií]a|consejos|tendencias|balance|resumen|historia de|efem[eé]ride|sin fecha|atemporal|rumor|trasciende sin confirmar)/i;
 
 function hasConcreteAutomationSubject(article) {
@@ -1186,7 +1189,7 @@ function hasTriageableResearchSubject(item) {
     item.link,
   ].join(' ');
   const hasNamedSubject = hasStrategicPortalRelevance(text);
-  const hasBusinessSignal = /(noticia|actualidad|municipal|servicio|deporte|salud|comercio|fiesta|evento|agenda|empleo|turismo|suceso|aviso|alerta|ayuntamiento|murcia|archena|molina de segura|valle de ricote)/i.test(text);
+  const hasBusinessSignal = /(noticia|actualidad|municipal|servicio|deporte|salud|comercio|fiesta|evento|agenda|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n|estreno|empleo|turismo|suceso|aviso|alerta|ayuntamiento|murcia|archena|molina de segura|valle de ricote)/i.test(text);
   const isColdAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !hasKnownEnterpriseSubject(text);
   return hasNamedSubject && hasBusinessSignal && !isColdAbstract;
 }
@@ -1235,7 +1238,7 @@ Evite temas nacionais, genéricos ou frios quando não houver impacto claro para
 Regras obrigatórias do texto:
 - Escreva como portal de notícias. Não use fórmula de artigo de opinião, aula, consultoria ou "manual".
 - A pauta 1 da lista é a pauta âncora desta tentativa. Use a pauta 1 como assunto principal da matéria. As demais pautas entram apenas como contexto e não podem substituir a pauta âncora.
-- O foco editorial é local: noticias, deporte, salud, comercio, novedades, fiestas, sucesos, agenda, avisos públicos, turismo, servicios municipales e temas relevantes para Archena e municípios próximos.
+- O foco editorial é local: noticias, deporte, salud, comercio, novedades, fiestas, cine de verano/cartelera, sucesos, agenda, avisos públicos, turismo, servicios municipales e temas relevantes para Archena e municípios próximos.
 - A automação só deve cobrir fatos concretos, verificáveis e recentes. Não transforme opinião, ensaio, rumor, tendência abstrata ou conteúdo sem data confiável em matéria automática.
 - Use somente pautas publicadas na janela recente configurada (${recentWindowLabel}) nas fontes monitoradas. Não use pauta antiga, atemporal ou sem data confiável.
 - Se as pautas forem abstratas, frias ou opinativas, retorne uma notícia factual a partir de outra pauta concreta da lista. Se nenhuma pauta concreta existir, retorne JSON com "skip": true e "skipReason": "sem pauta factual concreta".
@@ -1264,9 +1267,9 @@ Regras obrigatórias do texto:
 - Não invente texto artificial, headline ou mockup genérico dentro da imagem. Texto só é aceitável quando faz parte da referência pública real citada.
 - Nunca escolha capa com texto excessivo (slogans, cartelas, chamadas em letras grandes, marcas d'água ou arte de apresentação). Busque enquadramento de fotografia real de marca/produto/evento.
 - Se a referência visual pública for uma publicação do Instagram, coloque também no array "content" um bloco separado exatamente neste formato: "[instagram](https://www.instagram.com/p/.../)". Esse bloco deve aparecer perto do trecho que comenta a referência visual.
-- Use "isBreaking": true apenas para notícia realmente urgente e quente: alerta de segurança, acidente, incêndio, resgate, desaparecimento, corte importante, emergência, aviso 112, polícia/Guardia Civil, falecimento relevante, cancelamento urgente ou decisão pública com efeito imediato. Evento comum, agenda, obra rotineira, nota institucional, opinião e resumo frio devem ser false.
+- Use "isBreaking": true apenas para notícia realmente urgente e quente: alerta de segurança, acidente, incêndio, resgate, desaparecimento, corte importante, emergência, aviso 112, polícia/Guardia Civil, falecimento relevante, cancelamento urgente ou decisão pública com efeito imediato. Evento comum, cine de verano/cartelera, agenda, obra rotineira, nota institucional, opinião e resumo frio devem ser false.
 - Use "isFeatured": true apenas quando a matéria realmente merecer destaque editorial: impacto forte para Archena, Molina de Segura, Murcia, Región de Murcia ou Valle de Ricote, serviço público relevante, segurança, saúde, trânsito, grande evento, obra/investimento importante, esporte de projeção, comércio/emprego com impacto local ou novidade útil. Rotina municipal simples, agenda menor, opinião ou conteúdo sem consequência clara deve ser false.
-- Classifique "categoryTopic" pelo assunto principal do portal: noticias para actualidad, sucesos, avisos, política municipal, obras e serviços públicos; deporte para clubes, competições, corridas e resultados; salud para saúde, sanidade e bem-estar; comercio para empresas, emprego, turismo, hostelería e economia local; fiestas para cultura, agenda, eventos, tradições e novidades; opinion apenas para coluna/análise opinativa.
+- Classifique "categoryTopic" pelo assunto principal do portal: noticias para actualidad, sucesos, avisos, política municipal, obras e serviços públicos; deporte para clubes, competições, corridas e resultados; salud para saúde, sanidade e bem-estar; comercio para empresas, emprego, turismo, hostelería e economia local; fiestas para cultura, cine de verano/cartelera, agenda, eventos, tradições e novidades; opinion apenas para coluna/análise opinativa.
 
 Retorne somente JSON válido, sem texto fora do JSON, neste formato:
 {
@@ -1863,6 +1866,7 @@ function getArticleEditorialDecisionText(article, researchItems = []) {
 }
 
 function hasColdOrRoutineEditorialSignal(text) {
+  if (/cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno/i.test(text)) return false;
   return /(opini[oó]n|opini[aã]o|art[ií]culo|ensaio|columna|tendencia|tend[eê]ncia|balance|resumen|recordatorio|agenda semanal|programaci[oó]n ordinaria|programa habitual|premio|premia[cç][aã]o|galard[oó]n|festival|nombramiento|contrata|nomeia|promove|designa)/i.test(text);
 }
 
@@ -1871,7 +1875,7 @@ function hasHotEditorialSignal(text) {
 }
 
 function hasFeaturedEditorialSignal(text) {
-  return /(archena|valle de ricote|molina de segura|murcia|regi[oó]n de murcia|ayuntamiento|pleno|obra|inversi[oó]n|servicio p[uú]blico|sanidad|salud|educaci[oó]n|colegio|instituto|deporte|campeonato|fiesta|feria|turismo|comercio|empleo|seguridad|suceso|polic[ií]a|guardia civil|112|tr[aá]fico|transporte|ayuda|subvenci[oó]n|vivienda|agua|limpieza|residuos|medio ambiente)/i.test(text);
+  return /(archena|valle de ricote|molina de segura|murcia|regi[oó]n de murcia|ayuntamiento|pleno|obra|inversi[oó]n|servicio p[uú]blico|sanidad|salud|educaci[oó]n|colegio|instituto|deporte|campeonato|fiesta|feria|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n|estreno|turismo|comercio|empleo|seguridad|suceso|polic[ií]a|guardia civil|112|tr[aá]fico|transporte|ayuda|subvenci[oó]n|vivienda|agua|limpieza|residuos|medio ambiente)/i.test(text);
 }
 
 function shouldMarkBreaking(article, researchItems = []) {
@@ -1888,7 +1892,7 @@ function shouldMarkFeatured(article, researchItems = []) {
   if (!text || hasColdOrRoutineEditorialSignal(text)) return false;
   const hasRecentSource = researchItems.some((item) => isFromNewsWindow(item, getFallbackRecentNewsWindowMinutes()));
   const localSignals = (normalizeText(text).match(/archena|valle de ricote|molina de segura|cieza|abaran|abaran|blanca|ricote|ojos|ojos|ulea|ceuti|lorqui|alguazas|murcia|region de murcia|regi[oó]n de murcia/g) || []).length;
-  const impactSignals = (normalizeText(text).match(/urgente|alerta|obra|inversion|servicio|sanidad|salud|educacion|deporte|campeonato|fiesta|feria|turismo|comercio|empleo|seguridad|suceso|trafico|transporte|ayuda|subvencion|vivienda|presupuesto|pleno|ayuntamiento|112|policia|guardia civil/g) || []).length;
+  const impactSignals = (normalizeText(text).match(/urgente|alerta|obra|inversion|servicio|sanidad|salud|educacion|deporte|campeonato|fiesta|feria|cine|cartelera|pelicula|proyeccion|sesion|estreno|turismo|comercio|empleo|seguridad|suceso|trafico|transporte|ayuda|subvencion|vivienda|presupuesto|pleno|ayuntamiento|112|policia|guardia civil/g) || []).length;
   return hasRecentSource && hasFeaturedEditorialSignal(text) && (localSignals >= 2 || impactSignals >= 2);
 }
 

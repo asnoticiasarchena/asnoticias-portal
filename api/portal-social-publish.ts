@@ -344,9 +344,9 @@ function socialDescription(post: any) {
     .map(normalizeHashTag)
     .filter(Boolean)
     .filter((tag, index, all) => all.indexOf(tag) === index)
-    .slice(0, 6);
+    .slice(0, 3);
   const fixedTags = ['#asnoticias', '#archenaseguranoticias'];
-  const hashtags = [...relatedTags, ...fixedTags].filter((tag, index, all) => all.indexOf(tag) === index).join(' ');
+  const hashtags = [...relatedTags, ...fixedTags].filter((tag, index, all) => all.indexOf(tag) === index).slice(0, 5).join(' ');
   return [
     summary,
     `Noticia completa y más contenidos en el portal. Link en la BIO. ${hashtags}`,
