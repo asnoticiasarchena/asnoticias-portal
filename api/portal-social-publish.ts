@@ -401,7 +401,7 @@ function regionLabel(post: any) {
 
 function chipMarkup(label: string, x: number, y: number, color: string) {
   const fontSize = 19;
-  const width = Math.max(112, Math.ceil(textWidth(label, fontSize, 600) + 48));
+  const width = Math.max(112, label.length * 14 + 40);
   const textX = x + Math.max(0, (width - textWidth(label, fontSize, 600)) / 2);
   return {
     width,
@@ -462,17 +462,16 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const width = isStory ? STORY_WIDTH : FEED_WIDTH;
   const height = isStory ? STORY_HEIGHT : FEED_HEIGHT;
   const margin = isStory ? 76 : 68;
-  const logoWidth = isStory ? 92 : 86;
-  const maxTextWidth = width - margin * 2;
-  const headline = fitHeadline(post.title, maxTextWidth, 4, isStory ? 62 : 58, isStory ? 48 : 44);
-  const headlineSize = headline.size;
-  const headlineLineHeight = headline.lineHeight;
-  const titleLines = headline.lines;
-  const adjustedCtaY = height - (isStory ? 310 : 118);
+  const logoWidth = isStory ? 100 : 96;
+  const headlineSize = isStory ? 62 : 58;
+  const headlineLineHeight = isStory ? 76 : 70;
+  const titleLines = wrapText(post.title, isStory ? 22 : 24, 5);
+  const ctaY = height - (isStory ? 112 : 92);
+  const adjustedCtaY = ctaY - (isStory ? 238 : 30);
   const headlineHeight = titleLines.length * headlineLineHeight;
-  const headlineY = adjustedCtaY - headlineHeight - (isStory ? 40 : 34);
-  const chipY = headlineY - (isStory ? 118 : 112);
-  const watermarkWidth = isStory ? 1320 : 1120;
+  const headlineY = adjustedCtaY - headlineHeight - (isStory ? 54 : 42);
+  const chipY = headlineY - 118;
+  const watermarkWidth = isStory ? 780 : 690;
 
   const background = await createSocialBackground(coverBuffer, width, height);
 
@@ -491,8 +490,8 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
       </defs>
       <rect width="${width}" height="${height}" fill="#000" opacity="0.10" />
       <rect width="${width}" height="${height}" fill="url(#shade)" />
-      <image href="data:image/png;base64,${logoBase64}" x="${width - margin - logoWidth - (isStory ? 42 : 36)}" y="${isStory ? 132 : 104}" width="${logoWidth}" height="${logoWidth}" preserveAspectRatio="xMidYMid meet"/>
-      <image href="data:image/png;base64,${logoBase64}" x="${isStory ? -360 : -270}" y="${headlineY - (isStory ? 250 : 205)}" width="${watermarkWidth}" height="${watermarkWidth}" opacity="0.105" transform="rotate(25 ${isStory ? 260 : 220} ${headlineY + (isStory ? 275 : 230)})" preserveAspectRatio="xMidYMid meet"/>
+      <image href="data:image/png;base64,${logoBase64}" x="${width - margin - logoWidth - (isStory ? 76 : 56)}" y="${isStory ? 122 : 104}" width="${logoWidth}" height="${logoWidth}" preserveAspectRatio="xMidYMid meet"/>
+      <image href="data:image/png;base64,${logoBase64}" x="${isStory ? -36 : -28}" y="${headlineY - (isStory ? 160 : 145)}" width="${watermarkWidth}" height="${watermarkWidth}" opacity="0.105" transform="rotate(25 ${isStory ? 354 : 317} ${headlineY + (isStory ? 190 : 170)})" preserveAspectRatio="xMidYMid meet"/>
       ${renderSocialChips(post, margin, chipY)}
       ${textSpans(titleLines, margin, headlineY, headlineLineHeight, headlineSize, 700)}
       ${textPathMarkup(ctaPrefix, margin, adjustedCtaY, { size: ctaSize, weight: 500 })}
