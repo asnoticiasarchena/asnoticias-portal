@@ -182,9 +182,9 @@ const COVERED_TERRITORIES = [
 ];
 
 const BROAD_IMPORTANCE_PATTERN = /\b(terremoto|se[ií]smo|dana|inundaci[oó]n|incendio forestal|alerta roja|emergencia nacional|papa|vaticano|barcelona|madrid|gobierno de espa[ñn]a|boe|estado de alarma|protecci[oó]n civil|sanidad alerta)\b/i;
-const GENERIC_BULLETIN_PATTERN = /^(la\s*7\s*noticias|regi[oó]n de murcia noticias|informativos?|bolet[ií]n|edici[oó]n\s+(matinal|tarde|mediod[ií]a)|noticias\s*\([^)]*\))\b/i;
+const GENERIC_BULLETIN_PATTERN = /^(actualidad:?|la\s*7\s*noticias|regi[oó]n de murcia noticias|informativos?|bolet[ií]n|edici[oó]n\s+(matinal|tarde|mediod[ií]a)|noticias\s*\([^)]*\))\b/i;
 const NON_NEWS_FORMAT_PATTERN = /\b(t\d{2}c\d+|podcast|episodio|programa completo|tertulia|magazine)\b/i;
-const OUT_OF_COVERAGE_LOCAL_PATTERN = /\b(cartagena|lorca|alcantarilla|san javier|san pedro del pinatar|yecla|jumilla|mazarr[oó]n|[aá]guilas|totana|alhama de murcia|torre pacheco|fuente [aá]lamo|caravaca|bullas|moratalla|ceheg[ií]n|mula|pliego|campos del r[ií]o|las torres de cotillas|santomera|alcantarilla|beniel|los alc[aá]zares|la uni[oó]n|librilla|fortuna|ca[ñn]ada gallego|matalasca[ñn]as|huelva|cantabria|santander|buenavista de valdavia|jorquera|salto|malague[ñn]o|san juan)\b/i;
+const OUT_OF_COVERAGE_LOCAL_PATTERN = /\b(vega baja|ceuta|cartagena|lorca|alcantarilla|san javier|san pedro del pinatar|yecla|jumilla|mazarr[oó]n|[aá]guilas|totana|alhama de murcia|torre pacheco|fuente [aá]lamo|abanilla|caravaca|bullas|moratalla|ceheg[ií]n|mula|pliego|campos del r[ií]o|las torres de cotillas|santomera|alcantarilla|beniel|los alc[aá]zares|la uni[oó]n|librilla|fortuna|ca[ñn]ada gallego|matalasca[ñn]as|huelva|cantabria|santander|buenavista de valdavia|jorquera|salto|malague[ñn]o|san juan)\b/i;
 const REGIONAL_SCOPE_PATTERN = /\b(regi[oó]n de murcia|carm|asamblea regional|gobierno regional|l[oó]pez miras|sanidad|educaci[oó]n|transportes|carreteras|protecci[oó]n civil|112|meteorolog[ií]a|alerta|turismo regional|empleo regional|ayudas regionales|comunidad aut[oó]noma)\b/i;
 const FALSE_POSITIVE_LOCAL_TERM_PATTERN = /\b(arma blanca|fiesta blanca|blanca li|do[ñn]a blanca|carta blanca|marca blanca|ropa blanca)\b/i;
 
@@ -240,6 +240,9 @@ const TOPIC_STOPWORDS = new Set([
   'noticia', 'noticias', 'ultima', 'ultimas', 'hora', 'region', 'murcia', 'archena',
   'ayuntamiento', 'oficial', 'municipal', 'comunidad', 'autonoma', 'espana', 'europa',
   'valle', 'ricote', 'vega', 'media', 'segura', 'noticias', 'asnoticias',
+  'recibe', 'segun', 'hoy', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado',
+  'domingo', 'consulta', 'nuevo', 'nueva', 'nuevos', 'nuevas', 'refuerza', 'impulsa',
+  'bate', 'record', 'frente', 'pasado', 'ano', 'anos', 'trabajadores', 'euros',
 ]);
 
 function normalizeTopicText(value) {
@@ -248,11 +251,39 @@ function normalizeTopicText(value) {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/\s[-|]\s(?:murcia\.com|la verdad|la opinion de murcia|murcia plaza|onda regional de murcia|orm|abarandiaadia\.com|murciaeconomia\.com|aplausos\.es|totana\.com)\b.*$/i, ' ')
     .replace(/\b\d{1,2}[:/.-]\d{1,2}(?:[:/.-]\d{2,4})?\b/g, ' ')
     .replace(/\b20\d{2}\b/g, ' ')
     .replace(/[^a-z0-9ñ\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function topicEventKey(value) {
+  const text = normalizeTopicText(value);
+  const has = (pattern) => pattern.test(text);
+
+  if (has(/\bcine\b/) && has(/\bverano\b/) && has(/\barchena\b/)) {
+    const movie = text
+      .replace(/\bcine\b|\bverano\b|\barchena\b|\bproyecta\b|\bpelicula\b|\bcartelera\b|\blas\b|\bel\b|\bla\b|\blos\b|\bun\b|\buna\b/g, ' ')
+      .split(/\s+/)
+      .filter((word) => word.length > 3 && !TOPIC_STOPWORDS.has(word))
+      .slice(0, 5)
+      .join('-');
+    return `archena-cine-verano-${movie || 'cartelera'}`;
+  }
+  if (has(/\bcieza\b/) && (has(/\bfiesta/) || has(/\bsan\b/) && has(/\bbartolome\b/))) return 'cieza-fiestas-san-bartolome';
+  if (has(/\bturis(?:mo|tico|tica|ticos|ticas)\b/) && has(/\bempleo\b/) && (has(/\bjulio\b/) || has(/\btrabajador/))) return 'region-empleo-turistico-julio';
+  if (has(/\babaran\b/) && has(/\babsentismo\b/) && has(/\bescolar\b/)) return 'abaran-prevencion-absentismo-escolar';
+  if ((has(/\bzincaman\b/) || has(/\btandem\b/)) && (has(/\bareas\b/) || has(/\bindustrial/) || has(/\bempleo\b/))) return 'region-zincaman-tandem-empleo-industrial';
+  if (has(/\bcieza\b/) && has(/\bcasco\b/) && has(/\bantiguo\b/)) return 'cieza-casco-antiguo';
+  if (has(/\bincendio\b/) && (has(/\balberca\b/) || has(/\bargaz\b/) || has(/\bcieza\b/))) {
+    const place = has(/\bargaz\b/) ? 'argaz-cieza' : has(/\balberca\b/) ? 'la-alberca' : 'cieza';
+    return `incendio-${place}`;
+  }
+  if (has(/\boj[oó]s\b/) && has(/\batletismo\b/) && has(/\btotana\b/)) return 'ojos-running-challenge-atletismo-totana';
+
+  return '';
 }
 
 function topicTokensFromText(value) {
@@ -271,10 +302,12 @@ function topicTokensFromText(value) {
 }
 
 function topicProfile(item) {
-  const tokens = topicTokensFromText(`${item?.title || ''} ${item?.summary || ''}`);
+  const fullText = `${item?.title || ''} ${item?.summary || ''}`;
+  const tokens = topicTokensFromText(fullText);
   return {
     title: normalizeTopicText(item?.title || ''),
     territory: normalizeTopicText(item?.territory || ''),
+    eventKey: topicEventKey(fullText),
     tokens,
     tokenSet: new Set(tokens),
   };
@@ -285,6 +318,7 @@ function isSameTopic(a, b) {
   const right = b?.tokenSet ? b : topicProfile(b);
   if (!left.tokens.length || !right.tokens.length) return false;
   if (left.title && right.title && left.title === right.title) return true;
+  if (left.eventKey && right.eventKey && left.eventKey === right.eventKey) return true;
 
   let overlap = 0;
   for (const token of left.tokenSet) {
@@ -294,8 +328,8 @@ function isSameTopic(a, b) {
   const shortest = Math.min(left.tokens.length, right.tokens.length);
   const union = new Set([...left.tokens, ...right.tokens]).size || 1;
   const sameTerritory = left.territory && right.territory && left.territory === right.territory;
-  if (overlap >= 5 && overlap / shortest >= 0.55) return true;
-  if (sameTerritory && overlap >= 4 && overlap / union >= 0.38) return true;
+  if (overlap >= 4 && overlap / shortest >= 0.5) return true;
+  if (sameTerritory && overlap >= 3 && overlap / union >= 0.32) return true;
   return false;
 }
 
@@ -320,7 +354,7 @@ function detectTerritory(text, sourceName = '') {
     if (pattern.test(haystack)) return territory;
   }
   const sourceTerritory = SEARCH_SOURCE_TERRITORIES.get(sourceName);
-  if (sourceTerritory) return sourceTerritory;
+  if (sourceTerritory && !/^Google News\b/i.test(sourceName)) return sourceTerritory;
   if (BROAD_IMPORTANCE_PATTERN.test(haystack)) {
     if (/\beuropa|uni[oó]n europea|bruselas|comisi[oó]n europea\b/i.test(haystack)) return 'Europa';
     if (/\bespa[ñn]a|madrid|barcelona|boe|gobierno de espa[ñn]a\b/i.test(haystack)) return 'España';
