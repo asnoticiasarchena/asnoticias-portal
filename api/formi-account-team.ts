@@ -331,7 +331,7 @@ async function listTeamMembers(service) {
   const existingEmails = new Set((formiUsers || []).map((user) => cleanText(user.email).toLowerCase()).filter(Boolean));
   return [
     ...(formiUsers || []).map((user) => {
-      const invite = inviteByEmail.get(cleanText(user.email).toLowerCase());
+      const invite = inviteByEmail.get(cleanText(user.email).toLowerCase()) as Record<string, unknown> | undefined;
       return memberFromFormiUser({
         ...user,
         username: invite?.slug || user.username,
