@@ -113,6 +113,7 @@ interface EditorialSuggestion {
   score: number;
   reason: string;
   tags: string[];
+  territory: string;
   sourcePublishedAt?: string;
   discoveredAt: string;
 }
@@ -2213,7 +2214,7 @@ export default function EditorialPage() {
     return sortDirection === 'asc' ? 'ri-arrow-up-line' : 'ri-arrow-down-line';
   };
 
-  const getPostPath = (post: Pick<DatabasePost, 'slug' | 'title'>) => `/noticia/${post.slug || slugifyNewsTitle(post.title)}`;
+  const getPostPath = useCallback((post: Pick<DatabasePost, 'slug' | 'title'>) => `/noticia/${post.slug || slugifyNewsTitle(post.title)}`, []);
   const showToast = useCallback((text: string, variant: ToastVariant = 'success', post?: DatabasePost | null) => {
     setToast({ text, variant, post: post || null });
   }, []);
@@ -2298,6 +2299,7 @@ export default function EditorialPage() {
         score: Number(item.score || 0),
         reason: String(item.reason || ''),
         tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
+        territory: String(item.territory || ''),
         sourcePublishedAt: String(item.source_published_at || ''),
         discoveredAt: String(item.discovered_at || ''),
       })));
@@ -2534,18 +2536,19 @@ export default function EditorialPage() {
         body: JSON.stringify({ suggestion_id: suggestion.id }),
       });
       const payload = await response.json().catch(() => null) as { post?: DatabasePost; error?: string } | null;
-      if (!response.ok || !payload?.post) throw new Error(payload?.error || 'No se pudo generar el borrador.');
+      if (!response.ok || !payload?.post) throw new Error(payload?.error || 'No se pudo publicar la pauta.');
 
-      showToast('Borrador generado para revisión.', 'success', payload.post);
+      showToast('Noticia publicada desde la pauta.', 'success', payload.post);
+      setEditorialSuggestions((current) => current.filter((item) => item.id !== suggestion.id));
       await loadPosts();
       await loadEditorialMetrics();
-      navigate(`/conta/${payload.post.slug || payload.post.id}/editar`);
+      navigate(getPostPath(payload.post));
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'No se pudo generar el borrador.', 'error');
+      showToast(error instanceof Error ? error.message : 'No se pudo publicar la pauta.', 'error');
     } finally {
       setGeneratingSuggestionId(null);
     }
-  }, [generatingSuggestionId, loadEditorialMetrics, loadPosts, navigate, showToast]);
+  }, [generatingSuggestionId, getPostPath, loadEditorialMetrics, loadPosts, navigate, showToast]);
 
   const loadAccountInteractions = useCallback(async (profileId: string) => {
     const { data } = await supabase.rpc('get_public_account_interactions', {
@@ -4692,7 +4695,7 @@ export default function EditorialPage() {
 	                              <div>
 	                                <h3 className="font-heading text-2xl font-bold text-foreground-950">Notificaciones</h3>
 	                                <p className="mt-1 text-sm leading-relaxed text-foreground-500">
-	                                  Gestiona qué avisos quieres recibir por email y por navegador.
+	                                  Gestiona qué avisos quieres recibir por email y por navegador. El push también funciona para visitantes sin iniciar sesión; aquí solo puedes administrar tu cuenta.
 	                                </p>
 	                              </div>
 	                              <button
@@ -5256,6 +5259,7 @@ export default function EditorialPage() {
                     <article key={item.id} className="rounded-lg border border-background-200 bg-white p-4 shadow-sm">
                       <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
                         <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
+                        {item.territory && <span className="rounded-full bg-[#087ea4]/10 px-2.5 py-1 text-[#087ea4]">{item.territory}</span>}
                         <span className="rounded-full bg-background-100 px-2.5 py-1">{getFormCategoryLabel(item.category)}</span>
                         <span className="rounded-full bg-background-100 px-2.5 py-1">{formatRadarDate(item.sourcePublishedAt)}</span>
                       </div>
@@ -5273,7 +5277,7 @@ export default function EditorialPage() {
                           className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <i className={generatingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
-                          {generatingSuggestionId === item.id ? 'Generando...' : 'Generar borrador'}
+                          {generatingSuggestionId === item.id ? 'Publicando...' : 'Publicar noticia'}
                         </button>
                       </div>
                     </article>

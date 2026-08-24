@@ -109,8 +109,20 @@ const LOCAL_TERMS = [
   'archena', 'valle de ricote', 'ricote', 'villanueva del rio segura', 'villanueva del río segura',
   'ojos', 'ojós', 'ulea', 'blanca', 'abaran', 'abará', 'cieza', 'ceutí', 'ceuti', 'alguazas',
   'lorquí', 'lorqui', 'molina de segura', 'vega media', 'murcia', 'region de murcia', 'región de murcia',
-  'españa', 'europa', 'unión europea', 'union europea', 'segura',
+  'segura',
 ];
+
+const COVERED_TERRITORIES = [
+  ['Archena', /\barchena\b/i],
+  ['Valle de Ricote', /\bvalle de ricote\b|\bricote\b|\bvillanueva del r[ií]o segura\b|\boj[oó]s\b|\bulea\b|\bblanca\b|\babar[aá]n\b|\bcieza\b/i],
+  ['Molina de Segura', /\bmolina de segura\b/i],
+  ['Vega Media del Segura', /\bceut[ií]\b|\balguazas\b|\blorqu[ií]\b|\bvega media\b/i],
+  ['Murcia ciudad', /\bmurcia ciudad\b|\bayuntamiento de murcia\b|\bmunicipio de murcia\b/i],
+  ['Región de Murcia', /\bregi[oó]n de murcia\b|\bcarm\b|\b112 regi[oó]n\b|\bmurcia\b/i],
+];
+
+const BROAD_IMPORTANCE_PATTERN = /\b(terremoto|se[ií]smo|dana|inundaci[oó]n|incendio forestal|alerta roja|emergencia nacional|papa|vaticano|barcelona|madrid|gobierno de espa[ñn]a|boe|estado de alarma|protecci[oó]n civil|sanidad alerta|guardia civil|polic[ií]a nacional)\b/i;
+const GENERIC_BULLETIN_PATTERN = /^(la\s*7\s*noticias|regi[oó]n de murcia noticias|informativos?|bolet[ií]n|edici[oó]n\s+(matinal|tarde|mediod[ií]a)|noticias\s*\([^)]*\))\b/i;
 
 const CATEGORY_RULES = [
   ['economia', /deporte|fútbol|baloncesto|club|campeonato|carrera|torneo|liga/i],
@@ -133,6 +145,17 @@ function stripHtml(html) {
     .trim();
 }
 
+async function responseTextWithCharset(response) {
+  const buffer = Buffer.from(await response.arrayBuffer());
+  const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+  const charset = contentType.match(/charset=([^;\s]+)/i)?.[1]?.trim().replace(/["']/g, '') || '';
+  const preferLatin = /iso-8859-1|latin1|windows-1252/.test(charset);
+  const primary = new TextDecoder(preferLatin ? 'windows-1252' : 'utf-8').decode(buffer);
+  if (!primary.includes('�')) return primary;
+  const fallback = new TextDecoder(preferLatin ? 'utf-8' : 'windows-1252').decode(buffer);
+  return fallback.includes('�') && primary.length >= fallback.length ? primary : fallback;
+}
+
 function scoreText(text) {
   const normalized = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   let score = 0;
@@ -144,6 +167,26 @@ function scoreText(text) {
   if (/programa|agenda|fiesta|campeonato|curso|ayuda|empleo|obra|servicio|salud|sanidad|comercio|turismo|colegio|educación/i.test(text)) score += 10;
   if (/cookie|privacy|newsletter|login|publicidad|contactar|aviso legal/i.test(text)) score -= 60;
   return Math.min(score, 100);
+}
+
+function detectTerritory(text, sourceName = '') {
+  const haystack = `${text} ${sourceName}`;
+  for (const [territory, pattern] of COVERED_TERRITORIES) {
+    if (pattern.test(haystack)) return territory;
+  }
+  if (BROAD_IMPORTANCE_PATTERN.test(haystack)) {
+    if (/\beuropa|uni[oó]n europea|bruselas|comisi[oó]n europea\b/i.test(haystack)) return 'Europa';
+    if (/\bespa[ñn]a|madrid|barcelona|boe|gobierno de espa[ñn]a\b/i.test(haystack)) return 'España';
+    return 'Interés general';
+  }
+  return '';
+}
+
+function isCoveredOrHighlyRelevant(text, sourceName = '') {
+  const territory = detectTerritory(text, sourceName);
+  if (!territory) return false;
+  if (!['España', 'Europa', 'Interés general'].includes(territory)) return true;
+  return BROAD_IMPORTANCE_PATTERN.test(`${text} ${sourceName}`);
 }
 
 function categorize(text) {
@@ -261,6 +304,8 @@ function extractCandidates(sourceName, sourceUrl, html) {
   for (const match of anchors) {
     const href = match[1];
     const title = stripHtml(match[2]);
+    if (title.includes('�')) continue;
+    if (GENERIC_BULLETIN_PATTERN.test(title)) continue;
     if (title.length < 28 || title.length > 180) continue;
     let url;
     try {
@@ -273,6 +318,8 @@ function extractCandidates(sourceName, sourceUrl, html) {
     const publishedAt = inferReliablePublishedAt(url, title, match[0], sourceHtml.slice(contextStart, contextEnd));
     if (!isRecentTimestamp(publishedAt)) continue;
     const text = `${title} ${sourceName}`;
+    const territory = detectTerritory(text, sourceName);
+    if (!isCoveredOrHighlyRelevant(text, sourceName)) continue;
     const score = scoreText(text);
     if (score < 18) continue;
     candidates.push({
@@ -282,9 +329,10 @@ function extractCandidates(sourceName, sourceUrl, html) {
       source_name: sourceName,
       source_url: url,
       source_published_at: new Date(publishedAt).toISOString(),
+      territory,
       score,
-      reason: `Coincidencia local detectada (${score}/100).`,
-      tags: [...new Set(['Archena', 'Valle de Ricote', sourceName.split(/\s+/)[0]].filter(Boolean))],
+      reason: `${territory ? `Territorio: ${territory}. ` : ''}Coincidencia local detectada (${score}/100).`,
+      tags: [...new Set([territory, 'AS Noticias', sourceName.split(/\s+/)[0]].filter(Boolean))],
       id: candidateId(url, title),
     });
   }
@@ -304,7 +352,7 @@ async function fetchSource(source) {
       },
     });
     if (!response.ok) return [];
-    return extractCandidates(name, url, await response.text());
+    return extractCandidates(name, url, await responseTextWithCharset(response));
   } catch {
     return [];
   } finally {
@@ -340,8 +388,8 @@ async function main() {
       const result = await pool.query(
         `
         insert into public.editorial_suggestions
-          (title, summary, category, source_name, source_url, source_published_at, score, reason, tags)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          (title, summary, category, source_name, source_url, source_published_at, territory, score, reason, tags)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         on conflict (lower(source_url)) where source_url <> '' do nothing
         `,
         [
@@ -351,6 +399,7 @@ async function main() {
           candidate.source_name,
           candidate.source_url,
           candidate.source_published_at,
+          candidate.territory,
           candidate.score,
           candidate.reason,
           candidate.tags,
@@ -363,7 +412,7 @@ async function main() {
     for (const candidate of candidates) {
       const sql = `
         insert into public.editorial_suggestions
-          (title, summary, category, source_name, source_url, source_published_at, score, reason, tags)
+          (title, summary, category, source_name, source_url, source_published_at, territory, score, reason, tags)
         values (
           ${sqlLiteral(candidate.title)},
           ${sqlLiteral(candidate.summary)},
@@ -371,6 +420,7 @@ async function main() {
           ${sqlLiteral(candidate.source_name)},
           ${sqlLiteral(candidate.source_url)},
           ${candidate.source_published_at ? sqlLiteral(candidate.source_published_at) : 'null'},
+          ${sqlLiteral(candidate.territory)},
           ${Number(candidate.score) || 0},
           ${sqlLiteral(candidate.reason)},
           ${sqlArray(candidate.tags)}

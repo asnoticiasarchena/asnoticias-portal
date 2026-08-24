@@ -1,7 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
+import crypto from 'node:crypto';
+import sharp from 'sharp';
 import { readEnv } from './_env.js';
 
-const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL');
+const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL').replace(/\/+$/, '');
 const supabaseAnonKey = readEnv('VITE_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY');
 const serviceRoleKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const openAiApiKey = readEnv('OPENAI_API_KEY', 'OPENAI_KEY', 'OPEN_AI_API_KEY', 'OPEN_AI_KEY');
@@ -62,6 +64,147 @@ function slugify(value: string) {
     .slice(0, 110) || `noticia-${Date.now()}`;
 }
 
+function decodeBasicEntities(value: unknown) {
+  return String(value || '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"');
+}
+
+function normalizePublicUrl(value: unknown, baseUrl = '') {
+  const raw = decodeBasicEntities(value).trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw, baseUrl || undefined);
+    if (!['http:', 'https:'].includes(url.protocol)) return '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function extractImageUrlFromMarkup(markup: string, baseUrl: string) {
+  const patterns = [
+    /<meta[^>]+(?:property|name|itemprop)=["'](?:og:image(?::secure_url)?|twitter:image|image)["'][^>]+content=["']([^"']+)["'][^>]*>/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name|itemprop)=["'](?:og:image(?::secure_url)?|twitter:image|image)["'][^>]*>/i,
+    /<img[^>]+(?:data-src|data-original|data-lazy-src)=["']([^"']+)["'][^>]*>/i,
+    /<img[^>]+srcset=["']([^"'\s,]+)[^"']*["'][^>]*>/i,
+    /<img[^>]+src=["']([^"']+)["'][^>]*>/i,
+  ];
+  for (const pattern of patterns) {
+    const match = String(markup || '').match(pattern);
+    const imageUrl = normalizePublicUrl(match?.[1], baseUrl);
+    if (imageUrl) return imageUrl;
+  }
+  return '';
+}
+
+function isWeakImageUrl(value: string) {
+  return /(placeholder|default|favicon|avatar|icone|icon|perfil|profile|author|logo|logotipo|sprite|generic|newsletter)/i.test(value);
+}
+
+async function discoverCoverImageUrl(sourceUrl: string) {
+  if (!sourceUrl) return '';
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const page = await fetch(sourceUrl, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'User-Agent': 'ASNoticias/1.0 (+https://asnoticias.es)',
+      },
+    });
+    if (!page.ok) return '';
+    const imageUrl = extractImageUrlFromMarkup(await page.text(), sourceUrl);
+    return imageUrl && !isWeakImageUrl(imageUrl) ? imageUrl : '';
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function normalizeCoverToSixteenByNine(buffer: Buffer) {
+  const image = sharp(buffer).rotate();
+  const metadata = await image.metadata();
+  if (!metadata.width || !metadata.height) return null;
+
+  const targetWidth = 1280;
+  const targetHeight = 720;
+  const background = await sharp(buffer)
+    .rotate()
+    .resize(targetWidth, targetHeight, { fit: 'cover' })
+    .blur(24)
+    .modulate({ brightness: 0.72, saturation: 0.82 })
+    .webp({ quality: 84 })
+    .toBuffer();
+
+  return sharp(background)
+    .composite([{
+      input: await image
+        .resize(targetWidth, targetHeight, {
+          fit: 'contain',
+          background: { r: 0, g: 0, b: 0, alpha: 0 },
+        })
+        .webp({ quality: 88 })
+        .toBuffer(),
+      gravity: 'center',
+    }])
+    .webp({ quality: 86 })
+    .toBuffer();
+}
+
+async function uploadCoverFromSource(service: any, sourceUrl: string, slug: string) {
+  const imageUrl = await discoverCoverImageUrl(sourceUrl);
+  if (!imageUrl) return { url: '', originalUrl: '' };
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const imageResponse = await fetch(imageUrl, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8',
+        'User-Agent': 'ASNoticias/1.0 (+https://asnoticias.es)',
+      },
+    });
+    const contentType = String(imageResponse.headers.get('content-type') || '');
+    if (!imageResponse.ok || !contentType.startsWith('image/') || /svg/i.test(contentType)) return { url: '', originalUrl: imageUrl };
+    const buffer = Buffer.from(await imageResponse.arrayBuffer());
+    const normalized = await normalizeCoverToSixteenByNine(buffer);
+    if (!normalized) return { url: '', originalUrl: imageUrl };
+    const objectPath = `manual-suggestions/${new Date().toISOString().slice(0, 10)}/${slug}-${crypto.createHash('sha1').update(imageUrl).digest('hex').slice(0, 12)}.webp`;
+    const { error } = await service.storage.from('post-images').upload(objectPath, normalized, {
+      contentType: 'image/webp',
+      upsert: true,
+    });
+    if (error) return { url: '', originalUrl: imageUrl };
+    const { data } = service.storage.from('post-images').getPublicUrl(objectPath);
+    return { url: data.publicUrl || '', originalUrl: imageUrl };
+  } catch {
+    return { url: '', originalUrl: imageUrl };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function notifyPublishedPost(postId: string) {
+  if (!supabaseUrl || !serviceRoleKey) return null;
+  return fetch(`${supabaseUrl}/functions/v1/notify-new-post`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${serviceRoleKey}`,
+      apikey: serviceRoleKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ post_id: postId, force: true }),
+  }).catch(() => null);
+}
+
 function splitContent(value: unknown) {
   if (Array.isArray(value)) return value.map((item) => String(item || '').trim()).filter(Boolean);
   return String(value || '')
@@ -71,6 +214,8 @@ function splitContent(value: unknown) {
 }
 
 type GeneratedArticle = {
+  skip?: boolean;
+  skipReason?: string;
   title: string;
   subtitle: string;
   summary: string;
@@ -153,6 +298,7 @@ function parseGeneratedArticle(payload: unknown, suggestion: Record<string, unkn
   const fallback = fallbackArticle(suggestion);
   if (!payload || typeof payload !== 'object') return fallback;
   const data = payload as Record<string, unknown>;
+  if (data.skip === true) return { ...fallback, skip: true, skipReason: String(data.skipReason || 'Pauta sin interés suficiente para la cobertura.') };
   const title = String(data.title || fallback.title).slice(0, 180);
   const summary = String(data.summary || fallback.summary).slice(0, 600);
   const content = ensureInternalLinks(splitContent(data.content), internalLinks);
@@ -183,6 +329,7 @@ async function generateArticle(suggestion: Record<string, unknown>, internalLink
     sourceUrl: suggestion.source_url,
     category: suggestion.category,
     tags: suggestion.tags,
+    territory: suggestion.territory,
   };
 
   try {
@@ -203,7 +350,7 @@ async function generateArticle(suggestion: Record<string, unknown>, internalLink
           },
           {
             role: 'user',
-            content: `Genera un borrador periodístico original de 500 a 750 palabras a partir de esta pauta. Devuelve JSON con title, subtitle, summary, focusKeyword, metaDescription, content como array de bloques Markdown, tags, visualReferences, inlineVisual e imagePrompt. No pongas "Referencias:" ni fuentes dentro del texto: las fuentes se guardarán aparte en el CMS.\n\nReglas editoriales obligatorias: escribe en castellano de España; no copies frases de la fuente; no inventes datos; explica qué cambia para Archena, Valle de Ricote, Murcia o el territorio indicado; evita texto genérico.\n\nReglas SEO obligatorias: usa al menos 3 subtítulos H2 como bloques separados empezando con "## "; define una palabra clave de foco específica en español; crea metaDescription de 135 a 158 caracteres; usa palabras de señalización en español; no repitas la palabra clave de foco de forma artificial.\n\nRegla obligatoria de enlaces internos: incluye 3 hiperlinks internos de AS Noticias si hay materias internas disponibles: uno al comienzo, uno en el medio y uno al final. Usa solamente palabras clave o frases ya naturales del párrafo. No escribas "lee también", no hagas llamada editorial y no añadas sección de enlaces.\n\nReglas de mídia: decide caso a caso. La portada debe ser una imagen real o reimaginada desde una referencia real de la fuente, siempre 16:9, nunca genérica ni recortada sin sentido. Si el asunto exige ver una imagen dentro del contenido, vídeo, publicación de Instagram/X u otra referencia visual, describe esa necesidad en inlineVisual y añade visualReferences con sourceUrl, imageUrl si existe y caption factual. Si una publicación de Instagram es parte de la referencia, añade un bloque [instagram](URL) en content cerca del trecho correspondiente. No conviertas esto en fórmula: si la imagen interior no ayuda, inlineVisual.needed=false.\n\nEnlaces internos disponibles:\n${internalLinks.map((item, index) => `${index + 1}. ${item.title} - ${item.url}`).join('\n') || 'Sin enlaces internos disponibles.'}\n\n${JSON.stringify(prompt)}`,
+            content: `Genera una noticia periodística original de 500 a 750 palabras a partir de esta pauta, lista para publicación. Devuelve JSON con title, subtitle, summary, focusKeyword, metaDescription, content como array de bloques Markdown, tags, visualReferences, inlineVisual e imagePrompt. No pongas "Referencias:" ni fuentes dentro del texto: las fuentes se guardarán aparte en el CMS.\n\nReglas editoriales obligatorias: escribe en castellano de España; no copies frases de la fuente; no inventes datos; explica qué cambia para el territorio indicado (${suggestion.territory || 'zona de cobertura de AS Noticias'}); evita texto genérico. Si la pauta no tiene interés real para Archena, Valle de Ricote, Vega Media del Segura, Murcia ciudad o Región de Murcia, devuelve contenido con "skip": true.\n\nReglas SEO obligatorias: usa al menos 3 subtítulos H2 como bloques separados empezando con "## "; define una palabra clave de foco específica en español; crea metaDescription de 135 a 158 caracteres; usa palabras de señalización en español; no repitas la palabra clave de foco de forma artificial.\n\nRegla obligatoria de enlaces internos: incluye 3 hiperlinks internos de AS Noticias si hay materias internas disponibles: uno al comienzo, uno en el medio y uno al final. Usa solamente palabras clave o frases ya naturales del párrafo. No escribas "lee también", no hagas llamada editorial y no añadas sección de enlaces.\n\nReglas de mídia: decide caso a caso. La portada debe ser una imagen real o reimaginada desde una referencia real de la fuente, siempre 16:9, nunca genérica ni recortada sin sentido. Si el asunto exige ver una imagen dentro del contenido, vídeo, publicación de Instagram/X u otra referencia visual, describe esa necesidad en inlineVisual y añade visualReferences con sourceUrl, imageUrl si existe y caption factual. Si una publicación de Instagram es parte de la referencia, añade un bloque [instagram](URL) en content cerca del trecho correspondiente. No conviertas esto en fórmula: si la imagen interior no ayuda, inlineVisual.needed=false.\n\nEnlaces internos disponibles:\n${internalLinks.map((item, index) => `${index + 1}. ${item.title} - ${item.url}`).join('\n') || 'Sin enlaces internos disponibles.'}\n\n${JSON.stringify(prompt)}`,
           },
         ],
       }),
@@ -263,7 +410,7 @@ export default async function handler(request, response) {
     .maybeSingle();
 
   if (userError || !isAdminRole(appUser?.role)) {
-    response.status(403).json({ error: 'Solo administradores de AS Noticias pueden generar borradores.' });
+    response.status(403).json({ error: 'Solo administradores de AS Noticias pueden publicar desde pautas.' });
     return;
   }
 
@@ -299,6 +446,14 @@ export default async function handler(request, response) {
     }));
 
   const article = await generateArticle(suggestion, internalLinks);
+  if (article.skip) {
+    await service
+      .from('editorial_suggestions')
+      .update({ status: 'archived', reviewed_at: new Date().toISOString(), reviewed_by: authUser.id })
+      .eq('id', suggestion.id);
+    response.status(422).json({ error: article.skipReason || 'La pauta no tiene interés suficiente para publicarse.' });
+    return;
+  }
   const baseSlug = slugify(article.title);
   let slug = baseSlug;
   for (let attempt = 2; attempt <= 12; attempt += 1) {
@@ -310,6 +465,13 @@ export default async function handler(request, response) {
 
   const sourceName = String(suggestion.source_name || 'Fuente consultada');
   const sourceUrl = String(suggestion.source_url || '');
+  const territory = String(suggestion.territory || '').trim();
+  const cover = await uploadCoverFromSource(service, sourceUrl, slug);
+  if (!cover.url) {
+    response.status(422).json({ error: 'No se publicó: la pauta no tiene una imagen de portada pública válida para guardar en 16:9.' });
+    return;
+  }
+
   const { data: inserted, error: insertError } = await service
     .from('posts')
     .insert({
@@ -319,17 +481,17 @@ export default async function handler(request, response) {
       summary: article.summary,
       content: article.content,
       category: safeCategory(suggestion.category),
-      tags: Array.from(new Set([...(article.tags || []), 'Archena', 'Valle de Ricote'].map(String))).slice(0, 12),
-      image_url: null,
+      tags: Array.from(new Set([...(article.tags || []), territory, 'AS Noticias'].map(String).filter(Boolean))).slice(0, 12),
+      image_url: cover.url,
       image_alt: article.title,
-      image_caption: 'Añadir imagen real antes de publicar.',
+      image_caption: '',
       author_name: 'Redacción',
       author_id: authUser.id,
       source_kind: 'automation',
-      status: 'draft',
+      status: 'published',
       is_breaking: false,
       is_featured: true,
-      published_at: null,
+      published_at: new Date().toISOString(),
       deleted_at: null,
       editorial_meta: {
         generatedFromSuggestionId: suggestion.id,
@@ -339,8 +501,10 @@ export default async function handler(request, response) {
         visualReferences: article.visualReferences || [],
         inlineVisual: article.inlineVisual || null,
         imagePrompt: article.imagePrompt || '',
-        coverPolicy: 'Portada 16:9 obligatoria. Usar imagen real de la fuente o reimaginar desde referencia real; no usar imagen genérica ni recorte automático.',
-        generationMode: 'manual_suggestion',
+        territory,
+        coverImageOriginalUrl: cover.originalUrl,
+        coverPolicy: 'Portada 16:9 obligatoria. Usar imagen real de la fuente o reimaginar desde referencia real; no usar imagen genérica.',
+        generationMode: 'manual_suggestion_publish',
         focusKeyword: article.focusKeyword || article.tags?.[0] || '',
         metaDescription: article.metaDescription || article.summary,
       },
@@ -349,7 +513,7 @@ export default async function handler(request, response) {
     .single();
 
   if (insertError) {
-    response.status(500).json({ error: insertError.message || 'No se pudo guardar el borrador.' });
+    response.status(500).json({ error: insertError.message || 'No se pudo publicar la noticia.' });
     return;
   }
 
@@ -357,6 +521,8 @@ export default async function handler(request, response) {
     .from('editorial_suggestions')
     .update({ status: 'accepted', reviewed_at: new Date().toISOString(), reviewed_by: authUser.id })
     .eq('id', suggestion.id);
+
+  await notifyPublishedPost(inserted.id);
 
   response.status(200).json({ post: inserted });
 }

@@ -192,6 +192,7 @@ export default async function handler(request, response) {
           source_name,
           source_url,
           source_published_at,
+          territory,
           score,
           status,
           reason,
@@ -201,6 +202,7 @@ export default async function handler(request, response) {
         where status = 'new'
           and source_published_at is not null
           and source_published_at >= now() - interval '7 days'
+          and coalesce(nullif(territory, ''), 'Sin territorio') <> 'Sin territorio'
         order by score desc, discovered_at desc
         limit 12
         `,
