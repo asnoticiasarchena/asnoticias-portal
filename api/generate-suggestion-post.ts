@@ -14,12 +14,30 @@ const githubRepo = readEnv('GITHUB_REPO') || 'asnoticias-portal';
 const githubRef = readEnv('GITHUB_REF_NAME', 'GITHUB_REF') || 'main';
 const githubWorkflowId = readEnv('GITHUB_EDITORIAL_WORKFLOW_ID') || 'asnoticias-portal-editorial-hourly.yml';
 
-const VALID_CATEGORIES = new Set(['mercados', 'economia', 'empresas', 'geopolitica', 'agro', 'opiniao']);
+const VALID_CATEGORIES = new Set([
+  'mercados',
+  'economia',
+  'empresas',
+  'geopolitica',
+  'agro',
+  'opiniao',
+  'politica',
+  'sucesos',
+  'cultura',
+  'educacion',
+  'tecnologia',
+  'juegos',
+]);
 const CATEGORY_ALIASES: Record<string, string> = {
   noticias: 'mercados',
   noticia: 'mercados',
   novedades: 'mercados',
-  sucesos: 'mercados',
+  sucesos: 'sucesos',
+  suceso: 'sucesos',
+  emergencias: 'sucesos',
+  seguridad: 'sucesos',
+  policia: 'sucesos',
+  policía: 'sucesos',
   deportes: 'economia',
   deporte: 'economia',
   salud: 'empresas',
@@ -28,10 +46,22 @@ const CATEGORY_ALIASES: Record<string, string> = {
   comercios: 'geopolitica',
   empresa: 'geopolitica',
   empresas_locales: 'geopolitica',
-  fiestas: 'agro',
-  fiesta: 'agro',
-  agenda: 'agro',
-  cultura: 'agro',
+  politica: 'politica',
+  política: 'politica',
+  ayuntamiento: 'politica',
+  pleno: 'politica',
+  fiestas: 'cultura',
+  fiesta: 'cultura',
+  agenda: 'cultura',
+  cultura: 'cultura',
+  cine: 'cultura',
+  educacion: 'educacion',
+  educación: 'educacion',
+  colegios: 'educacion',
+  tecnologia: 'tecnologia',
+  tecnología: 'tecnologia',
+  juegos: 'juegos',
+  gaming: 'juegos',
   opinion: 'opiniao',
   opinión: 'opiniao',
 };
@@ -476,98 +506,6 @@ export default async function handler(request, response) {
     return;
   }
 
-  const { data: internalRows } = await service
-    .from('posts')
-    .select('title,slug')
-    .eq('status', 'published')
-    .is('deleted_at', null)
-    .order('published_at', { ascending: false })
-    .limit(8);
-  const internalLinks = (internalRows || [])
-    .filter((item) => item.slug && item.title)
-    .map((item) => ({
-      title: String(item.title),
-      url: `https://asnoticias.es/noticia/${item.slug}`,
-    }));
-
-  const article = await generateArticle(suggestion, internalLinks);
-  if (article.skip) {
-    await service
-      .from('editorial_suggestions')
-      .update({ status: 'archived', reviewed_at: new Date().toISOString(), reviewed_by: authUser.id })
-      .eq('id', suggestion.id);
-    response.status(422).json({ error: article.skipReason || 'La pauta no tiene interés suficiente para publicarse.' });
-    return;
-  }
-  const baseSlug = slugify(article.title);
-  let slug = baseSlug;
-  for (let attempt = 2; attempt <= 12; attempt += 1) {
-    const { data: existing } = await service.from('posts').select('id').eq('slug', slug).maybeSingle();
-    if (!existing) break;
-    const suffix = `-${attempt}`;
-    slug = `${baseSlug.slice(0, Math.max(1, 110 - suffix.length))}${suffix}`;
-  }
-
-  const sourceName = String(suggestion.source_name || 'Fuente consultada');
-  const sourceUrl = String(suggestion.source_url || '');
-  const territory = String(suggestion.territory || '').trim();
-  const cover = await uploadCoverFromSource(service, sourceUrl, slug);
-  if (!cover.url) {
-    response.status(422).json({ error: 'No se publicó: la pauta no tiene una imagen de portada pública válida para guardar en 16:9.' });
-    return;
-  }
-
-  const { data: inserted, error: insertError } = await service
-    .from('posts')
-    .insert({
-      slug,
-      title: article.title,
-      subtitle: null,
-      summary: article.summary,
-      content: article.content,
-      category: safeCategory(suggestion.category),
-      tags: Array.from(new Set([...(article.tags || []), territory, 'AS Noticias'].map(String).filter(Boolean))).slice(0, 12),
-      image_url: cover.url,
-      image_alt: article.title,
-      image_caption: '',
-      author_name: 'Redacción',
-      author_id: authUser.id,
-      source_kind: 'automation',
-      status: 'published',
-      is_breaking: false,
-      is_featured: true,
-      published_at: new Date().toISOString(),
-      deleted_at: null,
-      editorial_meta: {
-        generatedFromSuggestionId: suggestion.id,
-        primarySource: sourceName,
-        primaryUrl: sourceUrl,
-        consultedSources: sourceUrl ? [{ name: sourceName, url: sourceUrl }] : [],
-        visualReferences: article.visualReferences || [],
-        inlineVisual: article.inlineVisual || null,
-        imagePrompt: article.imagePrompt || '',
-        territory,
-        coverImageOriginalUrl: cover.originalUrl,
-        coverPolicy: 'Portada 16:9 obligatoria. Usar imagen real de la fuente o reimaginar desde referencia real; no usar imagen genérica.',
-        generationMode: 'manual_suggestion_publish',
-        focusKeyword: article.focusKeyword || article.tags?.[0] || '',
-        metaDescription: article.metaDescription || article.summary,
-      },
-    })
-    .select('*')
-    .single();
-
-  if (insertError) {
-    response.status(500).json({ error: insertError.message || 'No se pudo publicar la noticia.' });
-    return;
-  }
-
-  await service
-    .from('editorial_suggestions')
-    .update({ status: 'accepted', reviewed_at: new Date().toISOString(), reviewed_by: authUser.id })
-    .eq('id', suggestion.id);
-
-  await notifyPublishedPost(inserted.id);
-
-  response.status(200).json({ post: inserted });
+  response.status(400).json({ error: 'Usa el generador editorial de GitHub Actions para publicar esta pauta.' });
+  return;
 }

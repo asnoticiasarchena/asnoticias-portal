@@ -15,6 +15,12 @@ const STATIC_URLS: Array<[string, string, string]> = [
   ['/categoria/geopolitica', 'hourly', '0.9'],
   ['/categoria/opiniao', 'daily', '0.8'],
   ['/categoria/agro', 'daily', '0.8'],
+  ['/categoria/politica', 'hourly', '0.9'],
+  ['/categoria/sucesos', 'hourly', '0.9'],
+  ['/categoria/cultura', 'daily', '0.8'],
+  ['/categoria/educacion', 'daily', '0.8'],
+  ['/categoria/tecnologia', 'daily', '0.7'],
+  ['/categoria/juegos', 'daily', '0.7'],
 ];
 
 function buildSitemap() {

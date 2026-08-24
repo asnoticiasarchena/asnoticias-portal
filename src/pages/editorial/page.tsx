@@ -21,7 +21,19 @@ import { ensurePortalSupabaseSessionFromFormiApp } from '@/lib/portalAuth';
 import { getRelativeTime } from '@/lib/timeUtils';
 
 type PostStatus = 'draft' | 'pending_review' | 'published' | 'scheduled' | 'rejected' | 'archived' | 'cancelled';
-type PostCategory = 'mercados' | 'economia' | 'empresas' | 'geopolitica' | 'opiniao' | 'agro';
+type PostCategory =
+  | 'mercados'
+  | 'economia'
+  | 'empresas'
+  | 'geopolitica'
+  | 'opiniao'
+  | 'agro'
+  | 'politica'
+  | 'sucesos'
+  | 'cultura'
+  | 'educacion'
+  | 'tecnologia'
+  | 'juegos';
 type SortKey = 'title' | 'category' | 'status' | 'published_at' | 'author_name';
 type SortDirection = 'asc' | 'desc';
 type SaveAction = 'primary' | 'draft';
@@ -144,7 +156,7 @@ interface EditorialProfileDraft {
 }
 
 type EditorialRole = EditorialProfile['role'];
-type FormiAccessRole = 'admin' | 'editor' | 'creative_partner';
+type FormiAccessRole = 'admin' | 'editor' | 'creative_partner' | 'user';
 
 interface InviteFormState {
   name: string;
@@ -282,6 +294,12 @@ const categoryLabels: Record<PostCategory, string> = {
   geopolitica: getFormCategoryLabel('geopolitica'),
   opiniao: getFormCategoryLabel('opiniao'),
   agro: getFormCategoryLabel('agro'),
+  politica: getFormCategoryLabel('politica'),
+  sucesos: getFormCategoryLabel('sucesos'),
+  cultura: getFormCategoryLabel('cultura'),
+  educacion: getFormCategoryLabel('educacion'),
+  tecnologia: getFormCategoryLabel('tecnologia'),
+  juegos: getFormCategoryLabel('juegos'),
 };
 
 const statusLabels: Record<PostStatus, string> = {
@@ -308,19 +326,21 @@ const roleLabels: Record<EditorialRole, string> = {
   admin: 'Administrador',
   editor: 'Editor',
   partner: 'Parceiro',
-  reader: 'Lector',
+  reader: 'Leitor',
 };
 
 const formiAccessLabels: Record<FormiAccessRole, string> = {
   admin: 'Administrador',
   editor: 'Editor',
   creative_partner: 'Parceiro',
+  user: 'Leitor',
 };
 
 const formiAccessOptions: Array<{ value: FormiAccessRole; label: string }> = [
   { value: 'admin', label: formiAccessLabels.admin },
   { value: 'editor', label: formiAccessLabels.editor },
   { value: 'creative_partner', label: formiAccessLabels.creative_partner },
+  { value: 'user', label: formiAccessLabels.user },
 ];
 
 const publicSupabaseUrl = import.meta.env.VITE_PUBLIC_SUPABASE_URL as string;
@@ -418,12 +438,13 @@ function normalizeFormiAccessRole(value: unknown): FormiAccessRole {
   if (role === 'admin' || role === 'administrator' || role === 'owner' || role === 'super_admin') return 'admin';
   if (role === 'editor' || role === 'editorial_editor' || role === 'redactor' || role === 'redator' || role === 'periodista' || role === 'jornalista' || role === 'guest_editor' || role === 'editor_convidado') return 'editor';
   if (role === 'creative_partner' || role === 'parceiro_criativo' || role === 'partner' || role === 'partner_editorial' || role === 'parceiro_editorial') return 'creative_partner';
-  return 'creative_partner';
+  return 'user';
 }
 
 function formiAccessRoleFromPortalRole(role: EditorialRole): FormiAccessRole {
   if (role === 'admin') return 'admin';
   if (role === 'editor') return 'editor';
+  if (role === 'reader') return 'user';
   return 'creative_partner';
 }
 
@@ -897,7 +918,7 @@ async function fetchEditorialProfiles(_currentUserId?: string) {
     },
   });
   const payload = await response.json().catch(() => null) as { members?: unknown[]; error?: string } | null;
-  if (!response.ok) throw new Error(payload?.error || 'Não foi possível carregar a equipe AS Noticias.');
+  if (!response.ok) throw new Error(payload?.error || 'No se pudo cargar el equipo.');
   return (payload.members || [])
     .map((row) => normalizeEditorialProfileRow(row))
     .filter(Boolean) as EditorialProfile[];
@@ -2360,7 +2381,7 @@ export default function EditorialPage() {
     } catch (teamError) {
       setTeamMembers([]);
       setTeamLoaded(true);
-      setTeamLoadError(cleanEditorialFunctionMessage(teamError instanceof Error ? teamError.message : teamError, 'Não foi possível carregar a equipe AS Noticias.'));
+      setTeamLoadError(cleanEditorialFunctionMessage(teamError instanceof Error ? teamError.message : teamError, 'No se pudo cargar el equipo.'));
     } finally {
       setTeamLoading(false);
     }
@@ -3316,7 +3337,7 @@ export default function EditorialPage() {
       const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
       if (!response.ok || payload?.success !== true) throw new Error(String(payload?.error || 'No se pudo enviar la invitación ahora.'));
       setInviteForm({ name: '', email: '', role: 'creative_partner' });
-      showToast('Invitación enviada correctamente.');
+      showToast('Invitación enviada. Si el usuario aún no creó la contraseña, aparecerá como pendiente.');
       await loadTeamMembers();
     } catch (inviteError) {
       const safeMessage = inviteError instanceof Error
@@ -3335,7 +3356,7 @@ export default function EditorialPage() {
       title: '¿Enviar invitación?',
       description: '',
       detail: `${inviteForm.name.trim()} · ${inviteForm.email.trim()} · ${formiAccessLabels[inviteForm.role]}`,
-      confirmLabel: 'Enviar invitación',
+      confirmLabel: 'Invitar',
       tone: 'primary',
       onConfirm: () => sendInviteTo(inviteForm),
     });
@@ -4649,7 +4670,7 @@ export default function EditorialPage() {
 	                        </div>
                         <div className="mt-auto border-t border-background-200 px-5 py-4">
                           <button disabled={inviteLoading} className="h-12 w-full rounded-md bg-foreground-950 px-4 text-sm font-bold text-background-50 hover:bg-foreground-800 disabled:opacity-60">
-                            {inviteLoading ? 'Enviando...' : 'Enviar invitación'}
+                            {inviteLoading ? 'Enviando...' : 'Invitar'}
                           </button>
                         </div>
                       </form>
@@ -4687,10 +4708,10 @@ export default function EditorialPage() {
                                         ? 'Invitación pendiente'
                                         : memberHasEditorialAccess(member)
                                           ? 'Acesso editorial'
-                                          : 'Sem editorial'}
+                                          : 'Sin editorial'}
                                   </span>
                                   {member.id === profile?.id && (
-                                    <span className="rounded-full bg-background-100 px-2 py-1 text-[11px] font-bold text-foreground-500">Você</span>
+                                    <span className="rounded-full bg-background-100 px-2 py-1 text-[11px] font-bold text-foreground-500">Tú</span>
                                   )}
                                 </div>
                                 <p className="mt-1 truncate text-xs text-foreground-500">{member.email}</p>

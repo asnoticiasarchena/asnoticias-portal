@@ -191,9 +191,14 @@ const FALSE_POSITIVE_LOCAL_TERM_PATTERN = /\b(arma blanca|fiesta blanca|blanca l
 const CATEGORY_RULES = [
   ['economia', /deporte|fútbol|baloncesto|club|campeonato|carrera|torneo|liga/i],
   ['empresas', /salud|sanidad|médic|hospital|farmacia|bienestar|alerta sanitaria/i],
+  ['politica', /pol[ií]tica|partido|asamblea|gobierno|alcald[ei]|concej|pleno|moci[oó]n|iu-verdes|pp|psoe|vox|podemos/i],
+  ['sucesos', /suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|detenid|emergencia|seguridad/i],
   ['geopolitica', /comercio|empresa|hosteler|empleo|mercado|tienda|negocio/i],
-  ['agro', /fiesta|agenda|cultura|evento|feria|concierto|procesión|turismo|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n/i],
-  ['mercados', /suceso|policía|guardia civil|ayuntamiento|obra|tráfico|servicio|aviso|pleno|municipal/i],
+  ['cultura', /fiesta|agenda|cultura|evento|feria|concierto|procesión|turismo|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n|toros|taurin|corrida|puerta grande/i],
+  ['educacion', /educaci[oó]n|colegio|instituto|escuela|universidad|alumn|profesor|absentismo/i],
+  ['tecnologia', /tecnolog[ií]a|innovaci[oó]n|digital|ciber|ia|inteligencia artificial|app|software/i],
+  ['juegos', /juego|gaming|videojuego|e-?sports|ajedrez/i],
+  ['mercados', /ayuntamiento|obra|tráfico|servicio|aviso|municipal/i],
 ];
 
 function stripHtml(html) {
@@ -598,7 +603,7 @@ function extractSensacineCinemaCandidates(sourceName, sourceUrl, html) {
       candidates.push({
         title,
         summary,
-        category: 'agro',
+        category: 'cultura',
         source_name: sourceName,
         source_url: `${sourceUrl.replace(/#.*$/, '')}#shwt_date=${dateKey}&movie=${movieKey}`,
         source_published_at: new Date().toISOString(),

@@ -27,6 +27,7 @@ const formiEditorRoleValues = ['editor', 'editorial_editor', 'redactor', 'redato
 const formiInvestorRoleValues = ['investor', 'investidor'];
 const formiReaderRoleValues = ['collaborator', 'creative_director', 'user', 'reader', 'cliente', 'client', 'ondemand', 'on_demand', 'on_demand_user', 'customer', 'consumer'];
 const formiEditorialTeamRoleValues: FormiRole[] = ['admin', 'editor', 'creative_partner'];
+const formiInviteRoleValues: FormiRole[] = ['admin', 'editor', 'creative_partner', 'user'];
 let cachedPool: InstanceType<typeof Pool> | null = null;
 
 function normalizeRole(value: unknown) {
@@ -60,8 +61,8 @@ function formiAccessLabel(value: unknown) {
   if (role === 'admin') return 'Administrador';
   if (role === 'editor') return 'Editor';
   if (role === 'creative_partner') return 'Parceiro';
-  if (role === 'investor') return 'Lector';
-  return 'Lector';
+  if (role === 'investor') return 'Leitor';
+  return 'Leitor';
 }
 
 function portalJobTitle(value: unknown) {
@@ -69,8 +70,8 @@ function portalJobTitle(value: unknown) {
   if (role === 'admin') return 'Administrador';
   if (role === 'editor') return 'Editor';
   if (role === 'creative_partner') return 'Parceiro';
-  if (role === 'investor') return 'Lector';
-  return 'Lector';
+  if (role === 'investor') return 'Leitor';
+  return 'Leitor';
 }
 
 function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
@@ -152,7 +153,9 @@ async function sendInviteEmail(email: string, name: string, accessUrl: string, r
     role_label: roleLabel,
     third_step: role === 'admin'
       ? '3. Publica contenidos y gestiona la operación de AS Noticias.'
-      : '3. Escribe tus noticias y envíalas para aprobación.',
+      : role === 'creative_partner'
+        ? '3. Escribe tus noticias y envíalas para aprobación.'
+        : '3. Entra en tu cuenta para gestionar perfil, seguridad y notificaciones.',
   };
 
   const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
@@ -520,8 +523,8 @@ export default async function handler(request, response) {
         response.status(400).json({ error: 'Email no válido.' });
         return;
       }
-      if (!formiEditorialTeamRoleValues.includes(formiRole)) {
-        response.status(400).json({ error: 'La invitación editorial solo acepta administrador, editor o parceiro.' });
+      if (!formiInviteRoleValues.includes(formiRole)) {
+        response.status(400).json({ error: 'La invitación solo acepta administrador, editor, parceiro o leitor.' });
         return;
       }
 
@@ -576,7 +579,7 @@ export default async function handler(request, response) {
       }
       await upsertFormiUserForInvite(service, authId, email, name, formiRole);
       const slug = await uniqueProfileSlug(service, name || email.split('@')[0], authId);
-      await service.from('editorial_profiles').upsert({
+      const { error: profileUpsertError } = await service.from('editorial_profiles').upsert({
         id: authId,
         email,
         display_name: name,
@@ -587,6 +590,7 @@ export default async function handler(request, response) {
         invited_at: new Date().toISOString(),
         invite_accepted_at: existingProfile.data?.invite_accepted_at || null,
       }, { onConflict: 'id' });
+      if (profileUpsertError) throw profileUpsertError;
 
       const { data: linkData, error: linkError } = await service.auth.admin.generateLink({
         type: 'recovery',
@@ -602,7 +606,13 @@ export default async function handler(request, response) {
       }
 
       await sendInviteEmail(email, name, actionLink, formiRole);
-      response.status(200).json({ success: true, email_sent: true, role: mapPortalRole(formiRole), formi_role: formiRole });
+      response.status(200).json({
+        success: true,
+        email_sent: true,
+        invite_status: existingProfile.data?.invite_accepted_at ? 'accepted' : 'pending',
+        role: mapPortalRole(formiRole),
+        formi_role: formiRole,
+      });
       return;
     }
 
@@ -645,8 +655,8 @@ export default async function handler(request, response) {
         : action === 'restore_access'
             ? 'editor'
             : 'user';
-      if (action === 'update_role' && !formiEditorialTeamRoleValues.includes(nextRole)) {
-          response.status(400).json({ error: 'El acceso editorial solo acepta administrador, editor o parceiro.' });
+      if (action === 'update_role' && !formiInviteRoleValues.includes(nextRole)) {
+          response.status(400).json({ error: 'El acceso solo acepta administrador, editor, parceiro o leitor.' });
           return;
         }
         const { error } = await service.from('users').update({ role: nextRole, updated_at: new Date().toISOString() }).eq('uid', targetUid);

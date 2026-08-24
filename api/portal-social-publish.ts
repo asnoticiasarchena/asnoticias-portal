@@ -323,6 +323,12 @@ const CATEGORY_LABELS: Record<string, string> = {
   geopolitica: 'Comercio',
   agro: 'Entretenimiento',
   opiniao: 'Opinión',
+  politica: 'Política',
+  sucesos: 'Sucesos',
+  cultura: 'Cultura',
+  educacion: 'Educación',
+  tecnologia: 'Tecnología',
+  juegos: 'Juegos',
 };
 
 const CATEGORY_CHIP_COLORS: Record<string, string> = {
@@ -332,6 +338,12 @@ const CATEGORY_CHIP_COLORS: Record<string, string> = {
   geopolitica: '#16a34a',
   agro: '#db2777',
   opiniao: '#7c3aed',
+  politica: '#dc2626',
+  sucesos: '#b91c1c',
+  cultura: '#9333ea',
+  educacion: '#2563eb',
+  tecnologia: '#0f766e',
+  juegos: '#ca8a04',
 };
 
 const REGION_CHIP_COLORS: Record<string, string> = {

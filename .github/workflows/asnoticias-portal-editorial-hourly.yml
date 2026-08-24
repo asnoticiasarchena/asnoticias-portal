@@ -2,7 +2,7 @@ name: AS Noticias Editorial Automation
 
 on:
   schedule:
-    - cron: '0 */2 * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       suggestion_id:

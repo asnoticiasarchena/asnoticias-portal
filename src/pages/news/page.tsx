@@ -29,6 +29,12 @@ const CATEGORY_LABELS: Record<string, string> = {
   geopolitica: getFormCategoryLabel('geopolitica'),
   agro: getFormCategoryLabel('agro'),
   opiniao: getFormCategoryLabel('opiniao'),
+  politica: getFormCategoryLabel('politica'),
+  sucesos: getFormCategoryLabel('sucesos'),
+  cultura: getFormCategoryLabel('cultura'),
+  educacion: getFormCategoryLabel('educacion'),
+  tecnologia: getFormCategoryLabel('tecnologia'),
+  juegos: getFormCategoryLabel('juegos'),
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -37,6 +43,12 @@ const CATEGORY_COLORS: Record<string, string> = {
   empresas: 'bg-accent-100 text-accent-700',
   geopolitica: 'bg-background-200 text-foreground-600',
   opiniao: 'bg-foreground-100 text-foreground-700',
+  politica: 'bg-red-50 text-red-700',
+  sucesos: 'bg-rose-50 text-rose-700',
+  cultura: 'bg-violet-50 text-violet-700',
+  educacion: 'bg-blue-50 text-blue-700',
+  tecnologia: 'bg-teal-50 text-teal-700',
+  juegos: 'bg-amber-50 text-amber-700',
 };
 
 interface PublicAuthorProfile {
@@ -90,14 +102,20 @@ function authorProfileMatchesPost(profile: PublicAuthorProfile | null, authorNam
 }
 
 function getCategoryKeywords(category: string): string {
-  const base = 'AS Noticias, AS Noticias, Archena, Valle de Ricote, Murcia, actualidad local, noticias';
+  const base = 'AS Noticias, Archena, Valle de Ricote, Murcia, Región de Murcia, actualidad local, noticias locales';
   switch (category) {
-    case 'mercados': return `${base}, marketing, publicidade, mídia, performance, comportamento`;
-    case 'economia': return `${base}, branding, marca, posicionamento, identidade, reputação`;
-    case 'empresas': return `${base}, design, UX, UI, produto, experiência`;
-    case 'geopolitica': return `${base}, inteligência artificial, plataformas, inovação, transformação digital`;
-    case 'agro': return `${base}, criatividade, campanhas, conteúdo, audiovisual, cultura digital`;
-    case 'opiniao': return `${base}, opinião, análise, comunicação, negócios criativos`;
+    case 'mercados': return `${base}, actualidad, servicios públicos, avisos municipales, pueblos del Valle de Ricote`;
+    case 'economia': return `${base}, deporte local, fútbol, atletismo, competiciones, clubes`;
+    case 'empresas': return `${base}, salud, sanidad, centro de salud, bienestar`;
+    case 'geopolitica': return `${base}, comercio local, empresas, empleo, hostelería, turismo`;
+    case 'agro': return `${base}, entretenimiento, agenda, ocio, fiestas, novedades`;
+    case 'opiniao': return `${base}, opinión, análisis, artículos, vida local`;
+    case 'politica': return `${base}, política municipal, ayuntamientos, pleno, gobierno regional`;
+    case 'sucesos': return `${base}, sucesos, emergencias, 112, Policía, Guardia Civil, tráfico`;
+    case 'cultura': return `${base}, cultura, cine, teatro, conciertos, programación local`;
+    case 'educacion': return `${base}, educación, colegios, instituto, formación, juventud`;
+    case 'tecnologia': return `${base}, tecnología, innovación, ciencia, digitalización`;
+    case 'juegos': return `${base}, juegos, gaming, videojuegos, ajedrez, ocio interactivo`;
     default: return base;
   }
 }

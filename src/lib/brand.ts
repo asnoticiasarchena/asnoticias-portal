@@ -22,6 +22,12 @@ export const FORM_CATEGORY_LABELS: Record<NewsItem['category'], string> = {
   geopolitica: 'Comercio',
   agro: 'Entretenimiento',
   opiniao: 'Opinión',
+  politica: 'Política',
+  sucesos: 'Sucesos',
+  cultura: 'Cultura',
+  educacion: 'Educación',
+  tecnologia: 'Tecnología',
+  juegos: 'Juegos',
 };
 
 export const FORM_CATEGORY_DESCRIPTIONS: Record<NewsItem['category'], string> = {
@@ -31,6 +37,12 @@ export const FORM_CATEGORY_DESCRIPTIONS: Record<NewsItem['category'], string> = 
   geopolitica: 'Comercio, empresas, empleo, hostelería y economía de proximidad',
   agro: 'Entretenimiento, cultura, agenda, cine, ocio y novedades del entorno',
   opiniao: 'Análisis, columnas y lecturas editoriales sobre Archena y alrededores',
+  politica: 'Política municipal, regional y decisiones públicas con impacto local',
+  sucesos: 'Emergencias, seguridad, tráfico, avisos y acontecimientos relevantes',
+  cultura: 'Cultura, programación local, cine, teatro, música y patrimonio',
+  educacion: 'Colegios, formación, universidad, juventud y vida educativa',
+  tecnologia: 'Innovación, ciencia, tecnología y transformación digital cercana',
+  juegos: 'Juegos, ocio interactivo, campeonatos y cultura gaming',
 };
 
 export const FORM_CATEGORY_ICONS: Record<NewsItem['category'], string> = {
@@ -40,6 +52,12 @@ export const FORM_CATEGORY_ICONS: Record<NewsItem['category'], string> = {
   geopolitica: 'ri-store-2-line',
   agro: 'ri-calendar-event-line',
   opiniao: 'ri-quill-pen-line',
+  politica: 'ri-government-line',
+  sucesos: 'ri-alarm-warning-line',
+  cultura: 'ri-movie-2-line',
+  educacion: 'ri-graduation-cap-line',
+  tecnologia: 'ri-cpu-line',
+  juegos: 'ri-gamepad-line',
 };
 
 export function getFormCategoryLabel(category: string) {

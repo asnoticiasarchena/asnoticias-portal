@@ -23,6 +23,12 @@ const CATEGORY_BADGES: Record<string, string> = {
   geopolitica: 'bg-background-200 text-foreground-600',
   opiniao: 'bg-secondary-50 text-secondary-800',
   agro: 'bg-emerald-100 text-emerald-700',
+  politica: 'bg-red-50 text-red-700',
+  sucesos: 'bg-rose-50 text-rose-700',
+  cultura: 'bg-violet-50 text-violet-700',
+  educacion: 'bg-blue-50 text-blue-700',
+  tecnologia: 'bg-teal-50 text-teal-700',
+  juegos: 'bg-amber-50 text-amber-700',
 };
 
 const CATEGORY_NAMES: Record<string, string> = {
@@ -32,6 +38,12 @@ const CATEGORY_NAMES: Record<string, string> = {
   geopolitica: getFormCategoryLabel('geopolitica'),
   opiniao: getFormCategoryLabel('opiniao'),
   agro: getFormCategoryLabel('agro'),
+  politica: getFormCategoryLabel('politica'),
+  sucesos: getFormCategoryLabel('sucesos'),
+  cultura: getFormCategoryLabel('cultura'),
+  educacion: getFormCategoryLabel('educacion'),
+  tecnologia: getFormCategoryLabel('tecnologia'),
+  juegos: getFormCategoryLabel('juegos'),
 };
 
 export default function SearchPage() {

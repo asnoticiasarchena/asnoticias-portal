@@ -502,7 +502,7 @@ function isAgencyOnlyTopic(text) {
 function hasStrategicPortalRelevance(text) {
   const normalized = normalizeText(text);
   const localMatchCount = (normalized.match(/archena|cine de verano archena|cine aroca|cinearoca|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|vega media|murcia|region de murcia|segura/g) || []).length;
-  const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|cultura|agenda|evento|turismo|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|policia|guardia civil|112/g) || []).length;
+  const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|politica|gobierno|asamblea|alcalde|concejal|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|cultura|agenda|evento|turismo|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|toros|taurin|corrida|puerta grande|educacion|colegio|absentismo|tecnologia|juegos|policia|guardia civil|112/g) || []).length;
   return localMatchCount >= 1 && topicMatchCount >= 1;
 }
 
@@ -785,6 +785,42 @@ function isFromNewsWindow(item, minutes = activeRecentNewsWindowMinutes) {
   return ageMs >= 0 && ageMs <= getRecentNewsWindowMs(minutes);
 }
 
+const TERRITORY_RULES = [
+  ['Archena', /\barchena\b|cine de verano archena|cine aroca|cinearoca/i],
+  ['Murcia ciudad', /\bmurcia ciudad\b|\bayuntamiento de murcia\b|\bmunicipio de murcia\b/i],
+  ['Molina de Segura', /\bmolina de segura\b/i],
+  ['Cieza', /\bcieza\b/i],
+  ['Abarán', /\babaran\b|\babaran\b/i],
+  ['Blanca', /\bblanca\b/i],
+  ['Ricote', /\bricote\b/i],
+  ['Ojós', /\bojos\b|\boj[oó]s\b/i],
+  ['Ulea', /\bulea\b/i],
+  ['Villanueva del Río Segura', /\bvillanueva del rio segura\b|\bvillanueva del segura\b/i],
+  ['Ceutí', /\bceuti\b|\bceut[ií]\b/i],
+  ['Lorquí', /\blorqui\b|\blorqu[ií]\b/i],
+  ['Alguazas', /\balguazas\b/i],
+  ['Región de Murcia', /\bregion de murcia\b|\bregi[oó]n de murcia\b|\bcarm\b|\basamblea regional\b|\bgobierno regional\b|\blopez miras\b|\bl[oó]pez miras\b/i],
+];
+
+function inferItemTerritory(item) {
+  const explicitTerritory = String(item?.territory || '').trim();
+  if (explicitTerritory) return explicitTerritory;
+  const text = [
+    item?.title,
+    item?.description,
+    item?.link,
+    item?.sourceName,
+  ].join(' ');
+  for (const [territory, pattern] of TERRITORY_RULES) {
+    if (pattern.test(text)) return territory;
+  }
+  return 'Interés general';
+}
+
+function normalizeTerritoryKey(value) {
+  return normalizeText(value).replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
 function dedupeAndRankResearchItems(items) {
   const seen = new Set();
   return items.filter((item) => {
@@ -795,7 +831,7 @@ function dedupeAndRankResearchItems(items) {
   }).sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
 }
 
-function scoreResearchItem(item) {
+function scoreResearchItem(item, recentTerritoryCounts = new Map()) {
   const timestamp = parsePublishedAt(item?.publishedAt) || 0;
   const ageMinutes = timestamp ? Math.max(0, (Date.now() - timestamp) / 60000) : 9999;
   const rawText = [
@@ -822,6 +858,14 @@ function scoreResearchItem(item) {
   for (const signal of relevanceSignals) {
     if (signal.test(text)) score += 12;
   }
+  if (/toros|taurin|corrida|puerta grande/i.test(text)) score += 16;
+  if (/archena/i.test(text)) score += 18;
+  if (/molina de segura|murcia ciudad|region de murcia|regi[oó]n de murcia/i.test(text)) score += 8;
+
+  const territoryKey = normalizeTerritoryKey(inferItemTerritory(item));
+  const recentTerritoryCount = Number(recentTerritoryCounts.get(territoryKey) || 0);
+  if (recentTerritoryCount > 0) score -= Math.min(36, recentTerritoryCount * 18);
+  if (territoryKey === 'cieza' && recentTerritoryCount > 0) score -= 12;
 
   if (AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text)) score -= 45;
   if (!hasStrategicPortalRelevance(rawText)) score -= 80;
@@ -917,25 +961,36 @@ function mapTopicToDbCategory(topic) {
     .toLowerCase();
 
   const startsWithTopic = (topicName) => normalized === topicName || normalized.startsWith(`${topicName} `);
-  const declaredTopic = ['noticias', 'deporte', 'salud', 'comercio', 'fiestas', 'opinion']
+  const declaredTopic = ['noticias', 'deporte', 'salud', 'comercio', 'fiestas', 'opinion', 'politica', 'sucesos', 'cultura', 'educacion', 'tecnologia', 'juegos']
     .find((topicName) => startsWithTopic(topicName));
   const signalText = declaredTopic ? normalized.slice(declaredTopic.length).trim() : normalized;
 
   if (declaredTopic === 'opinion' || /\b(opinion|columna|analisis|articulo)\b/i.test(signalText)) return 'opiniao';
 
   const countSignalMatches = (pattern) => (signalText.match(pattern) || []).length;
-  const newsMatches = countSignalMatches(/\b(actualidad|suceso|sucesos|policia|guardia civil|112|accidente|incendio|rescate|aviso|alerta|ayuntamiento|pleno|obra|trafico|servicio publico|municipal|seguridad|vecinos)\b/gi);
+  const newsMatches = countSignalMatches(/\b(actualidad|aviso|alerta|obra|trafico|servicio publico|municipal|vecinos)\b/gi);
   const sportMatches = countSignalMatches(/\b(deporte|deportivo|futbol|baloncesto|club|campeonato|torneo|liga|carrera|maraton|media maraton|atletismo|competicion)\b/gi);
   const healthMatches = countSignalMatches(/\b(salud|sanidad|sanitario|hospital|centro de salud|consultorio|farmacia|bienestar|vacuna|medico|enfermeria)\b/gi);
   const commerceMatches = countSignalMatches(/\b(comercio|comercial|empresa|empleo|hosteleria|turismo|tienda|mercado|negocio|autonomo|industria|economia local)\b/gi);
-  const fiestasMatches = countSignalMatches(/\b(fiesta|fiestas|feria|cultura|agenda|evento|concierto|procesion|tradicion|ocio|novedades|programacion|festival|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|largometraje)\b/gi);
+  const politicsMatches = countSignalMatches(/\b(politica|ayuntamiento|pleno|alcalde|alcaldesa|concejal|gobierno|asamblea|mocion|iu-verdes|pp|psoe|vox|podemos)\b/gi);
+  const incidentsMatches = countSignalMatches(/\b(suceso|sucesos|policia|guardia civil|112|accidente|incendio|rescate|detenido|emergencia|seguridad)\b/gi);
+  const cultureMatches = countSignalMatches(/\b(fiesta|fiestas|feria|cultura|agenda|evento|concierto|procesion|tradicion|ocio|novedades|programacion|festival|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|largometraje|toros|taurino|corrida|puerta grande)\b/gi);
+  const educationMatches = countSignalMatches(/\b(educacion|colegio|instituto|escuela|universidad|alumno|profesor|absentismo|formacion)\b/gi);
+  const techMatches = countSignalMatches(/\b(tecnologia|innovacion|digital|ciber|ia|inteligencia artificial|app|software)\b/gi);
+  const gamesMatches = countSignalMatches(/\b(juego|juegos|gaming|videojuego|e-?sports|ajedrez)\b/gi);
 
   const scores = {
     mercados: newsMatches * 14,
     economia: sportMatches * 18,
     empresas: healthMatches * 18,
     geopolitica: commerceMatches * 16,
-    agro: fiestasMatches * 16,
+    politica: politicsMatches * 18,
+    sucesos: incidentsMatches * 20,
+    cultura: cultureMatches * 16,
+    educacion: educationMatches * 16,
+    tecnologia: techMatches * 16,
+    juegos: gamesMatches * 16,
+    agro: 0,
   };
 
   const declaredCategory = {
@@ -943,7 +998,13 @@ function mapTopicToDbCategory(topic) {
     deporte: 'economia',
     salud: 'empresas',
     comercio: 'geopolitica',
-    fiestas: 'agro',
+    fiestas: 'cultura',
+    politica: 'politica',
+    sucesos: 'sucesos',
+    cultura: 'cultura',
+    educacion: 'educacion',
+    tecnologia: 'tecnologia',
+    juegos: 'juegos',
   }[declaredTopic];
   if (declaredCategory) scores[declaredCategory] += 24;
 
@@ -1189,6 +1250,56 @@ async function fetchRecentTopics(pool) {
   return rows.map((row) => row.title || '').filter(Boolean);
 }
 
+async function fetchRecentTerritoryCounts(pool) {
+  if (!pool) return new Map();
+  const { rows } = await queryWithRetry(pool,
+    `
+    select
+      coalesce(
+        nullif(editorial_meta->>'suggestionTerritory', ''),
+        nullif(editorial_meta->>'territory', ''),
+        'Interés general'
+      ) as territory,
+      count(*)::int as count
+    from public.posts
+    where deleted_at is null
+      and source_kind = 'automation'::public.post_source_kind
+      and coalesce(published_at, created_at) >= now() - interval '48 hours'
+    group by 1
+    `,
+    [],
+    'territórios recentes',
+  );
+  return new Map(rows.map((row) => [normalizeTerritoryKey(row.territory), Number(row.count || 0)]));
+}
+
+async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
+  if (!pool) return [];
+  const { rows } = await queryWithRetry(pool,
+    `
+    select *
+    from public.editorial_suggestions
+    where status = 'new'
+      and source_url is not null
+      and source_url <> ''
+      and source_published_at is not null
+      and source_published_at >= date_trunc('day', timezone('Europe/Madrid', now())) at time zone 'Europe/Madrid'
+      and score >= 55
+    order by is_favorite desc, score desc, source_published_at desc, discovered_at desc
+    limit 30
+    `,
+    [],
+    'pautas do radar do dia',
+  );
+  const seen = new Set();
+  return rows.filter((suggestion) => {
+    const url = normalizePublicUrl(suggestion.source_url);
+    if (!url || usedSourceUrls.has(url) || seen.has(url)) return false;
+    seen.add(url);
+    return true;
+  });
+}
+
 function topicAlreadyCovered(item, recentTopics) {
   const itemText = `${item.title || ''} ${item.description || ''} ${item.sourceName || ''}`;
   return recentTopics.some((topic) => isClearlyDuplicateTopic(itemText, topic));
@@ -1319,14 +1430,14 @@ Regras obrigatórias do texto:
 - Se a referência visual pública for uma publicação do Instagram, coloque também no array "content" um bloco separado exatamente neste formato: "[instagram](https://www.instagram.com/p/.../)". Esse bloco deve aparecer perto do trecho que comenta a referência visual.
 - Use "isBreaking": true apenas para notícia realmente urgente e quente: alerta de segurança, acidente, incêndio, resgate, desaparecimento, corte importante, emergência, aviso 112, polícia/Guardia Civil, falecimento relevante, cancelamento urgente ou decisão pública com efeito imediato. Evento comum, cine de verano/cartelera, agenda, obra rotineira, nota institucional, opinião e resumo frio devem ser false.
 - Use "isFeatured": true apenas quando a matéria realmente merecer destaque editorial: impacto forte para Archena, Molina de Segura, Murcia, Región de Murcia ou Valle de Ricote, serviço público relevante, segurança, saúde, trânsito, grande evento, obra/investimento importante, esporte de projeção, comércio/emprego com impacto local ou novidade útil. Rotina municipal simples, agenda menor, opinião ou conteúdo sem consequência clara deve ser false.
-- Classifique "categoryTopic" pelo assunto principal do portal: noticias para actualidad, sucesos, avisos, política municipal, obras e serviços públicos; deporte para clubes, competições, corridas e resultados; salud para saúde, sanidade e bem-estar; comercio para empresas, emprego, turismo, hostelería e economia local; fiestas para cultura, cine de verano/cartelera, agenda, eventos, tradições e novidades; opinion apenas para coluna/análise opinativa.
+- Classifique "categoryTopic" pelo assunto principal do portal: noticias para actualidad, avisos, obras e serviços públicos; politica para ayuntamientos, partidos, plenos, gobierno, mociones e decisões públicas; sucesos para emergencias, 112, policía, Guardia Civil, accidentes, incendios e seguridad; deporte para clubes, competições, corridas e resultados; salud para saúde, sanidade e bem-estar; comercio para empresas, emprego, turismo, hostelería e economia local; cultura para cine, cultura, cartelera, toros/corridas, agenda, eventos, tradições e novidades; educacion para colegios, absentismo, formación e juventud; tecnologia para innovación, digital e ciencia; juegos para videojuegos, gaming, esports, ajedrez e ocio interactivo; opinion apenas para coluna/análise opinativa.
 
 Retorne somente JSON válido, sem texto fora do JSON, neste formato:
 {
   "title": "título jornalístico com até 120 caracteres",
   "subtitle": "subtítulo opcional",
   "summary": "resumo entre 130 e 280 caracteres",
-  "categoryTopic": "noticias | deporte | salud | comercio | fiestas | opinion",
+  "categoryTopic": "noticias | politica | sucesos | deporte | salud | comercio | cultura | educacion | tecnologia | juegos | opinion",
   "tags": ["tag1", "tag2"],
   "isBreaking": false,
   "isFeatured": false,
@@ -2504,6 +2615,8 @@ function suggestionToResearchItem(suggestion) {
     imageUrl: '',
     territory,
     category: suggestion.category,
+    suggestionId: suggestion.id,
+    suggestionScore: suggestion.score || null,
   };
 }
 
@@ -2600,7 +2713,7 @@ async function writeSkippedManifest(reason) {
   );
 }
 
-async function generatePostFromResearchItems(pool, researchItems, internalLinks, recentTopics, usedSourceUrls, excludedUrls = new Set()) {
+async function generatePostFromResearchItems(pool, researchItems, internalLinks, recentTopics, usedSourceUrls, excludedUrls = new Set(), recentTerritoryCounts = new Map()) {
   const concreteItems = [];
   const triageFallbackItems = [];
   for (const item of researchItems) {
@@ -2621,7 +2734,7 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
   }
 
   console.log(`Pautas novas para tentativa editorial: ${freshItems.length} (${concreteItems.length} concretas, ${triageFallbackItems.length} para triagem IA).`);
-  const rankedFreshItems = freshItems.sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
+  const rankedFreshItems = freshItems.sort((a, b) => scoreResearchItem(b, recentTerritoryCounts) - scoreResearchItem(a, recentTerritoryCounts));
   const attempts = Number.isFinite(EDITORIAL_MAX_ATTEMPTS) && EDITORIAL_MAX_ATTEMPTS > 0
     ? Math.min(EDITORIAL_MAX_ATTEMPTS, rankedFreshItems.length)
     : rankedFreshItems.length;
@@ -2658,6 +2771,16 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     }
 
     const post = await normalizeArticle(article, selectedItems, internalLinks);
+    const selectedSuggestion = selectedItems.find((item) => item.suggestionId);
+    if (selectedSuggestion?.suggestionId) {
+      post.editorial_meta = {
+        ...post.editorial_meta,
+        generatedFromSuggestionId: selectedSuggestion.suggestionId,
+        suggestionTerritory: selectedSuggestion.territory || '',
+        suggestionScore: selectedSuggestion.suggestionScore || null,
+        generationMode: 'radar_suggestion_automation',
+      };
+    }
     if (!post.image_url || ['missing'].includes(String(post.editorial_meta?.coverImageSource || ''))) {
       lastSkipReason = 'missing_concrete_cover_image';
       console.log(`Tentativa ${attempt + 1}/${attempts} sem capa publica concreta aprovada: ${post.title || 'sem titulo'}`);
@@ -2665,6 +2788,9 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     }
 
     const inserted = await insertPost(pool, post);
+    if (selectedSuggestion?.suggestionId) {
+      await markManualSuggestionAccepted(pool, selectedSuggestion.suggestionId, inserted.id);
+    }
     await writeManifest(inserted);
     console.log(`Rascunho gerado no Supabase: ${inserted.title} (${inserted.slug})`);
     return { status: 'published', reason: '', post: inserted };
@@ -2693,6 +2819,25 @@ async function main() {
     const internalLinks = await fetchInternalLinkCandidates(pool);
     const recentTopics = await fetchRecentTopics(pool);
     const usedSourceUrls = await fetchUsedSourceUrls(pool);
+    const recentTerritoryCounts = await fetchRecentTerritoryCounts(pool);
+    const radarSuggestions = await fetchTodayRadarSuggestions(pool, usedSourceUrls);
+    if (radarSuggestions.length) {
+      activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
+      const radarItems = radarSuggestions.map(suggestionToResearchItem);
+      console.log(`Tentando primeiro ${radarItems.length} pauta(s) visíveis do radar de hoje.`);
+      const radarResult = await generatePostFromResearchItems(
+        pool,
+        radarItems,
+        internalLinks,
+        recentTopics,
+        usedSourceUrls,
+        new Set(),
+        recentTerritoryCounts,
+      );
+      if (radarResult.status === 'published') return;
+      console.log(`Radar do dia nao gerou materia publicavel agora: ${radarResult.reason || 'sem motivo informado'}. Seguindo para pesquisa direta.`);
+    }
+
     const researchWindows = await collectResearchItemWindows();
     if (!researchWindows.primary.items.length && !researchWindows.fallback.items.length) {
       activeRecentNewsWindowMinutes = researchWindows.fallback.minutes;
@@ -2733,6 +2878,7 @@ async function main() {
         recentTopics,
         usedSourceUrls,
         researchWindow.excludedUrls,
+        recentTerritoryCounts,
       );
       if (result.status === 'published') return;
       lastSkipReason = result.reason || lastSkipReason;

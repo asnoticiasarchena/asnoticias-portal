@@ -1,6 +1,18 @@
 import { FORM_CATEGORY_DESCRIPTIONS, FORM_CATEGORY_ICONS, FORM_CATEGORY_LABELS } from '@/lib/brand';
 
-type NewsCategory = 'mercados' | 'economia' | 'empresas' | 'geopolitica' | 'opiniao' | 'agro';
+type NewsCategory =
+  | 'mercados'
+  | 'economia'
+  | 'empresas'
+  | 'geopolitica'
+  | 'opiniao'
+  | 'agro'
+  | 'politica'
+  | 'sucesos'
+  | 'cultura'
+  | 'educacion'
+  | 'tecnologia'
+  | 'juegos';
 
 export interface NewsSourceLink {
   name: string;
@@ -76,6 +88,12 @@ export const categories: CategoryInfo[] = ([
   'geopolitica',
   'opiniao',
   'agro',
+  'politica',
+  'sucesos',
+  'cultura',
+  'educacion',
+  'tecnologia',
+  'juegos',
 ] as NewsCategory[]).map((slug) => ({
   slug,
   name: FORM_CATEGORY_LABELS[slug],
