@@ -4,7 +4,7 @@ export const BRAND = {
   name: 'AS Noticias',
   portalName: 'AS Noticias',
   siteUrl: 'https://asnoticias.es',
-  appUrl: (import.meta.env.VITE_FORMI_APP_URL as string | undefined) || 'https://asnoticias.es',
+  appUrl: 'https://asnoticias.es',
   portalUrl: 'https://asnoticias.es',
   logoWhite: '/brand/asnoticias-logo-white.png',
   logoPositive: '/brand/asnoticias-logo-positive.png',
