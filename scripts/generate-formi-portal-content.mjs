@@ -2340,6 +2340,33 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   };
 }
 
+function normalizeConsultedSources(article, researchItems) {
+  const allowedUrls = new Set(
+    researchItems
+      .map((item) => normalizePublicUrl(item.link))
+      .filter(Boolean),
+  );
+  const sources = [
+    {
+      name: article.primarySourceName || researchItems[0]?.sourceName || '',
+      url: article.primarySourceUrl || researchItems[0]?.link || '',
+    },
+    ...(Array.isArray(article.consultedSources) ? article.consultedSources : []),
+  ];
+  const seen = new Set();
+  return sources
+    .map((source) => ({
+      name: cleanMarkdownLabel(source?.name || 'Fuente consultada', 'Fuente consultada'),
+      url: normalizePublicUrl(source?.url),
+    }))
+    .filter((source) => source.url && allowedUrls.has(source.url))
+    .filter((source) => {
+      if (seen.has(source.url)) return false;
+      seen.add(source.url);
+      return true;
+    });
+}
+
 async function normalizeArticle(article, researchItems, internalLinks = []) {
   const title = String(article.title || '').trim();
   const summary = String(article.summary || '').trim();
@@ -2359,6 +2386,7 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
   const visualReferences = await resolveVisualReferences(article, researchItems, slug);
   const coverImage = await resolveArticleCoverImage(article, researchItems, visualReferences, slug);
   const coverWasGenerated = String(coverImage.source || '').startsWith('generated');
+  const consultedSources = normalizeConsultedSources(article, researchItems);
   const contentWithReferences = await insertVisualReferenceBlocks(baseContent.length ? baseContent : [summary], visualReferences, article, coverImage);
   const contentWithSourceLinks = ensureHyperlinks(contentWithReferences, article, researchItems);
   const content = ensureInternalPortalLinks(contentWithSourceLinks, article, internalLinks);
@@ -2385,7 +2413,7 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
     editorial_meta: {
       primarySource: article.primarySourceName || primary?.sourceName || '',
       primaryUrl: article.primarySourceUrl || primary?.link || '',
-      consultedSources: article.consultedSources || researchItems.slice(0, 6).map((item) => ({ name: item.sourceName, url: item.link })),
+      consultedSources: consultedSources.length ? consultedSources : researchItems.slice(0, 6).map((item) => ({ name: item.sourceName, url: item.link })),
       internalLinks: internalLinks.slice(0, 6),
       visualReferences,
       inlineVisual: normalizeInlineVisualDecision(article),
