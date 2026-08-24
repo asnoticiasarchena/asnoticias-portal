@@ -21,14 +21,14 @@ function AdCard({ compact = false }: { compact?: boolean }) {
       target="_blank"
       rel="sponsored noopener noreferrer"
       onClick={() => void trackAdClick(asNoticiasAd.id, { source: compact ? 'article_sidebar' : 'home_band', href: asNoticiasAd.href })}
-      className={`group relative block h-full overflow-hidden rounded-lg border border-background-200 bg-white text-foreground-950 shadow-sm transition hover:border-background-300 hover:bg-[#fbfdfe] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087ea4] ${layoutClass}`}
+      className={`group relative flex h-full overflow-hidden rounded-lg border border-background-200 bg-white text-foreground-950 shadow-sm transition hover:border-background-300 hover:bg-[#fbfdfe] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087ea4] ${layoutClass}`}
       aria-label={asNoticiasAd.benefit}
     >
       <span className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-background-200 bg-background-50 text-foreground-950 transition group-hover:border-[#087ea4] group-hover:bg-[#087ea4] group-hover:text-white">
         <i className="ri-whatsapp-line text-base" aria-hidden="true"></i>
       </span>
       <div
-        className={`relative z-10 flex min-w-0 flex-col ${compact ? 'min-h-[180px] max-w-[330px]' : 'min-h-[112px] max-w-[900px]'}`}
+        className={`relative z-10 min-w-0 ${compact ? 'min-h-[180px] max-w-[330px] pb-16' : 'min-h-[112px] max-w-[900px] pb-14'}`}
       >
         <div className="min-w-0">
           <h3 className={`font-heading font-bold leading-tight text-foreground-950 ${compact ? 'max-w-[285px] text-xl' : 'text-xl md:text-2xl'}`}>
@@ -38,15 +38,13 @@ function AdCard({ compact = false }: { compact?: boolean }) {
             {asNoticiasAd.description}
           </p>
         </div>
-        <div className="mt-auto pt-4">
-          <span className={`inline-flex w-fit items-center gap-2 rounded-full bg-foreground-950 font-bold text-background-50 transition group-hover:bg-[#087ea4] ${
-            compact ? 'px-4 py-2.5 text-sm' : 'px-4 py-2 text-sm'
-          }`}>
-            {asNoticiasAd.cta}
-            <i className="ri-arrow-right-line" aria-hidden="true"></i>
-          </span>
-        </div>
       </div>
+      <span className={`absolute bottom-5 left-5 inline-flex w-fit items-center gap-2 rounded-full bg-foreground-950 font-bold text-background-50 transition group-hover:bg-[#087ea4] md:left-6 ${
+        compact ? 'px-4 py-2.5 text-sm md:left-5' : 'px-4 py-2 text-sm'
+      }`}>
+        {asNoticiasAd.cta}
+        <i className="ri-arrow-right-line" aria-hidden="true"></i>
+      </span>
     </a>
   );
 }
