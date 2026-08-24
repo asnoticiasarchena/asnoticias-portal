@@ -195,16 +195,35 @@ export default async function handler(request, response) {
           territory,
           score,
           status,
+          generation_status,
+          generation_started_at,
+          generation_finished_at,
+          generation_error,
           reason,
           tags,
           coalesce(is_favorite, false) as is_favorite,
-          discovered_at
-        from public.editorial_suggestions
-        where status = 'new'
-          and source_published_at is not null
+          discovered_at,
+          generated_post_id,
+          generated_post.slug as generated_post_slug,
+          generated_post.title as generated_post_title,
+          generated_post.status::text as generated_post_status
+        from public.editorial_suggestions suggestion
+        left join public.posts generated_post
+          on generated_post.id = suggestion.generated_post_id
+          or generated_post.editorial_meta->>'generatedFromSuggestionId' = suggestion.id::text
+        where source_published_at is not null
           and source_published_at >= date_trunc('day', now() at time zone 'Europe/Madrid') at time zone 'Europe/Madrid'
           and coalesce(nullif(territory, ''), 'Sin territorio') <> 'Sin territorio'
-        order by score desc, discovered_at desc
+          and (
+            suggestion.status = 'new'
+            or suggestion.generation_status in ('running', 'draft_ready', 'completed', 'failed')
+            or generated_post.id is not null
+          )
+        order by
+          case when suggestion.generation_status = 'running' then 0 else 1 end,
+          case when suggestion.status = 'new' then 0 else 1 end,
+          score desc,
+          discovered_at desc
         limit 30
         `,
       ).catch(() => ({ rows: [] })),

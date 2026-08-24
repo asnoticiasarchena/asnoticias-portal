@@ -129,6 +129,15 @@ interface EditorialSuggestion {
   sourcePublishedAt?: string;
   discoveredAt: string;
   isFavorite: boolean;
+  status: string;
+  generationStatus: 'idle' | 'running' | 'draft_ready' | 'completed' | 'failed';
+  generationStartedAt?: string;
+  generationFinishedAt?: string;
+  generationError?: string;
+  generatedPostId?: string;
+  generatedPostSlug?: string;
+  generatedPostTitle?: string;
+  generatedPostStatus?: string;
 }
 
 interface NotificationPreferences {
@@ -2159,6 +2168,7 @@ export default function EditorialPage() {
   const [radarFilterOpen, setRadarFilterOpen] = useState(false);
   const [radarTerritoryFilter, setRadarTerritoryFilter] = useState('all');
   const [radarCategoryFilter, setRadarCategoryFilter] = useState('all');
+  const [radarGenerationFilter, setRadarGenerationFilter] = useState<'active' | 'generated' | 'all'>('active');
   const [radarFavoritesOnly, setRadarFavoritesOnly] = useState(false);
   const [pushPermission, setPushPermission] = useState<string>(() => (
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
@@ -2166,7 +2176,7 @@ export default function EditorialPage() {
   const [pushSaving, setPushSaving] = useState(false);
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences>(defaultNotificationPreferences);
   const [notificationSavingKey, setNotificationSavingKey] = useState<keyof NotificationPreferences | null>(null);
-  const [generatingSuggestionId, setGeneratingSuggestionId] = useState<string | null>(null);
+  const [generatingSuggestionIds, setGeneratingSuggestionIds] = useState<string[]>([]);
   const [favoritingSuggestionId, setFavoritingSuggestionId] = useState<string | null>(null);
   const [accountInteractions, setAccountInteractions] = useState<AccountInteraction[]>([]);
   const [overviewDays, setOverviewDays] = useState(30);
@@ -2249,9 +2259,12 @@ export default function EditorialPage() {
       const matchTerritory = radarTerritoryFilter === 'all' || item.territory === radarTerritoryFilter;
       const matchCategory = radarCategoryFilter === 'all' || item.category === radarCategoryFilter;
       const matchFavorite = !radarFavoritesOnly || item.isFavorite;
-      return matchQuery && matchTerritory && matchCategory && matchFavorite;
+      const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
+      const matchGeneration = radarGenerationFilter === 'all'
+        || (radarGenerationFilter === 'generated' ? isGenerated : !isGenerated);
+      return matchQuery && matchTerritory && matchCategory && matchFavorite && matchGeneration;
     });
-  }, [editorialSuggestions, radarCategoryFilter, radarFavoritesOnly, radarQuery, radarTerritoryFilter]);
+  }, [editorialSuggestions, radarCategoryFilter, radarFavoritesOnly, radarGenerationFilter, radarQuery, radarTerritoryFilter]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -2356,6 +2369,15 @@ export default function EditorialPage() {
         sourcePublishedAt: String(item.source_published_at || ''),
         discoveredAt: String(item.discovered_at || ''),
         isFavorite: Boolean(item.is_favorite),
+        status: String(item.status || 'new'),
+        generationStatus: String(item.generation_status || 'idle') as EditorialSuggestion['generationStatus'],
+        generationStartedAt: String(item.generation_started_at || ''),
+        generationFinishedAt: String(item.generation_finished_at || ''),
+        generationError: String(item.generation_error || ''),
+        generatedPostId: String(item.generated_post_id || ''),
+        generatedPostSlug: String(item.generated_post_slug || ''),
+        generatedPostTitle: String(item.generated_post_title || ''),
+        generatedPostStatus: String(item.generated_post_status || ''),
       })));
     } catch (error) {
       setPostMetrics({});
@@ -2574,8 +2596,13 @@ export default function EditorialPage() {
   }, [publishDueScheduledPosts, showToast]);
 
   const generatePostFromSuggestion = useCallback(async (suggestion: EditorialSuggestion) => {
-    if (!suggestion.id || generatingSuggestionId) return;
-    setGeneratingSuggestionId(suggestion.id);
+    if (!suggestion.id || generatingSuggestionIds.includes(suggestion.id)) return;
+    setGeneratingSuggestionIds((current) => [...new Set([...current, suggestion.id])]);
+    setEditorialSuggestions((current) => current.map((item) => (
+      item.id === suggestion.id
+        ? { ...item, generationStatus: 'running', generationStartedAt: new Date().toISOString(), generationError: '' }
+        : item
+    )));
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const accessToken = sessionData.session?.access_token;
@@ -2592,15 +2619,30 @@ export default function EditorialPage() {
       const payload = await response.json().catch(() => null) as { ok?: boolean; post?: DatabasePost; error?: string } | null;
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'No se pudo enviar la pauta al generador.');
 
-      showToast('Pauta enviada al generador de GitHub Actions.', 'success');
-      setEditorialSuggestions((current) => current.filter((item) => item.id !== suggestion.id));
+      showToast('Pauta enviada al generador. El enlace aparecerá aquí al terminar.', 'success');
       await loadEditorialMetrics();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'No se pudo enviar la pauta al generador.', 'error');
+      const message = error instanceof Error ? error.message : 'No se pudo enviar la pauta al generador.';
+      setEditorialSuggestions((current) => current.map((item) => (
+        item.id === suggestion.id ? { ...item, generationStatus: 'failed', generationError: message } : item
+      )));
+      showToast(message, 'error');
     } finally {
-      setGeneratingSuggestionId(null);
+      setGeneratingSuggestionIds((current) => current.filter((id) => id !== suggestion.id));
     }
-  }, [generatingSuggestionId, loadEditorialMetrics, showToast]);
+  }, [generatingSuggestionIds, loadEditorialMetrics, showToast]);
+
+  useEffect(() => {
+    if (!radarOpen) return undefined;
+    const hasRunningSuggestion = editorialSuggestions.some((item) => item.generationStatus === 'running')
+      || generatingSuggestionIds.length > 0;
+    if (!hasRunningSuggestion) return undefined;
+    const interval = window.setInterval(() => {
+      void loadEditorialMetrics();
+      void loadPosts();
+    }, 10000);
+    return () => window.clearInterval(interval);
+  }, [editorialSuggestions, generatingSuggestionIds.length, loadEditorialMetrics, loadPosts, radarOpen]);
 
   const toggleSuggestionFavorite = useCallback(async (suggestion: EditorialSuggestion) => {
     if (!suggestion.id || favoritingSuggestionId) return;
@@ -5423,12 +5465,25 @@ export default function EditorialPage() {
                           ))}
                         </select>
                       </label>
+                      <label className="mt-3 block">
+                        <span className="mb-1.5 block text-xs font-bold text-foreground-500">Estado</span>
+                        <select
+                          value={radarGenerationFilter}
+                          onChange={(event) => setRadarGenerationFilter(event.target.value as typeof radarGenerationFilter)}
+                          className="h-10 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500"
+                        >
+                          <option value="active">Pendientes</option>
+                          <option value="generated">Generadas</option>
+                          <option value="all">Todas</option>
+                        </select>
+                      </label>
                       <button
                         type="button"
                         onClick={() => {
                           setRadarQuery('');
                           setRadarTerritoryFilter('all');
                           setRadarCategoryFilter('all');
+                          setRadarGenerationFilter('active');
                           setRadarFavoritesOnly(false);
                         }}
                         className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-md text-sm font-bold text-foreground-600 hover:bg-background-100"
@@ -5444,7 +5499,12 @@ export default function EditorialPage() {
             <div className="min-h-0 flex-1 overflow-auto p-4">
               {filteredEditorialSuggestions.length ? (
                 <div className="space-y-3">
-                  {filteredEditorialSuggestions.map((item) => (
+                  {filteredEditorialSuggestions.map((item) => {
+                    const isGenerating = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
+                    const isDraftReady = item.generationStatus === 'draft_ready';
+                    const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
+                    const generatedPostHref = isGenerated && item.generatedPostSlug ? `/noticia/${item.generatedPostSlug}` : '';
+                    return (
                     <article key={item.id} className="rounded-lg border border-background-200 bg-white p-4 shadow-sm">
                       <div className="mb-3 flex items-start justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
@@ -5452,6 +5512,10 @@ export default function EditorialPage() {
                           {item.territory && <span className="rounded-full bg-[#087ea4]/10 px-2.5 py-1 text-[#087ea4]">{item.territory}</span>}
                           <span className="rounded-full bg-background-100 px-2.5 py-1">{getFormCategoryLabel(item.category)}</span>
                           <span className="rounded-full bg-background-100 px-2.5 py-1">{formatRadarDate(item.sourcePublishedAt)}</span>
+                          {isGenerating && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-sky-700">Generando</span>}
+                          {isDraftReady && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">Validando</span>}
+                          {isGenerated && <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">Generada</span>}
+                          {item.generationStatus === 'failed' && <span className="rounded-full bg-red-50 px-2.5 py-1 text-red-700">Error</span>}
                         </div>
                         <button
                           type="button"
@@ -5466,23 +5530,39 @@ export default function EditorialPage() {
                       </div>
                       <h3 className="text-base font-bold leading-snug text-foreground-950">{item.title}</h3>
                       <p className="mt-2 text-sm leading-relaxed text-foreground-500">{item.summary}</p>
+                      {item.generationStatus === 'failed' && item.generationError && (
+                        <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs font-semibold leading-relaxed text-red-700">{item.generationError}</p>
+                      )}
                       <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 text-sm font-bold text-accent-700 hover:text-accent-900">
                           <i className="ri-external-link-line shrink-0" />
                           <span className="truncate">{item.sourceName || item.sourceUrl}</span>
                         </a>
-                        <button
-                          type="button"
-                          onClick={() => void generatePostFromSuggestion(item)}
-                          disabled={generatingSuggestionId === item.id}
-                          className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <i className={generatingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
-                          {generatingSuggestionId === item.id ? 'Publicando...' : 'Publicar noticia'}
-                        </button>
+                        {generatedPostHref ? (
+                          <a
+                            href={generatedPostHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700"
+                          >
+                            <i className="ri-external-link-line" />
+                            Ver noticia
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void generatePostFromSuggestion(item)}
+                            disabled={isGenerating || isDraftReady}
+                            className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            <i className={isGenerating || isDraftReady ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
+                            {isGenerating ? 'Generando...' : isDraftReady ? 'Validando...' : item.generationStatus === 'failed' ? 'Reintentar' : 'Publicar noticia'}
+                          </button>
+                        )}
                       </div>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="rounded-lg border border-dashed border-background-300 bg-white px-5 py-8 text-center">

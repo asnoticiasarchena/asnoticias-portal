@@ -494,7 +494,33 @@ export default async function handler(request, response) {
   }
 
   if (String(request.body?.mode || '').trim().toLowerCase() === 'dispatch') {
-    await dispatchSuggestionWorkflow(suggestionId);
+    const { error: markError } = await service
+      .from('editorial_suggestions')
+      .update({
+        generation_status: 'running',
+        generation_started_at: new Date().toISOString(),
+        generation_finished_at: null,
+        generation_error: null,
+      })
+      .eq('id', suggestionId);
+    if (markError) {
+      response.status(500).json({ error: 'No se pudo preparar la pauta para el generador.' });
+      return;
+    }
+
+    try {
+      await dispatchSuggestionWorkflow(suggestionId);
+    } catch (error) {
+      await service
+        .from('editorial_suggestions')
+        .update({
+          generation_status: 'failed',
+          generation_finished_at: new Date().toISOString(),
+          generation_error: error instanceof Error ? error.message.slice(0, 500) : 'No se pudo activar GitHub Actions.',
+        })
+        .eq('id', suggestionId);
+      throw error;
+    }
     response.status(202).json({
       ok: true,
       suggestion_id: suggestionId,

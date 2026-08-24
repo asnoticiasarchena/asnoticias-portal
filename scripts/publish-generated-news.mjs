@@ -197,11 +197,15 @@ async function markSuggestionPublished(pool, manifest, post) {
     `
     update public.editorial_suggestions
     set status = 'accepted',
+        generation_status = 'completed',
+        generated_post_id = $3,
+        generation_finished_at = now(),
+        generation_error = null,
         reviewed_at = now(),
         reason = concat(coalesce(reason, ''), case when coalesce(reason, '') = '' then '' else E'\n' end, $2::text)
     where id = $1
     `,
-    [suggestionId, `Publicada y validada como ${post.slug}.`],
+    [suggestionId, `Publicada y validada como ${post.slug}.`, post.id],
   );
 }
 

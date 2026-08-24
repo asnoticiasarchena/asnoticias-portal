@@ -2640,12 +2640,32 @@ async function markManualSuggestionAccepted(pool, suggestionId, postId) {
     `
     update public.editorial_suggestions
     set status = 'accepted',
+        generation_status = 'draft_ready',
+        generated_post_id = $3,
+        generation_finished_at = now(),
+        generation_error = null,
         reviewed_at = now(),
         reason = concat(coalesce(reason, ''), case when coalesce(reason, '') = '' then '' else E'\n' end, $2::text)
     where id = $1
     `,
-    [suggestionId, `Publicada por GitHub Actions como post ${postId}.`],
+    [suggestionId, `Rascunho gerado por GitHub Actions como post ${postId}.`, postId],
     'marcação de pauta manual',
+  );
+}
+
+async function markManualSuggestionFailed(pool, suggestionId, reason) {
+  if (!suggestionId) return;
+  await queryWithRetry(pool,
+    `
+    update public.editorial_suggestions
+    set generation_status = 'failed',
+        generation_finished_at = now(),
+        generation_error = $2,
+        reason = concat(coalesce(reason, ''), case when coalesce(reason, '') = '' then '' else E'\n' end, $3::text)
+    where id = $1
+    `,
+    [suggestionId, String(reason || 'generation_failed').slice(0, 500), `Falha no gerador: ${reason || 'sem motivo informado'}.`],
+    'marcação de falha da pauta manual',
   );
 }
 
@@ -2660,6 +2680,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const researchItem = suggestionToResearchItem(suggestion);
   if (!researchItem.link) {
     await writeSkippedManifest('manual_suggestion_missing_source_url');
+    await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_source_url');
     console.log(`Pauta manual sem URL de fonte: ${suggestionId}`);
     return { status: 'skipped', reason: 'manual_suggestion_missing_source_url' };
   }
@@ -2669,6 +2690,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const article = await generateArticle([researchItem], internalLinks, []);
   if (article?.skip === true) {
     await writeSkippedManifest(article.skipReason || 'manual_suggestion_skipped_by_ai');
+    await markManualSuggestionFailed(pool, suggestionId, article.skipReason || 'manual_suggestion_skipped_by_ai');
     return { status: 'skipped', reason: article.skipReason || 'manual_suggestion_skipped_by_ai' };
   }
 
@@ -2690,6 +2712,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
 
   if (!post.image_url || ['missing'].includes(String(post.editorial_meta?.coverImageSource || ''))) {
     await writeSkippedManifest('manual_suggestion_missing_concrete_cover_image');
+    await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_concrete_cover_image');
     return { status: 'skipped', reason: 'manual_suggestion_missing_concrete_cover_image' };
   }
 
