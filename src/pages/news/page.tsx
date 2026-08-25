@@ -733,7 +733,7 @@ export default function NewsDetail() {
         const { data: sessionData } = await supabase.auth.getSession();
         const token = sessionData.session?.access_token;
         if (!token) throw new Error('Inicia sesión para ver la vista previa.');
-        const response = await fetch(`/api/preview-post?slug=${encodeURIComponent(id)}`, {
+        const response = await fetch(`/api/editorial-posts?preview=${encodeURIComponent(id)}`, {
           headers: {
             Accept: 'application/json',
             Authorization: `Bearer ${token}`,

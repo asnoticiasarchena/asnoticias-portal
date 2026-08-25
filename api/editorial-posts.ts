@@ -46,6 +46,14 @@ function toLimit(value: string | string[] | undefined) {
   return Math.max(1, Math.min(parsed, 500));
 }
 
+function firstQueryValue(value: string | string[] | undefined) {
+  return String(Array.isArray(value) ? value[0] || '' : value || '').trim();
+}
+
+function isUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
 export default async function handler(request, response) {
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
   response.setHeader('Cache-Control', 'no-store');
@@ -90,6 +98,53 @@ export default async function handler(request, response) {
 
     if (!role || role === 'reader') {
       response.status(403).json({ posts: [], error: 'Sem acesso editorial.' });
+      return;
+    }
+
+    const preview = firstQueryValue(request.query?.preview || request.query?.slug || request.query?.post_id);
+    if (preview) {
+      const previewParams: unknown[] = [preview];
+      const identityWhere = isUuid(preview) ? 'id = $1' : 'slug = $1';
+      let previewScopeWhere = '';
+      if (role !== 'admin') {
+        previewParams.push(authUser.id);
+        previewScopeWhere = `and author_id = $${previewParams.length}`;
+      }
+      const { rows: previewRows } = await pool.query(
+        `
+        select
+          id,
+          legacy_id,
+          slug,
+          title,
+          subtitle,
+          summary,
+          content,
+          category,
+          tags,
+          image_url,
+          image_alt,
+          image_caption,
+          author_name,
+          author_id,
+          source_kind,
+          status,
+          is_breaking,
+          is_featured,
+          published_at,
+          created_at,
+          updated_at,
+          deleted_at,
+          editorial_meta
+        from public.posts
+        where deleted_at is null
+          and ${identityWhere}
+          ${previewScopeWhere}
+        limit 1
+        `,
+        previewParams,
+      );
+      response.status(200).json({ post: previewRows[0] || null, preview: true, role });
       return;
     }
 

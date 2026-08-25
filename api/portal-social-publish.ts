@@ -199,7 +199,9 @@ async function createSocialBackground(coverBuffer: Buffer, width: number, height
     .toBuffer();
 }
 
-async function cropScore(buffer: Buffer, region: sharp.Region) {
+type CropRegion = { left: number; top: number; width: number; height: number };
+
+async function cropScore(buffer: Buffer, region: CropRegion) {
   try {
     const stats = await sharp(buffer).extract(region).greyscale().stats();
     const channel = stats.channels[0];
@@ -210,7 +212,7 @@ async function cropScore(buffer: Buffer, region: sharp.Region) {
   }
 }
 
-async function chooseSocialCropPosition(coverBuffer: Buffer, width: number, height: number): Promise<sharp.Gravity | sharp.Strategy> {
+async function chooseSocialCropPosition(coverBuffer: Buffer, width: number, height: number): Promise<string> {
   try {
     const metadata = await sharp(coverBuffer).metadata();
     const sourceWidth = Number(metadata.width || 0);
