@@ -15,6 +15,8 @@ const HEIGHT = 1920;
 const FPS = 30;
 const OPENING_SECONDS = 2;
 const NARRATION_SPEED = 1.2;
+const MUSIC_DUCK_VOLUME = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_VOLUME || '0.1');
+const MUSIC_DUCK_FADE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_FADE_SECONDS || '0.85');
 const FIRST_FRAME_THUMB_SECONDS = Number.parseFloat(
   process.env.ASNOTICIAS_REEL_FIRST_FRAME_FROM_SECONDS || String(1 + (5 / FPS)),
 );
@@ -305,8 +307,18 @@ async function main() {
     if (hasNarration) {
       const narrationStart = OPENING_SECONDS;
       const narrationEnd = Math.min(duration, OPENING_SECONDS + effectiveNarrationDuration + 0.35);
+      const fadeSeconds = clamp(MUSIC_DUCK_FADE_SECONDS, 0.1, 2);
+      const duckVolume = clamp(MUSIC_DUCK_VOLUME, 0.02, 1);
+      const fadeOutEnd = Math.min(narrationEnd, narrationStart + fadeSeconds);
+      const fadeInStart = Math.max(fadeOutEnd, narrationEnd - fadeSeconds);
+      const musicVolumeExpression = [
+        `if(lt(t,${narrationStart.toFixed(2)}),1`,
+        `if(lt(t,${fadeOutEnd.toFixed(2)}),1-((t-${narrationStart.toFixed(2)})/${fadeSeconds.toFixed(2)})*(1-${duckVolume})`,
+        `if(lt(t,${fadeInStart.toFixed(2)}),${duckVolume}`,
+        `if(lt(t,${narrationEnd.toFixed(2)}),${duckVolume}+((t-${fadeInStart.toFixed(2)})/${fadeSeconds.toFixed(2)})*(1-${duckVolume}),1))))`,
+      ].join(',');
       audioFilter.push(
-        `[${musicInputIndex}:a]atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS,volume='if(between(t,${narrationStart.toFixed(2)},${narrationEnd.toFixed(2)}),0.1,1)'[music]`,
+        `[${musicInputIndex}:a]atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS,volume=eval=frame:volume='${musicVolumeExpression}'[music]`,
       );
     } else {
       audioFilter.push(`[${musicInputIndex}:a]atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS,volume=1[music]`);
