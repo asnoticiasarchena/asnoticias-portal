@@ -1,4 +1,4 @@
-import { Navigate, useParams, Link } from 'react-router-dom';
+import { Navigate, useParams, Link, useLocation } from 'react-router-dom';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Navbar from '@/components/feature/Navbar';
@@ -22,6 +22,7 @@ import { SponsorSidebarStack } from '@/components/feature/SponsorPlacements';
 import { BRAND, getFormCategoryLabel } from '@/lib/brand';
 import PageLoader from '@/components/feature/PageLoader';
 import { hasUsableNewsImage } from '@/lib/newsImages';
+import { postToNewsItem, type DatabasePost } from '@/lib/postMapper';
 
 const INSTITUTIONAL_AUTHOR_AVATAR = BRAND.logoWhite;
 
@@ -696,15 +697,20 @@ function isGenericInlineImageCaption(value: string) {
 
 export default function NewsDetail() {
   const { id } = useParams<{ id: string }>();
+  const location = useLocation();
   const { newsItems, loading } = useNewsItems();
   const [heroImageLoaded, setHeroImageLoaded] = useState(false);
   const [pageReady, setPageReady] = useState(false);
   const [copied, setCopied] = useState(false);
   const [authorProfile, setAuthorProfile] = useState<PublicAuthorProfile | null>(null);
+  const [previewNews, setPreviewNews] = useState<NewsItem | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState('');
 
-  const news: NewsItem | undefined = resolveNewsByParam(newsItems, id);
+  const isPreviewMode = location.pathname.startsWith('/preview/');
+  const news: NewsItem | undefined = isPreviewMode ? previewNews || undefined : resolveNewsByParam(newsItems, id);
   const canonicalPath = news ? getNewsPath(news) : '';
-  const shouldRedirectToCanonical = Boolean(news && id && canonicalPath !== `/noticia/${id}`);
+  const shouldRedirectToCanonical = Boolean(!isPreviewMode && news && id && canonicalPath !== `/noticia/${id}`);
   const articleDate = news?.publishedAt || new Date().toISOString();
   const articlePublishedDate = formatArticlePublishedDate(news?.publishedAt);
   const isInstitutionalByline = isInstitutionalAuthor(news?.author);
@@ -716,6 +722,40 @@ export default function NewsDetail() {
   const authorIdForLookup = news?.authorId || null;
   const authorNameForLookup = news?.author || '';
   const newsSlugForTracking = news?.slug || news?.id || '';
+
+  useEffect(() => {
+    if (!isPreviewMode || !id) return undefined;
+    let active = true;
+    const loadPreview = async () => {
+      setPreviewLoading(true);
+      setPreviewError('');
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        if (!token) throw new Error('Inicia sesión para ver la vista previa.');
+        const response = await fetch(`/api/preview-post?slug=${encodeURIComponent(id)}`, {
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.post) throw new Error(payload.error || 'No se pudo cargar la vista previa.');
+        if (active) setPreviewNews(postToNewsItem(payload.post as DatabasePost));
+      } catch (error) {
+        if (active) {
+          setPreviewNews(null);
+          setPreviewError(error instanceof Error ? error.message : 'No se pudo cargar la vista previa.');
+        }
+      } finally {
+        if (active) setPreviewLoading(false);
+      }
+    };
+    void loadPreview();
+    return () => {
+      active = false;
+    };
+  }, [id, isPreviewMode]);
 
   useEffect(() => {
     setHeroImageLoaded(false);
@@ -765,14 +805,14 @@ export default function NewsDetail() {
     title: news ? news.title : 'Noticia no encontrada',
     description: articleDescription,
     keywords: news ? getCategoryKeywords(news.category) : 'AS Noticias, noticias, Archena',
-    canonicalUrl: news ? getNewsUrl(news) : `${BRAND.portalUrl}/`,
+    canonicalUrl: news ? (isPreviewMode ? `${BRAND.portalUrl}/preview/${news.slug || id}` : getNewsUrl(news)) : `${BRAND.portalUrl}/`,
     ogType: 'article',
     ogTitle: news ? `${news.title} — AS Noticias` : 'AS Noticias',
     ogDescription: articleDescription,
     ogImage: news ? news.imageUrl : '',
     ogImageWidth: news ? '1536' : undefined,
     ogImageHeight: news ? '864' : undefined,
-    ogUrl: news ? getNewsUrl(news) : `${BRAND.portalUrl}/`,
+    ogUrl: news ? (isPreviewMode ? `${BRAND.portalUrl}/preview/${news.slug || id}` : getNewsUrl(news)) : `${BRAND.portalUrl}/`,
     ogImageAlt: news ? `${news.title} — AS Noticias` : undefined,
     twitterTitle: news ? news.title : 'AS Noticias',
     twitterDescription: articleDescription,
@@ -781,6 +821,7 @@ export default function NewsDetail() {
     articleModifiedTime: news ? articleDate : undefined,
     articleAuthor: news ? authorDisplayName : undefined,
     articleSection: news ? CATEGORY_LABELS[news.category] : undefined,
+    noIndex: isPreviewMode,
   });
 
   useEffect(() => {
@@ -813,6 +854,7 @@ export default function NewsDetail() {
 
   useEffect(() => {
     const slug = newsSlugForTracking;
+    if (isPreviewMode) return;
     if (!slug) return;
     try {
       const key = `formi_view_${slug}`;
@@ -829,12 +871,12 @@ export default function NewsDetail() {
       }
     };
     void trackView();
-  }, [newsSlugForTracking]);
+  }, [newsSlugForTracking, isPreviewMode]);
 
   // 404 state
-  if (!news && loading) {
+  if (!news && (loading || previewLoading)) {
     return (
-      <PageLoader label="Cargando noticia" />
+      <PageLoader label={isPreviewMode ? 'Cargando vista previa' : 'Cargando noticia'} />
     );
   }
 
@@ -850,15 +892,15 @@ export default function NewsDetail() {
             <div className="w-20 h-20 mx-auto mb-6 bg-background-100 rounded-full flex items-center justify-center">
               <i className="ri-news-line text-3xl text-foreground-400"></i>
             </div>
-            <h1 className="font-heading text-3xl font-bold text-foreground-950 mb-4">Noticia no encontrada</h1>
-            <p className="text-foreground-500 mb-8">La noticia que buscas no está disponible o fue retirada.</p>
+            <h1 className="font-heading text-3xl font-bold text-foreground-950 mb-4">{isPreviewMode ? 'Vista previa no disponible' : 'Noticia no encontrada'}</h1>
+            <p className="text-foreground-500 mb-8">{isPreviewMode ? (previewError || 'Inicia sesión con acceso editorial para abrir esta vista previa.') : 'La noticia que buscas no está disponible o fue retirada.'}</p>
             <Link
-              to="/"
+              to={isPreviewMode ? '/conta' : '/'}
               className="inline-flex items-center gap-2 bg-primary-500 text-background-50 px-6 py-3 rounded-full font-semibold text-sm hover:bg-primary-600 transition-all whitespace-nowrap"
               title="Volver a la portada de AS Noticias"
             >
               <i className="ri-arrow-left-line"></i>
-              Volver a la portada
+              {isPreviewMode ? 'Volver al panel' : 'Volver a la portada'}
             </Link>
           </main>
           <Footer />
@@ -933,13 +975,19 @@ export default function NewsDetail() {
 
   return (
     <>
-      <JsonLd schema={articleSchema} />
-      <JsonLd schema={breadcrumbSchema} />
+      {!isPreviewMode && <JsonLd schema={articleSchema} />}
+      {!isPreviewMode && <JsonLd schema={breadcrumbSchema} />}
 
       <div className={`min-h-screen bg-background-50 transition-opacity duration-200 ${pageReady ? 'opacity-100' : 'opacity-0'}`} aria-hidden={!pageReady}>
         <header>
           <Navbar />
         </header>
+
+        {isPreviewMode && (
+          <div className="fixed left-1/2 top-24 z-40 -translate-x-1/2 rounded-full border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800 shadow-lg">
+            Vista previa editorial · No publicada
+          </div>
+        )}
 
         <main>
           {/* Breadcrumb (visually hidden on banner, but present for SEO in article area) */}
@@ -1207,7 +1255,7 @@ export default function NewsDetail() {
                     </div>
                   </div>
 
-                  <CommentsSection news={news} />
+                  {!isPreviewMode && <CommentsSection news={news} />}
                 </article>
 
                 {/* Separador */}

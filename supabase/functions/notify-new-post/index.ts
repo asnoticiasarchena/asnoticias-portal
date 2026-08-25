@@ -189,20 +189,34 @@ Deno.serve(async (req) => {
 
     let sent = 0;
     for (const subscriber of subscribers || []) {
-      const { data: existing } = await supabase
+      const { data: reserved, error: reservationError } = await supabase
         .from("post_notifications")
+        .insert({
+          post_id: post.id,
+          subscriber_id: subscriber.id,
+        })
         .select("id")
-        .eq("post_id", post.id)
-        .eq("subscriber_id", subscriber.id)
-        .maybeSingle();
-      if (existing) continue;
+        .single();
 
-      const providerId = await sendEmail(subscriber.email, post);
-      await supabase.from("post_notifications").insert({
-        post_id: post.id,
-        subscriber_id: subscriber.id,
-        provider_id: providerId,
-      });
+      if (reservationError) {
+        if (reservationError.code === "23505") continue;
+        throw reservationError;
+      }
+
+      try {
+        const providerId = await sendEmail(subscriber.email, post);
+        await supabase
+          .from("post_notifications")
+          .update({ provider_id: providerId })
+          .eq("id", reserved.id);
+      } catch (emailError) {
+        await supabase
+          .from("post_notifications")
+          .delete()
+          .eq("id", reserved.id);
+        throw emailError;
+      }
+
       sent += 1;
     }
 

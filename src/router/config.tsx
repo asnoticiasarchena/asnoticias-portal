@@ -33,6 +33,10 @@ const routes: RouteObject[] = [
     element: <NewsDetail />,
   },
   {
+    path: "/preview/:id",
+    element: <NewsDetail />,
+  },
+  {
     path: "/categoria/:slug",
     element: <CategoryPage />,
   },

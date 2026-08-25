@@ -30,6 +30,7 @@ export default function PostActionsMenu({
   const [position, setPosition] = useState({ top: 0, left: 0 });
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const previewPath = `/preview/${encodeURIComponent(post.slug || post.id)}`;
 
   const updatePosition = useCallback(() => {
     const rect = buttonRef.current?.getBoundingClientRect();
@@ -116,6 +117,12 @@ export default function PostActionsMenu({
             <Link to={getPostPath(post)} target="_blank" onClick={close} className="flex items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
               <i className="ri-eye-line" />
               Ver post
+            </Link>
+          )}
+          {post.status !== 'published' && (
+            <Link to={previewPath} target="_blank" onClick={close} className="flex items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
+              <i className="ri-eye-line" />
+              Vista previa
             </Link>
           )}
           <button type="button" onClick={() => { close(); onDownloadPromotionKit(post); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
