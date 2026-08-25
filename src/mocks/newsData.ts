@@ -1,6 +1,12 @@
 import { FORM_CATEGORY_DESCRIPTIONS, FORM_CATEGORY_ICONS, FORM_CATEGORY_LABELS } from '@/lib/brand';
 
 type NewsCategory =
+  | 'noticias'
+  | 'deporte'
+  | 'salud'
+  | 'comercio'
+  | 'entretenimiento'
+  | 'opinion'
   | 'mercados'
   | 'economia'
   | 'empresas'
@@ -86,12 +92,12 @@ export interface LatestNewsItem {
 }
 
 export const categories: CategoryInfo[] = ([
-  'mercados',
-  'economia',
-  'empresas',
-  'geopolitica',
-  'opiniao',
-  'agro',
+  'noticias',
+  'deporte',
+  'salud',
+  'comercio',
+  'entretenimiento',
+  'opinion',
   'politica',
   'sucesos',
   'cultura',

@@ -156,12 +156,6 @@ export default function Home() {
           {/* 6. Category Tabs */}
           <CategoryTabs activeCategory={activeCategory} onCategoryChange={setActiveCategory} />
 
-          {/* Section anchors */}
-          <div id="mercados"></div>
-          <div id="economia"></div>
-          <div id="empresas"></div>
-          <div id="geopolitica"></div>
-
           {/* 7. Últimas noticias + sidebar */}
           <section id="noticias" className="w-full scroll-mt-32 bg-background-50" aria-label="Listado de noticias">
             <div className="max-w-[1400px] mx-auto px-4 md:px-6 pt-10 md:pt-14 pb-10 md:pb-14">

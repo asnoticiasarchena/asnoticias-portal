@@ -24,6 +24,12 @@ import { BRAND, getFormCategoryLabel } from '@/lib/brand';
 const INSTITUTIONAL_AUTHOR_AVATAR = BRAND.logoWhite;
 
 const CATEGORY_LABELS: Record<string, string> = {
+  noticias: getFormCategoryLabel('noticias'),
+  deporte: getFormCategoryLabel('deporte'),
+  salud: getFormCategoryLabel('salud'),
+  comercio: getFormCategoryLabel('comercio'),
+  entretenimiento: getFormCategoryLabel('entretenimiento'),
+  opinion: getFormCategoryLabel('opinion'),
   mercados: getFormCategoryLabel('mercados'),
   economia: getFormCategoryLabel('economia'),
   empresas: getFormCategoryLabel('empresas'),
@@ -39,6 +45,12 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
+  noticias: 'bg-primary-100 text-primary-700',
+  deporte: 'bg-secondary-100 text-secondary-700',
+  salud: 'bg-accent-100 text-accent-700',
+  comercio: 'bg-background-200 text-foreground-600',
+  entretenimiento: 'bg-emerald-100 text-emerald-700',
+  opinion: 'bg-foreground-100 text-foreground-700',
   mercados: 'bg-primary-100 text-primary-700',
   economia: 'bg-secondary-100 text-secondary-700',
   empresas: 'bg-accent-100 text-accent-700',
@@ -117,11 +129,17 @@ function authorProfileMatchesPost(profile: PublicAuthorProfile | null, authorNam
 function getCategoryKeywords(category: string): string {
   const base = 'AS Noticias, Archena, Valle de Ricote, Murcia, Región de Murcia, actualidad local, noticias locales';
   switch (category) {
+    case 'noticias':
     case 'mercados': return `${base}, actualidad, servicios públicos, avisos municipales, pueblos del Valle de Ricote`;
+    case 'deporte':
     case 'economia': return `${base}, deporte local, fútbol, atletismo, competiciones, clubes`;
+    case 'salud':
     case 'empresas': return `${base}, salud, sanidad, centro de salud, bienestar`;
+    case 'comercio':
     case 'geopolitica': return `${base}, comercio local, empresas, empleo, hostelería, turismo`;
+    case 'entretenimiento':
     case 'agro': return `${base}, entretenimiento, agenda, ocio, fiestas, novedades`;
+    case 'opinion':
     case 'opiniao': return `${base}, opinión, análisis, artículos, vida local`;
     case 'politica': return `${base}, política municipal, ayuntamientos, pleno, gobierno regional`;
     case 'sucesos': return `${base}, sucesos, emergencias, 112, Policía, Guardia Civil, tráfico`;
@@ -293,7 +311,12 @@ function headingId(text: string) {
 function splitMarkdownDocument(value: string) {
   return decodeHtmlEntities(String(value || ''))
     .replace(/\r\n?/g, '\n')
+    .replace(/\n(?=#{2,3}\s+)/g, '\n\n')
     .split(/\n{2,}/)
+    .flatMap((block) => {
+      const match = block.match(/^(#{2,3}\s+[^\n]+)\n+([\s\S]+)$/);
+      return match ? [match[1], match[2]] : [block];
+    })
     .map((block) => block.trim())
     .filter(Boolean);
 }

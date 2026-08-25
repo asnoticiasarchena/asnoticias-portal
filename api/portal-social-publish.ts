@@ -317,6 +317,12 @@ function textSpans(lines: string[], x: number, y: number, lineHeight: number, si
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
+  noticias: 'Noticias',
+  deporte: 'Deporte',
+  salud: 'Salud',
+  comercio: 'Comercio',
+  entretenimiento: 'Entretenimiento',
+  opinion: 'Opinión',
   mercados: 'Noticias',
   economia: 'Deporte',
   empresas: 'Salud',
@@ -332,6 +338,12 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const CATEGORY_CHIP_COLORS: Record<string, string> = {
+  noticias: '#087ea4',
+  deporte: '#f97316',
+  salud: '#0ea5e9',
+  comercio: '#16a34a',
+  entretenimiento: '#db2777',
+  opinion: '#7c3aed',
   mercados: '#087ea4',
   economia: '#f97316',
   empresas: '#0ea5e9',

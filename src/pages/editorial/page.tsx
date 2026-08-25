@@ -22,6 +22,12 @@ import { getRelativeTime } from '@/lib/timeUtils';
 
 type PostStatus = 'draft' | 'pending_review' | 'published' | 'scheduled' | 'rejected' | 'archived' | 'cancelled';
 type PostCategory =
+  | 'noticias'
+  | 'deporte'
+  | 'salud'
+  | 'comercio'
+  | 'entretenimiento'
+  | 'opinion'
   | 'mercados'
   | 'economia'
   | 'empresas'
@@ -289,7 +295,7 @@ const emptyForm: FormState = {
   subtitle: '',
   summary: '',
   contentText: '',
-  category: 'mercados',
+  category: 'noticias',
   tagsText: '',
   imageUrl: '',
   imageAlt: '',
@@ -308,6 +314,12 @@ const MADRID_TIME_ZONE = 'Europe/Madrid';
 const WEEKDAY_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 const categoryLabels: Record<PostCategory, string> = {
+  noticias: getFormCategoryLabel('noticias'),
+  deporte: getFormCategoryLabel('deporte'),
+  salud: getFormCategoryLabel('salud'),
+  comercio: getFormCategoryLabel('comercio'),
+  entretenimiento: getFormCategoryLabel('entretenimiento'),
+  opinion: getFormCategoryLabel('opinion'),
   mercados: getFormCategoryLabel('mercados'),
   economia: getFormCategoryLabel('economia'),
   empresas: getFormCategoryLabel('empresas'),
@@ -322,6 +334,21 @@ const categoryLabels: Record<PostCategory, string> = {
   juegos: getFormCategoryLabel('juegos'),
 };
 
+const editableCategoryOptions: PostCategory[] = [
+  'noticias',
+  'deporte',
+  'salud',
+  'comercio',
+  'entretenimiento',
+  'opinion',
+  'politica',
+  'sucesos',
+  'cultura',
+  'educacion',
+  'tecnologia',
+  'juegos',
+];
+
 const emptyManualSuggestionForm: ManualSuggestionFormState = {
   prompt: '',
   attachmentUrl: '',
@@ -334,7 +361,7 @@ function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggest
     id: String(item.id || ''),
     title: String(item.title || ''),
     summary: String(item.summary || ''),
-    category: String(item.category || 'mercados'),
+    category: String(item.category || 'noticias'),
     sourceName: String(item.source_name || ''),
     sourceUrl: String(item.source_url || ''),
     score: Number(item.score || 0),
@@ -4560,7 +4587,7 @@ export default function EditorialPage() {
                     <label className="block">
                       <span className="mb-1 block text-xs font-semibold text-foreground-600">Categoria</span>
                       <select value={editing.category} onChange={(event) => setEditing({ ...editing, category: event.target.value as PostCategory })} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm">
-                        {Object.entries(categoryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                        {editableCategoryOptions.map((value) => <option key={value} value={value}>{categoryLabels[value]}</option>)}
                       </select>
                     </label>
                     {editing.id && canPublish && (

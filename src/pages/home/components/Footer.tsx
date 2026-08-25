@@ -8,12 +8,12 @@ const legalLinks = [
 ];
 
 const categoryLinks = [
-  { label: 'Noticias', href: '/categoria/mercados' },
-  { label: 'Deporte', href: '/categoria/economia' },
-  { label: 'Salud', href: '/categoria/empresas' },
-  { label: 'Comercio', href: '/categoria/geopolitica' },
-  { label: 'Entretenimiento', href: '/categoria/agro' },
-  { label: 'Opinión', href: '/categoria/opiniao' },
+  { label: 'Noticias', href: '/categoria/noticias' },
+  { label: 'Deporte', href: '/categoria/deporte' },
+  { label: 'Salud', href: '/categoria/salud' },
+  { label: 'Comercio', href: '/categoria/comercio' },
+  { label: 'Entretenimiento', href: '/categoria/entretenimiento' },
+  { label: 'Opinión', href: '/categoria/opinion' },
 ];
 
 const socialLinks = [

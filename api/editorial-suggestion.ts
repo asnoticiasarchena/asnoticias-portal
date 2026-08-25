@@ -347,7 +347,7 @@ export default async function handler(request, response) {
       const attachmentUrl = normalizeUrl(request.body?.attachmentUrl);
       const sourceUrl = referenceUrl || attachmentUrl;
       const territory = cleanText(request.body?.territory, 80) || 'Archena';
-      const category = cleanText(request.body?.category, 60) || 'mercados';
+      const category = cleanText(request.body?.category, 60) || 'noticias';
       const attachmentKind = cleanText(request.body?.attachmentKind, 40);
 
       if (!prompt || prompt.length < 12) {

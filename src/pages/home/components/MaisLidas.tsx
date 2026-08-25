@@ -35,7 +35,7 @@ export default function MaisLidas() {
   }, []);
 
   const visibleItems = useMemo(() => newsItems
-    .filter((item) => item.category !== 'opiniao')
+    .filter((item) => item.category !== 'opinion' && item.category !== 'opiniao')
     .slice()
     .sort((a, b) => {
       const aRank = weeklyMetricSlugs.indexOf(a.slug || a.id);

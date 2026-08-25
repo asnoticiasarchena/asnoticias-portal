@@ -231,16 +231,16 @@ const REGIONAL_SCOPE_PATTERN = /\b(regi[oó]n de murcia|carm|asamblea regional|g
 const FALSE_POSITIVE_LOCAL_TERM_PATTERN = /\b(arma blanca|fiesta blanca|blanca li|do[ñn]a blanca|carta blanca|marca blanca|ropa blanca)\b/i;
 
 const CATEGORY_RULES = [
-  ['economia', /deporte|fútbol|baloncesto|club|campeonato|carrera|torneo|liga/i],
-  ['empresas', /salud|sanidad|médic|hospital|farmacia|bienestar|alerta sanitaria/i],
+  ['deporte', /deporte|fútbol|baloncesto|club|campeonato|carrera|torneo|liga/i],
+  ['salud', /salud|sanidad|médic|hospital|farmacia|bienestar|alerta sanitaria/i],
   ['politica', /pol[ií]tica|partido|asamblea|gobierno|alcald[ei]|concej|pleno|moci[oó]n|iu-verdes|pp|psoe|vox|podemos/i],
   ['sucesos', /suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|detenid|emergencia|seguridad/i],
-  ['geopolitica', /comercio|empresa|hosteler|empleo|mercado|tienda|negocio/i],
+  ['comercio', /comercio|empresa|hosteler|empleo|mercado|tienda|negocio/i],
   ['cultura', /fiesta|agenda|cultura|evento|feria|concierto|procesión|turismo|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n|toros|taurin|corrida|puerta grande/i],
   ['educacion', /educaci[oó]n|colegio|instituto|escuela|universidad|alumn|profesor|absentismo/i],
   ['tecnologia', /tecnolog[ií]a|innovaci[oó]n|digital|ciber|ia|inteligencia artificial|app|software/i],
   ['juegos', /juego|gaming|videojuego|e-?sports|ajedrez/i],
-  ['mercados', /ayuntamiento|obra|tráfico|servicio|aviso|municipal/i],
+  ['noticias', /ayuntamiento|obra|tráfico|servicio|aviso|municipal/i],
 ];
 
 function stripHtml(html) {
@@ -456,7 +456,7 @@ function categorize(text) {
   for (const [category, pattern] of CATEGORY_RULES) {
     if (pattern.test(text)) return category;
   }
-  return 'mercados';
+  return 'noticias';
 }
 
 function candidateId(url, title) {

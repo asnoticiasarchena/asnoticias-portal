@@ -4,7 +4,7 @@ import { getNewsPath } from '@/lib/newsUrls';
 const OPINION_SUBSCRIPTIONS_ENABLED = false;
 
 function isOpinionLocked(news: Pick<NewsItem, 'category' | 'isPremiumLocked'>) {
-  return OPINION_SUBSCRIPTIONS_ENABLED && news.category === 'opiniao' && Boolean(news.isPremiumLocked);
+  return OPINION_SUBSCRIPTIONS_ENABLED && isOpinionContent(news) && Boolean(news.isPremiumLocked);
 }
 
 export function getNewsAccessPath(news: NewsItem) {
@@ -12,7 +12,7 @@ export function getNewsAccessPath(news: NewsItem) {
 }
 
 function isOpinionContent(news: Pick<NewsItem, 'category'>) {
-  return news.category === 'opiniao';
+  return news.category === 'opinion' || news.category === 'opiniao';
 }
 
 export function isGeneralNewsContent(news: Pick<NewsItem, 'category'>) {

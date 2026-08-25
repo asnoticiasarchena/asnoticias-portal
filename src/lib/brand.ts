@@ -16,6 +16,12 @@ export const BRAND = {
 };
 
 export const FORM_CATEGORY_LABELS: Record<NewsItem['category'], string> = {
+  noticias: 'Noticias',
+  deporte: 'Deporte',
+  salud: 'Salud',
+  comercio: 'Comercio',
+  entretenimiento: 'Entretenimiento',
+  opinion: 'Opinión',
   mercados: 'Noticias',
   economia: 'Deporte',
   empresas: 'Salud',
@@ -31,6 +37,12 @@ export const FORM_CATEGORY_LABELS: Record<NewsItem['category'], string> = {
 };
 
 export const FORM_CATEGORY_DESCRIPTIONS: Record<NewsItem['category'], string> = {
+  noticias: 'Actualidad, sucesos, política municipal y servicios públicos de Archena y el Valle de Ricote',
+  deporte: 'Deporte local, competiciones, clubes, eventos y resultados de la comarca',
+  salud: 'Salud, bienestar, avisos sanitarios y calidad de vida en la Región de Murcia',
+  comercio: 'Comercio, empresas, empleo, hostelería y economía de proximidad',
+  entretenimiento: 'Entretenimiento, cultura, agenda, cine, ocio y novedades del entorno',
+  opinion: 'Análisis, columnas y lecturas editoriales sobre Archena y alrededores',
   mercados: 'Actualidad, sucesos, política municipal y servicios públicos de Archena y el Valle de Ricote',
   economia: 'Deporte local, competiciones, clubes, eventos y resultados de la comarca',
   empresas: 'Salud, bienestar, avisos sanitarios y calidad de vida en la Región de Murcia',
@@ -46,6 +58,12 @@ export const FORM_CATEGORY_DESCRIPTIONS: Record<NewsItem['category'], string> = 
 };
 
 export const FORM_CATEGORY_ICONS: Record<NewsItem['category'], string> = {
+  noticias: 'ri-newspaper-line',
+  deporte: 'ri-football-line',
+  salud: 'ri-heart-pulse-line',
+  comercio: 'ri-store-2-line',
+  entretenimiento: 'ri-calendar-event-line',
+  opinion: 'ri-quill-pen-line',
   mercados: 'ri-newspaper-line',
   economia: 'ri-football-line',
   empresas: 'ri-heart-pulse-line',

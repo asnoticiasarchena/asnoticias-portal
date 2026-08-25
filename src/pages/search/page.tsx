@@ -17,6 +17,12 @@ import NewsImage from '@/components/feature/NewsImage';
 import { BRAND, getFormCategoryLabel } from '@/lib/brand';
 
 const CATEGORY_BADGES: Record<string, string> = {
+  noticias: 'bg-primary-100 text-primary-700',
+  deporte: 'bg-secondary-100 text-secondary-700',
+  salud: 'bg-accent-100 text-accent-700',
+  comercio: 'bg-background-200 text-foreground-600',
+  entretenimiento: 'bg-emerald-100 text-emerald-700',
+  opinion: 'bg-secondary-50 text-secondary-800',
   mercados: 'bg-primary-100 text-primary-700',
   economia: 'bg-secondary-100 text-secondary-700',
   empresas: 'bg-accent-100 text-accent-700',
@@ -32,6 +38,12 @@ const CATEGORY_BADGES: Record<string, string> = {
 };
 
 const CATEGORY_NAMES: Record<string, string> = {
+  noticias: getFormCategoryLabel('noticias'),
+  deporte: getFormCategoryLabel('deporte'),
+  salud: getFormCategoryLabel('salud'),
+  comercio: getFormCategoryLabel('comercio'),
+  entretenimiento: getFormCategoryLabel('entretenimiento'),
+  opinion: getFormCategoryLabel('opinion'),
   mercados: getFormCategoryLabel('mercados'),
   economia: getFormCategoryLabel('economia'),
   empresas: getFormCategoryLabel('empresas'),

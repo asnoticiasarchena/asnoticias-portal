@@ -1011,7 +1011,7 @@ function mapTopicToDbCategory(topic) {
     .find((topicName) => startsWithTopic(topicName));
   const signalText = declaredTopic ? normalized.slice(declaredTopic.length).trim() : normalized;
 
-  if (declaredTopic === 'opinion' || /\b(opinion|columna|analisis|articulo)\b/i.test(signalText)) return 'opiniao';
+  if (declaredTopic === 'opinion' || /\b(opinion|columna|analisis|articulo)\b/i.test(signalText)) return 'opinion';
 
   const countSignalMatches = (pattern) => (signalText.match(pattern) || []).length;
   const newsMatches = countSignalMatches(/\b(actualidad|aviso|alerta|obra|trafico|servicio publico|municipal|vecinos)\b/gi);
@@ -1026,24 +1026,23 @@ function mapTopicToDbCategory(topic) {
   const gamesMatches = countSignalMatches(/\b(juego|juegos|gaming|videojuego|e-?sports|ajedrez)\b/gi);
 
   const scores = {
-    mercados: newsMatches * 14,
-    economia: sportMatches * 18,
-    empresas: healthMatches * 18,
-    geopolitica: commerceMatches * 16,
+    noticias: newsMatches * 14,
+    deporte: sportMatches * 18,
+    salud: healthMatches * 18,
+    comercio: commerceMatches * 16,
     politica: politicsMatches * 18,
     sucesos: incidentsMatches * 20,
     cultura: cultureMatches * 16,
     educacion: educationMatches * 16,
     tecnologia: techMatches * 16,
     juegos: gamesMatches * 16,
-    agro: 0,
   };
 
   const declaredCategory = {
-    noticias: 'mercados',
-    deporte: 'economia',
-    salud: 'empresas',
-    comercio: 'geopolitica',
+    noticias: 'noticias',
+    deporte: 'deporte',
+    salud: 'salud',
+    comercio: 'comercio',
     fiestas: 'cultura',
     politica: 'politica',
     sucesos: 'sucesos',
@@ -1056,7 +1055,7 @@ function mapTopicToDbCategory(topic) {
 
   const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
   if (ranked[0]?.[1] > 0) return ranked[0][0];
-  return declaredCategory || 'mercados';
+  return declaredCategory || 'noticias';
 }
 
 function getPool() {
@@ -1471,6 +1470,9 @@ Regras obrigatórias do texto:
 - Não cite nomes de veículos concorrentes dentro do texto editorial, exceto quando o próprio veículo for o assunto da notícia. Fontes externas ficam apenas em consultedSources/editorial_meta para aparecerem pequenas no final da página.
 - Dentro de "content", inclua pelo menos 3 hiperlinks internos do AS Noticias quando houver matérias internas disponíveis: um no começo, um no meio e um no fim. Use apenas palavras-chave ou frases que já pertencem naturalmente ao parágrafo. Não crie chamada, não escreva "leia também", não direcione o texto e não acrescente uma seção de links.
 - Estruture "content" com subtítulos H2 em Markdown usando blocos separados que começam com "## ". Use pelo menos 3 subtítulos objetivos e úteis para SEO.
+- Cada H2 deve ocupar um bloco sozinho, apenas com o texto do subtítulo. O parágrafo explicativo vem sempre no bloco seguinte, sem começar por "#".
+- Nunca retorne dois H2 seguidos. Nunca coloque parágrafo, frase longa ou corpo da matéria dentro do mesmo bloco do H2.
+- O primeiro bloco de "content" deve ser um parágrafo de abertura jornalístico, não um subtítulo.
 - Defina uma palavra-chave de foco em espanhol, específica e natural. Use essa palavra-chave no título ou subtítulo quando fizer sentido, no primeiro parágrafo e em pelo menos um H2, sem repetição forçada.
 - Crie "metaDescription" entre 135 e 158 caracteres, com a palavra-chave de foco ou variação próxima, escrita para clique no Google.
 - Use palavras de sinalização em espanhol para fluidez, como "Además", "Por tanto", "En este sentido", "Finalmente" e "Sin embargo", sem exagerar.
@@ -1587,6 +1589,9 @@ Regras:
 - A headline deve ser própria do AS Noticias.
 - Mínimo 500 palavras no conteúdo final.
 - Use pelo menos 3 subtítulos H2 em Markdown.
+- Cada H2 deve ocupar um bloco sozinho, apenas com o texto do subtítulo. O parágrafo explicativo vem sempre no bloco seguinte.
+- Nunca retorne dois H2 seguidos. Nunca coloque corpo da matéria dentro do mesmo bloco do H2.
+- O primeiro bloco de "content" deve ser um parágrafo de abertura jornalístico, não um subtítulo.
 - Coloque 3 links internos do AS Noticias em palavras naturais quando houver links disponíveis.
 - Use foco SEO, metaDescription 135-158 caracteres, tags úteis, alt/caption factual.
 - Para evento cultural/local, normalmente categoryTopic deve ser "cultura"; use "noticias" só se for aviso público geral.

@@ -15,7 +15,8 @@ function isEditorialHighlight(item: NewsItem) {
     ...(item.tags || []),
   ].join(' ').toLowerCase();
 
-  return item.category === 'opiniao'
+  return item.category === 'opinion'
+    || item.category === 'opiniao'
     || /opini[oó]n|opini[aã]o|consejo|gu[ií]a|agenda|especial|an[aá]lisis|an[aá]lise|servicio|dicas|recomendaci[oó]n/.test(text);
 }
 
@@ -44,7 +45,7 @@ export default function EditorialHighlightsSection() {
             <h2 className="font-heading text-3xl font-bold leading-tight text-white md:text-4xl">Consejos y opinión</h2>
           </div>
           <Link
-            to="/categoria/opiniao"
+            to="/categoria/opinion"
             className="hidden items-center gap-1.5 rounded-full border border-white/25 px-4 py-2 text-sm font-bold text-white transition-colors hover:border-white hover:bg-white hover:text-[#087ea4] md:inline-flex"
           >
             Ver más
@@ -81,7 +82,7 @@ export default function EditorialHighlightsSection() {
         </div>
 
         <Link
-          to="/categoria/opiniao"
+          to="/categoria/opinion"
           className="mt-7 inline-flex items-center gap-1.5 rounded-full border border-white/25 px-5 py-3 text-sm font-bold text-white transition-colors hover:border-white hover:bg-white hover:text-[#087ea4] md:hidden"
         >
           Ver más

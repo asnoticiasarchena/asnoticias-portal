@@ -90,7 +90,7 @@ async function collectFromPostgres() {
       slug: post.slug || slugify(post.title),
       summary: post.summary || '',
       content: post.content || [],
-      category: post.category || 'mercados',
+      category: post.category || 'noticias',
       image_url: post.image_url || '',
       publishedAt: toIsoDate(post.published_at || post.created_at),
     }));
@@ -113,7 +113,7 @@ async function collectFromPublicApi() {
       slug: post.slug || slugify(post.title),
       summary: post.summary || '',
       content: post.content || [],
-      category: post.category || 'mercados',
+      category: post.category || 'noticias',
       image_url: post.image_url || '',
       publishedAt: toIsoDate(post.published_at || post.created_at),
     }));
@@ -137,7 +137,7 @@ async function collectFromSupabaseRpc() {
       slug: post.slug || slugify(post.title),
       summary: post.summary || '',
       content: post.content || [],
-      category: post.category || 'mercados',
+      category: post.category || 'noticias',
       image_url: post.image_url || '',
       publishedAt: toIsoDate(post.published_at || post.created_at),
     }));
@@ -183,12 +183,12 @@ function buildSitemap(items) {
     ['/privacy-policy', 'monthly', '0.5'],
     ['/cookie-policy', 'monthly', '0.5'],
     ['/conta', 'daily', '0.5'],
-    ['/categoria/mercados', 'hourly', '0.9'],
-    ['/categoria/economia', 'hourly', '0.9'],
-    ['/categoria/empresas', 'hourly', '0.9'],
-    ['/categoria/geopolitica', 'hourly', '0.9'],
-    ['/categoria/opiniao', 'daily', '0.8'],
-    ['/categoria/agro', 'daily', '0.8'],
+    ['/categoria/noticias', 'hourly', '0.9'],
+    ['/categoria/deporte', 'hourly', '0.9'],
+    ['/categoria/salud', 'hourly', '0.9'],
+    ['/categoria/comercio', 'hourly', '0.9'],
+    ['/categoria/opinion', 'daily', '0.8'],
+    ['/categoria/entretenimiento', 'daily', '0.8'],
     ['/categoria/politica', 'hourly', '0.9'],
     ['/categoria/sucesos', 'hourly', '0.9'],
     ['/categoria/cultura', 'daily', '0.8'],
@@ -272,6 +272,12 @@ function truncate(value = '', maxLength = 240) {
 
 function categoryLabel(category) {
   const labels = {
+    noticias: 'Noticias',
+    deporte: 'Deporte',
+    salud: 'Salud',
+    comercio: 'Comercio',
+    entretenimiento: 'Entretenimiento',
+    opinion: 'Opinión',
     mercados: 'Noticias',
     economia: 'Deporte',
     empresas: 'Salud',

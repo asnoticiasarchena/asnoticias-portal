@@ -135,7 +135,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
       links: [
         { to: '/noticias', label: 'Todas las noticias', icon: 'ri-newspaper-line' },
         { to: '/destaques', label: 'Destacados', icon: 'ri-star-line' },
-        { to: '/categoria/opiniao', label: 'Opinión', icon: 'ri-quill-pen-line' },
+        { to: '/categoria/opinion', label: 'Opinión', icon: 'ri-quill-pen-line' },
         { to: '/busca', label: 'Buscar', icon: 'ri-search-line' },
       ],
     },
