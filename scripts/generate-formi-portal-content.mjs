@@ -2043,6 +2043,47 @@ function isSupabasePostImageUrl(url) {
   return /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/post-images\/\S+$/i.test(String(url || '').trim());
 }
 
+async function getRemoteImageMetadata(imageUrl) {
+  const normalizedUrl = normalizePublicUrl(imageUrl);
+  if (!normalizedUrl) return null;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(normalizedUrl, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8',
+        Referer: PORTAL_ORIGIN,
+        'User-Agent': EDITORIAL_USER_AGENT,
+      },
+    });
+    if (!response.ok) return null;
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.startsWith('image/')) return null;
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (!buffer.length) return null;
+    return await sharp(buffer).metadata();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function shouldUseManualCandidateAsCover(candidate) {
+  const metadata = await getRemoteImageMetadata(candidate?.url);
+  const width = Number(metadata?.width || 0);
+  const height = Number(metadata?.height || 0);
+  if (!width || !height) return false;
+  const ratio = width / height;
+  const text = normalizeText([candidate?.url, candidate?.caption, candidate?.source, candidate?.sourceName].join(' '));
+  const looksLikePosterOrArtwork = /manual-suggestions|cartel|poster|arte|flyer|convocatoria|programacion|programación|texto|story|stories/i.test(text);
+  if (looksLikePosterOrArtwork && (ratio < 1.45 || ratio > 2.05)) return false;
+  if (ratio < 1.45 || ratio > 2.05) return false;
+  if (isLikelyWeakCoverImageCandidate(candidate?.url, candidate?.caption)) return false;
+  return true;
+}
+
 async function mirrorReferenceImageToSupabase(imageUrl, slug) {
   if (!imageUrl || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return imageUrl;
   if (/\.svg(?:$|[?#])/i.test(imageUrl)) return '';
@@ -2664,6 +2705,10 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
 
   if (article.manualSuggestion === true && concreteReferenceCandidates.length) {
     for (const candidate of concreteReferenceCandidates) {
+      if (!(await shouldUseManualCandidateAsCover(candidate))) {
+        console.log(`Pauta manual rejeitou imagem crua como capa e vai gerar 16:9 editorial: ${candidate.url}`);
+        continue;
+      }
       const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
       if (isSupabasePostImageUrl(mirroredUrl)) {
         console.log(`Pauta manual usou imagem real da fonte em 16:9: ${article.title || 'sem titulo'}`);
@@ -2690,6 +2735,10 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   if (concreteReferenceCandidates.length) {
     if (article.manualSuggestion === true) {
       for (const candidate of concreteReferenceCandidates) {
+        if (!(await shouldUseManualCandidateAsCover(candidate))) {
+          console.log(`Capa IA falhou; imagem manual crua não será usada como capa: ${candidate.url}`);
+          continue;
+        }
         const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
         if (isSupabasePostImageUrl(mirroredUrl)) {
           console.log(`Capa IA falhou; pauta manual usou imagem real da fonte em 16:9: ${article.title || 'sem titulo'}`);
