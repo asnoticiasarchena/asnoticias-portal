@@ -24,6 +24,11 @@ const cronSecret = readEnv('PORTAL_SOCIAL_CRON_SECRET');
 const instagramPublishUrl = readEnv('PORTAL_INSTAGRAM_PUBLISH_URL')
   || 'https://app.oformi.com.br/api/external/as-noticias/instagram/publish';
 const instagramPublishToken = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN');
+const storritoApiBaseUrl = (readEnv('STORRITO_API_BASE_URL', 'ASNOTICIAS_STORRITO_API_BASE_URL')
+  || 'https://bac86bf2-08d4-4749-9374-cfe6791156ae.storrito.com/api/v1').replace(/\/+$/, '');
+const storritoApiToken = readEnv('STORRITO_API_TOKEN', 'ASNOTICIAS_STORRITO_API_TOKEN');
+const storritoInstagramUsername = readEnv('STORRITO_INSTAGRAM_USERNAME', 'ASNOTICIAS_STORRITO_INSTAGRAM_USERNAME')
+  || 'asnoticias.es';
 const whapiPublishUrl = readEnv('ASNOTICIAS_WHAPI_IMAGE_URL', 'WHAPI_IMAGE_URL')
   || 'https://gate.whapi.cloud/messages/image';
 const whapiPublishToken = readEnv('ASNOTICIAS_WHAPI_TOKEN', 'WHAPI_TOKEN');
@@ -546,7 +551,7 @@ function socialDescription(post: any) {
   ].filter(Boolean).join('\n\n');
 }
 
-async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story') {
+async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean } = {}) {
   const coverUrl = absolutePortalUrl(post.image_url);
   if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
 
@@ -555,6 +560,7 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
     loadLogoBuffer(),
   ]);
   const isStory = placement === 'instagram_story';
+  const includeCta = options.includeCta !== false;
   const width = isStory ? STORY_WIDTH : FEED_WIDTH;
   const height = isStory ? STORY_HEIGHT : FEED_HEIGHT;
   const margin = isStory ? 76 : 68;
@@ -590,8 +596,8 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
       <image href="data:image/png;base64,${logoBase64}" x="${isStory ? -36 : -28}" y="${headlineY - (isStory ? 160 : 145)}" width="${watermarkWidth}" height="${watermarkWidth}" opacity="0.105" transform="rotate(25 ${isStory ? 354 : 317} ${headlineY + (isStory ? 190 : 170)})" preserveAspectRatio="xMidYMid meet"/>
       ${renderSocialChips(post, margin, chipY)}
       ${textSpans(titleLines, margin, headlineY, headlineLineHeight, headlineSize, 700)}
-      ${textPathMarkup(ctaPrefix, margin, adjustedCtaY, { size: ctaSize, weight: 500 })}
-      ${textPathMarkup('asnoticias.es', ctaDomainX, adjustedCtaY, { size: ctaSize, weight: 700 })}
+      ${includeCta ? textPathMarkup(ctaPrefix, margin, adjustedCtaY, { size: ctaSize, weight: 500 }) : ''}
+      ${includeCta ? textPathMarkup('asnoticias.es', ctaDomainX, adjustedCtaY, { size: ctaSize, weight: 700 }) : ''}
     </svg>
   `;
 
@@ -785,14 +791,15 @@ async function handlePromotionKit(request, response) {
   response.status(200).send(zip);
 }
 
-async function uploadInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story') {
+async function uploadInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean; suffix?: string } = {}) {
   if (!supabaseUrl || !supabaseServiceRoleKey) throw new Error('Supabase Storage nao configurado.');
   const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const storyBuffer = await buildInstagramCreative(post, placement);
+  const storyBuffer = await buildInstagramCreative(post, placement, { includeCta: options.includeCta });
   const date = new Date().toISOString().slice(0, 10);
-  const objectPath = `social-instagram/${placement}/${date}/${post.slug}-${post.id}.jpg`;
+  const suffix = options.suffix ? `-${options.suffix.replace(/[^a-z0-9-]/gi, '')}` : '';
+  const objectPath = `social-instagram/${placement}/${date}/${post.slug}-${post.id}${suffix}.jpg`;
   const { error } = await supabase.storage.from(SOCIAL_BUCKET).upload(objectPath, storyBuffer, {
     contentType: 'image/jpeg',
     cacheControl: '31536000',
@@ -831,6 +838,83 @@ async function publishInstagramExternal(item: any, placement: 'instagram_feed' |
     assetUrl: mediaUrl,
     message: `${placement === 'instagram_story' ? 'Stories' : 'Feed'} enviado para Instagram.`,
   };
+}
+
+function deterministicUuid(value: unknown) {
+  const hash = crypto.createHash('sha256').update(String(value || crypto.randomUUID())).digest();
+  hash[6] = (hash[6] & 0x0f) | 0x40;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  const hex = hash.toString('hex').slice(0, 32);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+function escapeHtmlAttribute(value: unknown) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+async function storritoRpc(procedure: string, params: Record<string, unknown>) {
+  if (!storritoApiToken) throw new PermanentSocialPublishError('Token Storrito ausente.');
+  const maxAttempts = 5;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const response = await fetch(`${storritoApiBaseUrl}/${procedure}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${storritoApiToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(params),
+    });
+    const text = await response.text();
+    let data: any = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = { message: text.slice(0, 500) };
+    }
+    if ([429, 502, 503, 504].includes(response.status) && attempt < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, 2000 + Math.floor(Math.random() * 1000)));
+      continue;
+    }
+    if (!response.ok) {
+      throw new Error(data?.errorMessage || data?.message || `Storrito ${procedure} ${response.status}`);
+    }
+    return data;
+  }
+  throw new Error(`Storrito ${procedure} falhou apos ${maxAttempts} tentativas.`);
+}
+
+async function publishInstagramStoryWithStorrito(item: any) {
+  const mediaUrl = await uploadInstagramCreative(item.post, 'instagram_story', { includeCta: false, suffix: 'link-sticker' });
+  const postUrl = buildPostUrl(item.post);
+  const storyPostUuid = deterministicUuid(`asnoticias-storrito-story:${item.id}:${item.post_id}`);
+  const html = `<insta-story>
+    <img src="${escapeHtmlAttribute(mediaUrl)}" style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover" />
+    <insta-link url="${escapeHtmlAttribute(postUrl)}" text="Leer noticia" design="gray" style="position:absolute;left:76px;top:1498px;width:500px;height:92px"></insta-link>
+  </insta-story>`;
+  const data = await storritoRpc('schedule-instagram-story', {
+    html,
+    instagramUsername: storritoInstagramUsername,
+    storyPostUuid,
+  });
+  return {
+    providerId: String(data?.storyPostUuid || storyPostUuid),
+    providerUrl: '',
+    assetUrl: mediaUrl,
+    message: 'Stories enviado por Storrito com sticker de link.',
+  };
+}
+
+async function publishInstagramStoryWithLinkFallback(item: any) {
+  try {
+    return await publishInstagramStoryWithStorrito(item);
+  } catch (error) {
+    console.warn(`Storrito falhou; usando fallback atual para stories: ${error instanceof Error ? error.message : String(error)}`);
+    return publishInstagramExternal(item, 'instagram_story');
+  }
 }
 
 async function refreshInstagramToken(client: pg.PoolClient, account: any, accessToken: string) {
@@ -1267,7 +1351,7 @@ async function processItem(client: pg.PoolClient, claimedItem: any) {
   if (!item.post) throw new PermanentSocialPublishError('Post publicado nao encontrado.');
 
   if (item.platform === 'instagram_story') {
-    const result = await publishInstagramExternal(item, 'instagram_story');
+    const result = await publishInstagramStoryWithLinkFallback(item);
     await markPublished(client, item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
   }
@@ -1294,7 +1378,7 @@ async function processItemSupabase(item: any) {
   if (!item.post) throw new PermanentSocialPublishError('Post publicado nao encontrado.');
 
   if (item.platform === 'instagram_story') {
-    const result = await publishInstagramExternal(item, 'instagram_story');
+    const result = await publishInstagramStoryWithLinkFallback(item);
     await markPublishedSupabase(item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
   }
