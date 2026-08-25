@@ -1461,6 +1461,7 @@ Regras obrigatórias do texto:
 - O foco editorial é local: noticias, deporte, salud, comercio, novedades, fiestas, cine de verano/cartelera, sucesos, agenda, avisos públicos, turismo, servicios municipales e temas relevantes para Archena e os pueblos cobertos.
 - A automação só deve cobrir fatos concretos, verificáveis e recentes. Declarações públicas de governos, partidos, ayuntamientos, entidades, serviços públicos, clubes e órgãos oficiais podem ser notícia quando o fato for recente e verificável, mas escreva com atribuição, contexto e cautela. Não transforme ensaio, rumor, tendência abstrata ou conteúdo sem data confiável em matéria automática.
 - Use somente pautas publicadas na janela recente configurada (${recentWindowLabel}) nas fontes monitoradas. Não use pauta antiga, atemporal ou sem data confiável.
+- Para pauta manual enviada pelo Studio com anexo visual, considere o envio do administrador como fonte editorial recente. Se o anexo for cartaz/arte de evento com dia, mês, horário, local, cidade, organização ou acesso, trate como pauta factual concreta mesmo quando o cartaz não mostrar o ano; nesse caso, use o ano corrente (${new Date().getFullYear()}) quando a data for compatível com evento futuro/próximo.
 - Se a pauta âncora for abstrata, fria, duplicada, antiga ou sem relevância local concreta, retorne JSON com "skip": true e "skipReason": "sem pauta factual concreta". Não pule uma pauta só porque a fonte tem tom político, crítico ou institucional; nesses casos, transforme o fato verificável em notícia equilibrada.
 - Considere duplicidade apenas quando a pauta, o fato ou a manchete forem essencialmente a mesma notícia já publicada. Nunca descarte uma pauta por palavras soltas, tema amplo, categoria parecida ou empresa citada em outro contexto.
 - Nunca use títulos com "Quando..." como abertura recorrente, "playbook", "manual para CMOs", "CMOs brasileiros" ou variações desse formato.
@@ -2857,6 +2858,8 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   if (researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl)) {
     const visualDescription = await describeManualSuggestionImage(researchItem.imageUrl, suggestion.summary || suggestion.title);
     if (visualDescription) {
+      console.log(`Leitura visual/OCR da pauta manual: ${visualDescription.slice(0, 500)}`);
+      researchItem.title = `${researchItem.title}\nDatos factuales del anexo visual: ${visualDescription.slice(0, 900)}`;
       researchItem.description = [
         researchItem.description,
         `Lectura visual/OCR del anexo aportado por la redacción: ${visualDescription}`,
