@@ -189,7 +189,9 @@ function stripRawHtml(value: string): string {
   return decodeHtmlEntities(value)
     .replace(/<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href, label) => {
       const cleanLabel = decodeHtmlEntities(String(label || '')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-      const cleanHref = decodeHtmlEntities(String(href || '')).trim();
+      const rawHref = decodeHtmlEntities(String(href || '')).trim();
+      const nestedInternalHref = rawHref.match(/https:\/\/asnoticias\.es\/noticia\/[a-z0-9-]+/i)?.[0] || '';
+      const cleanHref = /[\[\]()]/.test(rawHref) && nestedInternalHref ? nestedInternalHref : rawHref;
       return isAllowedLinkUrl(cleanHref) && cleanLabel ? `[${cleanLabel}](${cleanHref})` : cleanLabel;
     })
     .replace(/<a[^>]*>([\s\S]*?)<\/a>/gi, (_, label) => decodeHtmlEntities(String(label || '')).replace(/<[^>]+>/g, ' '))
@@ -210,6 +212,7 @@ function isInternalUrl(value: string) {
 }
 
 function isAllowedLinkUrl(value: string) {
+  if (/[\[\]]/.test(value)) return false;
   if (isInternalUrl(value)) return true;
   try {
     const url = new URL(value);

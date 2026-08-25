@@ -2264,7 +2264,7 @@ function deriveInternalLinkPhrases(link) {
 
 function linkExistingPhrase(block, link) {
   const value = String(block || '');
-  if (/\[[^\]]+\]\([^)]+\)/.test(value)) return value;
+  if (/<a\b/i.test(value) || /\[[^\]]+\]\([^)]+\)/.test(value)) return value;
   for (const phrase of deriveInternalLinkPhrases(link)) {
     if (!phrase || phrase.length < 4) continue;
     const pattern = new RegExp(`(${escapeRegExp(phrase)})`, 'i');

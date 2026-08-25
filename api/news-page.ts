@@ -79,12 +79,18 @@ function renderInlineFallbackMarkdown(value: string) {
   while ((match = pattern.exec(text))) {
     html += escapeHtml(text.slice(lastIndex, match.index));
     const label = match[1];
-    const href = match[2];
+    const href = cleanFallbackHref(match[2]);
     html += `<a href="${escapeAttribute(href)}" style="color:#087ea4;font-weight:700;text-decoration:underline;text-underline-offset:3px">${escapeHtml(label)}</a>`;
     lastIndex = pattern.lastIndex;
   }
   html += escapeHtml(text.slice(lastIndex));
   return html;
+}
+
+function cleanFallbackHref(value: string) {
+  const rawHref = String(value || '').trim();
+  const nestedInternalHref = rawHref.match(/https:\/\/asnoticias\.es\/noticia\/[a-z0-9-]+/i)?.[0] || '';
+  return /[\[\]()]/.test(rawHref) && nestedInternalHref ? nestedInternalHref : rawHref;
 }
 
 function renderFallbackGallery(value: string, post: SharePost) {

@@ -186,11 +186,78 @@ async function fetchBuffer(url: string) {
 }
 
 async function createSocialBackground(coverBuffer: Buffer, width: number, height: number) {
+  const position = await chooseSocialCropPosition(coverBuffer, width, height);
   return sharp(coverBuffer)
-    .resize(width, height, { fit: 'cover', position: sharp.strategy.attention })
+    .resize(width, height, { fit: 'cover', position })
     .modulate({ brightness: 0.88, saturation: 0.95 })
     .jpeg({ quality: 92 })
     .toBuffer();
+}
+
+async function cropScore(buffer: Buffer, region: sharp.Region) {
+  try {
+    const stats = await sharp(buffer).extract(region).greyscale().stats();
+    const channel = stats.channels[0];
+    const entropy = Number((stats as unknown as { entropy?: number }).entropy || 0);
+    return Number(channel?.stdev || 0) + entropy * 8;
+  } catch {
+    return 0;
+  }
+}
+
+async function chooseSocialCropPosition(coverBuffer: Buffer, width: number, height: number): Promise<sharp.Gravity | sharp.Strategy> {
+  try {
+    const metadata = await sharp(coverBuffer).metadata();
+    const sourceWidth = Number(metadata.width || 0);
+    const sourceHeight = Number(metadata.height || 0);
+    if (!sourceWidth || !sourceHeight) return 'center';
+
+    const targetRatio = width / height;
+    const sourceRatio = sourceWidth / sourceHeight;
+    const dominanceThreshold = 1.18;
+
+    if (sourceRatio > targetRatio) {
+      const cropWidth = Math.max(1, Math.round(sourceHeight * targetRatio));
+      const maxLeft = Math.max(0, sourceWidth - cropWidth);
+      if (maxLeft < sourceWidth * 0.08) return 'center';
+
+      const candidates = [
+        { position: 'left' as const, region: { left: 0, top: 0, width: cropWidth, height: sourceHeight }, bias: 1 },
+        { position: 'center' as const, region: { left: Math.round(maxLeft / 2), top: 0, width: cropWidth, height: sourceHeight }, bias: 1.08 },
+        { position: 'right' as const, region: { left: maxLeft, top: 0, width: cropWidth, height: sourceHeight }, bias: 1 },
+      ];
+      const scored = await Promise.all(candidates.map(async (candidate) => ({
+        position: candidate.position,
+        score: (await cropScore(coverBuffer, candidate.region)) * candidate.bias,
+      })));
+      const centerScore = scored.find((item) => item.position === 'center')?.score || 0;
+      const best = scored.sort((a, b) => b.score - a.score)[0];
+      return best && best.position !== 'center' && best.score > centerScore * dominanceThreshold ? best.position : 'center';
+    }
+
+    if (sourceRatio < targetRatio) {
+      const cropHeight = Math.max(1, Math.round(sourceWidth / targetRatio));
+      const maxTop = Math.max(0, sourceHeight - cropHeight);
+      if (maxTop < sourceHeight * 0.08) return 'center';
+
+      const candidates = [
+        { position: 'top' as const, region: { left: 0, top: 0, width: sourceWidth, height: cropHeight }, bias: 1 },
+        { position: 'center' as const, region: { left: 0, top: Math.round(maxTop / 2), width: sourceWidth, height: cropHeight }, bias: 1.08 },
+        { position: 'bottom' as const, region: { left: 0, top: maxTop, width: sourceWidth, height: cropHeight }, bias: 1 },
+      ];
+      const scored = await Promise.all(candidates.map(async (candidate) => ({
+        position: candidate.position,
+        score: (await cropScore(coverBuffer, candidate.region)) * candidate.bias,
+      })));
+      const centerScore = scored.find((item) => item.position === 'center')?.score || 0;
+      const best = scored.sort((a, b) => b.score - a.score)[0];
+      return best && best.position !== 'center' && best.score > centerScore * dominanceThreshold ? best.position : 'center';
+    }
+
+    return 'center';
+  } catch {
+    return 'center';
+  }
 }
 
 async function loadLogoBuffer() {
