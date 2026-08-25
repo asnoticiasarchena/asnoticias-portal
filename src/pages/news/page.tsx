@@ -348,6 +348,24 @@ function parseArticleGallery(value: string): ArticleGalleryData | null {
   }
 }
 
+function buildGalleryFromMeta(news: NewsItem): ArticleGalleryData | null {
+  const urls = news.editorialMeta?.sourceGalleryImages;
+  if (!Array.isArray(urls) || urls.length === 0) return null;
+  const images = urls
+    .filter((url) => isAllowedImageUrl(String(url)))
+    .map((url, index) => ({
+      url: String(url).trim(),
+      alt: `${news.title} - foto ${index + 1}`,
+      caption: `Foto ${index + 1}. Fuente: ${news.editorialMeta?.primarySource || 'referencia editorial'}.`,
+    }));
+  if (!images.length) return null;
+  return {
+    title: 'Galería de fotos',
+    credit: news.editorialMeta?.primarySource ? `Fotos: ${news.editorialMeta.primarySource}` : '',
+    images,
+  };
+}
+
 function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const previewImages = gallery.images.slice(0, 4);
@@ -519,9 +537,9 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
   );
 }
 
-function MarkdownBlock({ block }: { block: string }) {
+function MarkdownBlock({ block, news }: { block: string; news?: NewsItem }) {
   const value = String(block || '').trim();
-  const gallery = parseArticleGallery(value);
+  const gallery = value === '::gallery source' && news ? buildGalleryFromMeta(news) : parseArticleGallery(value);
   if (gallery) return <ArticleGallery gallery={gallery} />;
 
   const instagramEmbedUrl = getInstagramEmbedUrl(value);
@@ -1034,7 +1052,7 @@ export default function NewsDetail() {
 
                         return (
                           <div key={index}>
-                            {!isRepeatedCoverImage && <MarkdownBlock block={paragraph} />}
+                            {!isRepeatedCoverImage && <MarkdownBlock block={paragraph} news={news} />}
                             {imageAfter && (
                               <figure className="my-10">
                                   <div className="rounded-xl overflow-hidden bg-background-100">

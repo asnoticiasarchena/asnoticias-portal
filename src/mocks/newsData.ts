@@ -64,6 +64,9 @@ export interface NewsItem {
     seoFocusKeyword?: string;
     metaDescription?: string;
     seoTitle?: string;
+    sourceGalleryImages?: string[];
+    sourceGalleryUrl?: string;
+    sourceGalleryImageCount?: number;
   };
 }
 

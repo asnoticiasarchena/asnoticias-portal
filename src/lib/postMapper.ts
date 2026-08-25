@@ -97,6 +97,9 @@ function normalizeEditorialMeta(meta: DatabasePost['editorial_meta']): NewsItem[
     focusKeyword: String(candidate.focusKeyword || candidate.seoFocusKeyword || '').trim() || undefined,
     metaDescription: String(candidate.metaDescription || '').trim() || undefined,
     seoTitle: String(candidate.seoTitle || '').trim() || undefined,
+    sourceGalleryImages: Array.isArray(candidate.sourceGalleryImages) ? candidate.sourceGalleryImages.map(String).filter(Boolean) : undefined,
+    sourceGalleryUrl: String(candidate.sourceGalleryUrl || '').trim() || undefined,
+    sourceGalleryImageCount: Number.isFinite(Number(candidate.sourceGalleryImageCount)) ? Number(candidate.sourceGalleryImageCount) : undefined,
   };
 }
 

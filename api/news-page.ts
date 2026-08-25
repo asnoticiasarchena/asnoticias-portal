@@ -31,6 +31,7 @@ interface SharePost {
   image_url: string | null;
   image_alt: string | null;
   author_name: string | null;
+  editorial_meta: Record<string, unknown> | null;
   published_at: string | null;
   updated_at: string | null;
   created_at: string | null;
@@ -86,12 +87,25 @@ function renderInlineFallbackMarkdown(value: string) {
   return html;
 }
 
-function renderFallbackGallery(value: string) {
+function renderFallbackGallery(value: string, post: SharePost) {
+  const isSourceGallery = String(value || '').trim() === '::gallery source';
   const match = String(value || '').match(/^::gallery\s+(.+)$/s);
-  if (!match?.[1]) return '';
+  if (!isSourceGallery && !match?.[1]) return '';
 
   try {
-    const parsed = JSON.parse(match[1]);
+    const meta = post.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
+    const parsed = isSourceGallery
+      ? {
+        title: 'Galería de fotos',
+        credit: meta.primarySource ? `Fotos: ${String(meta.primarySource)}` : '',
+        images: Array.isArray(meta.sourceGalleryImages)
+          ? meta.sourceGalleryImages.map((url, index) => ({
+            url,
+            alt: `${post.title} - foto ${index + 1}`,
+          }))
+          : [],
+      }
+      : JSON.parse(match?.[1] || '{}');
     const images = Array.isArray(parsed.images)
       ? parsed.images
           .filter((image) => image?.url && /^https:\/\//i.test(String(image.url)))
@@ -260,7 +274,7 @@ async function fetchPost(slug: string): Promise<SharePost | null> {
 
   if (supabaseUrl && supabaseKey) {
     const url = new URL('/rest/v1/posts', supabaseUrl);
-    url.searchParams.set('select', 'slug,title,summary,category,tags,content,image_url,image_alt,author_name,published_at,updated_at,created_at');
+    url.searchParams.set('select', 'slug,title,summary,category,tags,content,image_url,image_alt,author_name,editorial_meta,published_at,updated_at,created_at');
     url.searchParams.set('slug', `eq.${slug}`);
     url.searchParams.set('status', 'eq.published');
     url.searchParams.set('deleted_at', 'is.null');
@@ -291,6 +305,7 @@ async function fetchPost(slug: string): Promise<SharePost | null> {
         image_url,
         image_alt,
         author_name,
+        editorial_meta,
         published_at,
         updated_at,
         created_at
@@ -422,7 +437,7 @@ function buildFallbackArticle(post: SharePost | null, slug: string) {
   const publishedAt = toIsoDate(post.published_at || post.created_at);
   const articleBody = paragraphs.length
     ? paragraphs.map((paragraph) => {
-      const gallery = renderFallbackGallery(paragraph);
+      const gallery = renderFallbackGallery(paragraph, post);
       if (gallery) return gallery;
       if (paragraph.startsWith('## ')) {
         return `<h2 itemprop="articleBody" style="font-size:28px;line-height:1.18;margin:42px 0 16px">${escapeHtml(paragraph.slice(3).trim())}</h2>`;
