@@ -578,8 +578,9 @@ function MarkdownBlock({ block, news }: { block: string; news?: NewsItem }) {
         <div className="w-full max-w-[540px] bg-background-50">
           <iframe
             src={instagramEmbedUrl}
-            title="Publicação incorporada do Instagram"
-            className="block h-[860px] w-full border-0"
+            title="Publicación incorporada de Instagram"
+            className="block h-[1040px] w-full border-0 sm:h-[1080px]"
+            scrolling="no"
             loading="lazy"
             allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
           />
