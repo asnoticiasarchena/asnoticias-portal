@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { pgPoolConfig } from './_database.js';
 import { readEnv } from './_env.js';
 
@@ -91,6 +92,13 @@ function manualAttachmentPath(fileName: string, contentType: string) {
   return `manual-suggestions/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${baseName}.${extension}`;
 }
 
+function decodeBase64Payload(value: unknown) {
+  const raw = String(value || '').trim();
+  const cleaned = raw.includes(',') ? raw.split(',').pop() || '' : raw;
+  if (!cleaned || !/^[a-zA-Z0-9+/=\s]+$/.test(cleaned)) return null;
+  return Buffer.from(cleaned.replace(/\s+/g, ''), 'base64');
+}
+
 async function getAuthUser(request) {
   if (!supabaseUrl || !supabaseReadKey) return { errorStatus: 503, error: 'Configuración de autenticación ausente.' };
   const token = getBearerToken(request);
@@ -150,6 +158,51 @@ export default async function handler(request, response) {
       }
 
       const action = String(request.body?.action || '').trim().toLowerCase();
+      if (action === 'upload_inline_image') {
+        if (!supabaseUrl || !supabaseServiceKey) {
+          response.status(503).json({ error: 'Configuración de almacenamiento ausente.' });
+          return;
+        }
+
+        const fileName = safeAttachmentName(request.body?.fileName);
+        const fileSize = Number(request.body?.fileSize || 0);
+        if (fileSize > 25 * 1024 * 1024) {
+          response.status(413).json({ error: 'La imagen supera el límite de 25 MB.' });
+          return;
+        }
+
+        const inputBuffer = decodeBase64Payload(request.body?.dataBase64);
+        if (!inputBuffer?.length) {
+          response.status(400).json({ error: 'Imagen inválida.' });
+          return;
+        }
+
+        const outputBuffer = await sharp(inputBuffer)
+          .rotate()
+          .jpeg({ quality: 92, mozjpeg: true })
+          .toBuffer();
+        const path = manualAttachmentPath(`${fileName.replace(/\.[^.]+$/, '')}.jpg`, 'image/jpeg');
+        const storage = createClient(supabaseUrl, supabaseServiceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { error } = await storage.storage.from('post-images').upload(path, outputBuffer, {
+          cacheControl: '31536000',
+          contentType: 'image/jpeg',
+          upsert: false,
+        });
+        if (error) throw error;
+        const { data: publicData } = storage.storage.from('post-images').getPublicUrl(path);
+
+        response.status(200).json({
+          ok: true,
+          path,
+          publicUrl: publicData.publicUrl,
+          contentType: 'image/jpeg',
+          fileName: `${fileName.replace(/\.[^.]+$/, '')}.jpg`,
+        });
+        return;
+      }
+
       if (action === 'create_upload') {
         if (!supabaseUrl || !supabaseServiceKey) {
           response.status(503).json({ error: 'Configuración de almacenamiento ausente.' });

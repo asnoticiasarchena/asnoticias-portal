@@ -366,6 +366,19 @@ function getManualSuggestionPrompt(summary: string) {
     .trim();
 }
 
+function isHeicAttachment(file: File) {
+  return /^image\/hei[cf]$/i.test(file.type) || /\.(hei[cf])$/i.test(file.name);
+}
+
+function readFileAsBase64(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || '').split(',').pop() || '');
+    reader.onerror = () => reject(new Error('No se pudo leer el anexo.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 const statusLabels: Record<PostStatus, string> = {
   draft: 'Rascunho',
   pending_review: 'Em aprovação',
@@ -3141,6 +3154,36 @@ export default function EditorialPage() {
       const accessToken = sessionData.session?.access_token;
       if (!accessToken) throw new Error('Sesión ausente.');
 
+      if (isHeicAttachment(file)) {
+        const dataBase64 = await readFileAsBase64(file);
+        const heicResponse = await fetch('/api/editorial-suggestion', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            action: 'upload_inline_image',
+            fileName: file.name,
+            contentType: file.type || 'image/heic',
+            fileSize: file.size,
+            dataBase64,
+          }),
+        });
+        const heicPayload = await heicResponse.json().catch(() => null) as { ok?: boolean; publicUrl?: string; fileName?: string; contentType?: string; error?: string } | null;
+        if (!heicResponse.ok || !heicPayload?.ok || !heicPayload.publicUrl) {
+          throw new Error(heicPayload?.error || 'No se pudo convertir el anexo HEIC.');
+        }
+        setManualSuggestionForm((current) => ({
+          ...current,
+          attachmentUrl: heicPayload.publicUrl || '',
+          attachmentName: heicPayload.fileName || file.name.replace(/\.[^.]+$/, '.jpg'),
+          attachmentKind: heicPayload.contentType || 'image/jpeg',
+        }));
+        showToast('Anexo HEIC convertido y cargado.', 'success');
+        return;
+      }
+
       const uploadResponse = await fetch('/api/editorial-suggestion', {
         method: 'POST',
         headers: {
@@ -5685,7 +5728,7 @@ export default function EditorialPage() {
 	                              </div>
 	                            )}
 	                            <div className="mx-auto flex max-w-4xl items-end gap-2 rounded-xl border border-background-200 bg-background-50 p-2 shadow-sm">
-	                              <input ref={manualSuggestionFileRef} type="file" accept="image/*,video/*,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void uploadManualSuggestionAttachment(file); }} />
+	                              <input ref={manualSuggestionFileRef} type="file" accept="image/*,.heic,.heif,video/*,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void uploadManualSuggestionAttachment(file); }} />
 	                              <button type="button" onClick={() => manualSuggestionFileRef.current?.click()} disabled={manualSuggestionBusy} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground-500 transition hover:bg-background-100 hover:text-accent-700 disabled:opacity-60" aria-label="Adjuntar archivo">
 	                                <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
 	                              </button>
