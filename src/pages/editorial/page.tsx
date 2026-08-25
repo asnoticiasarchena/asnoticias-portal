@@ -2309,6 +2309,8 @@ export default function EditorialPage() {
   const postsRef = useRef<DatabasePost[]>([]);
   const profileAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const manualSuggestionFileRef = useRef<HTMLInputElement | null>(null);
+  const manualSuggestionListRef = useRef<HTMLDivElement | null>(null);
+  const manualSuggestionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const initialAccountUrlRef = useRef({ pathname: location.pathname, search: location.search });
 
   useSEO({
@@ -2380,11 +2382,11 @@ export default function EditorialPage() {
       .sort((a, b) => {
         const aTime = new Date(a.discoveredAt || a.sourcePublishedAt || 0).getTime();
         const bTime = new Date(b.discoveredAt || b.sourcePublishedAt || 0).getTime();
-        return bTime - aTime;
+        return aTime - bTime;
       })
   ), [editorialSuggestions]);
 
-  const latestManualSuggestion = manualSuggestionThreads[0] || null;
+  const latestManualSuggestion = manualSuggestionThreads[manualSuggestionThreads.length - 1] || null;
   const latestManualSuggestionBusy = Boolean(latestManualSuggestion && (
     generatingSuggestionIds.includes(latestManualSuggestion.id)
     || latestManualSuggestion.generationStatus === 'running'
@@ -2809,6 +2811,30 @@ export default function EditorialPage() {
     }, 10000);
     return () => window.clearInterval(interval);
   }, [activeTab, editorialSuggestions, generatingSuggestionIds.length, loadEditorialMetrics, loadPosts]);
+
+  useEffect(() => {
+    if (activeTab !== 'studio' || radarPanelTab !== 'manual') return;
+    const element = manualSuggestionListRef.current;
+    if (!element) return;
+    element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' });
+  }, [activeTab, radarPanelTab, manualSuggestionThreads.length, latestManualSuggestion?.generationStatus, latestManualSuggestion?.generatedPostSlug]);
+
+  useEffect(() => {
+    const textarea = manualSuggestionTextareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
+  }, [manualSuggestionForm.prompt, radarPanelTab]);
+
+  const updateManualSuggestionPrompt = useCallback((value: string) => {
+    setManualSuggestionForm((current) => ({ ...current, prompt: value }));
+    window.requestAnimationFrame(() => {
+      const textarea = manualSuggestionTextareaRef.current;
+      if (!textarea) return;
+      textarea.style.height = 'auto';
+      textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
+    });
+  }, []);
 
   const toggleSuggestionFavorite = useCallback(async (suggestion: EditorialSuggestion) => {
     if (!suggestion.id || favoritingSuggestionId) return;
@@ -5550,10 +5576,10 @@ export default function EditorialPage() {
 	                        </div>
 	                        <div className="flex flex-wrap items-center gap-2">
 	                          <div className="inline-flex rounded-lg border border-background-200 bg-background-100 p-1">
-	                            <button type="button" onClick={() => setRadarPanelTab('suggestions')} className={`h-9 rounded-md px-3 text-sm font-normal transition ${radarPanelTab === 'suggestions' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                            <button type="button" onClick={() => setRadarPanelTab('suggestions')} className={`h-9 rounded-md px-3 text-sm font-medium transition ${radarPanelTab === 'suggestions' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Sugerencias
 	                            </button>
-	                            <button type="button" onClick={() => setRadarPanelTab('manual')} className={`h-9 rounded-md px-3 text-sm font-normal transition ${radarPanelTab === 'manual' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                            <button type="button" onClick={() => setRadarPanelTab('manual')} className={`h-9 rounded-md px-3 text-sm font-medium transition ${radarPanelTab === 'manual' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Sugerir pauta
 	                            </button>
 	                          </div>
@@ -5682,8 +5708,8 @@ export default function EditorialPage() {
 	                        </>
 	                      ) : (
 	                        <form onSubmit={submitManualSuggestion} className="flex min-h-0 flex-1 flex-col bg-background-50">
-	                          <div className="min-h-0 flex-1 overflow-auto p-5">
-	                            <div className="mx-auto flex min-h-full max-w-4xl flex-col justify-end gap-5">
+	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-5">
+	                            <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-2">
 	                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 	                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
 	                                const isGenerating = !isGenerated && (item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id));
@@ -5769,7 +5795,7 @@ export default function EditorialPage() {
 	                              <button type="button" onClick={() => manualSuggestionFileRef.current?.click()} disabled={manualSuggestionBusy} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground-500 transition hover:bg-background-100 hover:text-accent-700 disabled:opacity-60" aria-label="Adjuntar archivo">
 	                                <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
 	                              </button>
-	                              <textarea value={manualSuggestionForm.prompt} onChange={(event) => setManualSuggestionForm((current) => ({ ...current, prompt: event.target.value }))} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-36 min-h-10 flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-6 outline-none disabled:cursor-not-allowed disabled:text-foreground-400" required />
+	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[200px] min-h-10 flex-1 resize-none overflow-y-auto bg-transparent px-1 py-2 text-sm leading-6 outline-none disabled:cursor-not-allowed disabled:text-foreground-400" required />
 	                              <button type="submit" disabled={manualSuggestionBusy || !manualSuggestionForm.prompt.trim()} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[#087ea4] text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60" aria-label="Enviar pauta">
 	                                <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-send-plane-2-line'} />
 	                              </button>
