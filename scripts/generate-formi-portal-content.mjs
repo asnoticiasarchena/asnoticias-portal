@@ -1620,7 +1620,7 @@ Retorne somente JSON válido:
   "visualReferences": [{"label":"Cartel oficial del evento", "sourceUrl":"${researchItem.link}", "imageUrl":"${researchItem.imageUrl || researchItem.link}", "caption":"Cartel del evento anunciado en Archena."}],
   "inlineVisual": {"needed": false, "reason": "no publicar", "caption": "", "placementAfterParagraph": 2, "generateIfMissing": false, "prompt": ""},
   "content": ["parágrafo 1", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
-  "imagePrompt": "Use the attached official event poster as the visual base. Create a polished 16:9 editorial cover about the local event in Archena, preserving the concrete event/person/venue cues from the poster, without fake text or generic concepts."
+  "imagePrompt": "Use the attached official event poster only as factual and visual reference. Create a clean polished 16:9 editorial cover for the local event in Archena, preserving the concrete subject from the poster, especially the named tribute/person and local event atmosphere. Do not reuse the text-heavy flyer layout. Do not invent a different singer, presenter or unrelated person. No fake text, no generic concert concept, no abstract symbolism."
 }
 `;
 
@@ -1843,8 +1843,21 @@ function buildGeneratedCoverPrompt(article, referenceInputs = []) {
     business: 'If the story is a broader business move, anchor the image in the named company, public figure, product, platform, office, store, interface or official visual reference from the source.',
   }[subjectType];
 
+  const hasPosterReference = referenceInputs.length && /cartel|poster|flyer|arte|story|stories|programaci[oó]n|programacion/i.test([
+    article.imagePrompt,
+    article.primarySourceName,
+    article.primarySourceUrl,
+    Array.isArray(article.tags) ? article.tags.join(' ') : '',
+  ].join(' '));
+
   const referenceRule = referenceInputs.length
-    ? 'Use the attached public reference image(s) as the factual base. Edit/reimagine from them. Do not replace them with generic business photography.'
+    ? [
+        'Use the attached public reference image(s) as the factual base.',
+        hasPosterReference
+          ? 'When the reference is a poster/flyer/story, use it as factual visual briefing: preserve the named person/event/date/local mood, but create a clean 16:9 editorial cover without copying the text-heavy flyer composition.'
+          : 'Edit/reimagine from them.',
+        'Do not replace the subject with generic business photography, generic event photography or unrelated people.',
+      ].join(' ')
     : 'No public image file was available in the payload. Create a concrete, article-specific cover anchored in the named public brand, person, product, company, office, storefront, interface or campaign. Do not use a generic office, generic product, generic meeting, generic hands-with-phone, abstract gradient, chart or stock metaphor.';
 
   return `${article.imagePrompt || ''}
@@ -1859,10 +1872,14 @@ Create a polished, premium editorial news cover in 16:9. The result must look li
 
 Hard requirements:
 - Never create a generic scene.
+- Never create a conceptual cover when a concrete person, place, event, poster, official image or source visual exists.
+- For manual suggestions, treat attached posters/artwork as source material and editorial briefing. Do not use them raw as cover when they are vertical, text-heavy, cropped, converted poorly or visually unsuitable.
+- For cultural tribute stories, the cover must reflect the tribute subject named in the source; do not invent another performer or show an unrelated person with a microphone.
 - People stories must show/reimagine the actual people from the source reference.
 - Product stories must show/reimagine the actual product, packaging, label, logo or application from the source reference.
 - Brand/company stories must show the brand/logo/name applied in a plausible real place: wall sign, packaging, storefront, interface, campaign piece, office plaque or product use.
 - No unrelated people, no unrelated logos, no fake company names, no large title cards, no artificial news headline, no abstract gradients, no random charts, no generic office meeting, no generic phone-in-hand.
+- Before generating, answer the invisible reader questions implied by the article: who/what is the story about, why it matters, where it happens, and which concrete visual would make that immediately clear.
 - Compose for a 16:9 news cover crop with the essential subject centered and enough margin for responsive cropping.`;
 }
 

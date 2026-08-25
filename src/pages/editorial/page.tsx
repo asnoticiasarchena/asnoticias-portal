@@ -2388,7 +2388,7 @@ export default function EditorialPage() {
   const latestManualSuggestionBusy = Boolean(latestManualSuggestion && (
     generatingSuggestionIds.includes(latestManualSuggestion.id)
     || latestManualSuggestion.generationStatus === 'running'
-    || latestManualSuggestion.generationStatus === 'draft_ready'
+    || (latestManualSuggestion.generationStatus === 'draft_ready' && !latestManualSuggestion.generatedPostSlug)
   ));
   const manualSuggestionBusy = manualSuggestionSaving || latestManualSuggestionBusy;
 
@@ -5689,8 +5689,8 @@ export default function EditorialPage() {
 	                          <div className="min-h-0 flex-1 overflow-auto p-5">
 	                            <div className="mx-auto flex min-h-full max-w-4xl flex-col justify-end gap-5">
 	                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
-	                                const isGenerating = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
 	                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
+	                                const isGenerating = !isGenerated && (item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id));
 	                                const generatedPostHref = isGenerated && item.generatedPostSlug ? `/noticia/${item.generatedPostSlug}` : '';
 	                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
 	                                return (
