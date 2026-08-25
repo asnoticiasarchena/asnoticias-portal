@@ -96,7 +96,7 @@ function renderFallbackGallery(value: string, post: SharePost) {
     const meta = post.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
     const parsed = isSourceGallery
       ? {
-        title: 'Galería de fotos',
+        title: meta.sourceGalleryTitle ? String(meta.sourceGalleryTitle) : 'Galería de fotos',
         credit: meta.primarySource ? `Fotos: ${String(meta.primarySource)}` : '',
         images: Array.isArray(meta.sourceGalleryImages)
           ? meta.sourceGalleryImages.map((url, index) => ({

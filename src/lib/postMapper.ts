@@ -75,14 +75,11 @@ function normalizeContent(content: DatabasePost['content']): string[] {
 function normalizeEditorialMeta(meta: DatabasePost['editorial_meta']): NewsItem['editorialMeta'] | undefined {
   if (!meta || typeof meta !== 'object') return undefined;
   const candidate = meta as Partial<NonNullable<NewsItem['editorialMeta']>>;
-  if (!candidate.country || !candidate.publicationDate || !candidate.publicationTime || !candidate.primarySource) {
-    return undefined;
-  }
   return {
-    country: String(candidate.country),
-    publicationDate: String(candidate.publicationDate),
-    publicationTime: String(candidate.publicationTime),
-    primarySource: String(candidate.primarySource),
+    country: String(candidate.country || 'España'),
+    publicationDate: String(candidate.publicationDate || ''),
+    publicationTime: String(candidate.publicationTime || ''),
+    primarySource: String(candidate.primarySource || ''),
     consultedSources: Array.isArray(candidate.consultedSources) ? candidate.consultedSources.map(String) : [],
     impactedAssets: Array.isArray(candidate.impactedAssets) ? candidate.impactedAssets.map(String) : [],
     impactLevel: candidate.impactLevel || 'Moderado',
@@ -97,6 +94,7 @@ function normalizeEditorialMeta(meta: DatabasePost['editorial_meta']): NewsItem[
     focusKeyword: String(candidate.focusKeyword || candidate.seoFocusKeyword || '').trim() || undefined,
     metaDescription: String(candidate.metaDescription || '').trim() || undefined,
     seoTitle: String(candidate.seoTitle || '').trim() || undefined,
+    sourceGalleryTitle: String(candidate.sourceGalleryTitle || '').trim() || undefined,
     sourceGalleryImages: Array.isArray(candidate.sourceGalleryImages) ? candidate.sourceGalleryImages.map(String).filter(Boolean) : undefined,
     sourceGalleryUrl: String(candidate.sourceGalleryUrl || '').trim() || undefined,
     sourceGalleryImageCount: Number.isFinite(Number(candidate.sourceGalleryImageCount)) ? Number(candidate.sourceGalleryImageCount) : undefined,

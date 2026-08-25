@@ -360,7 +360,7 @@ function buildGalleryFromMeta(news: NewsItem): ArticleGalleryData | null {
     }));
   if (!images.length) return null;
   return {
-    title: 'Galería de fotos',
+    title: news.editorialMeta?.sourceGalleryTitle || 'Galería de fotos',
     credit: news.editorialMeta?.primarySource ? `Fotos: ${news.editorialMeta.primarySource}` : '',
     images,
   };
@@ -541,6 +541,7 @@ function MarkdownBlock({ block, news }: { block: string; news?: NewsItem }) {
   const value = String(block || '').trim();
   const gallery = value === '::gallery source' && news ? buildGalleryFromMeta(news) : parseArticleGallery(value);
   if (gallery) return <ArticleGallery gallery={gallery} />;
+  if (value.startsWith('::gallery')) return null;
 
   const instagramEmbedUrl = getInstagramEmbedUrl(value);
   if (instagramEmbedUrl) {
