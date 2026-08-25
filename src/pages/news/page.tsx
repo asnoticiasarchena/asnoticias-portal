@@ -1,5 +1,6 @@
 import { Navigate, useParams, Link } from 'react-router-dom';
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import Navbar from '@/components/feature/Navbar';
 import Footer from '@/pages/home/components/Footer';
 import MarketTicker from '@/pages/home/components/MarketTicker';
@@ -352,6 +353,18 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
   const previewImages = gallery.images.slice(0, 4);
   const remainingCount = Math.max(gallery.images.length - previewImages.length, 0);
   const activeImage = activeIndex === null ? null : gallery.images[activeIndex];
+  const activeImageNumber = activeIndex === null ? 0 : activeIndex + 1;
+  const thumbnailIndexes = activeIndex === null
+    ? []
+    : Array.from(new Set([
+      0,
+      activeIndex - 2,
+      activeIndex - 1,
+      activeIndex,
+      activeIndex + 1,
+      activeIndex + 2,
+      gallery.images.length - 1,
+    ])).filter((index) => index >= 0 && index < gallery.images.length);
 
   const goToImage = (nextIndex: number) => {
     const count = gallery.images.length;
@@ -418,7 +431,7 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
         })}
       </div>
 
-      {activeImage && (
+      {activeImage && createPortal(
         <div
           className="fixed inset-0 z-[9999] flex items-center justify-center px-4 py-6"
           style={{ backgroundColor: 'rgba(3, 7, 18, 0.88)' }}
@@ -428,7 +441,7 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
           onClick={() => setActiveIndex(null)}
         >
           <div className="absolute left-4 top-4 z-20 rounded-full bg-black/45 px-4 py-2 text-sm font-semibold text-white backdrop-blur">
-            {(activeIndex || 0) + 1} de {gallery.images.length}
+            {activeImageNumber} de {gallery.images.length}
           </div>
           <button
             type="button"
@@ -472,12 +485,35 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
               loading="eager"
             />
             <figcaption className="rounded-full bg-black/35 px-4 py-2 text-center text-sm text-white/80 backdrop-blur">
-              <span className="font-semibold text-white">{(activeIndex || 0) + 1} de {gallery.images.length}</span>
+              <span className="font-semibold text-white">{activeImageNumber} de {gallery.images.length}</span>
               {(activeImage.caption || gallery.credit) && <span className="mx-2 text-white/35">·</span>}
               {activeImage.caption || gallery.credit || ''}
             </figcaption>
+            <div className="flex max-w-full gap-2 overflow-x-auto rounded-full bg-black/25 p-2 backdrop-blur">
+              {thumbnailIndexes.map((index) => {
+                const image = gallery.images[index];
+                const isActive = index === activeIndex;
+                return (
+                  <button
+                    key={`${image.url}-thumb-${index}`}
+                    type="button"
+                    onClick={() => setActiveIndex(index)}
+                    className={`h-12 w-16 shrink-0 overflow-hidden rounded-md ring-2 transition ${isActive ? 'ring-white' : 'ring-transparent opacity-70 hover:opacity-100'}`}
+                    aria-label={`Ir a la foto ${index + 1}`}
+                  >
+                    <NewsImage
+                      src={image.url}
+                      alt={image.alt || `Foto ${index + 1}`}
+                      className="h-full w-full object-cover"
+                      loading="lazy"
+                    />
+                  </button>
+                );
+              })}
+            </div>
           </figure>
-        </div>
+        </div>,
+        document.body,
       )}
     </section>
   );
