@@ -597,10 +597,10 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
       <image href="data:image/png;base64,${logoBase64}" x="${isStory ? -36 : -28}" y="${headlineY - (isStory ? 160 : 145)}" width="${watermarkWidth}" height="${watermarkWidth}" opacity="0.105" transform="rotate(25 ${isStory ? 354 : 317} ${headlineY + (isStory ? 190 : 170)})" preserveAspectRatio="xMidYMid meet"/>
       ${renderSocialChips(post, margin, chipY)}
       ${textSpans(titleLines, margin, headlineY, headlineLineHeight, headlineSize, 700)}
-      ${ctaPill ? `<g transform="translate(${margin} ${adjustedCtaY - 58})">
-        <rect x="0" y="0" width="430" height="96" rx="24" fill="#ffffff"/>
-        <path d="M53.2 60.6c-12.7 0-23-10.3-23-23s10.3-23 23-23h17.2c3.3 0 6 2.7 6 6s-2.7 6-6 6H53.2c-6.1 0-11 4.9-11 11s4.9 11 11 11h17.2c3.3 0 6 2.7 6 6s-2.7 6-6 6H53.2zm5.8-17c-3.3 0-6-2.7-6-6s2.7-6 6-6h38c3.3 0 6 2.7 6 6s-2.7 6-6 6H59zm26.6 17c-3.3 0-6-2.7-6-6s2.7-6 6-6h17.2c6.1 0 11-4.9 11-11s-4.9-11-11-11H85.6c-3.3 0-6-2.7-6-6s2.7-6 6-6h17.2c12.7 0 23 10.3 23 23s-10.3 23-23 23H85.6z" fill="#1da1f2"/>
-        ${textPathMarkup('Saber más', 136, 62, { size: 43, weight: 500, fill: '#111111' })}
+      ${ctaPill ? `<g transform="translate(${margin} ${adjustedCtaY - 52})">
+        <rect x="0" y="0" width="382" height="86" rx="22" fill="#ffffff"/>
+        <path transform="translate(18 11) scale(.78)" d="M53.2 60.6c-12.7 0-23-10.3-23-23s10.3-23 23-23h17.2c3.3 0 6 2.7 6 6s-2.7 6-6 6H53.2c-6.1 0-11 4.9-11 11s4.9 11 11 11h17.2c3.3 0 6 2.7 6 6s-2.7 6-6 6H53.2zm5.8-17c-3.3 0-6-2.7-6-6s2.7-6 6-6h38c3.3 0 6 2.7 6 6s-2.7 6-6 6H59zm26.6 17c-3.3 0-6-2.7-6-6s2.7-6 6-6h17.2c6.1 0 11-4.9 11-11s-4.9-11-11-11H85.6c-3.3 0-6-2.7-6-6s2.7-6 6-6h17.2c12.7 0 23 10.3 23 23s-10.3 23-23 23H85.6z" fill="#1da1f2"/>
+        ${textPathMarkup('Saber más', 112, 56, { size: 38, weight: 500, fill: '#111111' })}
       </g>` : ''}
       ${includeCta ? textPathMarkup(ctaPrefix, margin, adjustedCtaY, { size: ctaSize, weight: 500 }) : ''}
       ${includeCta ? textPathMarkup('asnoticias.es', ctaDomainX, adjustedCtaY, { size: ctaSize, weight: 700 }) : ''}
@@ -899,7 +899,7 @@ async function publishInstagramStoryWithStorrito(item: any) {
   const storyPostUuid = deterministicUuid(`asnoticias-storrito-story:${item.id}:${item.post_id}`);
   const html = `<insta-story>
     <img src="${escapeHtmlAttribute(mediaUrl)}" style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover" />
-    <insta-link url="${escapeHtmlAttribute(postUrl)}" text="Saber más" design="gray" style="position:absolute;left:76px;top:1526px;width:430px;height:96px;opacity:0.01;transform:rotate(0deg);transform-origin:center center"></insta-link>
+    <insta-link url="${escapeHtmlAttribute(postUrl)}" text="Saber más" design="gray" style="position:absolute;left:76px;top:1518px;width:382px;height:86px;opacity:0;transform:rotate(0deg);transform-origin:center center"></insta-link>
   </insta-story>`;
   const data = await storritoRpc('schedule-instagram-story', {
     html,
