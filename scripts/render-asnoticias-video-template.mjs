@@ -18,7 +18,7 @@ const NARRATION_SPEED = 1.2;
 const MUSIC_DUCK_VOLUME = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_VOLUME || '0.1');
 const MUSIC_DUCK_FADE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_FADE_SECONDS || '1.15');
 const MUSIC_DUCK_PRE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_PRE_SECONDS || '1.15');
-const MUSIC_DUCK_RELEASE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_RELEASE_SECONDS || '1.25');
+const MUSIC_DUCK_RELEASE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_RELEASE_SECONDS || '0.65');
 const FIRST_FRAME_THUMB_SECONDS = Number.parseFloat(
   process.env.ASNOTICIAS_REEL_FIRST_FRAME_FROM_SECONDS || String(1 + (5 / FPS)),
 );
@@ -330,8 +330,8 @@ async function main() {
       const duckVolume = clamp(MUSIC_DUCK_VOLUME, 0.02, 1);
       const fadeOutStart = Math.max(0, narrationStart - preDuckSeconds);
       const fadeOutEnd = Math.min(narrationStart, fadeOutStart + fadeSeconds);
-      const fadeInStart = Math.max(fadeOutEnd, narrationEnd - releaseSeconds);
-      const fadeInEnd = Math.max(fadeInStart, narrationEnd);
+      const fadeInStart = narrationEnd;
+      const fadeInEnd = Math.min(duration, narrationEnd + releaseSeconds);
       const musicVolumeExpression = [
         `if(lt(t,${fadeOutStart.toFixed(2)}),1`,
         `if(lt(t,${fadeOutEnd.toFixed(2)}),1-((t-${fadeOutStart.toFixed(2)})/${Math.max(0.001, fadeOutEnd - fadeOutStart).toFixed(3)})*(1-${duckVolume})`,
