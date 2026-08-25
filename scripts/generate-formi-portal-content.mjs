@@ -1563,6 +1563,53 @@ async function generateArticle(items, internalLinks = [], recentTopics = []) {
   throw new Error(`Titulo gerado rejeitado por formato editorial inadequado: ${rejectedTitle}`);
 }
 
+async function describeManualSuggestionImage(imageUrl, userPrompt = '') {
+  const normalizedImageUrl = normalizePublicUrl(imageUrl);
+  if (!OPENAI_API_KEY || !normalizedImageUrl) return '';
+  if (!isSupabasePostImageUrl(normalizedImageUrl) && !/^https?:\/\/\S+\.(?:jpe?g|png|webp)(?:[?#].*)?$/i.test(normalizedImageUrl)) return '';
+
+  try {
+    const response = await fetchOpenAiWithRetry('visão da pauta manual', 'https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: OPENAI_CHAT_MODEL,
+        messages: [
+          {
+            role: 'system',
+            content: 'Extraia fatos jornalísticos verificáveis de uma imagem anexada por uma redação local. Não invente nada. Se for cartaz/arte, faça OCR dos dados principais.',
+          },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: `Prompt do usuário: ${userPrompt || 'sem prompt adicional'}\n\nDescreva em espanhol da Espanha, de forma objetiva, os fatos extraídos da imagem: tipo de evento/notícia, data, hora, local, cidade, pessoas citadas, organização, acesso/preço, contexto útil e qualquer texto legível. Termine indicando se há pauta factual concreta.`,
+              },
+              {
+                type: 'image_url',
+                image_url: {
+                  url: normalizedImageUrl,
+                  detail: 'high',
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    }, OPENAI_TEXT_RETRY_ATTEMPTS);
+
+    const payload = await response.json();
+    return cleanMarkdownLabel(payload.choices?.[0]?.message?.content || '', 'Descripción visual de la pauta').slice(0, 2500);
+  } catch (error) {
+    console.warn(`Falha ao descrever imagem da pauta manual: ${error.message}`);
+    return '';
+  }
+}
+
 function classifyCoverSubject(article) {
   const text = normalizeText([
     article.title,
@@ -2807,6 +2854,16 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     researchItem.sourceUrl = finalSourceUrl;
   }
   researchItem.imageUrl = researchItem.link ? await fetchVisualReferenceFromUrl(researchItem.link) : '';
+  if (researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl)) {
+    const visualDescription = await describeManualSuggestionImage(researchItem.imageUrl, suggestion.summary || suggestion.title);
+    if (visualDescription) {
+      researchItem.description = [
+        researchItem.description,
+        `Lectura visual/OCR del anexo aportado por la redacción: ${visualDescription}`,
+        'Para pautas manuales con cartel, arte o imagen adjunta, usa los datos visuales legibles como fuente factual principal y no descartes la pauta si contiene fecha, lugar, evento u organizador verificable.',
+      ].filter(Boolean).join(' ');
+    }
+  }
 
   activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
   console.log(`Geracao manual acionada pela pauta: ${suggestion.title} (${suggestionId})`);
