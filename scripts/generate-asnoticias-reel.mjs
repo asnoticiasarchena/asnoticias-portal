@@ -137,6 +137,9 @@ async function createMontage(files) {
 
 async function generateReelBrief(suggestion, prompt) {
   const fallbackHeadline = compactText(suggestion.title || prompt, 72) || 'Una tendencia que ya se mueve por España';
+  const narrationLengthRule = TARGET_SECONDS >= 55
+    ? 'Narracion de 195 a 215 palabras, pensada para unos 52 a 55 segundos reales despues de acelerar y limpiar pausas.'
+    : 'Narracion maxima 95 palabras.';
   const fallback = {
     headline: fallbackHeadline,
     chips: [{ label: 'Tendencia', color: '#db2777' }, { label: 'España', color: '#2563eb' }],
@@ -156,7 +159,7 @@ async function generateReelBrief(suggestion, prompt) {
       messages: [
         {
           role: 'system',
-          content: 'Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. Narracion maxima 95 palabras. Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.',
+          content: `Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. ${narrationLengthRule} Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.`,
         },
         {
           role: 'user',
@@ -175,7 +178,7 @@ async function generateReelBrief(suggestion, prompt) {
       label: compactText(chip.label, 18),
       color: /^#[0-9a-f]{6}$/i.test(String(chip.color || '')) ? chip.color : '#087ea4',
     })) : fallback.chips,
-    narration: compactText(parsed.narration || fallback.narration, 900),
+    narration: compactText(parsed.narration || fallback.narration, 1800),
     caption: normalizeCaption(parsed.caption || fallback.caption),
   };
 }

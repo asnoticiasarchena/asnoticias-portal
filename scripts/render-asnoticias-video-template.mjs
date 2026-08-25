@@ -278,6 +278,11 @@ function renderPathWithSuffix(filePath, suffix) {
   return `${base}${suffix}${ext || '.mp4'}`;
 }
 
+function processedNarrationPath(filePath) {
+  const hash = Buffer.from(path.resolve(filePath)).toString('base64url').slice(0, 12);
+  return path.join(OUTPUT_DIR, `processed-narration-${hash}.m4a`);
+}
+
 async function main() {
   await fs.mkdir(OUTPUT_DIR, { recursive: true });
   const logoBuffer = await fs.readFile(LOGO_PATH);
@@ -285,8 +290,18 @@ async function main() {
   const inputDuration = probeDuration(inputVideo);
   const hasNarration = await fileExists(narrationAudio);
   const hasMusic = await fileExists(MUSIC_PATH);
-  const narrationDuration = hasNarration ? probeDuration(narrationAudio) : 0;
-  const effectiveNarrationDuration = hasNarration ? narrationDuration / NARRATION_SPEED : 0;
+  const processedNarration = hasNarration ? processedNarrationPath(narrationAudio) : '';
+  if (hasNarration) {
+    run(FFMPEG, [
+      '-y',
+      '-i', narrationAudio,
+      '-af', `silenceremove=start_periods=1:start_duration=0.05:start_threshold=-46dB:stop_periods=-1:stop_duration=0.32:stop_threshold=-46dB,atempo=${NARRATION_SPEED},volume=1.2`,
+      '-c:a', 'aac',
+      '-b:a', '160k',
+      processedNarration,
+    ], 'ffmpeg processed narration');
+  }
+  const effectiveNarrationDuration = hasNarration ? probeDuration(processedNarration) : 0;
   const musicInputIndex = hasNarration ? 3 : 2;
   const openingInputIndex = musicInputIndex + (hasMusic ? 1 : 0);
   const duration = Math.max(0.1, inputDuration - (2 / FPS));
@@ -298,8 +313,8 @@ async function main() {
   const audioFilter = [];
   if (hasNarration) {
     audioFilter.push(
-      `[0:a]volume=enable='between(t,${OPENING_SECONDS.toFixed(2)},${(OPENING_SECONDS + effectiveNarrationDuration + 0.35).toFixed(2)})':volume=0.16[orig]`,
-      `[2:a]silenceremove=start_periods=1:start_duration=0.05:start_threshold=-46dB:stop_periods=-1:stop_duration=0.32:stop_threshold=-46dB,atempo=${NARRATION_SPEED},adelay=${Math.round(OPENING_SECONDS * 1000)}|${Math.round(OPENING_SECONDS * 1000)},volume=1.2[narr]`,
+      `[0:a]volume=enable='between(t,${OPENING_SECONDS.toFixed(2)},${(OPENING_SECONDS + effectiveNarrationDuration).toFixed(2)})':volume=0.16[orig]`,
+      `[2:a]adelay=${Math.round(OPENING_SECONDS * 1000)}|${Math.round(OPENING_SECONDS * 1000)}[narr]`,
     );
   } else {
     audioFilter.push(`[0:a]apad=pad_dur=${OPENING_SECONDS.toFixed(2)}[orig]`);
@@ -352,7 +367,7 @@ async function main() {
     '-framerate', String(FPS),
     '-i', path.join(FRAME_DIR, '%05d.png'),
   ];
-  if (hasNarration) ffmpegInputs.push('-i', narrationAudio);
+  if (hasNarration) ffmpegInputs.push('-i', processedNarration);
   if (hasMusic) ffmpegInputs.push('-stream_loop', '-1', '-i', MUSIC_PATH);
   ffmpegInputs.push('-i', OPENING_PATH);
 
