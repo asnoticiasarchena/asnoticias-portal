@@ -7,6 +7,11 @@ on:
         description: 'ID da pauta de Studio para gerar reels'
         required: true
         type: string
+      dry_run:
+        description: 'Gerar e subir o vídeo sem publicar no Instagram'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
       PORTAL_INSTAGRAM_PUBLISH_TOKEN: ${{ secrets.PORTAL_INSTAGRAM_PUBLISH_TOKEN }}
       ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN: ${{ secrets.ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN }}
       MANUAL_SUGGESTION_ID: ${{ github.event.inputs.suggestion_id }}
+      ASNOTICIAS_REEL_DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '0' }}
 
     steps:
       - name: Checkout
