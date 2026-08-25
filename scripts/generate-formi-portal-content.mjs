@@ -1462,6 +1462,7 @@ Regras obrigatórias do texto:
 - A automação só deve cobrir fatos concretos, verificáveis e recentes. Declarações públicas de governos, partidos, ayuntamientos, entidades, serviços públicos, clubes e órgãos oficiais podem ser notícia quando o fato for recente e verificável, mas escreva com atribuição, contexto e cautela. Não transforme ensaio, rumor, tendência abstrata ou conteúdo sem data confiável em matéria automática.
 - Use somente pautas publicadas na janela recente configurada (${recentWindowLabel}) nas fontes monitoradas. Não use pauta antiga, atemporal ou sem data confiável.
 - Para pauta manual enviada pelo Studio com anexo visual, considere o envio do administrador como fonte editorial recente. Se o anexo for cartaz/arte de evento com dia, mês, horário, local, cidade, organização ou acesso, trate como pauta factual concreta mesmo quando o cartaz não mostrar o ano; nesse caso, use o ano corrente (${new Date().getFullYear()}) quando a data for compatível com evento futuro/próximo.
+- Se o administrador informar que o anexo veio de story, post ou comunicação oficial de ayuntamiento/prefeitura/órgão público, aceite o anexo como fonte primária suficiente mesmo sem outra página indexada. Não descarte por falta de portal secundário; mencione apenas nas fontes finais o anexo/peça oficial enviada à redação e, quando possível, o perfil oficial do órgão.
 - Se a pauta âncora for abstrata, fria, duplicada, antiga ou sem relevância local concreta, retorne JSON com "skip": true e "skipReason": "sem pauta factual concreta". Não pule uma pauta só porque a fonte tem tom político, crítico ou institucional; nesses casos, transforme o fato verificável em notícia equilibrada.
 - Considere duplicidade apenas quando a pauta, o fato ou a manchete forem essencialmente a mesma notícia já publicada. Nunca descarte uma pauta por palavras soltas, tema amplo, categoria parecida ou empresa citada em outro contexto.
 - Nunca use títulos com "Quando..." como abertura recorrente, "playbook", "manual para CMOs", "CMOs brasileiros" ou variações desse formato.
@@ -1562,6 +1563,79 @@ async function generateArticle(items, internalLinks = [], recentTopics = []) {
   }
 
   throw new Error(`Titulo gerado rejeitado por formato editorial inadequado: ${rejectedTitle}`);
+}
+
+async function generateManualVisualArticle(researchItem, internalLinks = []) {
+  if (!OPENAI_API_KEY) throw new Error('OPENAI_API_KEY ausente.');
+  const internalContext = internalLinks.length
+    ? internalLinks.map((item, index) => `${index + 1}. ${item.title}\nURL: ${item.url}\nCategoria: ${item.category || 'portal'}`).join('\n\n')
+    : 'Nenhuma matéria interna disponível ainda.';
+  const prompt = `
+Você é a redação do AS Noticias. Gere uma notícia original em espanhol da Espanha a partir de uma pauta manual enviada por administrador com anexo visual já lido por OCR.
+
+Esta pauta NÃO deve ser descartada se houver evento, data, hora, local, cidade, organizador, pessoa citada ou acesso identificáveis no contexto abaixo. Quando o administrador disser que o material veio de story/post/comunicação oficial de ayuntamiento, prefeitura ou órgão público, trate o anexo como fonte primária suficiente mesmo sem outra fonte indexada. Se o cartaz não mostrar ano, use ${new Date().getFullYear()} quando for compatível com evento futuro/próximo. Escreva com tom jornalístico local, claro, 50/50 formal e natural.
+
+Contexto da pauta manual:
+Fonte/anexo: ${researchItem.link}
+Território: ${researchItem.territory || 'Archena'}
+Categoria sugerida: ${researchItem.category || 'cultura'}
+Título/prompt original: ${researchItem.title}
+Resumo/OCR/contexto: ${researchItem.description}
+
+Regras:
+- Não exponha instruções internas nem diga que a pauta veio de OCR.
+- A headline deve ser própria do AS Noticias.
+- Mínimo 500 palavras no conteúdo final.
+- Use pelo menos 3 subtítulos H2 em Markdown.
+- Coloque 3 links internos do AS Noticias em palavras naturais quando houver links disponíveis.
+- Use foco SEO, metaDescription 135-158 caracteres, tags úteis, alt/caption factual.
+- Para evento cultural/local, normalmente categoryTopic deve ser "cultura"; use "noticias" só se for aviso público geral.
+- isBreaking deve ser false salvo urgência real.
+- isFeatured deve ser true se for evento relevante para Archena.
+- Use a imagem anexada como principal referência visual; em visualReferences inclua essa URL.
+- Em primarySourceName/consultedSources, se o contexto indicar prefeitura/ayuntamiento, use "Ayuntamiento de Archena" ou o órgão correto como fonte, com a URL do anexo como referência visual enviada à redação.
+
+Matérias internas disponíveis:
+${internalContext}
+
+Retorne somente JSON válido:
+{
+  "title": "título jornalístico com até 120 caracteres",
+  "subtitle": "subtítulo opcional",
+  "summary": "resumo entre 130 e 280 caracteres",
+  "categoryTopic": "noticias | politica | sucesos | deporte | salud | comercio | cultura | educacion | tecnologia | juegos | opinion",
+  "tags": ["tag1", "tag2"],
+  "isBreaking": false,
+  "isFeatured": true,
+  "primarySourceName": "Anexo editorial AS Noticias",
+  "primarySourceUrl": "${researchItem.link}",
+  "consultedSources": [{"name":"Anexo editorial AS Noticias", "url":"${researchItem.link}"}],
+  "focusKeyword": "palabra clave de foco en español",
+  "metaDescription": "meta description entre 135 e 158 caracteres",
+  "visualReferences": [{"label":"Cartel oficial del evento", "sourceUrl":"${researchItem.link}", "imageUrl":"${researchItem.imageUrl || researchItem.link}", "caption":"Cartel del evento anunciado en Archena."}],
+  "inlineVisual": {"needed": false, "reason": "no publicar", "caption": "", "placementAfterParagraph": 2, "generateIfMissing": false, "prompt": ""},
+  "content": ["parágrafo 1", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
+  "imagePrompt": "Use the attached official event poster as the visual base. Create a polished 16:9 editorial cover about the local event in Archena, preserving the concrete event/person/venue cues from the poster, without fake text or generic concepts."
+}
+`;
+
+  const response = await fetchOpenAiWithRetry('texto pauta manual visual', 'https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: OPENAI_CHAT_MODEL,
+      messages: [
+        { role: 'system', content: 'Escreva como uma redação local do AS Noticias em espanhol da Espanha. Retorne apenas JSON válido.' },
+        { role: 'user', content: prompt },
+      ],
+      response_format: { type: 'json_object' },
+    }),
+  }, OPENAI_TEXT_RETRY_ATTEMPTS);
+  const payload = await response.json();
+  return JSON.parse(payload.choices?.[0]?.message?.content || '{}');
 }
 
 async function describeManualSuggestionImage(imageUrl, userPrompt = '') {
@@ -2930,6 +3004,12 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
   console.log(`Geracao manual acionada pela pauta: ${suggestion.title} (${suggestionId})`);
   let article = await generateArticle(manualResearchItems, internalLinks, []);
+  if (article?.skip === true) {
+    if (researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl)) {
+      console.log(`Triagem padrão pulou pauta manual (${article.skipReason || 'sem motivo'}); tentando gerador visual específico.`);
+      article = await generateManualVisualArticle(researchItem, internalLinks);
+    }
+  }
   if (article?.skip === true) {
     await writeSkippedManifest(article.skipReason || 'manual_suggestion_skipped_by_ai');
     await markManualSuggestionFailed(pool, suggestionId, article.skipReason || 'manual_suggestion_skipped_by_ai');
