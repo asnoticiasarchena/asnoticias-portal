@@ -5,6 +5,11 @@ import { fetchFormiAppSessionUser, mapFormiAppRoleToPortalRole } from '@/lib/for
 let cachedCanEdit: boolean | null = null;
 let pendingCheck: Promise<boolean> | null = null;
 
+export function resetEditorialAccessCache() {
+  cachedCanEdit = null;
+  pendingCheck = null;
+}
+
 function canEditFromRole(value: unknown) {
   const role = mapFormiAppRoleToPortalRole(value);
   return role === 'admin' || role === 'partner' || role === 'editor';
@@ -97,8 +102,7 @@ export function useEditorialAccess() {
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(() => {
-      cachedCanEdit = null;
-      pendingCheck = null;
+      resetEditorialAccessCache();
       loadEditorialAccess().then((allowed) => {
         if (active) setCanEdit(allowed);
       });

@@ -5,6 +5,7 @@ import Footer from '@/pages/home/components/Footer';
 import { supabase } from '@/lib/supabase';
 import { buildPortalUrl } from '@/lib/brand';
 import { ensureFormiReaderAccount } from '@/lib/portalAuth';
+import { resetEditorialAccessCache } from '@/hooks/useEditorialAccess';
 import { useSEO } from '@/hooks/useSEO';
 
 type LoginMode = 'login' | 'forgot' | 'password';
@@ -23,6 +24,15 @@ function resolvePortalRedirect(rawRedirect: string | null) {
 function pathFromAbsoluteUrl(url: string) {
   const target = new URL(url);
   return `${target.pathname}${target.search}${target.hash}`;
+}
+
+async function waitForAuthenticatedSession(expectedUserId: string, maxAttempts = 10) {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.user?.id === expectedUserId) return data.session;
+    await new Promise((resolve) => window.setTimeout(resolve, 120));
+  }
+  return null;
 }
 
 export default function LoginPage() {
@@ -106,8 +116,11 @@ export default function LoginPage() {
         password,
       });
       if (signInError) throw signInError;
-      if (data.user) await ensureFormiReaderAccount(data.user);
-      navigate(pathFromAbsoluteUrl(redirectTo), { replace: true });
+      if (!data.user) throw new Error('missing_user');
+      await waitForAuthenticatedSession(data.user.id);
+      resetEditorialAccessCache();
+      await ensureFormiReaderAccount(data.user);
+      window.location.replace(pathFromAbsoluteUrl(redirectTo));
     } catch {
       setError('Email o contraseña no válidos.');
     } finally {

@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import Navbar from '@/components/feature/Navbar';
 import { supabase } from '@/lib/supabase';
 import { ensureFormiReaderAccount } from '@/lib/portalAuth';
+import { resetEditorialAccessCache } from '@/hooks/useEditorialAccess';
 import { useSEO } from '@/hooks/useSEO';
 
 function safeNext(value: string | null) {
@@ -43,6 +44,7 @@ export default function AuthCallbackPage() {
         }
 
         if (!user) throw new Error('No se pudo crear la sesión.');
+        resetEditorialAccessCache();
         await ensureFormiReaderAccount(user);
         if (active) navigate(next, { replace: true });
       } catch {
