@@ -698,6 +698,7 @@ export default function NewsDetail() {
   const { id } = useParams<{ id: string }>();
   const { newsItems, loading } = useNewsItems();
   const [heroImageLoaded, setHeroImageLoaded] = useState(false);
+  const [pageReady, setPageReady] = useState(false);
   const [copied, setCopied] = useState(false);
   const [authorProfile, setAuthorProfile] = useState<PublicAuthorProfile | null>(null);
 
@@ -718,6 +719,7 @@ export default function NewsDetail() {
 
   useEffect(() => {
     setHeroImageLoaded(false);
+    setPageReady(false);
   }, [newsSlugForTracking]);
 
   useEffect(() => {
@@ -726,10 +728,17 @@ export default function NewsDetail() {
   }, [news]);
 
   useEffect(() => {
-    if (!news || heroImageLoaded) return undefined;
-    const timeout = window.setTimeout(() => setHeroImageLoaded(true), 2500);
-    return () => window.clearTimeout(timeout);
-  }, [heroImageLoaded, news]);
+    if (!news) return undefined;
+    let frame = 0;
+    const timeout = window.setTimeout(() => setPageReady(true), 1200);
+    frame = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => setPageReady(true));
+    });
+    return () => {
+      window.clearTimeout(timeout);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [newsSlugForTracking, news]);
   const articleWordCount = news
     ? [news.summary, ...(news.content || [])].join(' ').split(/\s+/).filter(Boolean).length
     : undefined;
@@ -911,8 +920,7 @@ export default function NewsDetail() {
       <JsonLd schema={articleSchema} />
       <JsonLd schema={breadcrumbSchema} />
 
-      <div className="min-h-screen bg-background-50">
-        {!heroImageLoaded && <PageLoader label="Cargando noticia" overlay />}
+      <div className={`min-h-screen bg-background-50 transition-opacity duration-200 ${pageReady ? 'opacity-100' : 'opacity-0'}`} aria-hidden={!pageReady}>
         <header>
           <Navbar />
         </header>
@@ -1284,6 +1292,7 @@ export default function NewsDetail() {
 
         <Footer />
       </div>
+      {!pageReady && <PageLoader label="Cargando noticia" overlay />}
     </>
   );
 }
