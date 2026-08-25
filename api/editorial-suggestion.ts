@@ -12,6 +12,8 @@ const databaseUrl = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_D
 const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL');
 const supabaseReadKey = readEnv('SUPABASE_SERVICE_ROLE_KEY', 'VITE_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY');
 const supabaseServiceKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
+const PUBLIC_ATTACHMENT_BUCKET = 'post-images';
+const RAW_ATTACHMENT_BUCKET = 'studio-attachments-raw';
 
 export const config = {
   api: {
@@ -101,6 +103,17 @@ function manualAttachmentPath(fileName: string, contentType: string) {
   return `manual-suggestions/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${baseName}.${extension}`;
 }
 
+function manualRawAttachmentPath(fileName: string) {
+  const withoutExtension = safeAttachmentName(fileName).replace(/\.[^.]+$/, '') || 'anexo';
+  const baseName = withoutExtension
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 90) || 'anexo';
+  const extension = safeAttachmentExtension(fileName, 'application/octet-stream');
+  return `manual-suggestions/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${baseName}.${extension}`;
+}
+
 function decodeBase64Payload(value: unknown) {
   const raw = String(value || '').trim();
   const cleaned = raw.includes(',') ? raw.split(',').pop() || '' : raw;
@@ -110,6 +123,21 @@ function decodeBase64Payload(value: unknown) {
 
 function isHeicLike(fileName: string, contentType: string) {
   return /^image\/hei[cf]$/i.test(contentType) || /\.(hei[cf])$/i.test(fileName);
+}
+
+async function ensureRawAttachmentBucket(storage: ReturnType<typeof createClient>) {
+  const existing = await storage.storage.getBucket(RAW_ATTACHMENT_BUCKET);
+  if (!existing.error) return;
+  const created = await storage.storage.createBucket(RAW_ATTACHMENT_BUCKET, { public: false });
+  if (created.error && !/already exists/i.test(created.error.message || '')) throw created.error;
+}
+
+function assertManualRawPath(value: unknown) {
+  const path = String(value || '').trim();
+  if (!/^manual-suggestions\/\d{4}-\d{2}-\d{2}\/[a-z0-9-]+-[a-z0-9-]+\.[a-z0-9]+$/i.test(path)) {
+    throw new Error('Ruta de anexo inválida.');
+  }
+  return path;
 }
 
 async function getAuthUser(request) {
@@ -171,6 +199,76 @@ export default async function handler(request, response) {
       }
 
       const action = String(request.body?.action || '').trim().toLowerCase();
+      if (action === 'create_raw_upload') {
+        if (!supabaseUrl || !supabaseServiceKey) {
+          response.status(503).json({ error: 'Configuración de almacenamiento ausente.' });
+          return;
+        }
+
+        const fileName = safeAttachmentName(request.body?.fileName);
+        const storage = createClient(supabaseUrl, supabaseServiceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        await ensureRawAttachmentBucket(storage);
+        const path = manualRawAttachmentPath(fileName);
+        const { data, error } = await storage.storage.from(RAW_ATTACHMENT_BUCKET).createSignedUploadUrl(path);
+        if (error || !data?.token) throw error || new Error('No se pudo preparar el upload.');
+
+        response.status(200).json({
+          ok: true,
+          bucket: RAW_ATTACHMENT_BUCKET,
+          path,
+          signedUrl: data.signedUrl,
+          token: data.token,
+        });
+        return;
+      }
+
+      if (action === 'convert_uploaded_image') {
+        if (!supabaseUrl || !supabaseServiceKey) {
+          response.status(503).json({ error: 'Configuración de almacenamiento ausente.' });
+          return;
+        }
+
+        const fileName = safeAttachmentName(request.body?.fileName);
+        const contentType = cleanText(request.body?.contentType, 120) || 'application/octet-stream';
+        const rawPath = assertManualRawPath(request.body?.path);
+        const storage = createClient(supabaseUrl, supabaseServiceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const downloaded = await storage.storage.from(RAW_ATTACHMENT_BUCKET).download(rawPath);
+        if (downloaded.error || !downloaded.data) throw downloaded.error || new Error('No se pudo leer el anexo.');
+        const inputBuffer = Buffer.from(await downloaded.data.arrayBuffer());
+        const outputBuffer = isHeicLike(fileName, contentType)
+          ? Buffer.from(await heicConvert({
+              buffer: inputBuffer,
+              format: 'JPEG',
+              quality: 0.92,
+            }))
+          : await sharp(inputBuffer)
+              .rotate()
+              .jpeg({ quality: 92, mozjpeg: true })
+              .toBuffer();
+        const path = manualAttachmentPath(`${fileName.replace(/\.[^.]+$/, '')}.jpg`, 'image/jpeg');
+        const { error } = await storage.storage.from(PUBLIC_ATTACHMENT_BUCKET).upload(path, outputBuffer, {
+          cacheControl: '31536000',
+          contentType: 'image/jpeg',
+          upsert: false,
+        });
+        if (error) throw error;
+        await storage.storage.from(RAW_ATTACHMENT_BUCKET).remove([rawPath]).catch(() => null);
+        const { data: publicData } = storage.storage.from(PUBLIC_ATTACHMENT_BUCKET).getPublicUrl(path);
+
+        response.status(200).json({
+          ok: true,
+          path,
+          publicUrl: publicData.publicUrl,
+          contentType: 'image/jpeg',
+          fileName: `${fileName.replace(/\.[^.]+$/, '')}.jpg`,
+        });
+        return;
+      }
+
       if (action === 'upload_inline_image') {
         if (!supabaseUrl || !supabaseServiceKey) {
           response.status(503).json({ error: 'Configuración de almacenamiento ausente.' });
@@ -199,13 +297,13 @@ export default async function handler(request, response) {
         const storage = createClient(supabaseUrl, supabaseServiceKey, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
-        const { error } = await storage.storage.from('post-images').upload(path, outputBuffer, {
+        const { error } = await storage.storage.from(PUBLIC_ATTACHMENT_BUCKET).upload(path, outputBuffer, {
           cacheControl: '31536000',
           contentType: 'image/jpeg',
           upsert: false,
         });
         if (error) throw error;
-        const { data: publicData } = storage.storage.from('post-images').getPublicUrl(path);
+        const { data: publicData } = storage.storage.from(PUBLIC_ATTACHMENT_BUCKET).getPublicUrl(path);
 
         response.status(200).json({
           ok: true,
@@ -229,9 +327,9 @@ export default async function handler(request, response) {
         const storage = createClient(supabaseUrl, supabaseServiceKey, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
-        const { data, error } = await storage.storage.from('post-images').createSignedUploadUrl(path);
+        const { data, error } = await storage.storage.from(PUBLIC_ATTACHMENT_BUCKET).createSignedUploadUrl(path);
         if (error || !data?.token) throw error || new Error('No se pudo preparar el upload.');
-        const { data: publicData } = storage.storage.from('post-images').getPublicUrl(path);
+        const { data: publicData } = storage.storage.from(PUBLIC_ATTACHMENT_BUCKET).getPublicUrl(path);
 
         response.status(200).json({
           ok: true,

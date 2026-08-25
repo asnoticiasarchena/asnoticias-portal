@@ -370,15 +370,6 @@ function isHeicAttachment(file: File) {
   return /^image\/hei[cf]$/i.test(file.type) || /\.(hei[cf])$/i.test(file.name);
 }
 
-function readFileAsBase64(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || '').split(',').pop() || '');
-    reader.onerror = () => reject(new Error('No se pudo leer el anexo.'));
-    reader.readAsDataURL(file);
-  });
-}
-
 const statusLabels: Record<PostStatus, string> = {
   draft: 'Rascunho',
   pending_review: 'Em aprovação',
@@ -3155,23 +3146,46 @@ export default function EditorialPage() {
       if (!accessToken) throw new Error('Sesión ausente.');
 
       if (isHeicAttachment(file)) {
-        const dataBase64 = await readFileAsBase64(file);
-        const heicResponse = await fetch('/api/editorial-suggestion', {
+        const rawUploadResponse = await fetch('/api/editorial-suggestion', {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            action: 'upload_inline_image',
+            action: 'create_raw_upload',
             fileName: file.name,
             contentType: file.type || 'image/heic',
             fileSize: file.size,
-            dataBase64,
           }),
         });
-        const heicPayload = await heicResponse.json().catch(() => null) as { ok?: boolean; publicUrl?: string; fileName?: string; contentType?: string; error?: string } | null;
-        if (!heicResponse.ok || !heicPayload?.ok || !heicPayload.publicUrl) {
+        const rawUploadPayload = await rawUploadResponse.json().catch(() => null) as { ok?: boolean; bucket?: string; path?: string; token?: string; error?: string } | null;
+        if (!rawUploadResponse.ok || !rawUploadPayload?.ok || !rawUploadPayload.bucket || !rawUploadPayload.path || !rawUploadPayload.token) {
+          throw new Error(rawUploadPayload?.error || 'No se pudo preparar el anexo HEIC.');
+        }
+
+        const rawUpload = await supabase.storage
+          .from(rawUploadPayload.bucket)
+          .uploadToSignedUrl(rawUploadPayload.path, rawUploadPayload.token, file, {
+            contentType: 'application/octet-stream',
+          });
+        if (rawUpload.error) throw rawUpload.error;
+
+        const convertResponse = await fetch('/api/editorial-suggestion', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            action: 'convert_uploaded_image',
+            path: rawUploadPayload.path,
+            fileName: file.name,
+            contentType: file.type || 'image/heic',
+          }),
+        });
+        const heicPayload = await convertResponse.json().catch(() => null) as { ok?: boolean; publicUrl?: string; fileName?: string; contentType?: string; error?: string } | null;
+        if (!convertResponse.ok || !heicPayload?.ok || !heicPayload.publicUrl) {
           throw new Error(heicPayload?.error || 'No se pudo convertir el anexo HEIC.');
         }
         setManualSuggestionForm((current) => ({
