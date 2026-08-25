@@ -66,6 +66,18 @@ interface PublicAuthorProfile {
   public_email: string | null;
 }
 
+interface ArticleGalleryImage {
+  url: string;
+  alt?: string;
+  caption?: string;
+}
+
+interface ArticleGalleryData {
+  title?: string;
+  credit?: string;
+  images: ArticleGalleryImage[];
+}
+
 function initialsFromName(name: string) {
   const normalized = String(name || '').toLowerCase();
   if (!normalized) return '';
@@ -309,8 +321,141 @@ function ArticleSourceLinks({ links }: { links?: NewsSourceLink[] }) {
   );
 }
 
+function parseArticleGallery(value: string): ArticleGalleryData | null {
+  const match = value.match(/^::gallery\s+(.+)$/s);
+  if (!match?.[1]) return null;
+
+  try {
+    const parsed = JSON.parse(match[1]) as ArticleGalleryData;
+    const images = Array.isArray(parsed.images)
+      ? parsed.images
+          .filter((image) => image?.url && isAllowedImageUrl(String(image.url)))
+          .map((image) => ({
+            url: String(image.url).trim(),
+            alt: String(image.alt || 'Foto de la noticia').trim(),
+            caption: String(image.caption || '').trim(),
+          }))
+      : [];
+    if (!images.length) return null;
+    return {
+      title: String(parsed.title || 'Galería de fotos').trim(),
+      credit: String(parsed.credit || '').trim(),
+      images,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const previewImages = gallery.images.slice(0, 4);
+  const remainingCount = Math.max(gallery.images.length - previewImages.length, 0);
+  const activeImage = activeIndex === null ? null : gallery.images[activeIndex];
+
+  const goToImage = (nextIndex: number) => {
+    const count = gallery.images.length;
+    setActiveIndex(((nextIndex % count) + count) % count);
+  };
+
+  return (
+    <section className="my-10" aria-label={gallery.title || 'Galería de fotos'}>
+      <div className="mb-4 flex items-end justify-between gap-4">
+        <div>
+          {gallery.title && (
+            <h2 className="font-heading text-2xl font-bold leading-tight tracking-normal text-foreground-950 md:text-[30px]">
+              {gallery.title}
+            </h2>
+          )}
+          {gallery.credit && <p className="mt-1 text-sm text-foreground-500">{gallery.credit}</p>}
+        </div>
+        <span className="shrink-0 text-sm font-semibold text-accent-700">{gallery.images.length} fotos</span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 overflow-hidden rounded-xl bg-background-100">
+        {previewImages.map((image, index) => {
+          const showOverlay = index === previewImages.length - 1 && remainingCount > 0;
+          return (
+            <button
+              key={`${image.url}-${index}`}
+              type="button"
+              onClick={() => setActiveIndex(index)}
+              className="group relative aspect-[4/3] overflow-hidden bg-background-200 text-left"
+              aria-label={`Abrir foto ${index + 1} de ${gallery.images.length}`}
+            >
+              <NewsImage
+                src={image.url}
+                alt={image.alt || gallery.title || 'Foto de la noticia'}
+                className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                loading={index === 0 ? 'eager' : 'lazy'}
+              />
+              {showOverlay && (
+                <span className="absolute inset-0 flex items-center justify-center bg-foreground-950/55 font-heading text-4xl font-bold text-white">
+                  +{remainingCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeImage && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-foreground-950/92 px-4 py-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label={gallery.title || 'Galería de fotos'}
+        >
+          <button
+            type="button"
+            onClick={() => setActiveIndex(null)}
+            className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-2xl text-white transition hover:bg-white/20"
+            aria-label="Cerrar galería"
+          >
+            <i className="ri-close-line" aria-hidden="true" />
+          </button>
+          {gallery.images.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => goToImage((activeIndex || 0) - 1)}
+                className="absolute left-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-2xl text-white transition hover:bg-white/20"
+                aria-label="Foto anterior"
+              >
+                <i className="ri-arrow-left-s-line" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => goToImage((activeIndex || 0) + 1)}
+                className="absolute right-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-2xl text-white transition hover:bg-white/20"
+                aria-label="Foto siguiente"
+              >
+                <i className="ri-arrow-right-s-line" aria-hidden="true" />
+              </button>
+            </>
+          )}
+          <figure className="flex max-h-full w-full max-w-5xl flex-col items-center gap-4">
+            <NewsImage
+              src={activeImage.url}
+              alt={activeImage.alt || gallery.title || 'Foto de la noticia'}
+              className="max-h-[78vh] w-auto max-w-full object-contain"
+              loading="eager"
+            />
+            <figcaption className="max-w-3xl text-center text-sm text-white/75">
+              {activeImage.caption || gallery.credit || `${(activeIndex || 0) + 1} de ${gallery.images.length}`}
+            </figcaption>
+          </figure>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function MarkdownBlock({ block }: { block: string }) {
   const value = String(block || '').trim();
+  const gallery = parseArticleGallery(value);
+  if (gallery) return <ArticleGallery gallery={gallery} />;
+
   const instagramEmbedUrl = getInstagramEmbedUrl(value);
   if (instagramEmbedUrl) {
     return (
