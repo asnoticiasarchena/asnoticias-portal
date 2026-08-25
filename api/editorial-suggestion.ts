@@ -345,7 +345,7 @@ export default async function handler(request, response) {
       const title = cleanText(request.body?.title, 180) || titleFromPrompt(prompt);
       const referenceUrl = normalizeUrl(request.body?.referenceUrl);
       const attachmentUrl = normalizeUrl(request.body?.attachmentUrl);
-      const sourceUrl = referenceUrl || attachmentUrl;
+      const sourceUrl = referenceUrl || attachmentUrl || `https://asnoticias.es/editorial/studio/pauta-${randomUUID()}`;
       const territory = cleanText(request.body?.territory, 80) || 'Archena';
       const category = cleanText(request.body?.category, 60) || 'noticias';
       const attachmentKind = cleanText(request.body?.attachmentKind, 40);
@@ -355,15 +355,11 @@ export default async function handler(request, response) {
         return;
       }
 
-      if (!sourceUrl) {
-        response.status(400).json({ error: 'Añade un enlace de referencia o un archivo adjunto.' });
-        return;
-      }
-
       const summary = [
         prompt,
         attachmentUrl ? `Material adjunto para análisis editorial: ${attachmentUrl}` : '',
         referenceUrl ? `Referencia principal: ${referenceUrl}` : '',
+        !attachmentUrl && !referenceUrl ? 'Pauta manual enviada solo con prompt. El generador debe investigar fuentes secundarias recientes y verificar hechos antes de publicar.' : '',
       ].filter(Boolean).join('\n\n').slice(0, 4000);
 
       const { rows } = await pool.query(
