@@ -14,7 +14,10 @@ function json(body: unknown, status = 200) {
 }
 
 function normalizeEmail(value: unknown) {
-  return String(value || "").trim().toLowerCase();
+  const email = String(value || "").trim().toLowerCase();
+  const [local, domain] = email.split("@");
+  if (!local || !domain) return email;
+  return `${local.replace(/\+.*/, "")}@${domain}`;
 }
 
 function isValidEmail(email: string) {
@@ -129,12 +132,13 @@ Deno.serve(async (req) => {
 
     const { data: existing, error: existingError } = await supabase
       .from("newsletter_subscribers")
-      .select("subscription_types, alert_categories")
+      .select("subscription_types, alert_categories, status")
       .eq("email", email)
       .maybeSingle();
     if (existingError) throw existingError;
 
     const previousTypes = Array.isArray(existing?.subscription_types) ? existing.subscription_types : [];
+    const alreadyActiveForType = existing?.status === "active" && previousTypes.includes(subscriptionType);
     const subscriptionTypes = Array.from(new Set([...previousTypes, subscriptionType]));
     const now = new Date().toISOString();
     const subscriberPayload = {
@@ -166,7 +170,7 @@ Deno.serve(async (req) => {
       .upsert(subscriberPayload, { onConflict: "email" });
 
     if (error) throw error;
-    await sendWelcomeEmail(email, firstName, subscriptionType);
+    if (!alreadyActiveForType) await sendWelcomeEmail(email, firstName, subscriptionType);
 
     return json({ success: true });
   } catch (error) {

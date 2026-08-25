@@ -114,7 +114,7 @@ function isVideoContentType(value: unknown) {
   return String(value || '').toLowerCase().startsWith('video/');
 }
 
-async function ensurePublicVideoBucket(storage: ReturnType<typeof createClient>) {
+async function ensurePublicVideoBucket(storage: any) {
   const existing = await storage.storage.getBucket(PUBLIC_VIDEO_BUCKET);
   if (!existing.error) return;
   const created = await storage.storage.createBucket(PUBLIC_VIDEO_BUCKET, {
@@ -159,7 +159,7 @@ function isHeicLike(fileName: string, contentType: string) {
   return /^image\/hei[cf]$/i.test(contentType) || /\.(hei[cf])$/i.test(fileName);
 }
 
-async function ensureRawAttachmentBucket(storage: ReturnType<typeof createClient>) {
+async function ensureRawAttachmentBucket(storage: any) {
   const existing = await storage.storage.getBucket(RAW_ATTACHMENT_BUCKET);
   if (!existing.error) return;
   const created = await storage.storage.createBucket(RAW_ATTACHMENT_BUCKET, { public: false });
