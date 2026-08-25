@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
+import heicConvert from 'heic-convert';
 import sharp from 'sharp';
 import { pgPoolConfig } from './_database.js';
 import { readEnv } from './_env.js';
@@ -99,6 +100,10 @@ function decodeBase64Payload(value: unknown) {
   return Buffer.from(cleaned.replace(/\s+/g, ''), 'base64');
 }
 
+function isHeicLike(fileName: string, contentType: string) {
+  return /^image\/hei[cf]$/i.test(contentType) || /\.(hei[cf])$/i.test(fileName);
+}
+
 async function getAuthUser(request) {
   if (!supabaseUrl || !supabaseReadKey) return { errorStatus: 503, error: 'Configuración de autenticación ausente.' };
   const token = getBearerToken(request);
@@ -177,10 +182,17 @@ export default async function handler(request, response) {
           return;
         }
 
-        const outputBuffer = await sharp(inputBuffer)
-          .rotate()
-          .jpeg({ quality: 92, mozjpeg: true })
-          .toBuffer();
+        const contentType = cleanText(request.body?.contentType, 120) || '';
+        const outputBuffer = isHeicLike(fileName, contentType)
+          ? Buffer.from(await heicConvert({
+              buffer: inputBuffer,
+              format: 'JPEG',
+              quality: 0.92,
+            }))
+          : await sharp(inputBuffer)
+              .rotate()
+              .jpeg({ quality: 92, mozjpeg: true })
+              .toBuffer();
         const path = manualAttachmentPath(`${fileName.replace(/\.[^.]+$/, '')}.jpg`, 'image/jpeg');
         const storage = createClient(supabaseUrl, supabaseServiceKey, {
           auth: { persistSession: false, autoRefreshToken: false },
