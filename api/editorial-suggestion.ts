@@ -30,7 +30,31 @@ function normalizeRole(value: unknown) {
 }
 
 function hasEditorialRole(value: unknown) {
-  return ['admin', 'administrator', 'owner', 'super_admin', 'editor', 'redactor', 'redator', 'periodista', 'jornalista'].includes(normalizeRole(value));
+  return ['admin', 'administrator', 'owner', 'super_admin', 'editor', 'partner', 'redactor', 'redator', 'periodista', 'jornalista'].includes(normalizeRole(value));
+}
+
+function cleanText(value: unknown, maxLength: number) {
+  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, maxLength);
+}
+
+function normalizeUrl(value: unknown) {
+  const raw = cleanText(value, 1000);
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    if (!['http:', 'https:'].includes(url.protocol)) return '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function titleFromPrompt(prompt: string) {
+  const firstSentence = prompt
+    .split(/\n|(?<=[.!?])\s+/)
+    .map((item) => cleanText(item, 150))
+    .find((item) => item.length >= 12);
+  return firstSentence || 'Pauta manual';
 }
 
 async function getAuthUser(request) {
@@ -55,7 +79,7 @@ export default async function handler(request, response) {
     return;
   }
 
-  if (request.method !== 'PATCH') {
+  if (!['PATCH', 'POST'].includes(request.method || '')) {
     response.status(405).json({ error: 'Método no permitido.' });
     return;
   }
@@ -82,6 +106,79 @@ export default async function handler(request, response) {
 
     if (!hasEditorialRole(userRows[0]?.role)) {
       response.status(403).json({ error: 'Sin acceso editorial.' });
+      return;
+    }
+
+    if (request.method === 'POST') {
+      const prompt = cleanText(request.body?.prompt, 3000);
+      const title = cleanText(request.body?.title, 180) || titleFromPrompt(prompt);
+      const referenceUrl = normalizeUrl(request.body?.referenceUrl);
+      const attachmentUrl = normalizeUrl(request.body?.attachmentUrl);
+      const sourceUrl = referenceUrl || attachmentUrl;
+      const territory = cleanText(request.body?.territory, 80) || 'Archena';
+      const category = cleanText(request.body?.category, 60) || 'mercados';
+      const attachmentKind = cleanText(request.body?.attachmentKind, 40);
+
+      if (!prompt || prompt.length < 12) {
+        response.status(400).json({ error: 'Escribe un prompt claro para la pauta.' });
+        return;
+      }
+
+      if (!sourceUrl) {
+        response.status(400).json({ error: 'Añade un enlace de referencia o un archivo adjunto.' });
+        return;
+      }
+
+      const summary = [
+        prompt,
+        attachmentUrl ? `Material adjunto para análisis editorial: ${attachmentUrl}` : '',
+        referenceUrl ? `Referencia principal: ${referenceUrl}` : '',
+      ].filter(Boolean).join('\n\n').slice(0, 4000);
+
+      const { rows } = await pool.query(
+        `
+        insert into public.editorial_suggestions (
+          title,
+          summary,
+          category,
+          source_name,
+          source_url,
+          source_published_at,
+          territory,
+          score,
+          reason,
+          tags,
+          is_favorite,
+          generation_status
+        )
+        values (
+          $1,
+          $2,
+          $3,
+          'Pauta manual',
+          $4,
+          now(),
+          $5,
+          100,
+          $6,
+          $7::text[],
+          true,
+          'idle'
+        )
+        returning *
+        `,
+        [
+          title,
+          summary,
+          category,
+          sourceUrl,
+          territory,
+          `Pauta manual enviada desde el panel editorial.${attachmentKind ? ` Anexo: ${attachmentKind}.` : ''}`,
+          ['Manual', territory, category].filter(Boolean),
+        ],
+      );
+
+      response.status(201).json({ ok: true, suggestion: rows[0] });
       return;
     }
 

@@ -28,7 +28,7 @@ function isAdminRole(value: unknown) {
 
 function isEditorRole(value: unknown) {
   const role = normalizeRole(value);
-  return isAdminRole(role) || role === 'editor' || role === 'parceiro';
+  return isAdminRole(role) || role === 'editor' || role === 'partner';
 }
 
 async function dispatchSuggestionWorkflow(suggestionId: string) {

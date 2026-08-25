@@ -140,6 +140,17 @@ interface EditorialSuggestion {
   generatedPostStatus?: string;
 }
 
+interface ManualSuggestionFormState {
+  title: string;
+  prompt: string;
+  referenceUrl: string;
+  territory: string;
+  category: PostCategory;
+  attachmentUrl: string;
+  attachmentName: string;
+  attachmentKind: string;
+}
+
 interface NotificationPreferences {
   newsEmail: boolean;
   newsPush: boolean;
@@ -311,6 +322,64 @@ const categoryLabels: Record<PostCategory, string> = {
   tecnologia: getFormCategoryLabel('tecnologia'),
   juegos: getFormCategoryLabel('juegos'),
 };
+
+const radarManualTerritories = [
+  'Archena',
+  'Abarán',
+  'Blanca',
+  'Cieza',
+  'Ricote',
+  'Ojós',
+  'Ulea',
+  'Villanueva del Río Segura',
+  'Ceutí',
+  'Lorquí',
+  'Molina de Segura',
+  'Alguazas',
+  'Las Torres de Cotillas',
+  'Murcia',
+  'Región de Murcia',
+  'España',
+  'Europa',
+];
+
+const emptyManualSuggestionForm: ManualSuggestionFormState = {
+  title: '',
+  prompt: '',
+  referenceUrl: '',
+  territory: 'Archena',
+  category: 'mercados',
+  attachmentUrl: '',
+  attachmentName: '',
+  attachmentKind: '',
+};
+
+function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggestion {
+  return {
+    id: String(item.id || ''),
+    title: String(item.title || ''),
+    summary: String(item.summary || ''),
+    category: String(item.category || 'mercados'),
+    sourceName: String(item.source_name || ''),
+    sourceUrl: String(item.source_url || ''),
+    score: Number(item.score || 0),
+    reason: String(item.reason || ''),
+    tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
+    territory: String(item.territory || ''),
+    sourcePublishedAt: String(item.source_published_at || ''),
+    discoveredAt: String(item.discovered_at || ''),
+    isFavorite: Boolean(item.is_favorite),
+    status: String(item.status || 'new'),
+    generationStatus: String(item.generation_status || 'idle') as EditorialSuggestion['generationStatus'],
+    generationStartedAt: String(item.generation_started_at || ''),
+    generationFinishedAt: String(item.generation_finished_at || ''),
+    generationError: String(item.generation_error || ''),
+    generatedPostId: String(item.generated_post_id || ''),
+    generatedPostSlug: String(item.generated_post_slug || ''),
+    generatedPostTitle: String(item.generated_post_title || ''),
+    generatedPostStatus: String(item.generated_post_status || ''),
+  };
+}
 
 const statusLabels: Record<PostStatus, string> = {
   draft: 'Rascunho',
@@ -2188,6 +2257,9 @@ export default function EditorialPage() {
   const [radarGenerationFilter, setRadarGenerationFilter] = useState<'active' | 'generated' | 'all'>('active');
   const [radarDateFilter, setRadarDateFilter] = useState(() => getMadridDateKey());
   const [radarFavoritesOnly, setRadarFavoritesOnly] = useState(false);
+  const [manualSuggestionOpen, setManualSuggestionOpen] = useState(false);
+  const [manualSuggestionSaving, setManualSuggestionSaving] = useState(false);
+  const [manualSuggestionForm, setManualSuggestionForm] = useState<ManualSuggestionFormState>(emptyManualSuggestionForm);
   const [pushPermission, setPushPermission] = useState<string>(() => (
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   ));
@@ -2220,6 +2292,7 @@ export default function EditorialPage() {
   const profileRef = useRef<EditorialProfile | null>(null);
   const postsRef = useRef<DatabasePost[]>([]);
   const profileAvatarInputRef = useRef<HTMLInputElement | null>(null);
+  const manualSuggestionFileRef = useRef<HTMLInputElement | null>(null);
   const initialAccountUrlRef = useRef({ pathname: location.pathname, search: location.search });
 
   useSEO({
@@ -2380,30 +2453,7 @@ export default function EditorialPage() {
         source: String(item.source || 'sem_origem'),
         clicks: Number(item.clicks || 0),
       })));
-      setEditorialSuggestions((payload.suggestions || []).map((item) => ({
-        id: String(item.id || ''),
-        title: String(item.title || ''),
-        summary: String(item.summary || ''),
-        category: String(item.category || 'mercados'),
-        sourceName: String(item.source_name || ''),
-        sourceUrl: String(item.source_url || ''),
-        score: Number(item.score || 0),
-        reason: String(item.reason || ''),
-        tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
-        territory: String(item.territory || ''),
-        sourcePublishedAt: String(item.source_published_at || ''),
-        discoveredAt: String(item.discovered_at || ''),
-        isFavorite: Boolean(item.is_favorite),
-        status: String(item.status || 'new'),
-        generationStatus: String(item.generation_status || 'idle') as EditorialSuggestion['generationStatus'],
-        generationStartedAt: String(item.generation_started_at || ''),
-        generationFinishedAt: String(item.generation_finished_at || ''),
-        generationError: String(item.generation_error || ''),
-        generatedPostId: String(item.generated_post_id || ''),
-        generatedPostSlug: String(item.generated_post_slug || ''),
-        generatedPostTitle: String(item.generated_post_title || ''),
-        generatedPostStatus: String(item.generated_post_status || ''),
-      })));
+      setEditorialSuggestions((payload.suggestions || []).map(mapEditorialSuggestion));
     } catch (error) {
       setPostMetrics({});
       setOverview(null);
@@ -2656,6 +2706,65 @@ export default function EditorialPage() {
       setGeneratingSuggestionIds((current) => current.filter((id) => id !== suggestion.id));
     }
   }, [generatingSuggestionIds, loadEditorialMetrics, showToast]);
+
+  const submitManualSuggestion = useCallback(async (event: React.FormEvent) => {
+    event.preventDefault();
+    const prompt = manualSuggestionForm.prompt.trim();
+    const referenceUrl = manualSuggestionForm.referenceUrl.trim();
+    if (prompt.length < 12) {
+      showToast('Describe la pauta con un poco más de detalle.', 'error');
+      return;
+    }
+    if (!referenceUrl && !manualSuggestionForm.attachmentUrl) {
+      showToast('Añade un enlace de referencia o un anexo.', 'error');
+      return;
+    }
+
+    setManualSuggestionSaving(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sesión ausente.');
+
+      const response = await fetch('/api/editorial-suggestion', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: manualSuggestionForm.title.trim(),
+          prompt,
+          referenceUrl,
+          territory: manualSuggestionForm.territory,
+          category: manualSuggestionForm.category,
+          attachmentUrl: manualSuggestionForm.attachmentUrl,
+          attachmentName: manualSuggestionForm.attachmentName,
+          attachmentKind: manualSuggestionForm.attachmentKind,
+        }),
+      });
+      const payload = await response.json().catch(() => null) as { ok?: boolean; suggestion?: Record<string, unknown>; error?: string } | null;
+      if (!response.ok || !payload?.ok || !payload.suggestion) {
+        throw new Error(payload?.error || 'No se pudo crear la pauta manual.');
+      }
+
+      const nextSuggestion = mapEditorialSuggestion(payload.suggestion);
+      setEditorialSuggestions((current) => [
+        nextSuggestion,
+        ...current.filter((item) => item.id !== nextSuggestion.id),
+      ]);
+      setManualSuggestionForm(emptyManualSuggestionForm);
+      setManualSuggestionOpen(false);
+      setRadarGenerationFilter('active');
+      showToast('Pauta manual creada. Enviando al generador.', 'success');
+      void generatePostFromSuggestion(nextSuggestion);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudo crear la pauta manual.';
+      showToast(message, 'error');
+    } finally {
+      setManualSuggestionSaving(false);
+    }
+  }, [generatePostFromSuggestion, manualSuggestionForm, showToast]);
 
   useEffect(() => {
     if (!radarOpen) return undefined;
@@ -2971,6 +3080,33 @@ export default function EditorialPage() {
       throw new Error('Falha no upload da imagem');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const uploadManualSuggestionAttachment = async (file: File) => {
+    setManualSuggestionSaving(true);
+    try {
+      const rawExtension = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
+      const baseName = slugifyNewsTitle(file.name.replace(/\.[^.]+$/, '') || 'anexo');
+      const path = `manual-suggestions/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${baseName}.${rawExtension}`;
+      const { error: uploadError } = await supabase.storage.from('post-images').upload(path, file, {
+        cacheControl: '31536000',
+        contentType: file.type || 'application/octet-stream',
+        upsert: false,
+      });
+      if (uploadError) throw uploadError;
+      const { data } = supabase.storage.from('post-images').getPublicUrl(path);
+      setManualSuggestionForm((current) => ({
+        ...current,
+        attachmentUrl: data.publicUrl,
+        attachmentName: file.name,
+        attachmentKind: file.type || rawExtension,
+      }));
+      showToast('Anexo cargado para la pauta.', 'success');
+    } catch {
+      showToast('No se pudo subir el anexo de la pauta.', 'error');
+    } finally {
+      setManualSuggestionSaving(false);
     }
   };
 
@@ -5423,14 +5559,24 @@ export default function EditorialPage() {
                 <h2 className="font-heading text-xl font-bold text-foreground-950">Sugerencias de pautas</h2>
                 <p className="mt-1 text-sm text-foreground-500">{filteredEditorialSuggestions.length} de {editorialSuggestions.length} pautas visibles · {formatDateKeyForDisplay(radarDateFilter)}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setRadarOpen(false)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
-                aria-label="Cerrar sugerencias"
-              >
-                <i className="ri-close-line text-xl" />
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setManualSuggestionOpen(true)}
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-3 text-sm font-bold text-white transition hover:bg-[#066a8c]"
+                >
+                  <i className="ri-add-line" />
+                  Sugerir pauta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRadarOpen(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
+                  aria-label="Cerrar sugerencias"
+                >
+                  <i className="ri-close-line text-xl" />
+                </button>
+              </div>
             </header>
             <div className="border-b border-background-200 bg-white px-4 py-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -5616,6 +5762,133 @@ export default function EditorialPage() {
                 </div>
               )}
             </div>
+          </section>
+        </div>
+      )}
+
+      {manualSuggestionOpen && activeTab === 'posts' && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 px-4">
+          <section className="w-full max-w-2xl rounded-xl border border-background-200 bg-background-50 shadow-2xl">
+            <header className="flex items-start justify-between gap-4 border-b border-background-200 px-5 py-4">
+              <div>
+                <p className="text-xs font-bold text-accent-700">Pauta manual</p>
+                <h2 className="font-heading text-xl font-bold text-foreground-950">Sugerir pauta</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManualSuggestionOpen(false)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
+                aria-label="Cerrar pauta manual"
+              >
+                <i className="ri-close-line text-xl" />
+              </button>
+            </header>
+            <form onSubmit={submitManualSuggestion} className="space-y-4 p-5">
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-bold text-foreground-500">Título interno</span>
+                <input
+                  type="text"
+                  value={manualSuggestionForm.title}
+                  onChange={(event) => setManualSuggestionForm((current) => ({ ...current, title: event.target.value }))}
+                  placeholder="Opcional, el generador puede definirlo"
+                  className="h-11 w-full rounded-md border border-background-200 bg-white px-3 text-sm outline-none transition focus:border-accent-500"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-bold text-foreground-500">Prompt editorial</span>
+                <textarea
+                  value={manualSuggestionForm.prompt}
+                  onChange={(event) => setManualSuggestionForm((current) => ({ ...current, prompt: event.target.value }))}
+                  rows={5}
+                  placeholder="Describe qué debe publicar el generador, enfoque, datos importantes, referencias y cualquier instrucción editorial."
+                  className="w-full rounded-md border border-background-200 bg-white px-3 py-3 text-sm leading-relaxed outline-none transition focus:border-accent-500"
+                  required
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-bold text-foreground-500">Enlace de referencia</span>
+                <input
+                  type="url"
+                  value={manualSuggestionForm.referenceUrl}
+                  onChange={(event) => setManualSuggestionForm((current) => ({ ...current, referenceUrl: event.target.value }))}
+                  placeholder="https://..."
+                  className="h-11 w-full rounded-md border border-background-200 bg-white px-3 text-sm outline-none transition focus:border-accent-500"
+                />
+              </label>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-foreground-500">Territorio</span>
+                  <select
+                    value={manualSuggestionForm.territory}
+                    onChange={(event) => setManualSuggestionForm((current) => ({ ...current, territory: event.target.value }))}
+                    className="h-11 w-full rounded-md border border-background-200 bg-white px-3 text-sm outline-none transition focus:border-accent-500"
+                  >
+                    {radarManualTerritories.map((territory) => (
+                      <option key={territory} value={territory}>{territory}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-foreground-500">Categoría</span>
+                  <select
+                    value={manualSuggestionForm.category}
+                    onChange={(event) => setManualSuggestionForm((current) => ({ ...current, category: event.target.value as PostCategory }))}
+                    className="h-11 w-full rounded-md border border-background-200 bg-white px-3 text-sm outline-none transition focus:border-accent-500"
+                  >
+                    {Object.entries(categoryLabels).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="rounded-lg border border-dashed border-background-300 bg-white p-4">
+                <input
+                  ref={manualSuggestionFileRef}
+                  type="file"
+                  accept="image/*,video/*,application/pdf,text/plain,.doc,.docx,.rtf"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (file) void uploadManualSuggestionAttachment(file);
+                  }}
+                />
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-foreground-850">Anexo</p>
+                    <p className="mt-1 text-sm text-foreground-500">
+                      {manualSuggestionForm.attachmentName || 'Arte, vídeo, documento o material de apoyo.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => manualSuggestionFileRef.current?.click()}
+                    disabled={manualSuggestionSaving}
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-700 transition hover:border-accent-300 hover:text-accent-700 disabled:opacity-60"
+                  >
+                    <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-attachment-2'} />
+                    {manualSuggestionSaving ? 'Subiendo...' : 'Adjuntar'}
+                  </button>
+                </div>
+              </div>
+              <footer className="flex flex-col-reverse gap-3 border-t border-background-200 pt-4 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setManualSuggestionOpen(false)}
+                  className="h-10 rounded-md px-4 text-sm font-bold text-foreground-600 transition hover:bg-background-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={manualSuggestionSaving}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-send-plane-line'} />
+                  Crear y publicar
+                </button>
+              </footer>
+            </form>
           </section>
         </div>
       )}

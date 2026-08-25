@@ -74,6 +74,33 @@ const SOURCE_TIER_SCORE = {
   agency_trade: -8,
 };
 
+const CORE_PUEBLOS = new Set([
+  'Abarán',
+  'Blanca',
+  'Cieza',
+  'Ricote',
+  'Ojós',
+  'Ulea',
+  'Villanueva del Río Segura',
+  'Ceutí',
+  'Lorquí',
+  'Molina de Segura',
+  'Alguazas',
+  'Las Torres de Cotillas',
+]);
+
+const BROAD_TERRITORIES = new Set(['Europa', 'España', 'Región de Murcia', 'Murcia', 'Murcia ciudad', 'Interés general']);
+
+function territoryPriority(territory) {
+  if (territory === 'Archena') return 140;
+  if (CORE_PUEBLOS.has(territory)) return 110;
+  if (territory === 'Murcia' || territory === 'Murcia ciudad') return 58;
+  if (territory === 'Región de Murcia') return 52;
+  if (territory === 'España') return 34;
+  if (territory === 'Europa') return 28;
+  return 0;
+}
+
 const SOURCES = [
   ['Ayuntamiento de Archena', 'https://www.archena.es/', 'local_priority'],
   ['Facebook oficial Ayuntamiento de Archena', 'https://www.facebook.com/archena.es/', 'official_social'],
@@ -88,13 +115,14 @@ const SOURCES = [
   ['Murcia.com Archena', 'https://www.murcia.com/archena/', 'local_priority'],
   ['Murcia.com Región', 'https://www.murcia.com/region/', 'regional_media'],
   ['Murcia.com Murcia', 'https://www.murcia.com/murcia/', 'regional_media'],
-  ['Murcia.com Cieza', 'https://www.murcia.com/cieza/', 'regional_media'],
-  ['Murcia.com Blanca', 'https://www.murcia.com/blanca/', 'regional_media'],
-  ['Murcia.com Abarán', 'https://www.murcia.com/abaran/', 'regional_media'],
-  ['Murcia.com Molina de Segura', 'https://www.murcia.com/molinadesegura/', 'regional_media'],
-  ['Murcia.com Ceutí', 'https://www.murcia.com/ceuti/', 'regional_media'],
-  ['Murcia.com Alguazas', 'https://www.murcia.com/alguazas/', 'regional_media'],
-  ['Murcia.com Lorquí', 'https://www.murcia.com/lorqui/', 'regional_media'],
+  ['Murcia.com Cieza', 'https://www.murcia.com/cieza/', 'local_priority'],
+  ['Murcia.com Blanca', 'https://www.murcia.com/blanca/', 'local_priority'],
+  ['Murcia.com Abarán', 'https://www.murcia.com/abaran/', 'local_priority'],
+  ['Murcia.com Molina de Segura', 'https://www.murcia.com/molinadesegura/', 'local_priority'],
+  ['Murcia.com Ceutí', 'https://www.murcia.com/ceuti/', 'local_priority'],
+  ['Murcia.com Alguazas', 'https://www.murcia.com/alguazas/', 'local_priority'],
+  ['Murcia.com Lorquí', 'https://www.murcia.com/lorqui/', 'local_priority'],
+  ['Murcia.com Las Torres de Cotillas', 'https://www.murcia.com/lastorresdecotillas/', 'local_priority'],
   ['Onda Regional últimas noticias', 'https://www.orm.es/ultimas-noticias/', 'regional_media'],
   ['Onda Regional informativos', 'https://www.orm.es/informativos/', 'regional_media'],
   ['Onda Regional deportes', 'https://www.orm.es/deportes/', 'regional_media'],
@@ -125,9 +153,13 @@ const SOURCES = [
   ['Consejo Europeo', 'https://www.consilium.europa.eu/es/press/press-releases/', 'european_priority'],
   ['Eurostat', 'https://ec.europa.eu/eurostat/web/products-eurostat-news', 'european_priority'],
   ['Ayuntamiento de Ricote', 'https://www.ricote.es/', 'local_priority'],
+  ['Instagram oficial Ayuntamiento de Ricote', 'https://www.instagram.com/ayuntamientodericote/', 'official_social'],
   ['Ayuntamiento de Villanueva del Río Segura', 'https://www.villanuevadelsegura.es/', 'local_priority'],
+  ['Instagram oficial Ayuntamiento de Villanueva del Río Segura', 'https://www.instagram.com/ayuntamientovillanuevadelrio/', 'official_social'],
   ['Ayuntamiento de Ojós', 'https://www.ojos.es/', 'local_priority'],
+  ['Instagram oficial Ayuntamiento de Ojós', 'https://www.instagram.com/ayuntamiento_oxox/', 'official_social'],
   ['Ayuntamiento de Ulea', 'https://www.ulea.es/', 'local_priority'],
+  ['Instagram oficial Ayuntamiento de Ulea', 'https://www.instagram.com/ayuntamiento_ulea/', 'official_social'],
   ['Ayuntamiento de Blanca', 'https://www.blanca.es/', 'local_priority'],
   ['Instagram oficial Ayuntamiento de Blanca', 'https://www.instagram.com/ayuntamientodeblanca/', 'official_social'],
   ['X oficial Ayuntamiento de Blanca', 'https://x.com/ayto_blanca', 'official_social'],
@@ -136,10 +168,13 @@ const SOURCES = [
   ['Instagram oficial Ayuntamiento de Abarán', 'https://www.instagram.com/ayto.abaran/', 'official_social'],
   ['X oficial Ayuntamiento de Abarán', 'https://x.com/aytoAbaran', 'official_social'],
   ['Ayuntamiento de Cieza', 'https://www.cieza.es/', 'local_priority'],
+  ['Instagram oficial Ayuntamiento de Cieza', 'https://www.instagram.com/aytodecieza/', 'official_social'],
   ['Ayuntamiento de Ceutí', 'https://www.ceuti.es/', 'local_priority'],
+  ['Instagram oficial Ayuntamiento de Ceutí', 'https://www.instagram.com/ceutimurcia/', 'official_social'],
   ['Facebook oficial Ayuntamiento de Ceutí', 'https://www.facebook.com/prensaytoceuti/', 'official_social'],
   ['YouTube oficial Ayuntamiento de Ceutí', 'https://www.youtube.com/@ayuntamientodeceuti8621/streams', 'official_social'],
   ['Ayuntamiento de Alguazas', 'https://www.alguazas.es/', 'local_priority'],
+  ['Instagram oficial Ayuntamiento de Alguazas', 'https://www.instagram.com/ayuntamientodealguazas/', 'official_social'],
   ['Facebook oficial Ayuntamiento de Alguazas', 'https://www.facebook.com/ayuntamientoalguazas/', 'official_social'],
   ['YouTube oficial Ayuntamiento de Alguazas', 'https://www.youtube.com/@ayuntamientoalguazas7195', 'official_social'],
   ['Ayuntamiento de Lorquí', 'https://www.lorqui.es/', 'local_priority'],
@@ -149,6 +184,8 @@ const SOURCES = [
   ['Facebook oficial Ayuntamiento de Molina de Segura', 'https://www.facebook.com/AytoMolinaSegura', 'official_social'],
   ['Instagram oficial Ayuntamiento de Molina de Segura', 'https://www.instagram.com/aytomolina/', 'official_social'],
   ['X oficial Ayuntamiento de Molina de Segura', 'https://x.com/AytMolinaSegura', 'official_social'],
+  ['Ayuntamiento de Las Torres de Cotillas', 'https://www.lastorresdecotillas.es/', 'local_priority'],
+  ['Instagram oficial Ayuntamiento de Las Torres de Cotillas', 'https://www.instagram.com/aytolastorresdecotillas/', 'official_social'],
   ['Ayuntamiento de Murcia', 'https://www.murcia.es/', 'regional_priority'],
   ['Facebook oficial Ayuntamiento de Murcia', 'https://www.facebook.com/AyuntamientoDeMurcia', 'official_social'],
   ['Instagram oficial Ayuntamiento de Murcia', 'https://www.instagram.com/ayuntamientodemurcia', 'official_social'],
@@ -501,8 +538,13 @@ function isAgencyOnlyTopic(text) {
 
 function hasStrategicPortalRelevance(text) {
   const normalized = normalizeText(text);
-  const localMatchCount = (normalized.match(/archena|cine de verano archena|cine aroca|cinearoca|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|vega media|murcia|region de murcia|segura/g) || []).length;
+  const territory = inferItemTerritory({ title: text, description: '', link: '', sourceName: '' });
+  const localMatchCount = (normalized.match(/archena|cine de verano archena|cine aroca|cinearoca|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|las torres de cotillas|vega media|region de murcia|segura/g) || []).length;
   const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|politica|gobierno|asamblea|alcalde|concejal|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|cultura|agenda|evento|turismo|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|toros|taurin|corrida|puerta grande|educacion|colegio|absentismo|tecnologia|juegos|policia|guardia civil|112/g) || []).length;
+  if (territory === 'Archena' || CORE_PUEBLOS.has(territory)) return topicMatchCount >= 1;
+  if (BROAD_TERRITORIES.has(territory)) {
+    return topicMatchCount >= 1 && /\b(archena|valle de ricote|vega media|segura|transporte|carretera|sanidad|hospital|centro de salud|educacion|colegio|ayudas|empleo|turismo|comercio|112|meteorologia|alerta|dana|incendio|accidente|impuesto|vivienda|agua|sequia|agricultura|movilidad|tren|autobus)\b/i.test(normalized);
+  }
   return localMatchCount >= 1 && topicMatchCount >= 1;
 }
 
@@ -787,14 +829,15 @@ function isFromNewsWindow(item, minutes = activeRecentNewsWindowMinutes) {
 
 const TERRITORY_RULES = [
   ['Archena', /\barchena\b|cine de verano archena|cine aroca|cinearoca/i],
-  ['Murcia ciudad', /\bmurcia ciudad\b|\bayuntamiento de murcia\b|\bmunicipio de murcia\b/i],
+  ['Murcia', /\bmurcia ciudad\b|\bayuntamiento de murcia\b|\bmunicipio de murcia\b/i],
+  ['Las Torres de Cotillas', /\blas torres de cotillas\b/i],
   ['Molina de Segura', /\bmolina de segura\b/i],
   ['Cieza', /\bcieza\b/i],
-  ['Abarán', /\babaran\b|\babaran\b/i],
-  ['Blanca', /\bblanca\b/i],
-  ['Ricote', /\bricote\b/i],
+  ['Abarán', /\babaran\b|\babar[aá]n\b/i],
+  ['Blanca', /\bblanca\s+(?:murcia|regi[oó]n de murcia)\b|\bmunicipio de blanca\b|\bayuntamiento de blanca\b/i],
   ['Ojós', /\bojos\b|\boj[oó]s\b/i],
   ['Ulea', /\bulea\b/i],
+  ['Ricote', /\bricote\b/i],
   ['Villanueva del Río Segura', /\bvillanueva del rio segura\b|\bvillanueva del segura\b/i],
   ['Ceutí', /\bceuti\b|\bceut[ií]\b/i],
   ['Lorquí', /\blorqui\b|\blorqu[ií]\b/i],
@@ -844,7 +887,7 @@ function scoreResearchItem(item, recentTerritoryCounts = new Map()) {
   let score = Math.max(0, 90 - ageMinutes);
 
   score += scoreSourceTier(item?.sourceTier);
-  const localMatches = (text.match(/archena|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|murcia|region de murcia|segura/g) || []).length;
+  const localMatches = (text.match(/archena|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|las torres de cotillas|region de murcia|segura/g) || []).length;
   score += Math.min(localMatches, 4) * 18;
 
   const relevanceSignals = [
@@ -859,10 +902,12 @@ function scoreResearchItem(item, recentTerritoryCounts = new Map()) {
     if (signal.test(text)) score += 12;
   }
   if (/toros|taurin|corrida|puerta grande/i.test(text)) score += 16;
-  if (/archena/i.test(text)) score += 18;
-  if (/molina de segura|murcia ciudad|region de murcia|regi[oó]n de murcia/i.test(text)) score += 8;
 
   const territoryKey = normalizeTerritoryKey(inferItemTerritory(item));
+  const territoryLabel = inferItemTerritory(item);
+  if (territoryLabel === 'Archena') score += 44;
+  else if (CORE_PUEBLOS.has(territoryLabel)) score += 30;
+  else if (BROAD_TERRITORIES.has(territoryLabel)) score -= 12;
   const recentTerritoryCount = Number(recentTerritoryCounts.get(territoryKey) || 0);
   if (recentTerritoryCount > 0) score -= Math.min(36, recentTerritoryCount * 18);
   if (territoryKey === 'cieza' && recentTerritoryCount > 0) score -= 12;
@@ -870,6 +915,7 @@ function scoreResearchItem(item, recentTerritoryCounts = new Map()) {
   if (AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text)) score -= 45;
   if (!hasStrategicPortalRelevance(rawText)) score -= 80;
   if (/newsletter|opini[oó]n|columna|podcast/i.test(text)) score -= 25;
+  if (/archdaily|galer[ií]a de edificio|edificio residencial/i.test(text)) score -= 85;
   if (item?.imageUrl) score += 10;
 
   return score;
@@ -1285,7 +1331,20 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       and source_published_at is not null
       and source_published_at >= date_trunc('day', timezone('Europe/Madrid', now())) at time zone 'Europe/Madrid'
       and score >= 55
-    order by is_favorite desc, score desc, source_published_at desc, discovered_at desc
+    order by
+      is_favorite desc,
+      case
+        when territory = 'Archena' then 140
+        when territory in ('Abarán', 'Blanca', 'Cieza', 'Ricote', 'Ojós', 'Ulea', 'Villanueva del Río Segura', 'Ceutí', 'Lorquí', 'Molina de Segura', 'Alguazas', 'Las Torres de Cotillas') then 110
+        when territory in ('Murcia', 'Murcia ciudad') then 58
+        when territory = 'Región de Murcia' then 52
+        when territory = 'España' then 34
+        when territory = 'Europa' then 28
+        else 0
+      end desc,
+      score desc,
+      source_published_at desc,
+      discovered_at desc
     limit 30
     `,
     [],
@@ -1388,18 +1447,18 @@ function buildEditorialPrompt(items, internalLinks = [], recentTopics = []) {
     : 'Nenhum tema recente registrado.';
   const recentWindowLabel = formatRecentNewsWindowLabel();
   return `
-Você é a redação do AS Noticias, um portal local de Archena, Valle de Ricote e Región de Murcia.
+Você é a redação do AS Noticias, um portal local com foco prioritário em Archena e cobertura dos pueblos do entorno do río Segura.
 
-Use as pautas abaixo apenas como referência jornalística. Não copie frases, não traduza literalmente e não reescreva matéria de terceiros. Produza uma matéria original em espanhol da Espanha, com foco local, serviço público e impacto real para moradores, comércios, visitantes, associações, clubes, saúde, festas, acontecimentos, ayuntamientos e entorno do Valle de Ricote, Molina de Segura, Vega Media, Murcia ciudad e Región de Murcia.
+Use as pautas abaixo apenas como referência jornalística. Não copie frases, não traduza literalmente e não reescreva matéria de terceiros. Produza uma matéria original em espanhol da Espanha, com foco local, serviço público e impacto real para moradores, comércios, visitantes, associações, clubes, saúde, festas, acontecimentos e ayuntamientos de Archena, Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas, Las Torres de Cotillas, Murcia e Región de Murcia.
 
-Evite temas nacionais, genéricos ou frios quando não houver impacto claro para Archena e arredores. Se a pauta for de Archena, Valle de Ricote, Cieza, Blanca, Abarán, Ricote, Ojós, Ulea, Villanueva del Río Segura, Molina de Segura, Ceutí, Alguazas, Lorquí, Murcia ciudad ou Región de Murcia, trate como dentro do território coberto. Só retorne "skip": true quando ela não tiver fato concreto, data recente ou utilidade real para leitores desses territórios.
+Evite temas nacionais, europeus, genéricos ou frios quando não houver impacto claro para Archena e arredores. Europa, España, Región de Murcia e Murcia só entram quando forem assuntos importantes, úteis, curiosos ou com impacto provável para habitantes de Archena e dos pueblos cobertos. Para Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas e Las Torres de Cotillas, cubra tudo que seja fato concreto, recente e verificável. Só retorne "skip": true quando a pauta não tiver fato concreto, data recente, fonte confiável ou utilidade real para leitores desses territórios.
 
 Regras obrigatórias do texto:
 - Escreva como portal de notícias. Não use fórmula de artigo de opinião, aula, consultoria ou "manual".
 - A headline precisa ser própria do AS Noticias: não copie a manchete da fonte, não traduza literalmente, não mantenha a mesma estrutura e não use a fonte como sujeito principal quando o fato puder ser contado pelo impacto local.
 - A escrita também precisa ser própria: jornalística, clara e verificável, com tom 50/50 entre formal e natural. Deve soar profissional, mas amigável para moradores e leitores locais.
 - A pauta 1 da lista é a pauta âncora desta tentativa. Use a pauta 1 como assunto principal da matéria. Se a pauta 1 não for publicável, retorne "skip": true. Nunca substitua a pauta 1 por outra pauta da lista.
-- O foco editorial é local: noticias, deporte, salud, comercio, novedades, fiestas, cine de verano/cartelera, sucesos, agenda, avisos públicos, turismo, servicios municipales e temas relevantes para Archena, Valle de Ricote, Molina de Segura, Vega Media, Murcia ciudad e Región de Murcia.
+- O foco editorial é local: noticias, deporte, salud, comercio, novedades, fiestas, cine de verano/cartelera, sucesos, agenda, avisos públicos, turismo, servicios municipales e temas relevantes para Archena e os pueblos cobertos.
 - A automação só deve cobrir fatos concretos, verificáveis e recentes. Declarações públicas de governos, partidos, ayuntamientos, entidades, serviços públicos, clubes e órgãos oficiais podem ser notícia quando o fato for recente e verificável, mas escreva com atribuição, contexto e cautela. Não transforme ensaio, rumor, tendência abstrata ou conteúdo sem data confiável em matéria automática.
 - Use somente pautas publicadas na janela recente configurada (${recentWindowLabel}) nas fontes monitoradas. Não use pauta antiga, atemporal ou sem data confiável.
 - Se a pauta âncora for abstrata, fria, duplicada, antiga ou sem relevância local concreta, retorne JSON com "skip": true e "skipReason": "sem pauta factual concreta". Não pule uma pauta só porque a fonte tem tom político, crítico ou institucional; nesses casos, transforme o fato verificável em notícia equilibrada.
@@ -1429,7 +1488,7 @@ Regras obrigatórias do texto:
 - Nunca escolha capa com texto excessivo (slogans, cartelas, chamadas em letras grandes, marcas d'água ou arte de apresentação). Busque enquadramento de fotografia real de marca/produto/evento.
 - Se a referência visual pública for uma publicação do Instagram, coloque também no array "content" um bloco separado exatamente neste formato: "[instagram](https://www.instagram.com/p/.../)". Esse bloco deve aparecer perto do trecho que comenta a referência visual.
 - Use "isBreaking": true apenas para notícia realmente urgente e quente: alerta de segurança, acidente, incêndio, resgate, desaparecimento, corte importante, emergência, aviso 112, polícia/Guardia Civil, falecimento relevante, cancelamento urgente ou decisão pública com efeito imediato. Evento comum, cine de verano/cartelera, agenda, obra rotineira, nota institucional, opinião e resumo frio devem ser false.
-- Use "isFeatured": true apenas quando a matéria realmente merecer destaque editorial: impacto forte para Archena, Molina de Segura, Murcia, Región de Murcia ou Valle de Ricote, serviço público relevante, segurança, saúde, trânsito, grande evento, obra/investimento importante, esporte de projeção, comércio/emprego com impacto local ou novidade útil. Rotina municipal simples, agenda menor, opinião ou conteúdo sem consequência clara deve ser false.
+- Use "isFeatured": true apenas quando a matéria realmente merecer destaque editorial: impacto forte para Archena, qualquer pueblo coberto, Murcia ou Región de Murcia, serviço público relevante, segurança, saúde, trânsito, grande evento, obra/investimento importante, esporte de projeção, comércio/emprego com impacto local ou novidade útil. Rotina municipal simples, agenda menor, opinião ou conteúdo sem consequência clara deve ser false.
 - Classifique "categoryTopic" pelo assunto principal do portal: noticias para actualidad, avisos, obras e serviços públicos; politica para ayuntamientos, partidos, plenos, gobierno, mociones e decisões públicas; sucesos para emergencias, 112, policía, Guardia Civil, accidentes, incendios e seguridad; deporte para clubes, competições, corridas e resultados; salud para saúde, sanidade e bem-estar; comercio para empresas, emprego, turismo, hostelería e economia local; cultura para cine, cultura, cartelera, toros/corridas, agenda, eventos, tradições e novidades; educacion para colegios, absentismo, formación e juventud; tecnologia para innovación, digital e ciencia; juegos para videojuegos, gaming, esports, ajedrez e ocio interactivo; opinion apenas para coluna/análise opinativa.
 
 Retorne somente JSON válido, sem texto fora do JSON, neste formato:
@@ -1484,7 +1543,7 @@ async function generateArticle(items, internalLinks = [], recentTopics = []) {
       body: JSON.stringify({
         model: OPENAI_CHAT_MODEL,
         messages: [
-          { role: 'system', content: 'Escreva como uma redação local do AS Noticias em espanhol da Espanha, com foco em Archena, Valle de Ricote e Región de Murcia.' },
+          { role: 'system', content: 'Escreva como uma redação local do AS Noticias em espanhol da Espanha, com foco em Archena e nos pueblos cobertos do entorno del río Segura.' },
           {
             role: 'user',
             content: rejectedTitle
