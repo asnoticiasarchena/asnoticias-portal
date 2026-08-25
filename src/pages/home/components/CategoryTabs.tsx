@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { categories } from '@/mocks/newsData';
 import type { CategoryInfo } from '@/mocks/newsData';
 
@@ -7,6 +8,42 @@ interface CategoryTabsProps {
 }
 
 export default function CategoryTabs({ activeCategory, onCategoryChange }: CategoryTabsProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollState = useCallback(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    setCanScrollLeft(node.scrollLeft > 2);
+    setCanScrollRight(node.scrollLeft + node.clientWidth < node.scrollWidth - 2);
+  }, []);
+
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    updateScrollState();
+    node.addEventListener('scroll', updateScrollState, { passive: true });
+    window.addEventListener('resize', updateScrollState);
+    return () => {
+      node.removeEventListener('scroll', updateScrollState);
+      window.removeEventListener('resize', updateScrollState);
+    };
+  }, [updateScrollState]);
+
+  useEffect(() => {
+    updateScrollState();
+  }, [activeCategory, updateScrollState]);
+
+  const scrollTabs = (direction: 'left' | 'right') => {
+    const node = scrollRef.current;
+    if (!node) return;
+    node.scrollBy({
+      left: direction === 'left' ? -Math.round(node.clientWidth * 0.72) : Math.round(node.clientWidth * 0.72),
+      behavior: 'smooth',
+    });
+  };
+
   const handleCategoryClick = (slug: string) => {
     onCategoryChange(slug);
     window.history.replaceState(null, '', `/?categoria=${encodeURIComponent(slug)}#noticias`);
@@ -16,9 +53,12 @@ export default function CategoryTabs({ activeCategory, onCategoryChange }: Categ
   };
 
   return (
-    <section className="w-full bg-background-50 border-b border-background-200/70 sticky top-16 z-40">
-      <div className="max-w-[1400px] mx-auto px-4 md:px-6">
-        <div className="-mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 py-3 scrollbar-hide md:mx-0 md:px-0">
+    <section className="sticky top-16 z-40 w-full border-b border-background-200/70 bg-background-50">
+      <div className="relative">
+        <div
+          ref={scrollRef}
+          className="scrollbar-hide flex w-full flex-nowrap items-center gap-2 overflow-x-auto scroll-smooth px-[max(1rem,calc((100vw-1400px)/2+1rem))] py-3 md:px-[max(1.5rem,calc((100vw-1400px)/2+1.5rem))]"
+        >
           <button
             onClick={() => {
               onCategoryChange('todos');
@@ -36,7 +76,7 @@ export default function CategoryTabs({ activeCategory, onCategoryChange }: Categ
             <i className="ri-home-4-line"></i>
             <span>Destacados</span>
           </button>
-          {categories.filter((cat) => cat.slug !== 'opiniao').map((cat: CategoryInfo) => (
+          {categories.map((cat: CategoryInfo) => (
             <button
               key={cat.slug}
               onClick={() => handleCategoryClick(cat.slug)}
@@ -51,6 +91,26 @@ export default function CategoryTabs({ activeCategory, onCategoryChange }: Categ
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={() => scrollTabs('left')}
+          className={`absolute left-3 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-background-200 bg-background-50 text-foreground-700 shadow-sm transition md:flex ${
+            canScrollLeft ? 'opacity-100 hover:text-accent-700' : 'pointer-events-none opacity-0'
+          }`}
+          aria-label="Ver temas anteriores"
+        >
+          <i className="ri-arrow-left-s-line text-xl" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={() => scrollTabs('right')}
+          className={`absolute right-3 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-background-200 bg-background-50 text-foreground-700 shadow-sm transition md:flex ${
+            canScrollRight ? 'opacity-100 hover:text-accent-700' : 'pointer-events-none opacity-0'
+          }`}
+          aria-label="Ver más temas"
+        >
+          <i className="ri-arrow-right-s-line text-xl" aria-hidden="true" />
+        </button>
       </div>
     </section>
   );

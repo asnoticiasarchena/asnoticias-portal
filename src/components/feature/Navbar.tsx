@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { BRAND } from '@/lib/brand';
+import { categories } from '@/mocks/newsData';
 
 interface NavbarProps {
   isHome?: boolean;
@@ -117,13 +118,11 @@ export default function Navbar({ isHome = false }: NavbarProps) {
     {
       label: 'Temas',
       icon: 'ri-compass-3-line',
-      links: [
-        { to: '/?categoria=mercados#noticias', label: 'Noticias', icon: 'ri-newspaper-line' },
-        { to: '/?categoria=economia#noticias', label: 'Deporte', icon: 'ri-football-line' },
-        { to: '/?categoria=empresas#noticias', label: 'Salud', icon: 'ri-heart-pulse-line' },
-        { to: '/?categoria=geopolitica#noticias', label: 'Comercio', icon: 'ri-store-2-line' },
-        { to: '/?categoria=agro#noticias', label: 'Entretenimiento', icon: 'ri-calendar-event-line' },
-      ],
+      links: categories.map((category) => ({
+        to: `/?categoria=${encodeURIComponent(category.slug)}#noticias`,
+        label: category.name,
+        icon: category.icon,
+      })),
     },
     {
       label: 'Territorios',
