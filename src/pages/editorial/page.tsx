@@ -181,7 +181,7 @@ interface InviteFormState {
 }
 
 type EditorialUserAction = 'update_role' | 'revoke_access' | 'restore_access' | 'delete_account';
-type EditorialTab = 'posts' | 'review' | 'analytics' | 'team' | 'profile' | 'subscriptions' | 'notifications' | 'security';
+type EditorialTab = 'posts' | 'studio' | 'review' | 'analytics' | 'team' | 'profile' | 'subscriptions' | 'notifications' | 'security';
 type ToastVariant = 'success' | 'error' | 'info';
 
 interface EditorialTabItem {
@@ -194,6 +194,7 @@ interface EditorialTabItem {
 
 const accountTabUrlSlugs: Record<EditorialTab, string> = {
   posts: 'conteudos',
+  studio: 'studio',
   review: 'aprovacoes',
   analytics: 'analytics',
   team: 'equipe',
@@ -206,6 +207,7 @@ const accountTabUrlSlugs: Record<EditorialTab, string> = {
 const accountTabSlugMap: Record<string, EditorialTab> = {
   conteudos: 'posts',
   posts: 'posts',
+  studio: 'studio',
   aprovacoes: 'review',
   aprovações: 'review',
   review: 'review',
@@ -252,7 +254,7 @@ function getDefaultAccountTab(profile: EditorialProfile | null) {
 
 function canAccessAccountTab(tab: EditorialTab, profile: EditorialProfile | null) {
   if (!profile) return true;
-  if (tab === 'posts') return profile.role !== 'reader';
+  if (tab === 'posts' || tab === 'studio') return profile.role !== 'reader';
   if (tab === 'review') return profile.role === 'admin' || profile.role === 'editor';
   if (tab === 'analytics' || tab === 'team') return profile.role === 'admin';
   return true;
@@ -2221,7 +2223,6 @@ export default function EditorialPage() {
   const [dailyViews, setDailyViews] = useState<DailyViewPoint[]>([]);
   const [adClickSources, setAdClickSources] = useState<AdClickSource[]>([]);
   const [editorialSuggestions, setEditorialSuggestions] = useState<EditorialSuggestion[]>([]);
-  const [radarOpen, setRadarOpen] = useState(false);
   const [radarQuery, setRadarQuery] = useState('');
   const [radarFilterOpen, setRadarFilterOpen] = useState(false);
   const [radarTerritoryFilter, setRadarTerritoryFilter] = useState('all');
@@ -2736,7 +2737,7 @@ export default function EditorialPage() {
   }, [generatePostFromSuggestion, manualSuggestionForm, showToast]);
 
   useEffect(() => {
-    if (!radarOpen) return undefined;
+    if (activeTab !== 'studio') return undefined;
     const hasRunningSuggestion = editorialSuggestions.some((item) => item.generationStatus === 'running')
       || generatingSuggestionIds.length > 0;
     if (!hasRunningSuggestion) return undefined;
@@ -2745,7 +2746,7 @@ export default function EditorialPage() {
       void loadPosts();
     }, 10000);
     return () => window.clearInterval(interval);
-  }, [editorialSuggestions, generatingSuggestionIds.length, loadEditorialMetrics, loadPosts, radarOpen]);
+  }, [activeTab, editorialSuggestions, generatingSuggestionIds.length, loadEditorialMetrics, loadPosts]);
 
   const toggleSuggestionFavorite = useCallback(async (suggestion: EditorialSuggestion) => {
     if (!suggestion.id || favoritingSuggestionId) return;
@@ -4183,6 +4184,7 @@ export default function EditorialPage() {
   const hasDailyViews = dailyViewTotal > 0;
   const editorialTabs: EditorialTabItem[] = ([
     { id: 'posts', label: isPartner ? 'Mis contenidos' : 'Contenidos', icon: 'ri-article-line', visible: hasEditorialAccess },
+    { id: 'studio', label: 'Studio', icon: 'ri-radar-line', visible: hasEditorialAccess },
     { id: 'review', label: 'Aprobaciones', icon: 'ri-shield-check-line', visible: canPublish },
     { id: 'analytics', label: 'Analytics', icon: 'ri-bar-chart-2-line', visible: isAdmin },
     { id: 'team', label: 'Equipo', icon: 'ri-team-line', visible: isAdmin },
@@ -4279,6 +4281,7 @@ export default function EditorialPage() {
     })),
   ] satisfies ProfileFeedItem[]).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 50);
   const usesLockedPanelScroll = activeTab === 'posts'
+    || activeTab === 'studio'
     || activeTab === 'review'
     || activeTab === 'analytics'
     || activeTab === 'team';
@@ -4629,20 +4632,6 @@ export default function EditorialPage() {
 	                        )}
 	                      </div>
                     </div>
-                  </div>
-                )}
-
-                {activeTab === 'posts' && (
-                  <div className="shrink-0 border-b border-background-200 bg-background-50 px-4 py-3 md:px-6">
-	                    <button
-	                      type="button"
-	                      onClick={() => setRadarOpen((current) => !current)}
-	                      className={`inline-flex items-center gap-3 rounded-full border px-4 py-2.5 text-sm font-bold shadow-sm transition ${radarOpen ? 'border-accent-300 bg-accent-50 text-accent-800' : 'border-background-200 bg-white text-foreground-800 hover:border-accent-300 hover:text-accent-800'}`}
-	                    >
-	                      <i className="ri-radar-line text-base text-accent-700" />
-	                      <span>Sugerencias de pautas</span>
-                      <span className="rounded-full bg-accent-50 px-2 py-0.5 text-xs text-accent-700">{editorialSuggestions.length}</span>
-                    </button>
                   </div>
                 )}
 
@@ -5409,7 +5398,7 @@ export default function EditorialPage() {
                         </section>
                       )}
                     </div>
-	                  ) : activeTab === 'posts' && radarOpen ? (
+	                  ) : activeTab === 'studio' ? (
 	                    <div className="flex h-full min-h-0 flex-col bg-background-50">
 	                      <header className="flex shrink-0 flex-col gap-3 border-b border-background-200 bg-white px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
 	                        <div>
@@ -5426,9 +5415,6 @@ export default function EditorialPage() {
 	                              Sugerir pauta
 	                            </button>
 	                          </div>
-	                          <button type="button" onClick={() => setRadarOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 hover:text-foreground-950" aria-label="Cerrar radar">
-	                            <i className="ri-close-line text-xl" />
-	                          </button>
 	                        </div>
 	                      </header>
 
@@ -5639,7 +5625,7 @@ export default function EditorialPage() {
                               </button>
                             </th>
                             {canPublish && <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Métricas</th>}
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Última hora</th>
+                            <th className="sticky top-0 z-20 whitespace-nowrap border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Última hora</th>
                             <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Destaque</th>
                             <th className="sticky right-0 top-0 z-30 border-b border-background-200 bg-background-100 px-5 py-3 text-right font-semibold">Ações</th>
                           </tr>
@@ -5727,304 +5713,6 @@ export default function EditorialPage() {
 	          </section>
         )}
       </div>
-
-      {false && radarOpen && activeTab === 'posts' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-3 py-3 md:px-6 md:py-5">
-          <section className="flex h-[96vh] w-full max-w-[min(1500px,calc(100vw-24px))] flex-col rounded-xl border border-background-200 bg-background-50 shadow-2xl md:min-h-[760px]">
-            <header className="flex items-start justify-between gap-4 border-b border-background-200 px-5 py-4">
-              <div>
-                <p className="text-xs font-bold text-accent-700">Radar editorial</p>
-                <h2 className="font-heading text-xl font-bold text-foreground-950">Sugerencias de pautas</h2>
-                <p className="mt-1 text-sm text-foreground-500">{filteredEditorialSuggestions.length} de {editorialSuggestions.length} pautas visibles · {formatDateKeyForDisplay(radarDateFilter)}</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRadarOpen(false)}
-                  className="flex h-9 w-9 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
-                  aria-label="Cerrar sugerencias"
-                >
-                  <i className="ri-close-line text-xl" />
-                </button>
-              </div>
-            </header>
-            <div className="border-b border-background-200 bg-white px-4 pt-3">
-              <div className="inline-flex rounded-lg border border-background-200 bg-background-100 p-1">
-                <button
-                  type="button"
-                  onClick={() => setRadarPanelTab('suggestions')}
-                  className={`h-9 rounded-md px-3 text-sm font-bold transition ${radarPanelTab === 'suggestions' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}
-                >
-                  Sugerencias
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRadarPanelTab('manual')}
-                  className={`h-9 rounded-md px-3 text-sm font-bold transition ${radarPanelTab === 'manual' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}
-                >
-                  Sugerir pauta
-                </button>
-              </div>
-            </div>
-            {radarPanelTab === 'suggestions' && (
-            <>
-            <div className="border-b border-background-200 bg-white px-4 py-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <label className="relative min-w-0 flex-1">
-                  <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" />
-                  <input
-                    type="search"
-                    value={radarQuery}
-                    onChange={(event) => setRadarQuery(event.target.value)}
-                    placeholder="Buscar pauta, fuente o territorio"
-                    className="h-10 w-full rounded-md border border-background-200 bg-background-50 pl-9 pr-3 text-sm outline-none transition focus:border-accent-500"
-                  />
-                </label>
-                <div className="relative flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setRadarFavoritesOnly((current) => !current)}
-                    className={`flex h-10 w-10 items-center justify-center rounded-md border transition ${radarFavoritesOnly ? 'border-amber-300 bg-amber-50 text-amber-600' : 'border-background-200 bg-background-50 text-foreground-500 hover:border-foreground-300'}`}
-                    aria-label={radarFavoritesOnly ? 'Mostrar todas las pautas' : 'Mostrar solo favoritas'}
-                    title={radarFavoritesOnly ? 'Mostrar todas' : 'Solo favoritas'}
-                  >
-                    <i className={radarFavoritesOnly ? 'ri-star-fill' : 'ri-star-line'} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRadarFilterOpen((current) => !current)}
-                    className="flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 bg-background-50 px-3 text-sm font-bold text-foreground-700 transition hover:border-foreground-300"
-                  >
-                    <i className="ri-filter-3-line" />
-                    Filtros
-                  </button>
-                  {radarFilterOpen && (
-                    <div className="fixed right-6 top-[156px] z-[70] w-[300px] rounded-lg border border-background-200 bg-white p-3 shadow-xl max-sm:left-4 max-sm:right-4 max-sm:top-[170px] max-sm:w-auto">
-                      <label className="block">
-                        <span className="mb-1.5 block text-xs font-bold text-foreground-500">Fecha</span>
-                        <div className="flex gap-2">
-                          <input
-                            type="date"
-                            value={radarDateFilter}
-                            onChange={(event) => setRadarDateFilter(event.target.value || getMadridDateKey())}
-                            className="h-10 min-w-0 flex-1 rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setRadarDateFilter(getMadridDateKey())}
-                            className="h-10 rounded-md border border-background-200 px-3 text-xs font-bold text-foreground-600 hover:border-accent-300 hover:text-accent-700"
-                          >
-                            Hoy
-                          </button>
-                        </div>
-                      </label>
-                      <label className="mt-3 block">
-                        <span className="mb-1.5 block text-xs font-bold text-foreground-500">Territorio</span>
-                        <select
-                          value={radarTerritoryFilter}
-                          onChange={(event) => setRadarTerritoryFilter(event.target.value)}
-                          className="h-10 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500"
-                        >
-                          <option value="all">Todos</option>
-                          {radarTerritoryOptions.map((territory) => (
-                            <option key={territory} value={territory}>{territory}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="mt-3 block">
-                        <span className="mb-1.5 block text-xs font-bold text-foreground-500">Categoría</span>
-                        <select
-                          value={radarCategoryFilter}
-                          onChange={(event) => setRadarCategoryFilter(event.target.value)}
-                          className="h-10 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500"
-                        >
-                          <option value="all">Todas</option>
-                          {radarCategoryOptions.map((category) => (
-                            <option key={category} value={category}>{getFormCategoryLabel(category)}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="mt-3 block">
-                        <span className="mb-1.5 block text-xs font-bold text-foreground-500">Estado</span>
-                        <select
-                          value={radarGenerationFilter}
-                          onChange={(event) => setRadarGenerationFilter(event.target.value as typeof radarGenerationFilter)}
-                          className="h-10 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500"
-                        >
-                          <option value="active">Pendientes</option>
-                          <option value="generated">Generadas</option>
-                          <option value="all">Todas</option>
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRadarQuery('');
-                          setRadarDateFilter(getMadridDateKey());
-                          setRadarTerritoryFilter('all');
-                          setRadarCategoryFilter('all');
-                          setRadarGenerationFilter('active');
-                          setRadarFavoritesOnly(false);
-                        }}
-                        className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-md text-sm font-bold text-foreground-600 hover:bg-background-100"
-                      >
-                        <i className="ri-refresh-line" />
-                        Limpiar filtros
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="min-h-0 flex-1 overflow-auto p-4">
-              {filteredEditorialSuggestions.length ? (
-                <div className="space-y-3">
-                  {filteredEditorialSuggestions.map((item) => {
-                    const isGenerating = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
-                    const isDraftReady = item.generationStatus === 'draft_ready';
-                    const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
-                    const generatedPostHref = isGenerated && item.generatedPostSlug ? `/noticia/${item.generatedPostSlug}` : '';
-                    return (
-                    <article key={item.id} className="rounded-lg border border-background-200 bg-white p-4 shadow-sm">
-                      <div className="mb-3 flex items-start justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
-                          <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
-                          {item.territory && <span className="rounded-full bg-[#087ea4]/10 px-2.5 py-1 text-[#087ea4]">{item.territory}</span>}
-                          <span className="rounded-full bg-background-100 px-2.5 py-1">{getFormCategoryLabel(item.category)}</span>
-                          <span className="rounded-full bg-background-100 px-2.5 py-1">{formatRadarDate(item.sourcePublishedAt)}</span>
-                          {isGenerating && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-sky-700">Generando</span>}
-                          {isDraftReady && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">Validando</span>}
-                          {isGenerated && <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">Generada</span>}
-                          {item.generationStatus === 'failed' && <span className="rounded-full bg-red-50 px-2.5 py-1 text-red-700">Error</span>}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => void toggleSuggestionFavorite(item)}
-                          disabled={favoritingSuggestionId === item.id}
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition ${item.isFavorite ? 'bg-amber-50 text-amber-600' : 'text-foreground-400 hover:bg-background-100 hover:text-foreground-800'} disabled:opacity-60`}
-                          aria-label={item.isFavorite ? 'Quitar de favoritas' : 'Marcar como favorita'}
-                          title={item.isFavorite ? 'Quitar favorita' : 'Favorita'}
-                        >
-                          <i className={favoritingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : item.isFavorite ? 'ri-star-fill' : 'ri-star-line'} />
-                        </button>
-                      </div>
-                      <h3 className="text-base font-bold leading-snug text-foreground-950">{item.title}</h3>
-                      <p className="mt-2 text-sm leading-relaxed text-foreground-500">{item.summary}</p>
-                      {item.generationStatus === 'failed' && item.generationError && (
-                        <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs font-semibold leading-relaxed text-red-700">{item.generationError}</p>
-                      )}
-                      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 text-sm font-bold text-accent-700 hover:text-accent-900">
-                          <i className="ri-external-link-line shrink-0" />
-                          <span className="truncate">{item.sourceName || item.sourceUrl}</span>
-                        </a>
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                          <button
-                            type="button"
-                            onClick={() => void rejectEditorialSuggestion(item)}
-                            disabled={isGenerating || isDraftReady || rejectingSuggestionId === item.id || item.status === 'rejected'}
-                            className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            <i className={rejectingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : 'ri-close-circle-line'} />
-                            Rechazar
-                          </button>
-                          {generatedPostHref ? (
-                            <a
-                              href={generatedPostHref}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700"
-                            >
-                              <i className="ri-external-link-line" />
-                              Ver noticia
-                            </a>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => void generatePostFromSuggestion(item)}
-                              disabled={isGenerating || isDraftReady}
-                              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              <i className={isGenerating || isDraftReady ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
-                              {isGenerating ? 'Generando...' : isDraftReady ? 'Validando...' : item.generationStatus === 'failed' ? 'Reintentar' : 'Publicar noticia'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </article>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="rounded-lg border border-dashed border-background-300 bg-white px-5 py-8 text-center">
-                  <i className="ri-radar-line text-2xl text-accent-700" />
-                  <p className="mt-2 text-sm font-bold text-foreground-800">No hay pautas con estos filtros.</p>
-                  <p className="mt-1 text-sm text-foreground-500">Ajusta la búsqueda o limpia los filtros para ver más sugerencias.</p>
-                </div>
-              )}
-            </div>
-            </>
-            )}
-            {radarPanelTab === 'manual' && (
-              <form onSubmit={submitManualSuggestion} className="min-h-0 flex-1 overflow-auto p-5">
-                <div className="mx-auto max-w-2xl space-y-4">
-                  <label className="block">
-                    <span className="mb-1.5 block text-xs font-bold text-foreground-500">Prompt</span>
-                    <textarea
-                      value={manualSuggestionForm.prompt}
-                      onChange={(event) => setManualSuggestionForm((current) => ({ ...current, prompt: event.target.value }))}
-                      rows={8}
-                      placeholder="Describe qué noticia quieres generar, el enfoque y los datos importantes."
-                      className="w-full rounded-md border border-background-200 bg-white px-3 py-3 text-sm leading-relaxed outline-none transition focus:border-accent-500"
-                      required
-                    />
-                  </label>
-                  <div className="rounded-lg border border-dashed border-background-300 bg-white p-4">
-                    <input
-                      ref={manualSuggestionFileRef}
-                      type="file"
-                      accept="image/*,video/*,application/pdf,text/plain,.doc,.docx,.rtf"
-                      className="hidden"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        event.target.value = '';
-                        if (file) void uploadManualSuggestionAttachment(file);
-                      }}
-                    />
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <p className="text-sm font-bold text-foreground-850">Anexo</p>
-                        <p className="mt-1 text-sm text-foreground-500">
-                          {manualSuggestionForm.attachmentName || 'Arte, vídeo, documento o material de apoyo.'}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => manualSuggestionFileRef.current?.click()}
-                        disabled={manualSuggestionSaving}
-                        className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-700 transition hover:border-accent-300 hover:text-accent-700 disabled:opacity-60"
-                      >
-                        <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-attachment-2'} />
-                        {manualSuggestionSaving ? 'Subiendo...' : 'Adjuntar'}
-                      </button>
-                    </div>
-                  </div>
-                  <footer className="flex justify-end border-t border-background-200 pt-4">
-                    <button
-                      type="submit"
-                      disabled={manualSuggestionSaving}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-send-plane-line'} />
-                      Crear y publicar
-                    </button>
-                  </footer>
-                </div>
-              </form>
-            )}
-          </section>
-        </div>
-      )}
 
       {confirmDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4">
