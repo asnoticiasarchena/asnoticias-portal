@@ -72,7 +72,7 @@ function truncate(value: string, maxLength = 180) {
 
 function renderInlineFallbackMarkdown(value: string) {
   const text = String(value || '');
-  const pattern = /\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)/g;
+  const pattern = /(?<!!)\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)/g;
   let html = '';
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -85,6 +85,20 @@ function renderInlineFallbackMarkdown(value: string) {
   }
   html += escapeHtml(text.slice(lastIndex));
   return html;
+}
+
+function renderFallbackMarkdownImage(value: string) {
+  const imageOnly = String(value || '').match(/^!\[([^\]]*)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
+  if (!imageOnly) return '';
+
+  const alt = imageOnly[1] || 'Imagen de la noticia';
+  const src = cleanFallbackHref(imageOnly[2]);
+  if (!/^https?:\/\//i.test(src) && !src.startsWith('/')) return '';
+
+  return `<figure itemprop="articleBody" style="margin:36px 0">
+    <img src="${escapeAttribute(src)}" alt="${escapeAttribute(alt)}" loading="lazy" style="width:100%;height:auto;display:block;border-radius:14px" />
+    <figcaption style="font-size:14px;line-height:1.45;margin:10px 0 0;color:#737373">${escapeHtml(alt)}</figcaption>
+  </figure>`;
 }
 
 function cleanFallbackHref(value: string) {
@@ -445,6 +459,8 @@ function buildFallbackArticle(post: SharePost | null, slug: string) {
     ? paragraphs.map((paragraph) => {
       const gallery = renderFallbackGallery(paragraph, post);
       if (gallery) return gallery;
+      const image = renderFallbackMarkdownImage(paragraph);
+      if (image) return image;
       if (paragraph.startsWith('## ')) {
         return `<h2 itemprop="articleBody" style="font-size:28px;line-height:1.18;margin:42px 0 16px">${escapeHtml(paragraph.slice(3).trim())}</h2>`;
       }
