@@ -22,7 +22,7 @@ export const sponsors: SponsorItem[] = [
     cta: 'Quiero ahorrar',
     href: 'https://www.artalienergy.com/',
     logoUrl: '/sponsors/artali-energy.png',
-    bannerUrl: '/storage/post-images/sponsors/artali-energy/ad-horizontal-20260825-v2.jpg',
-    squareBannerUrl: '/storage/post-images/sponsors/artali-energy/ad-square-20260825-v2.jpg',
+    bannerUrl: 'https://ruhstkkmkzxttxhowhjs.supabase.co/storage/v1/object/public/post-images/sponsors/artali-energy/ad-horizontal-20260825-v2.jpg',
+    squareBannerUrl: 'https://ruhstkkmkzxttxhowhjs.supabase.co/storage/v1/object/public/post-images/sponsors/artali-energy/ad-square-20260825-v2.jpg',
   },
 ];
