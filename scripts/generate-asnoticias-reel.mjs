@@ -1,0 +1,341 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { createClient } from '@supabase/supabase-js';
+
+const requireModule = createRequire(import.meta.url);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const FFMPEG = process.env.FFMPEG_PATH || requireModule('ffmpeg-static');
+const FFPROBE = process.env.FFPROBE_PATH || requireModule('ffprobe-static').path;
+const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace(/\/+$/, '');
+const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
+const OPENAI_API_KEY = readEnv('OPENAI_API_KEY');
+const ELEVENLABS_API_KEY = readEnv('ELEVENLABS_API_KEY', 'ASNOTICIAS_ELEVENLABS_API_KEY');
+const ELEVENLABS_VOICE_ID = readEnv('ELEVENLABS_VOICE_ID', 'ASNOTICIAS_ELEVENLABS_VOICE_ID') || 'EXAVITQu4vr4xnSDxMaL';
+const ELEVENLABS_MODEL_ID = readEnv('ELEVENLABS_MODEL_ID') || 'eleven_multilingual_v2';
+const INSTAGRAM_PUBLISH_URL = readEnv('PORTAL_INSTAGRAM_PUBLISH_URL')
+  || 'https://app.oformi.com.br/api/external/as-noticias/instagram/publish';
+const INSTAGRAM_PUBLISH_TOKEN = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN');
+const DRY_RUN = readEnv('ASNOTICIAS_REEL_DRY_RUN') === '1';
+const SUGGESTION_ID = readEnv('MANUAL_SUGGESTION_ID', 'SUGGESTION_ID');
+const OUTPUT_DIR = path.join(ROOT, '.asnoticias-portal', 'reels', SUGGESTION_ID || `manual-${Date.now()}`);
+const MAX_SECONDS = Number.parseInt(process.env.ASNOTICIAS_REEL_MAX_SECONDS || '60', 10);
+const TARGET_SECONDS = Math.min(Math.max(20, Number.parseInt(process.env.ASNOTICIAS_REEL_TARGET_SECONDS || '44', 10)), MAX_SECONDS);
+const POST_VIDEOS_BUCKET = 'post-videos';
+
+function readEnv(...names) {
+  for (const name of names) {
+    const value = String(process.env[name] || '').trim().replace(/^['"]|['"]$/g, '');
+    if (value) return value;
+  }
+  return '';
+}
+
+function run(command, args, label) {
+  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
+  if (result.status !== 0) {
+    throw new Error(`${label} failed\n${result.stdout || ''}\n${result.stderr || ''}`.slice(0, 4000));
+  }
+  return result.stdout || '';
+}
+
+function slugify(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 90) || 'reel-asnoticias';
+}
+
+function compactText(value, max = 5000) {
+  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function extractPrompt(summary) {
+  const text = String(summary || '').trim();
+  return text.split(/\n\s*\n/)[0]?.trim() || text;
+}
+
+function extractMediaUrls(suggestion) {
+  const urls = [
+    ...(Array.isArray(suggestion.attachment_urls) ? suggestion.attachment_urls : []),
+    suggestion.source_url,
+    ...(String(suggestion.summary || '').match(/https?:\/\/\S+/g) || []),
+  ].map((url) => String(url || '').replace(/[),.;\]]+$/g, '').trim());
+  return Array.from(new Set(urls)).filter((url) => /^https?:\/\//i.test(url));
+}
+
+async function loadSuggestion(supabase) {
+  if (!SUGGESTION_ID) throw new Error('MANUAL_SUGGESTION_ID ausente.');
+  const { data, error } = await supabase
+    .from('editorial_suggestions')
+    .select('*')
+    .eq('id', SUGGESTION_ID)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error(`Pauta nao encontrada: ${SUGGESTION_ID}`);
+  return data;
+}
+
+async function markSuggestion(supabase, patch) {
+  if (!SUGGESTION_ID) return;
+  const { error } = await supabase
+    .from('editorial_suggestions')
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', SUGGESTION_ID);
+  if (error) throw error;
+}
+
+async function downloadMedia(url, index) {
+  const response = await fetch(url, { headers: { Accept: 'video/mp4,video/*,*/*' } });
+  if (!response.ok) throw new Error(`No se pudo descargar el video ${index + 1}: ${response.status}`);
+  const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('video') && !/\.mp4(\?|$)/i.test(url)) {
+    throw new Error(`El anexo ${index + 1} no parece video (${contentType || 'sin content-type'}).`);
+  }
+  const file = path.join(OUTPUT_DIR, `input-${String(index + 1).padStart(2, '0')}.mp4`);
+  await fs.writeFile(file, Buffer.from(await response.arrayBuffer()));
+  return file;
+}
+
+function probeDuration(file) {
+  const out = run(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nokey=1:noprint_wrappers=1', file], 'ffprobe');
+  const duration = Number.parseFloat(out.trim());
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error(`Duracion invalida: ${file}`);
+  return duration;
+}
+
+function montageFilter(files) {
+  const perClip = Math.max(4, Math.min(10, TARGET_SECONDS / files.length));
+  const parts = [];
+  const labels = [];
+  files.forEach((file, index) => {
+    const duration = probeDuration(file);
+    const start = Math.max(0, Math.min(duration - perClip, Math.floor(duration * 0.12)));
+    const length = Math.min(perClip, duration - start);
+    parts.push(`[${index}:v]trim=start=${start.toFixed(3)}:duration=${length.toFixed(3)},setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30[v${index}]`);
+    labels.push(`[v${index}]`);
+  });
+  parts.push(`${labels.join('')}concat=n=${files.length}:v=1:a=0[v]`);
+  parts.push(`anullsrc=channel_layout=stereo:sample_rate=44100:d=${TARGET_SECONDS}[a]`);
+  return parts.join(';');
+}
+
+async function createMontage(files) {
+  const output = path.join(OUTPUT_DIR, 'montage-muted.mp4');
+  const args = ['-y', ...files.flatMap((file) => ['-i', file]), '-filter_complex', montageFilter(files), '-map', '[v]', '-map', '[a]', '-t', String(TARGET_SECONDS), '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-r', '30', '-b:v', '7000k', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', output];
+  run(FFMPEG, args, 'ffmpeg montage');
+  return output;
+}
+
+async function generateReelBrief(suggestion, prompt) {
+  const fallbackHeadline = compactText(suggestion.title || prompt, 72) || 'Una tendencia que ya se mueve por España';
+  const fallback = {
+    headline: fallbackHeadline,
+    chips: [{ label: 'Tendencia', color: '#db2777' }, { label: 'España', color: '#2563eb' }],
+    narration: `${fallbackHeadline}. ${compactText(prompt, 420)} Para más noticias como esta, sigue nuestro perfil.`,
+    caption: `${fallbackHeadline}: una tendencia que mezcla redes, calle y cultura joven en España.\n\nPara más noticias como esta, sigue nuestro perfil.\n\n#asnoticias #archenaseguranoticias #tendencia #genz #españa`,
+  };
+  if (!OPENAI_API_KEY) return fallback;
+
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: readEnv('OPENAI_TEXT_MODEL', 'OPENAI_CHAT_MODEL') || 'gpt-5.1',
+      messages: [
+        {
+          role: 'system',
+          content: 'Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. Narracion maxima 95 palabras. Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.',
+        },
+        {
+          role: 'user',
+          content: `Pauta de reel:\nTitulo: ${suggestion.title}\nTerritorio: ${suggestion.territory || 'España'}\nCategoria: ${suggestion.category || 'tendencia'}\nPrompt: ${prompt}\n\nDevuelve JSON con headline, chips[{label,color}], narration, caption.`,
+        },
+      ],
+      response_format: { type: 'json_object' },
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`OpenAI reel brief falhou (${response.status}). ${JSON.stringify(data).slice(0, 500)}`);
+  const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
+  return {
+    headline: compactText(parsed.headline || fallback.headline, 110),
+    chips: Array.isArray(parsed.chips) && parsed.chips.length ? parsed.chips.slice(0, 3).map((chip) => ({
+      label: compactText(chip.label, 18),
+      color: /^#[0-9a-f]{6}$/i.test(String(chip.color || '')) ? chip.color : '#087ea4',
+    })) : fallback.chips,
+    narration: compactText(parsed.narration || fallback.narration, 900),
+    caption: normalizeCaption(parsed.caption || fallback.caption),
+  };
+}
+
+function normalizeCaption(value) {
+  const text = String(value || '').trim();
+  const parts = text.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+  const body = parts[0] || 'Nueva tendencia en redes con impacto entre los jóvenes.';
+  const cta = parts.find((part) => /sigue|síguenos/i.test(part)) || 'Para más noticias como esta, sigue nuestro perfil.';
+  const hashtags = Array.from(new Set((text.match(/#[\p{L}\p{N}_]+/gu) || [])
+    .map((tag) => tag.toLowerCase())));
+  for (const required of ['#asnoticias', '#archenaseguranoticias']) {
+    if (!hashtags.includes(required)) hashtags.unshift(required);
+  }
+  for (const tag of ['#tendencia', '#genz', '#españa']) {
+    if (hashtags.length >= 5) break;
+    if (!hashtags.includes(tag)) hashtags.push(tag);
+  }
+  return `${body}\n\n${cta}\n\n${hashtags.slice(0, 5).join(' ')}`;
+}
+
+async function generateNarration(text) {
+  if (!ELEVENLABS_API_KEY) throw new Error('ELEVENLABS_API_KEY ausente.');
+  const output = path.join(OUTPUT_DIR, 'narration.mp3');
+  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}?output_format=mp3_44100_128`, {
+    method: 'POST',
+    headers: {
+      'xi-api-key': ELEVENLABS_API_KEY,
+      'Content-Type': 'application/json',
+      Accept: 'audio/mpeg',
+    },
+    body: JSON.stringify({
+      text,
+      model_id: ELEVENLABS_MODEL_ID,
+      voice_settings: {
+        stability: 0.48,
+        similarity_boost: 0.76,
+        style: 0.18,
+        use_speaker_boost: true,
+      },
+    }),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`ElevenLabs falhou (${response.status}). ${detail.slice(0, 500)}`);
+  }
+  await fs.writeFile(output, Buffer.from(await response.arrayBuffer()));
+  return output;
+}
+
+async function renderTemplate(montage, narration, brief) {
+  const output = path.join(OUTPUT_DIR, `${slugify(brief.headline)}.mp4`);
+  process.env.ASNOTICIAS_REEL_HEADLINE = brief.headline;
+  process.env.ASNOTICIAS_REEL_CHIPS_JSON = JSON.stringify(brief.chips);
+  run(process.execPath, [
+    path.join(ROOT, 'scripts', 'render-asnoticias-video-template.mjs'),
+    montage,
+    output,
+    narration,
+  ], 'render AS Noticias reel');
+  return output;
+}
+
+async function ensureVideoBucket(supabase) {
+  const { data: buckets, error } = await supabase.storage.listBuckets();
+  if (error) throw error;
+  if (buckets?.some((bucket) => bucket.name === POST_VIDEOS_BUCKET)) return;
+  const created = await supabase.storage.createBucket(POST_VIDEOS_BUCKET, {
+    public: true,
+    fileSizeLimit: 104857600,
+    allowedMimeTypes: ['video/mp4'],
+  });
+  if (created.error && !/already exists/i.test(created.error.message || '')) throw created.error;
+}
+
+async function uploadVideo(supabase, file, title) {
+  await ensureVideoBucket(supabase);
+  const date = new Date().toISOString().slice(0, 10);
+  const objectPath = `social-instagram/reels/${date}/${slugify(title)}-${Date.now()}.mp4`;
+  const { error } = await supabase.storage.from(POST_VIDEOS_BUCKET).upload(objectPath, await fs.readFile(file), {
+    contentType: 'video/mp4',
+    cacheControl: '31536000',
+    upsert: true,
+  });
+  if (error) throw error;
+  const { data } = supabase.storage.from(POST_VIDEOS_BUCKET).getPublicUrl(objectPath);
+  return data.publicUrl;
+}
+
+async function publishInstagram(mediaUrl, caption) {
+  if (DRY_RUN) {
+    return { success: true, status: 'dry_run', mediaUrl, caption };
+  }
+  const headers = { 'Content-Type': 'application/json' };
+  if (INSTAGRAM_PUBLISH_TOKEN) headers.Authorization = `Bearer ${INSTAGRAM_PUBLISH_TOKEN}`;
+  const response = await fetch(INSTAGRAM_PUBLISH_URL, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ description: caption, media: mediaUrl, contentType: 'reels' }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false || data?.ok === false) {
+    throw new Error(data?.error || data?.message || `Instagram reels ${response.status}`);
+  }
+  return data;
+}
+
+async function main() {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error('Supabase env ausente.');
+  await fs.mkdir(OUTPUT_DIR, { recursive: true });
+  const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  try {
+    await markSuggestion(supabase, {
+      generation_status: 'running',
+      generation_started_at: new Date().toISOString(),
+      generation_finished_at: null,
+      generation_error: null,
+    });
+    const suggestion = await loadSuggestion(supabase);
+    const prompt = extractPrompt(suggestion.summary || suggestion.title);
+    const mediaUrls = extractMediaUrls(suggestion).filter((url) => /\/post-videos\/|\.mp4(\?|$)/i.test(url));
+    if (!mediaUrls.length) throw new Error('reel_missing_video_attachments');
+    const localFiles = [];
+    for (let index = 0; index < mediaUrls.length; index += 1) {
+      localFiles.push(await downloadMedia(mediaUrls[index], index));
+    }
+    const brief = await generateReelBrief(suggestion, prompt);
+    const montage = await createMontage(localFiles.slice(0, 8));
+    const narration = await generateNarration(brief.narration);
+    const rendered = await renderTemplate(montage, narration, brief);
+    const publicUrl = await uploadVideo(supabase, rendered, brief.headline);
+    const publish = await publishInstagram(publicUrl, brief.caption);
+
+    await markSuggestion(supabase, {
+      status: 'accepted',
+      generation_status: 'completed',
+      generation_finished_at: new Date().toISOString(),
+      generation_error: null,
+      generated_reel_url: String(publicUrl || ''),
+      generated_reel_provider_url: String(publish?.postUrl || publish?.url || ''),
+      generated_reel_provider_id: String(publish?.postId || publish?.scheduleUid || publish?.id || ''),
+    });
+    console.log(JSON.stringify({
+      ok: true,
+      reelUrl: publicUrl,
+      postUrl: publish?.postUrl || '',
+      title: brief.headline,
+    }, null, 2));
+  } catch (error) {
+    const message = error instanceof Error ? error.message.slice(0, 700) : 'reel_generation_failed';
+    await markSuggestion(supabase, {
+      generation_status: 'failed',
+      generation_finished_at: new Date().toISOString(),
+      generation_error: message,
+    }).catch(() => null);
+    throw error;
+  }
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+});

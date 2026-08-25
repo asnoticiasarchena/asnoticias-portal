@@ -16,6 +16,7 @@
     "verify": "npm run quality && npm run build && npm run security:bundle",
     "generate:asnoticias-radar": "node scripts/generate-asnoticias-radar.mjs",
     "generate:asnoticias-portal-content": "node scripts/generate-formi-portal-content.mjs",
+    "generate:asnoticias-reel": "node scripts/generate-asnoticias-reel.mjs",
     "publish:generated-news": "node scripts/publish-generated-news.mjs",
     "repair:post-cover-aspect-ratio": "node scripts/repair-post-cover-aspect-ratio.mjs",
     "repair:post-links-and-visuals": "node scripts/backfill-post-links-and-visuals.mjs",
@@ -27,6 +28,8 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.57.4",
+    "ffmpeg-static": "^5.3.0",
+    "ffprobe-static": "^3.1.0",
     "heic-convert": "^2.1.0",
     "i18next": "^25.3.2",
     "i18next-browser-languagedetector": "^8.2.0",

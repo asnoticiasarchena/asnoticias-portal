@@ -1,0 +1,386 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import sharp from 'sharp';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const requireModule = createRequire(import.meta.url);
+const FFMPEG = process.env.FFMPEG_PATH || requireModule('ffmpeg-static');
+const FFPROBE = process.env.FFPROBE_PATH || requireModule('ffprobe-static').path;
+
+const WIDTH = 1080;
+const HEIGHT = 1920;
+const FPS = 30;
+const OPENING_SECONDS = 2;
+const NARRATION_SPEED = 1.2;
+const FIRST_FRAME_THUMB_SECONDS = Number.parseFloat(
+  process.env.ASNOTICIAS_REEL_FIRST_FRAME_FROM_SECONDS || String(1 + (5 / FPS)),
+);
+const LOGO_PATH = process.env.ASNOTICIAS_REEL_LOGO_PATH || path.join(ROOT, 'public', 'brand', 'video-template', 'as-logo-white-blue.png');
+const OPENING_PATH = process.env.ASNOTICIAS_REEL_OPENING_PATH || path.join(ROOT, 'public', 'brand', 'video-template', 'abertura-videos.mov');
+const MUSIC_PATH = process.env.ASNOTICIAS_REEL_MUSIC_PATH || path.join(ROOT, 'public', 'brand', 'video-template', 'fundo-news-curioso.wav');
+const OUTPUT_DIR = path.join(ROOT, 'outputs', 'asnoticias-video-template');
+const FRAME_DIR = path.join(OUTPUT_DIR, 'overlay-frames');
+let logoDataUri = '';
+
+const inputVideo = process.argv[2] || '/Users/formi/Downloads/Persecución por vía aérea y marítima.mp4';
+const outputVideo = process.argv[3] || path.join(OUTPUT_DIR, 'persecucion-aerea-maritima-stories-template.mp4');
+const narrationAudio = process.argv[4] || path.join(OUTPUT_DIR, 'narracion-persecucion.mp3');
+
+function readStoryChips() {
+  const raw = process.env.ASNOTICIAS_REEL_CHIPS_JSON;
+  if (!raw) {
+    return [
+      { label: 'Noticia', color: '#087ea4' },
+      { label: 'España', color: '#2563eb' },
+    ];
+  }
+
+  const chips = JSON.parse(raw);
+  if (!Array.isArray(chips) || chips.length === 0) throw new Error('ASNOTICIAS_REEL_CHIPS_JSON invalido.');
+  return chips.map((chip) => ({
+    label: String(chip.label || '').trim(),
+    color: String(chip.color || '#087ea4').trim(),
+  })).filter((chip) => chip.label);
+}
+
+const story = {
+  chips: readStoryChips(),
+  headline: process.env.ASNOTICIAS_REEL_HEADLINE || 'Detenido tras una persecución aérea y marítima por una lancha de lujo en Mallorca',
+  ctaPrefix: process.env.ASNOTICIAS_REEL_CTA_PREFIX || 'Saber más en',
+  ctaBold: process.env.ASNOTICIAS_REEL_CTA_BOLD || 'asnoticias.es',
+};
+
+function run(command, args, label) {
+  const result = spawnSync(command, args, { encoding: 'utf8' });
+  if (result.status !== 0) {
+    throw new Error(`${label} failed\n${result.stdout}\n${result.stderr}`);
+  }
+  return result.stdout;
+}
+
+function probeDuration(videoPath) {
+  const stdout = run(FFPROBE, [
+    '-v', 'error',
+    '-show_entries', 'format=duration',
+    '-of', 'default=nokey=1:noprint_wrappers=1',
+    videoPath,
+  ], 'ffprobe');
+  const duration = Number.parseFloat(stdout.trim());
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error('Could not read video duration.');
+  return duration;
+}
+
+async function fileExists(filePath) {
+  try {
+    await fs.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max);
+}
+
+function easeOutBack(x) {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+function easeOutCubic(x) {
+  return 1 - Math.pow(1 - x, 3);
+}
+
+function esc(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function measureText(value, fontSize, weight = 700) {
+  const wide = [...String(value)].reduce((sum, char) => {
+    if (/[A-ZÁÉÍÓÚÑÜ]/.test(char)) return sum + 0.68;
+    if (/[il.,:;!|]/.test(char)) return sum + 0.28;
+    if (/\s/.test(char)) return sum + 0.32;
+    return sum + 0.56;
+  }, 0);
+  return wide * fontSize * (weight >= 700 ? 1.03 : 1);
+}
+
+function wrapText(text, maxWidth, fontSize, maxLines = 5) {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (measureText(candidate, fontSize) <= maxWidth || !line) {
+      line = candidate;
+    } else {
+      lines.push(line);
+      line = word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, maxLines);
+}
+
+function wrapTextByChars(value, maxChars, maxLines = 5) {
+  const words = String(value).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (next.length <= maxChars) {
+      current = next;
+      continue;
+    }
+    if (current) lines.push(current);
+    current = word;
+    if (lines.length >= maxLines) break;
+  }
+  if (current && lines.length < maxLines) lines.push(current);
+  return lines.slice(0, maxLines);
+}
+
+function chipSvg({ label, color, x, y, opacity, scale }) {
+  const width = Math.max(112, label.length * 14 + 40);
+  const height = 42;
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  return `
+    <g opacity="${opacity.toFixed(3)}" transform="translate(${cx} ${cy}) scale(${scale.toFixed(3)}) translate(${-cx} ${-cy})">
+      <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="25" fill="${color}"/>
+      <text x="${x + width / 2}" y="${y + 28}" text-anchor="middle"
+        font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="19" font-weight="600"
+        letter-spacing="0" fill="#fff">${esc(label)}</text>
+    </g>`;
+}
+
+function watermarkSvg({ opacity, headlineY }) {
+  return `
+    <image href="${logoDataUri}" x="-36" y="${headlineY - 160}" width="780" height="780"
+      opacity="${opacity.toFixed(3)}"
+      transform="rotate(25 354 ${headlineY + 190})" preserveAspectRatio="xMidYMid meet"/>`;
+}
+
+function visibleLines(lines, progress) {
+  let remaining = Math.floor(lines.join('\n').length * clamp(progress, 0, 1));
+  return lines.map((line, index) => {
+    const lineLength = line.length + (index < lines.length - 1 ? 1 : 0);
+    const visible = line.slice(0, Math.max(0, Math.min(line.length, remaining)));
+    remaining -= lineLength;
+    return visible;
+  });
+}
+
+function mainOverlaySvg(t) {
+  const local = Math.max(0, t - OPENING_SECONDS);
+  const logoIn = clamp((local - 0.08) / 0.62, 0, 1);
+  const chipIn = clamp((local - 0.42) / 0.42, 0, 1);
+  const headlineIn = clamp((local - 0.72) / 1.35, 0, 1);
+  const ctaIn = clamp((local - 1.78) / 0.62, 0, 1);
+
+  const logoScale = 0.72 + easeOutBack(logoIn) * 0.28;
+  const logoOpacity = logoIn ? 1 : 0;
+  const chipScale = 0.82 + easeOutBack(chipIn) * 0.18;
+  const chipOpacity = easeOutCubic(chipIn);
+  const headlineOpacity = easeOutCubic(clamp((local - 0.68) / 0.35, 0, 1));
+  const ctaOpacity = easeOutCubic(ctaIn);
+
+  const margin = 76;
+  const logoWidth = 100;
+  const headlineFont = 62;
+  const headlineLineHeight = 76;
+  const adjustedCtaY = HEIGHT - 112 - 238;
+  const headlineLines = wrapTextByChars(story.headline, 22, 5);
+  const headlineY = adjustedCtaY - (headlineLines.length * headlineLineHeight) - 54;
+  const chipY = headlineY - 118;
+  const lines = visibleLines(headlineLines, headlineIn);
+  const ctaFullText = `${story.ctaPrefix} ${story.ctaBold}`;
+  const ctaVisible = ctaFullText.slice(0, Math.floor(ctaFullText.length * ctaIn));
+  const ctaText = ctaVisible.replace(story.ctaBold, `<tspan font-weight="800">${story.ctaBold}</tspan>`);
+
+  let chipX = margin;
+  const chips = story.chips.map((chip) => {
+    const svg = chipSvg({ ...chip, x: chipX, y: chipY, opacity: chipOpacity, scale: chipScale });
+    chipX += Math.max(112, chip.label.length * 14 + 40) + 14;
+    return svg;
+  }).join('\n');
+
+  return `
+  <svg width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="bottomFade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#000" stop-opacity="0"/>
+        <stop offset="0.45" stop-color="#000" stop-opacity="0.45"/>
+        <stop offset="1" stop-color="#000" stop-opacity="0.94"/>
+      </linearGradient>
+      <linearGradient id="topTint" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#022835" stop-opacity="0.42"/>
+        <stop offset="1" stop-color="#022835" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <rect x="0" y="0" width="${WIDTH}" height="500" fill="url(#topTint)"/>
+    <rect x="0" y="760" width="${WIDTH}" height="1160" fill="url(#bottomFade)"/>
+    ${watermarkSvg({ opacity: 0.105, headlineY })}
+    <image href="${logoDataUri}" x="${WIDTH - margin - logoWidth - 76}" y="122" width="${logoWidth}" height="${logoWidth}"
+      opacity="${logoOpacity.toFixed(3)}"
+      transform="translate(${WIDTH - margin - 76 - logoWidth / 2} ${122 + logoWidth / 2}) scale(${logoScale.toFixed(3)}) translate(${-WIDTH + margin + 76 + logoWidth / 2} ${-122 - logoWidth / 2})" preserveAspectRatio="xMidYMid meet"/>
+    ${chips}
+    <g opacity="${headlineOpacity.toFixed(3)}">
+      ${lines.map((line, index) => `
+        <text x="${margin}" y="${headlineY + index * headlineLineHeight}" font-family="Montserrat, Arial, Helvetica, sans-serif"
+          font-size="${headlineFont}" font-weight="800" fill="#fff" letter-spacing="0">${esc(line)}</text>`).join('')}
+    </g>
+    <text x="${margin}" y="${adjustedCtaY}" opacity="${ctaOpacity.toFixed(3)}"
+      font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="28" font-weight="500"
+      fill="#fff" letter-spacing="0">${ctaText}</text>
+  </svg>`;
+}
+
+function emptyOverlaySvg() {
+  return `
+  <svg width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" xmlns="http://www.w3.org/2000/svg">
+  </svg>`;
+}
+
+async function renderOverlayFrames(duration) {
+  await fs.rm(FRAME_DIR, { recursive: true, force: true });
+  await fs.mkdir(FRAME_DIR, { recursive: true });
+  const totalFrames = Math.ceil(duration * FPS);
+  for (let frame = 0; frame < totalFrames; frame += 1) {
+    const t = frame / FPS;
+    const svg = t < OPENING_SECONDS ? emptyOverlaySvg() : mainOverlaySvg(t);
+    const file = path.join(FRAME_DIR, `${String(frame).padStart(5, '0')}.png`);
+    await sharp(Buffer.from(svg)).png().toFile(file);
+  }
+  return totalFrames;
+}
+
+function renderPathWithSuffix(filePath, suffix) {
+  const ext = path.extname(filePath);
+  const base = ext ? filePath.slice(0, -ext.length) : filePath;
+  return `${base}${suffix}${ext || '.mp4'}`;
+}
+
+async function main() {
+  await fs.mkdir(OUTPUT_DIR, { recursive: true });
+  const logoBuffer = await fs.readFile(LOGO_PATH);
+  logoDataUri = `data:image/png;base64,${logoBuffer.toString('base64')}`;
+  const inputDuration = probeDuration(inputVideo);
+  const hasNarration = await fileExists(narrationAudio);
+  const hasMusic = await fileExists(MUSIC_PATH);
+  const narrationDuration = hasNarration ? probeDuration(narrationAudio) : 0;
+  const effectiveNarrationDuration = hasNarration ? narrationDuration / NARRATION_SPEED : 0;
+  const musicInputIndex = hasNarration ? 3 : 2;
+  const openingInputIndex = musicInputIndex + (hasMusic ? 1 : 0);
+  const duration = Math.max(0.1, inputDuration - (2 / FPS));
+  const renderOutput = Number.isFinite(FIRST_FRAME_THUMB_SECONDS) && FIRST_FRAME_THUMB_SECONDS > 0
+    ? renderPathWithSuffix(outputVideo, '.render-tmp')
+    : outputVideo;
+  await renderOverlayFrames(duration);
+
+  const audioFilter = [];
+  if (hasNarration) {
+    audioFilter.push(
+      `[0:a]volume=enable='between(t,${OPENING_SECONDS.toFixed(2)},${(OPENING_SECONDS + effectiveNarrationDuration + 0.35).toFixed(2)})':volume=0.16[orig]`,
+      `[2:a]silenceremove=start_periods=1:start_duration=0.05:start_threshold=-46dB:stop_periods=-1:stop_duration=0.32:stop_threshold=-46dB,atempo=${NARRATION_SPEED},adelay=${Math.round(OPENING_SECONDS * 1000)}|${Math.round(OPENING_SECONDS * 1000)},volume=1.2[narr]`,
+    );
+  } else {
+    audioFilter.push(`[0:a]apad=pad_dur=${OPENING_SECONDS.toFixed(2)}[orig]`);
+  }
+
+  if (hasMusic) {
+    if (hasNarration) {
+      const narrationStart = OPENING_SECONDS;
+      const narrationEnd = Math.min(duration, OPENING_SECONDS + effectiveNarrationDuration + 0.35);
+      audioFilter.push(
+        `[${musicInputIndex}:a]atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS,volume='if(between(t,${narrationStart.toFixed(2)},${narrationEnd.toFixed(2)}),0.1,1)'[music]`,
+      );
+    } else {
+      audioFilter.push(`[${musicInputIndex}:a]atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS,volume=1[music]`);
+    }
+  }
+
+  const mixInputs = ['[orig]'];
+  if (hasNarration) mixInputs.push('[narr]');
+  if (hasMusic) mixInputs.push('[music]');
+  audioFilter.push(`${mixInputs.join('')}amix=inputs=${mixInputs.length}:duration=longest:dropout_transition=0,alimiter=limit=0.96[a]`);
+
+  const filter = [
+    `color=c=black:s=${WIDTH}x${HEIGHT}:d=${duration.toFixed(3)}[base]`,
+    `[0:v]scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},setsar=1[vid]`,
+    `[${openingInputIndex}:v]scale=${WIDTH}:${HEIGHT},format=rgba[opening]`,
+    `[base][vid]overlay=0:0:eof_action=pass[bg]`,
+    `[bg][opening]overlay=0:0:format=auto:eof_action=pass[with_opening]`,
+    `[with_opening][1:v]overlay=0:0:format=auto[v]`,
+    ...audioFilter,
+  ].join(';');
+
+  const ffmpegInputs = [
+    '-y',
+    '-i', inputVideo,
+    '-framerate', String(FPS),
+    '-i', path.join(FRAME_DIR, '%05d.png'),
+  ];
+  if (hasNarration) ffmpegInputs.push('-i', narrationAudio);
+  if (hasMusic) ffmpegInputs.push('-stream_loop', '-1', '-i', MUSIC_PATH);
+  ffmpegInputs.push('-i', OPENING_PATH);
+
+  run(FFMPEG, [
+    ...ffmpegInputs,
+    '-filter_complex', filter,
+    '-map', '[v]',
+    '-map', '[a]',
+    '-t', duration.toFixed(3),
+    '-c:v', 'libx264',
+    '-profile:v', 'high',
+    '-pix_fmt', 'yuv420p',
+    '-r', String(FPS),
+    '-b:v', '6500k',
+    '-c:a', 'aac',
+    '-b:a', '160k',
+    '-movflags', '+faststart',
+    renderOutput,
+  ], 'ffmpeg render');
+
+  if (renderOutput !== outputVideo) {
+    const thumbAt = clamp(FIRST_FRAME_THUMB_SECONDS, 0, Math.max(0, duration - (1 / FPS)));
+    run(FFMPEG, [
+      '-y',
+      '-i', renderOutput,
+      '-filter_complex',
+      [
+        `[0:v]trim=start=${thumbAt.toFixed(6)}:duration=${(1 / FPS).toFixed(6)},setpts=PTS-STARTPTS[thumb]`,
+        `[0:v]trim=start=${(1 / FPS).toFixed(6)},setpts=PTS-STARTPTS[rest]`,
+        `[thumb][rest]concat=n=2:v=1:a=0[v]`,
+      ].join(';'),
+      '-map', '[v]',
+      '-map', '0:a?',
+      '-t', duration.toFixed(3),
+      '-c:v', 'libx264',
+      '-profile:v', 'high',
+      '-pix_fmt', 'yuv420p',
+      '-r', String(FPS),
+      '-b:v', '6500k',
+      '-c:a', 'copy',
+      '-movflags', '+faststart',
+      outputVideo,
+    ], 'ffmpeg first-frame thumbnail');
+    await fs.rm(renderOutput, { force: true });
+  }
+
+  console.log(outputVideo);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

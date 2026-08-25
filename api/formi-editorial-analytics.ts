@@ -115,6 +115,13 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
       discovered_at,
       updated_at,
       generated_post_id
+      ,content_kind
+      ,attachment_urls
+      ,attachment_names
+      ,attachment_kinds
+      ,generated_reel_url
+      ,generated_reel_provider_url
+      ,generated_reel_provider_id
     `)
     .not('source_published_at', 'is', null)
     .neq('territory', 'Sin territorio')

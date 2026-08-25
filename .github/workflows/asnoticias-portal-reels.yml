@@ -1,0 +1,68 @@
+name: AS Noticias Reels Automation
+
+on:
+  workflow_dispatch:
+    inputs:
+      suggestion_id:
+        description: 'ID da pauta de Studio para gerar reels'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asnoticias-portal-reels-${{ github.event.inputs.suggestion_id }}
+  cancel-in-progress: false
+
+jobs:
+  generate-reel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_TEXT_MODEL: gpt-5.6-terra
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      VITE_PUBLIC_SUPABASE_URL: ${{ secrets.VITE_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      ASNOTICIAS_ELEVENLABS_API_KEY: ${{ secrets.ASNOTICIAS_ELEVENLABS_API_KEY }}
+      ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+      ASNOTICIAS_ELEVENLABS_VOICE_ID: ${{ secrets.ASNOTICIAS_ELEVENLABS_VOICE_ID }}
+      PORTAL_INSTAGRAM_PUBLISH_URL: ${{ secrets.PORTAL_INSTAGRAM_PUBLISH_URL }}
+      PORTAL_INSTAGRAM_PUBLISH_TOKEN: ${{ secrets.PORTAL_INSTAGRAM_PUBLISH_TOKEN }}
+      ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN: ${{ secrets.ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN }}
+      MANUAL_SUGGESTION_ID: ${{ github.event.inputs.suggestion_id }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verificar configuracao de reels
+        run: |
+          node - <<'NODE'
+          const groups = [
+            ['DATABASE_URL'],
+            ['SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL'],
+            ['SUPABASE_SERVICE_ROLE_KEY'],
+            ['ELEVENLABS_API_KEY', 'ASNOTICIAS_ELEVENLABS_API_KEY'],
+          ];
+          const missing = groups.filter((names) => !names.some((name) => process.env[name])).map((names) => names.join(' ou '));
+          if (missing.length) {
+            console.error(`Configuracao ausente: ${missing.join(', ')}`);
+            process.exit(1);
+          }
+          NODE
+
+      - name: Gerar e publicar reels
+        run: npm run generate:asnoticias-reel

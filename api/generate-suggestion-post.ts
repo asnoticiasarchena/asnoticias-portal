@@ -9,6 +9,8 @@ const githubOwner = readEnv('GITHUB_OWNER') || 'asnoticiasarchena';
 const githubRepo = readEnv('GITHUB_REPO') || 'asnoticias-portal';
 const githubRef = readEnv('GITHUB_REF_NAME', 'GITHUB_REF') || 'main';
 const githubWorkflowId = readEnv('GITHUB_EDITORIAL_WORKFLOW_ID') || 'asnoticias-portal-editorial-hourly.yml';
+const githubReelsWorkflowId = readEnv('GITHUB_REELS_WORKFLOW_ID') || 'asnoticias-portal-reels.yml';
+const githubArticleReelsWorkflowId = readEnv('GITHUB_ARTICLE_REELS_WORKFLOW_ID') || 'asnoticias-portal-article-reels.yml';
 
 function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
   const rawHeader = request.headers.authorization || request.headers.Authorization;
@@ -31,10 +33,10 @@ function isEditorRole(value: unknown) {
   return isAdminRole(role) || role === 'editor' || role === 'partner';
 }
 
-async function dispatchSuggestionWorkflow(suggestionId: string) {
+async function dispatchSuggestionWorkflow(suggestionId: string, workflowId = githubWorkflowId) {
   if (!githubToken) throw new Error('Token de GitHub ausente para activar el generador.');
 
-  const dispatchResponse = await fetch(`https://api.github.com/repos/${githubOwner}/${githubRepo}/actions/workflows/${githubWorkflowId}/dispatches`, {
+  const dispatchResponse = await fetch(`https://api.github.com/repos/${githubOwner}/${githubRepo}/actions/workflows/${workflowId}/dispatches`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${githubToken}`,
@@ -109,7 +111,7 @@ export default async function handler(request, response) {
 
     const { data: suggestion, error: suggestionError } = await service
       .from('editorial_suggestions')
-      .select('id,title')
+      .select('id,title,content_kind')
       .eq('id', suggestionId)
       .maybeSingle();
 
@@ -138,8 +140,15 @@ export default async function handler(request, response) {
       return;
     }
 
+    const contentKind = String(suggestion.content_kind || 'article').trim().toLowerCase();
+    const workflow = contentKind === 'reels'
+      ? githubReelsWorkflowId
+      : contentKind === 'article_reels'
+        ? githubArticleReelsWorkflowId
+        : githubWorkflowId;
+
     try {
-      await dispatchSuggestionWorkflow(suggestionId);
+      await dispatchSuggestionWorkflow(suggestionId, workflow);
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 500) : 'No se pudo activar GitHub Actions.';
       await service
@@ -158,7 +167,7 @@ export default async function handler(request, response) {
       ok: true,
       suggestion_id: suggestionId,
       title: suggestion.title,
-      workflow: githubWorkflowId,
+      workflow,
       repository: `${githubOwner}/${githubRepo}`,
       message: 'Pauta enviada al generador editorial.',
     });

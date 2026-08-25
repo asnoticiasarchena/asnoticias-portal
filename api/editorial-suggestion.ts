@@ -13,6 +13,7 @@ const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL');
 const supabaseReadKey = readEnv('SUPABASE_SERVICE_ROLE_KEY', 'VITE_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY');
 const supabaseServiceKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const PUBLIC_ATTACHMENT_BUCKET = 'post-images';
+const PUBLIC_VIDEO_BUCKET = 'post-videos';
 const RAW_ATTACHMENT_BUCKET = 'studio-attachments-raw';
 
 export const config = {
@@ -107,6 +108,33 @@ function manualAttachmentPath(fileName: string, contentType: string) {
     .slice(0, 90) || 'anexo';
   const extension = safeAttachmentExtension(fileName, contentType);
   return `manual-suggestions/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${baseName}.${extension}`;
+}
+
+function isVideoContentType(value: unknown) {
+  return String(value || '').toLowerCase().startsWith('video/');
+}
+
+async function ensurePublicVideoBucket(storage: ReturnType<typeof createClient>) {
+  const existing = await storage.storage.getBucket(PUBLIC_VIDEO_BUCKET);
+  if (!existing.error) return;
+  const created = await storage.storage.createBucket(PUBLIC_VIDEO_BUCKET, {
+    public: true,
+    fileSizeLimit: 104857600,
+    allowedMimeTypes: ['video/mp4', 'video/quicktime', 'video/x-m4v'],
+  });
+  if (created.error && !/already exists/i.test(created.error.message || '')) throw created.error;
+}
+
+function normalizeContentKind(value: unknown) {
+  const kind = String(value || 'article').trim().toLowerCase().replace(/-/g, '_');
+  if (['reel', 'reels', 'video'].includes(kind)) return 'reels';
+  if (['article_reels', 'article_reel', 'materia_reels', 'noticia_reels'].includes(kind)) return 'article_reels';
+  return 'article';
+}
+
+function normalizeStringArray(value: unknown, maxItems = 12) {
+  const source = Array.isArray(value) ? value : value ? [value] : [];
+  return source.map((item) => cleanText(item, 1000)).filter(Boolean).slice(0, maxItems);
 }
 
 function manualRawAttachmentPath(fileName: string) {
@@ -329,16 +357,19 @@ export default async function handler(request, response) {
 
         const fileName = safeAttachmentName(request.body?.fileName);
         const contentType = cleanText(request.body?.contentType, 120) || 'application/octet-stream';
+        const bucket = isVideoContentType(contentType) ? PUBLIC_VIDEO_BUCKET : PUBLIC_ATTACHMENT_BUCKET;
         const path = manualAttachmentPath(fileName, contentType);
         const storage = createClient(supabaseUrl, supabaseServiceKey, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
-        const { data, error } = await storage.storage.from(PUBLIC_ATTACHMENT_BUCKET).createSignedUploadUrl(path);
+        if (bucket === PUBLIC_VIDEO_BUCKET) await ensurePublicVideoBucket(storage);
+        const { data, error } = await storage.storage.from(bucket).createSignedUploadUrl(path);
         if (error || !data?.token) throw error || new Error('No se pudo preparar el upload.');
-        const { data: publicData } = storage.storage.from(PUBLIC_ATTACHMENT_BUCKET).getPublicUrl(path);
+        const { data: publicData } = storage.storage.from(bucket).getPublicUrl(path);
 
         response.status(200).json({
           ok: true,
+          bucket,
           path,
           signedUrl: data.signedUrl,
           token: data.token,
@@ -351,11 +382,18 @@ export default async function handler(request, response) {
       const title = cleanText(request.body?.title, 180) || titleFromPrompt(prompt);
       const referenceUrl = normalizeUrl(request.body?.referenceUrl);
       const attachmentUrl = normalizeUrl(request.body?.attachmentUrl);
+      const attachmentUrls = normalizeStringArray(request.body?.attachmentUrls)
+        .map(normalizeUrl)
+        .filter(Boolean);
+      const attachmentNames = normalizeStringArray(request.body?.attachmentNames, 12);
+      const attachmentKinds = normalizeStringArray(request.body?.attachmentKinds, 12);
       const promptUrl = extractFirstUrl(request.body?.prompt);
-      const sourceUrl = referenceUrl || attachmentUrl || promptUrl || `https://asnoticias.es/editorial/studio/pauta-${randomUUID()}`;
+      const firstAttachmentUrl = attachmentUrls[0] || attachmentUrl;
+      const sourceUrl = referenceUrl || firstAttachmentUrl || promptUrl || `https://asnoticias.es/editorial/studio/pauta-${randomUUID()}`;
       const territory = cleanText(request.body?.territory, 80) || 'Archena';
       const category = cleanText(request.body?.category, 60) || 'noticias';
       const attachmentKind = cleanText(request.body?.attachmentKind, 40);
+      const contentKind = normalizeContentKind(request.body?.contentKind);
 
       if (!prompt || prompt.length < 12) {
         response.status(400).json({ error: 'Escribe un prompt claro para la pauta.' });
@@ -365,9 +403,10 @@ export default async function handler(request, response) {
       const summary = [
         prompt,
         attachmentUrl ? `Material adjunto para análisis editorial: ${attachmentUrl}` : '',
+        attachmentUrls.length ? `Materiales adjuntos para análisis editorial:\n${attachmentUrls.map((url, index) => `${index + 1}. ${url}`).join('\n')}` : '',
         referenceUrl ? `Referencia principal: ${referenceUrl}` : '',
-        !referenceUrl && !attachmentUrl && promptUrl ? `Referencia detectada en el prompt: ${promptUrl}` : '',
-        !attachmentUrl && !referenceUrl ? 'Pauta manual enviada solo con prompt. El generador debe investigar fuentes secundarias recientes y verificar hechos antes de publicar.' : '',
+        !referenceUrl && !firstAttachmentUrl && promptUrl ? `Referencia detectada en el prompt: ${promptUrl}` : '',
+        !firstAttachmentUrl && !referenceUrl ? 'Pauta manual enviada solo con prompt. El generador debe investigar fuentes secundarias recientes y verificar hechos antes de publicar.' : '',
       ].filter(Boolean).join('\n\n').slice(0, 4000);
 
       const { rows } = await pool.query(
@@ -384,7 +423,11 @@ export default async function handler(request, response) {
           reason,
           tags,
           is_favorite,
-          generation_status
+          generation_status,
+          content_kind,
+          attachment_urls,
+          attachment_names,
+          attachment_kinds
         )
         values (
           $1,
@@ -398,7 +441,11 @@ export default async function handler(request, response) {
           $6,
           $7::text[],
           true,
-          'idle'
+          'idle',
+          $8,
+          $9::text[],
+          $10::text[],
+          $11::text[]
         )
         returning *
         `,
@@ -409,7 +456,11 @@ export default async function handler(request, response) {
           sourceUrl,
           territory,
           `Pauta manual enviada desde el panel editorial.${attachmentKind ? ` Anexo: ${attachmentKind}.` : ''}`,
-          ['Manual', territory, category].filter(Boolean),
+          ['Manual', contentKind, territory, category].filter(Boolean),
+          contentKind,
+          attachmentUrls.length ? attachmentUrls : (attachmentUrl ? [attachmentUrl] : []),
+          attachmentNames.length ? attachmentNames : (request.body?.attachmentName ? [cleanText(request.body.attachmentName, 180)] : []),
+          attachmentKinds.length ? attachmentKinds : (attachmentKind ? [attachmentKind] : []),
         ],
       );
 

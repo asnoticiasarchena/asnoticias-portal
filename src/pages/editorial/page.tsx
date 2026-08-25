@@ -144,6 +144,13 @@ interface EditorialSuggestion {
   generatedPostSlug?: string;
   generatedPostTitle?: string;
   generatedPostStatus?: string;
+  contentKind: 'article' | 'reels' | 'article_reels';
+  attachmentUrls: string[];
+  attachmentNames: string[];
+  attachmentKinds: string[];
+  generatedReelUrl?: string;
+  generatedReelProviderUrl?: string;
+  generatedReelProviderId?: string;
 }
 
 interface ManualSuggestionFormState {
@@ -151,6 +158,8 @@ interface ManualSuggestionFormState {
   attachmentUrl: string;
   attachmentName: string;
   attachmentKind: string;
+  contentKind: 'article' | 'reels' | 'article_reels';
+  attachments: Array<{ url: string; name: string; kind: string }>;
 }
 
 interface NotificationPreferences {
@@ -354,6 +363,8 @@ const emptyManualSuggestionForm: ManualSuggestionFormState = {
   attachmentUrl: '',
   attachmentName: '',
   attachmentKind: '',
+  contentKind: 'article',
+  attachments: [],
 };
 
 function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggestion {
@@ -380,6 +391,13 @@ function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggest
     generatedPostSlug: String(item.generated_post_slug || ''),
     generatedPostTitle: String(item.generated_post_title || ''),
     generatedPostStatus: String(item.generated_post_status || ''),
+    contentKind: String(item.content_kind || 'article') as EditorialSuggestion['contentKind'],
+    attachmentUrls: Array.isArray(item.attachment_urls) ? item.attachment_urls.map(String) : [],
+    attachmentNames: Array.isArray(item.attachment_names) ? item.attachment_names.map(String) : [],
+    attachmentKinds: Array.isArray(item.attachment_kinds) ? item.attachment_kinds.map(String) : [],
+    generatedReelUrl: String(item.generated_reel_url || ''),
+    generatedReelProviderUrl: String(item.generated_reel_provider_url || ''),
+    generatedReelProviderId: String(item.generated_reel_provider_id || ''),
   };
 }
 
@@ -2773,9 +2791,13 @@ export default function EditorialPage() {
         },
         body: JSON.stringify({
           prompt,
-          attachmentUrl: manualSuggestionForm.attachmentUrl,
-          attachmentName: manualSuggestionForm.attachmentName,
-          attachmentKind: manualSuggestionForm.attachmentKind,
+          contentKind: manualSuggestionForm.contentKind,
+          attachmentUrl: manualSuggestionForm.attachmentUrl || manualSuggestionForm.attachments[0]?.url || '',
+          attachmentName: manualSuggestionForm.attachmentName || manualSuggestionForm.attachments[0]?.name || '',
+          attachmentKind: manualSuggestionForm.attachmentKind || manualSuggestionForm.attachments[0]?.kind || '',
+          attachmentUrls: manualSuggestionForm.attachments.map((item) => item.url),
+          attachmentNames: manualSuggestionForm.attachments.map((item) => item.name),
+          attachmentKinds: manualSuggestionForm.attachments.map((item) => item.kind),
         }),
       });
       const payload = await response.json().catch(() => null) as { ok?: boolean; suggestion?: Record<string, unknown>; error?: string } | null;
@@ -2790,7 +2812,7 @@ export default function EditorialPage() {
       ]);
       setManualSuggestionForm(emptyManualSuggestionForm);
       setRadarGenerationFilter('active');
-      showToast('Pauta manual creada. Enviando al generador.', 'success');
+      showToast(manualSuggestionForm.contentKind === 'reels' ? 'Pauta de reels creada. Enviando al generador.' : 'Pauta manual creada. Enviando al generador.', 'success');
       void generatePostFromSuggestion(nextSuggestion);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No se pudo crear la pauta manual.';
@@ -3236,11 +3258,17 @@ export default function EditorialPage() {
         if (!convertResponse.ok || !heicPayload?.ok || !heicPayload.publicUrl) {
           throw new Error(heicPayload?.error || 'No se pudo convertir el anexo HEIC.');
         }
+        const nextAttachment = {
+          url: heicPayload.publicUrl || '',
+          name: heicPayload.fileName || file.name.replace(/\.[^.]+$/, '.jpg'),
+          kind: heicPayload.contentType || 'image/jpeg',
+        };
         setManualSuggestionForm((current) => ({
           ...current,
-          attachmentUrl: heicPayload.publicUrl || '',
-          attachmentName: heicPayload.fileName || file.name.replace(/\.[^.]+$/, '.jpg'),
-          attachmentKind: heicPayload.contentType || 'image/jpeg',
+          attachmentUrl: current.attachmentUrl || nextAttachment.url,
+          attachmentName: current.attachmentName || nextAttachment.name,
+          attachmentKind: current.attachmentKind || nextAttachment.kind,
+          attachments: [...current.attachments, nextAttachment],
         }));
         showToast('Anexo HEIC convertido y cargado.', 'success');
         return;
@@ -3259,22 +3287,28 @@ export default function EditorialPage() {
           fileSize: file.size,
         }),
       });
-      const uploadPayload = await uploadResponse.json().catch(() => null) as { ok?: boolean; path?: string; token?: string; publicUrl?: string; error?: string } | null;
-      if (!uploadResponse.ok || !uploadPayload?.ok || !uploadPayload.path || !uploadPayload.token || !uploadPayload.publicUrl) {
+      const uploadPayload = await uploadResponse.json().catch(() => null) as { ok?: boolean; bucket?: string; path?: string; token?: string; publicUrl?: string; error?: string } | null;
+      if (!uploadResponse.ok || !uploadPayload?.ok || !uploadPayload.bucket || !uploadPayload.path || !uploadPayload.token || !uploadPayload.publicUrl) {
         throw new Error(uploadPayload?.error || 'No se pudo preparar el anexo.');
       }
 
       const { error: uploadError } = await supabase.storage
-        .from('post-images')
+        .from(uploadPayload.bucket)
         .uploadToSignedUrl(uploadPayload.path, uploadPayload.token, file, {
           contentType: file.type || 'application/octet-stream',
         });
       if (uploadError) throw uploadError;
+      const nextAttachment = {
+        url: uploadPayload.publicUrl || '',
+        name: file.name,
+        kind: file.type || file.name.split('.').pop() || 'archivo',
+      };
       setManualSuggestionForm((current) => ({
         ...current,
-        attachmentUrl: uploadPayload.publicUrl || '',
-        attachmentName: file.name,
-        attachmentKind: file.type || file.name.split('.').pop() || 'archivo',
+        attachmentUrl: current.attachmentUrl || nextAttachment.url,
+        attachmentName: current.attachmentName || nextAttachment.name,
+        attachmentKind: current.attachmentKind || nextAttachment.kind,
+        attachments: [...current.attachments, nextAttachment],
       }));
       showToast('Anexo cargado para la pauta.', 'success');
     } catch (error) {
@@ -5650,12 +5684,14 @@ export default function EditorialPage() {
 	                                  const isDraftReady = item.generationStatus === 'draft_ready';
 	                                  const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
 	                                  const generatedPostHref = isGenerated && item.generatedPostSlug ? `/noticia/${item.generatedPostSlug}` : '';
+	                                  const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
 	                                  return (
 	                                    <article key={item.id} className="rounded-lg border border-background-200 bg-white p-4 shadow-sm">
 	                                      <div className="mb-3 flex items-start justify-between gap-3">
 	                                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
 	                                          <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
 	                                          {item.territory && <span className="rounded-full bg-[#087ea4]/10 px-2.5 py-1 text-[#087ea4]">{item.territory}</span>}
+	                                          {item.contentKind !== 'article' && <span className="rounded-full bg-pink-50 px-2.5 py-1 text-pink-700">{item.contentKind === 'reels' ? 'Reels' : 'Materia + reels'}</span>}
 	                                          <span className="rounded-full bg-background-100 px-2.5 py-1">{getFormCategoryLabel(item.category)}</span>
 	                                          <span className="rounded-full bg-background-100 px-2.5 py-1">{formatRadarDate(item.sourcePublishedAt)}</span>
 	                                          {isGenerating && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-sky-700">Generando</span>}
@@ -5680,15 +5716,15 @@ export default function EditorialPage() {
 	                                            <i className={rejectingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : 'ri-close-circle-line'} />
 	                                            Rechazar
 	                                          </button>
-	                                          {generatedPostHref ? (
-	                                            <a href={generatedPostHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
+	                                          {generatedPostHref || generatedReelHref ? (
+	                                            <a href={generatedPostHref || generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
 	                                              <i className="ri-external-link-line" />
-	                                              Ver noticia
+	                                              {generatedReelHref && !generatedPostHref ? 'Ver reel' : 'Ver noticia'}
 	                                            </a>
 	                                          ) : (
 	                                            <button type="button" onClick={() => void generatePostFromSuggestion(item)} disabled={isGenerating || isDraftReady} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
 	                                              <i className={isGenerating || isDraftReady ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
-	                                              {isGenerating ? 'Generando...' : isDraftReady ? 'Validando...' : item.generationStatus === 'failed' ? 'Reintentar' : 'Publicar noticia'}
+	                                              {isGenerating ? 'Generando...' : isDraftReady ? 'Validando...' : item.generationStatus === 'failed' ? 'Reintentar' : item.contentKind === 'reels' ? 'Publicar reel' : 'Publicar noticia'}
 	                                            </button>
 	                                          )}
 	                                        </div>
@@ -5714,17 +5750,21 @@ export default function EditorialPage() {
 	                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
 	                                const isGenerating = !isGenerated && (item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id));
 	                                const generatedPostHref = isGenerated && item.generatedPostSlug ? `/noticia/${item.generatedPostSlug}` : '';
+	                                const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
 	                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
 	                                return (
 	                                  <div key={item.id} className="flex flex-col gap-3">
 	                                    <article className="ml-auto max-w-[82%] rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
+	                                      <span className="mb-2 inline-flex rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white">
+	                                        {item.contentKind === 'reels' ? 'Reels' : item.contentKind === 'article_reels' ? 'Materia + reels' : 'Materia'}
+	                                      </span>
 	                                      <p className="whitespace-pre-wrap text-sm leading-relaxed">{promptText}</p>
-	                                      {item.sourceUrl && (
-	                                        <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20">
+	                                      {(item.attachmentUrls.length ? item.attachmentUrls : item.sourceUrl ? [item.sourceUrl] : []).map((url, index) => (
+	                                        <a key={`${item.id}-attachment-${url}`} href={url} target="_blank" rel="noreferrer" className="mt-3 mr-2 inline-flex max-w-full items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20">
 	                                          <i className="ri-attachment-2" />
-	                                          <span className="truncate">Anexo</span>
+	                                          <span className="truncate">{item.attachmentNames[index] || `Anexo ${index + 1}`}</span>
 	                                        </a>
-	                                      )}
+	                                      ))}
 	                                    </article>
 	                                    <article className="mr-auto max-w-[82%] rounded-2xl border border-background-200 bg-white px-4 py-3 text-foreground-800 shadow-sm">
 	                                      {isGenerating ? (
@@ -5738,16 +5778,26 @@ export default function EditorialPage() {
 	                                            <p className="text-xs text-foreground-500">El enlace aparecerá aquí cuando termine.</p>
 	                                          </div>
 	                                        </div>
-	                                      ) : generatedPostHref ? (
+	                                      ) : generatedPostHref || generatedReelHref ? (
 	                                        <div className="flex flex-col gap-3">
 	                                          <div>
-	                                            <p className="text-sm font-bold text-emerald-700">Noticia publicada</p>
+	                                            <p className="text-sm font-bold text-emerald-700">{generatedReelHref && !generatedPostHref ? 'Reel publicado' : generatedPostHref && generatedReelHref ? 'Materia y reel publicados' : 'Noticia publicada'}</p>
 	                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generatedPostTitle || item.title}</p>
 	                                          </div>
-	                                          <a href={generatedPostHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
-	                                            <i className="ri-external-link-line" />
-	                                            Ver noticia
-	                                          </a>
+	                                          <div className="flex flex-wrap gap-2">
+	                                            {generatedPostHref && (
+	                                              <a href={generatedPostHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
+	                                                <i className="ri-external-link-line" />
+	                                                Ver noticia
+	                                              </a>
+	                                            )}
+	                                            {generatedReelHref && (
+	                                              <a href={generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c]">
+	                                                <i className="ri-instagram-line" />
+	                                                Ver reel
+	                                              </a>
+	                                            )}
+	                                          </div>
 	                                        </div>
 	                                      ) : item.generationStatus === 'failed' ? (
 	                                        <div className="flex items-start gap-3">
@@ -5779,19 +5829,35 @@ export default function EditorialPage() {
 	                            </div>
 	                          </div>
 	                          <footer className="shrink-0 border-t border-background-200 bg-white px-5 py-4">
-	                            {manualSuggestionForm.attachmentName && (
-	                              <div className="mx-auto mb-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm">
-	                                <span className="flex min-w-0 items-center gap-2 font-semibold text-foreground-700">
-	                                  <i className="ri-attachment-2 text-accent-700" />
-	                                  <span className="truncate">{manualSuggestionForm.attachmentName}</span>
-	                                </span>
-	                                <button type="button" onClick={() => setManualSuggestionForm((current) => ({ ...current, attachmentUrl: '', attachmentName: '', attachmentKind: '' }))} disabled={manualSuggestionBusy} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 hover:text-red-600 disabled:opacity-50" aria-label="Quitar anexo">
-	                                  <i className="ri-close-line" />
-	                                </button>
+	                            {manualSuggestionForm.attachments.length > 0 && (
+	                              <div className="mx-auto mb-3 flex max-w-4xl flex-wrap gap-2 rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm">
+	                                {manualSuggestionForm.attachments.map((attachment, index) => (
+	                                  <span key={`${attachment.url}-${index}`} className="flex max-w-full items-center gap-2 rounded-full bg-white px-3 py-1.5 font-semibold text-foreground-700 shadow-sm">
+	                                    <i className={attachment.kind.startsWith('video/') ? 'ri-video-line text-accent-700' : 'ri-attachment-2 text-accent-700'} />
+	                                    <span className="max-w-[220px] truncate">{attachment.name}</span>
+	                                    <button type="button" onClick={() => setManualSuggestionForm((current) => {
+	                                      const attachments = current.attachments.filter((_, itemIndex) => itemIndex !== index);
+	                                      return {
+	                                        ...current,
+	                                        attachments,
+	                                        attachmentUrl: attachments[0]?.url || '',
+	                                        attachmentName: attachments[0]?.name || '',
+	                                        attachmentKind: attachments[0]?.kind || '',
+	                                      };
+	                                    })} disabled={manualSuggestionBusy} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-foreground-500 hover:bg-background-100 hover:text-red-600 disabled:opacity-50" aria-label="Quitar anexo">
+	                                      <i className="ri-close-line" />
+	                                    </button>
+	                                  </span>
+	                                ))}
 	                              </div>
 	                            )}
 	                            <div className="mx-auto flex max-w-4xl items-end gap-2 rounded-xl border border-background-200 bg-background-50 p-2 shadow-sm">
-	                              <input ref={manualSuggestionFileRef} type="file" accept="image/*,.heic,.heif,video/*,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void uploadManualSuggestionAttachment(file); }} />
+	                              <select value={manualSuggestionForm.contentKind} onChange={(event) => setManualSuggestionForm((current) => ({ ...current, contentKind: event.target.value as ManualSuggestionFormState['contentKind'] }))} disabled={manualSuggestionBusy} className="h-10 shrink-0 rounded-md border border-background-200 bg-white px-2 text-sm font-semibold text-foreground-700 outline-none transition focus:border-accent-500 disabled:opacity-60">
+	                                <option value="article">Materia</option>
+	                                <option value="reels">Reels</option>
+	                                <option value="article_reels">Materia + reels</option>
+	                              </select>
+	                              <input ref={manualSuggestionFileRef} type="file" multiple accept="image/*,.heic,.heif,video/*,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; files.forEach((file) => void uploadManualSuggestionAttachment(file)); }} />
 	                              <button type="button" onClick={() => manualSuggestionFileRef.current?.click()} disabled={manualSuggestionBusy} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground-500 transition hover:bg-background-100 hover:text-accent-700 disabled:opacity-60" aria-label="Adjuntar archivo">
 	                                <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
 	                              </button>
