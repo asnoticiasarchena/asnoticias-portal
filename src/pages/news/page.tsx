@@ -358,6 +358,25 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
     setActiveIndex(((nextIndex % count) + count) % count);
   };
 
+  useEffect(() => {
+    if (activeIndex === null) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActiveIndex(null);
+      if (event.key === 'ArrowLeft') goToImage(activeIndex - 1);
+      if (event.key === 'ArrowRight') goToImage(activeIndex + 1);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeIndex, gallery.images.length]);
+
   return (
     <section className="my-10" aria-label={gallery.title || 'Galería de fotos'}>
       <div className="mb-4 flex items-end justify-between gap-4">
@@ -401,18 +420,20 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
 
       {activeImage && (
         <div
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-foreground-950/86 px-4 py-6"
+          className="fixed inset-0 z-[9999] flex items-center justify-center px-4 py-6"
+          style={{ backgroundColor: 'rgba(3, 7, 18, 0.88)' }}
           role="dialog"
           aria-modal="true"
           aria-label={gallery.title || 'Galería de fotos'}
+          onClick={() => setActiveIndex(null)}
         >
-          <div className="absolute left-4 top-4 rounded-full bg-white/10 px-4 py-2 text-sm font-semibold text-white">
+          <div className="absolute left-4 top-4 z-20 rounded-full bg-black/45 px-4 py-2 text-sm font-semibold text-white backdrop-blur">
             {(activeIndex || 0) + 1} de {gallery.images.length}
           </div>
           <button
             type="button"
             onClick={() => setActiveIndex(null)}
-            className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-2xl text-white transition hover:bg-white/20"
+            className="absolute right-4 top-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/45 text-2xl text-white backdrop-blur transition hover:bg-black/65"
             aria-label="Cerrar galería"
           >
             <i className="ri-close-line" aria-hidden="true" />
@@ -421,30 +442,36 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
             <>
               <button
                 type="button"
-                onClick={() => goToImage((activeIndex || 0) - 1)}
-                className="absolute left-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-2xl text-white transition hover:bg-white/20"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  goToImage((activeIndex || 0) - 1);
+                }}
+                className="absolute left-4 top-1/2 z-20 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-3xl text-white backdrop-blur transition hover:bg-black/65"
                 aria-label="Foto anterior"
               >
                 <i className="ri-arrow-left-s-line" aria-hidden="true" />
               </button>
               <button
                 type="button"
-                onClick={() => goToImage((activeIndex || 0) + 1)}
-                className="absolute right-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-2xl text-white transition hover:bg-white/20"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  goToImage((activeIndex || 0) + 1);
+                }}
+                className="absolute right-4 top-1/2 z-20 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-3xl text-white backdrop-blur transition hover:bg-black/65"
                 aria-label="Foto siguiente"
               >
                 <i className="ri-arrow-right-s-line" aria-hidden="true" />
               </button>
             </>
           )}
-          <figure className="flex max-h-full w-full max-w-5xl flex-col items-center gap-4">
+          <figure className="relative z-10 flex max-h-full w-full max-w-5xl flex-col items-center gap-4" onClick={(event) => event.stopPropagation()}>
             <NewsImage
               src={activeImage.url}
               alt={activeImage.alt || gallery.title || 'Foto de la noticia'}
-              className="max-h-[78vh] w-auto max-w-full rounded-lg object-contain shadow-2xl"
+              className="max-h-[78vh] w-auto max-w-full rounded-lg object-contain shadow-[0_30px_90px_rgba(0,0,0,0.55)]"
               loading="eager"
             />
-            <figcaption className="max-w-3xl text-center text-sm text-white/75">
+            <figcaption className="rounded-full bg-black/35 px-4 py-2 text-center text-sm text-white/80 backdrop-blur">
               <span className="font-semibold text-white">{(activeIndex || 0) + 1} de {gallery.images.length}</span>
               {(activeImage.caption || gallery.credit) && <span className="mx-2 text-white/35">·</span>}
               {activeImage.caption || gallery.credit || ''}
