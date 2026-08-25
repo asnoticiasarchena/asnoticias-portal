@@ -16,6 +16,8 @@ const OPENAI_API_KEY = readEnv('OPENAI_API_KEY');
 const ELEVENLABS_API_KEY = readEnv('ELEVENLABS_API_KEY', 'ASNOTICIAS_ELEVENLABS_API_KEY');
 const ELEVENLABS_VOICE_ID = readEnv('ELEVENLABS_VOICE_ID', 'ASNOTICIAS_ELEVENLABS_VOICE_ID') || 'EXAVITQu4vr4xnSDxMaL';
 const ELEVENLABS_MODEL_ID = readEnv('ELEVENLABS_MODEL_ID') || 'eleven_multilingual_v2';
+const OPENAI_TTS_MODEL = readEnv('OPENAI_TTS_MODEL') || 'gpt-4o-mini-tts';
+const OPENAI_TTS_VOICE = readEnv('OPENAI_TTS_VOICE') || 'alloy';
 const INSTAGRAM_PUBLISH_URL = readEnv('PORTAL_INSTAGRAM_PUBLISH_URL')
   || 'https://app.oformi.com.br/api/external/as-noticias/instagram/publish';
 const INSTAGRAM_PUBLISH_TOKEN = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN');
@@ -218,9 +220,36 @@ async function generateNarration(text) {
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
+    if (OPENAI_API_KEY && /quota|credits|exceeds/i.test(detail)) {
+      return generateOpenAiNarration(text, output);
+    }
     throw new Error(`ElevenLabs falhou (${response.status}). ${detail.slice(0, 500)}`);
   }
   await fs.writeFile(output, Buffer.from(await response.arrayBuffer()));
+  return output;
+}
+
+async function generateOpenAiNarration(text, output) {
+  const response = await fetch('https://api.openai.com/v1/audio/speech', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: OPENAI_TTS_MODEL,
+      voice: OPENAI_TTS_VOICE,
+      input: text,
+      format: 'mp3',
+      instructions: 'Voz informativa en castellano de España, natural, clara, con ritmo de reel periodístico.',
+    }),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`OpenAI TTS falhou (${response.status}). ${detail.slice(0, 500)}`);
+  }
+  await fs.writeFile(output, Buffer.from(await response.arrayBuffer()));
+  console.log('ElevenLabs sem quota suficiente; narracao gerada com fallback OpenAI TTS.');
   return output;
 }
 
