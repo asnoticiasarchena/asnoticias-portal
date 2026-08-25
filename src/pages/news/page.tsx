@@ -724,6 +724,12 @@ export default function NewsDetail() {
     if (!news || hasUsableNewsImage(news.imageUrl)) return;
     setHeroImageLoaded(true);
   }, [news]);
+
+  useEffect(() => {
+    if (!news || heroImageLoaded) return undefined;
+    const timeout = window.setTimeout(() => setHeroImageLoaded(true), 2500);
+    return () => window.clearTimeout(timeout);
+  }, [heroImageLoaded, news]);
   const articleWordCount = news
     ? [news.summary, ...(news.content || [])].join(' ').split(/\s+/).filter(Boolean).length
     : undefined;
