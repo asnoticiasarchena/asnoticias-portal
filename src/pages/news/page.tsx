@@ -20,6 +20,8 @@ import { ADSENSE_LAYOUT_KEYS, ADSENSE_SLOTS } from '@/lib/adsense';
 import NewsImage from '@/components/feature/NewsImage';
 import { SponsorSidebarStack } from '@/components/feature/SponsorPlacements';
 import { BRAND, getFormCategoryLabel } from '@/lib/brand';
+import PageLoader from '@/components/feature/PageLoader';
+import { hasUsableNewsImage } from '@/lib/newsImages';
 
 const INSTITUTIONAL_AUTHOR_AVATAR = BRAND.logoWhite;
 
@@ -694,6 +696,7 @@ function isGenericInlineImageCaption(value: string) {
 export default function NewsDetail() {
   const { id } = useParams<{ id: string }>();
   const { newsItems, loading } = useNewsItems();
+  const [heroImageLoaded, setHeroImageLoaded] = useState(false);
   const [copied, setCopied] = useState(false);
   const [authorProfile, setAuthorProfile] = useState<PublicAuthorProfile | null>(null);
 
@@ -711,6 +714,15 @@ export default function NewsDetail() {
   const authorIdForLookup = news?.authorId || null;
   const authorNameForLookup = news?.author || '';
   const newsSlugForTracking = news?.slug || news?.id || '';
+
+  useEffect(() => {
+    setHeroImageLoaded(false);
+  }, [newsSlugForTracking]);
+
+  useEffect(() => {
+    if (!news || hasUsableNewsImage(news.imageUrl)) return;
+    setHeroImageLoaded(true);
+  }, [news]);
   const articleWordCount = news
     ? [news.summary, ...(news.content || [])].join(' ').split(/\s+/).filter(Boolean).length
     : undefined;
@@ -790,14 +802,7 @@ export default function NewsDetail() {
   // 404 state
   if (!news && loading) {
     return (
-      <div className="min-h-screen bg-background-50">
-        <header><Navbar /></header>
-        <main className="pt-24 pb-20 text-center">
-          <div className="w-10 h-10 mx-auto mb-4 border-2 border-background-200 border-t-accent-500 rounded-full animate-spin" />
-          <p className="text-foreground-500">Cargando noticia...</p>
-        </main>
-        <Footer />
-      </div>
+      <PageLoader label="Cargando noticia" />
     );
   }
 
@@ -900,6 +905,7 @@ export default function NewsDetail() {
       <JsonLd schema={breadcrumbSchema} />
 
       <div className="min-h-screen bg-background-50">
+        {!heroImageLoaded && <PageLoader label="Cargando noticia" overlay />}
         <header>
           <Navbar />
         </header>
@@ -925,6 +931,8 @@ export default function NewsDetail() {
                 fallbackClassName="bg-foreground-950 text-background-50/45"
                 iconClassName="text-5xl"
                 loading="eager"
+                onError={() => setHeroImageLoaded(true)}
+                onLoad={() => setHeroImageLoaded(true)}
               />
               <EditorialEditLink news={news} />
               <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/40 to-black/80" aria-hidden="true"></div>

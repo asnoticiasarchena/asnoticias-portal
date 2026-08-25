@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { useRoutes } from "react-router-dom";
 import { Suspense, createElement, useEffect } from "react";
 import routes from "./config";
+import PageLoader from "@/components/feature/PageLoader";
 
 declare global {
   interface Window {
@@ -17,7 +18,7 @@ export function AppRoutes() {
   }, [navigate]);
   return createElement(
     Suspense,
-    { fallback: createElement('div', { className: 'min-h-screen bg-background-50', 'aria-busy': true }) },
+    { fallback: createElement(PageLoader, { label: 'Cargando página' }) },
     element,
   );
 }

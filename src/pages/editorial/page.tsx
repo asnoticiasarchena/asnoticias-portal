@@ -11,6 +11,7 @@ import NewsImage from '@/components/feature/NewsImage';
 import { hasUsableNewsImage } from '@/lib/newsImages';
 import PostActionsMenu from './components/PostActionsMenu';
 import { BRAND, getFormCategoryLabel } from '@/lib/brand';
+import PageLoader from '@/components/feature/PageLoader';
 import { canUsePushNotifications, requestPushNotifications } from '@/lib/pushNotifications';
 import {
   fetchFormiAppSessionUser,
@@ -4271,14 +4272,7 @@ export default function EditorialPage() {
   };
 
   if (!sessionChecked) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-background-50" aria-label="Cargando cuenta">
-        <div className="flex flex-col items-center gap-5">
-          <img src={BRAND.logoDark} alt="AS Noticias" className="h-16 w-auto max-w-[220px] object-contain" />
-          <span className="h-8 w-8 animate-spin rounded-full border-2 border-background-200 border-t-accent-600" aria-hidden="true" />
-        </div>
-      </main>
-    );
+    return <PageLoader label="Cargando cuenta" />;
   }
 
   if (!authenticated) {
