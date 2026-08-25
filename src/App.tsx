@@ -25,11 +25,31 @@ function SupabaseHashErrorRedirect() {
   return null;
 }
 
+function AppHydrationMarker() {
+  useEffect(() => {
+    let active = true;
+    const release = () => {
+      if (active) document.body.classList.add("asnoticias-app-hydrated");
+    };
+    const timeout = window.setTimeout(release, 900);
+    const fontsReady = document.fonts?.ready;
+    if (fontsReady) void fontsReady.then(release).catch(release);
+    else window.requestAnimationFrame(() => window.requestAnimationFrame(release));
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
+  }, []);
+
+  return null;
+}
+
 function App() {
   return (
     <I18nextProvider i18n={i18n}>
       <NewsItemsProvider>
         <BrowserRouter basename={__BASE_PATH__}>
+          <AppHydrationMarker />
           <SupabaseHashErrorRedirect />
           <ScrollToTop />
           <AppRoutes />

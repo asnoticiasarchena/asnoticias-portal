@@ -121,27 +121,52 @@ export function getAuthProfileBasics(user: User): FormiAuthBasics {
   return { displayName, email, username, avatarUrl };
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string) {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => {
+      window.setTimeout(() => reject(new Error(label)), ms);
+    }),
+  ]);
+}
+
 export async function ensureFormiReaderAccount(user: User) {
   const { displayName, email, username, avatarUrl } = getAuthProfileBasics(user);
 
-  const { error } = await supabase.functions.invoke('update-formi-account-profile', {
-    body: {
-      source: 'auth_sync',
-      display_name: displayName,
-      name: displayName,
-      email,
-      username,
-      avatar_url: avatarUrl,
-    },
-  });
+  let error: unknown = null;
+  try {
+    const result = await withTimeout(
+      supabase.functions.invoke('update-formi-account-profile', {
+        body: {
+          source: 'auth_sync',
+          display_name: displayName,
+          name: displayName,
+          email,
+          username,
+          avatar_url: avatarUrl,
+        },
+      }),
+      3500,
+      'profile_sync_timeout',
+    );
+    error = result.error;
+  } catch (syncError) {
+    error = syncError;
+  }
 
   if (error) {
-    await supabase.from('reader_profiles').upsert({
-      id: user.id,
-      email,
-      display_name: displayName,
-      avatar_url: avatarUrl,
-    }, { onConflict: 'id' });
+    await withTimeout(
+      Promise.resolve(
+        supabase.from('reader_profiles').upsert({
+          id: user.id,
+          email,
+          display_name: displayName,
+          avatar_url: avatarUrl,
+        }, { onConflict: 'id' }),
+      ),
+      2500,
+      'reader_profile_fallback_timeout',
+    ).catch(() => null);
   }
 }
 

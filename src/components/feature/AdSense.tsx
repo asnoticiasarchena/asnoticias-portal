@@ -53,6 +53,7 @@ export function AdSenseUnit({
   const [shouldLoad, setShouldLoad] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const adStyle: CSSProperties = { display: 'block', width: '100%' };
+  if (!adStyle.minHeight) adStyle.minHeight = layout || format === 'horizontal' ? 96 : 120;
 
   if (textAlign) adStyle.textAlign = textAlign;
 
@@ -119,7 +120,7 @@ export function AdSenseUnit({
   return (
     <aside
       ref={rootRef}
-      className={`asnoticias-adsense-unit w-full overflow-hidden rounded-xl ${isCollapsed ? 'hidden' : ''} ${className}`}
+      className={`asnoticias-adsense-unit w-full min-h-[96px] overflow-hidden rounded-xl ${isCollapsed ? 'hidden' : ''} ${className}`}
       aria-label="Publicidad"
     >
       <ins

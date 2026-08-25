@@ -729,14 +729,30 @@ export default function NewsDetail() {
 
   useEffect(() => {
     if (!news) return undefined;
-    let frame = 0;
-    const timeout = window.setTimeout(() => setPageReady(true), 1200);
-    frame = window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => setPageReady(true));
-    });
+    const startedAt = window.performance.now();
+    const minimumDelay = 1800;
+    const maxDelay = 4200;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      const elapsed = window.performance.now() - startedAt;
+      window.setTimeout(() => setPageReady(true), Math.max(0, minimumDelay - elapsed));
+    };
+    const maxTimeout = window.setTimeout(release, maxDelay);
+    const loadTimeout = window.setTimeout(release, 2400);
+    if (document.readyState === 'complete') {
+      const fontsReady = document.fonts?.ready;
+      if (fontsReady) void fontsReady.then(release).catch(release);
+      else release();
+    } else {
+      window.addEventListener('load', release, { once: true });
+    }
     return () => {
-      window.clearTimeout(timeout);
-      window.cancelAnimationFrame(frame);
+      released = true;
+      window.clearTimeout(maxTimeout);
+      window.clearTimeout(loadTimeout);
+      window.removeEventListener('load', release);
     };
   }, [newsSlugForTracking, news]);
   const articleWordCount = news
