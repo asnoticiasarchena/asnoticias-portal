@@ -59,6 +59,7 @@ jobs:
           VERCEL_PROJECT_ID: prj_po5DYeV76PHuCY3BAZjGWqtlPdIz
           EXPECTED_VERCEL_PROJECT_NAME: asnoticias-portal
           EXPECTED_VERCEL_DOMAIN: asnoticias.es
+          STORRITO_API_TOKEN: ${{ secrets.STORRITO_API_TOKEN }}
         run: |
           rm -f .vercel/project.json .vercel/resolved-env.sh
           mkdir -p .vercel
