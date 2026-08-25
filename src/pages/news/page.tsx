@@ -401,11 +401,14 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
 
       {activeImage && (
         <div
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-foreground-950/92 px-4 py-6"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-foreground-950/86 px-4 py-6"
           role="dialog"
           aria-modal="true"
           aria-label={gallery.title || 'Galería de fotos'}
         >
+          <div className="absolute left-4 top-4 rounded-full bg-white/10 px-4 py-2 text-sm font-semibold text-white">
+            {(activeIndex || 0) + 1} de {gallery.images.length}
+          </div>
           <button
             type="button"
             onClick={() => setActiveIndex(null)}
@@ -438,11 +441,13 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
             <NewsImage
               src={activeImage.url}
               alt={activeImage.alt || gallery.title || 'Foto de la noticia'}
-              className="max-h-[78vh] w-auto max-w-full object-contain"
+              className="max-h-[78vh] w-auto max-w-full rounded-lg object-contain shadow-2xl"
               loading="eager"
             />
             <figcaption className="max-w-3xl text-center text-sm text-white/75">
-              {activeImage.caption || gallery.credit || `${(activeIndex || 0) + 1} de ${gallery.images.length}`}
+              <span className="font-semibold text-white">{(activeIndex || 0) + 1} de {gallery.images.length}</span>
+              {(activeImage.caption || gallery.credit) && <span className="mx-2 text-white/35">·</span>}
+              {activeImage.caption || gallery.credit || ''}
             </figcaption>
           </figure>
         </div>

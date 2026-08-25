@@ -110,10 +110,10 @@ function renderFallbackGallery(value: string) {
       const overlay = index === preview.length - 1 && remaining > 0
         ? `<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.52);color:#fff;font-size:38px;font-weight:800">+${remaining}</span>`
         : '';
-      return `<a href="${escapeAttribute(image.url)}" target="_blank" rel="noopener noreferrer" style="position:relative;display:block;aspect-ratio:4/3;overflow:hidden;background:#f4f4f5">
+      return `<div style="position:relative;display:block;aspect-ratio:4/3;overflow:hidden;background:#f4f4f5">
         <img src="${escapeAttribute(image.url)}" alt="${escapeAttribute(image.alt)}" loading="${index === 0 ? 'eager' : 'lazy'}" style="width:100%;height:100%;object-fit:cover" />
         ${overlay}
-      </a>`;
+      </div>`;
     }).join('');
 
     return `<section itemprop="articleBody" style="margin:42px 0">
