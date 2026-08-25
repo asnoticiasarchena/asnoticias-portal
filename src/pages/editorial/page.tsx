@@ -254,7 +254,8 @@ function getDefaultAccountTab(profile: EditorialProfile | null) {
 
 function canAccessAccountTab(tab: EditorialTab, profile: EditorialProfile | null) {
   if (!profile) return true;
-  if (tab === 'posts' || tab === 'studio') return profile.role !== 'reader';
+  if (tab === 'studio') return profile.role === 'admin';
+  if (tab === 'posts') return profile.role !== 'reader';
   if (tab === 'review') return profile.role === 'admin' || profile.role === 'editor';
   if (tab === 'analytics' || tab === 'team') return profile.role === 'admin';
   return true;
@@ -353,6 +354,16 @@ function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggest
     generatedPostTitle: String(item.generated_post_title || ''),
     generatedPostStatus: String(item.generated_post_status || ''),
   };
+}
+
+function isManualEditorialSuggestion(item: EditorialSuggestion) {
+  return item.sourceName === 'Pauta manual' || item.tags.some((tag) => tag.toLowerCase() === 'manual');
+}
+
+function getManualSuggestionPrompt(summary: string) {
+  return summary
+    .split(/\n\n(?:Material adjunto para análisis editorial|Referencia principal):/)[0]
+    .trim();
 }
 
 const statusLabels: Record<PostStatus, string> = {
@@ -2332,6 +2343,24 @@ export default function EditorialPage() {
     });
   }, [editorialSuggestions, radarCategoryFilter, radarFavoritesOnly, radarGenerationFilter, radarQuery, radarTerritoryFilter]);
 
+  const manualSuggestionThreads = useMemo(() => (
+    editorialSuggestions
+      .filter(isManualEditorialSuggestion)
+      .sort((a, b) => {
+        const aTime = new Date(a.discoveredAt || a.sourcePublishedAt || 0).getTime();
+        const bTime = new Date(b.discoveredAt || b.sourcePublishedAt || 0).getTime();
+        return bTime - aTime;
+      })
+  ), [editorialSuggestions]);
+
+  const latestManualSuggestion = manualSuggestionThreads[0] || null;
+  const latestManualSuggestionBusy = Boolean(latestManualSuggestion && (
+    generatingSuggestionIds.includes(latestManualSuggestion.id)
+    || latestManualSuggestion.generationStatus === 'running'
+    || latestManualSuggestion.generationStatus === 'draft_ready'
+  ));
+  const manualSuggestionBusy = manualSuggestionSaving || latestManualSuggestionBusy;
+
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
       setSortDirection((current) => current === 'asc' ? 'desc' : 'asc');
@@ -2684,6 +2713,14 @@ export default function EditorialPage() {
 
   const submitManualSuggestion = useCallback(async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!isAdmin) {
+      showToast('Solo un administrador puede usar Studio.', 'error');
+      return;
+    }
+    if (manualSuggestionBusy) {
+      showToast('Espera a que termine la pauta anterior.', 'error');
+      return;
+    }
     const prompt = manualSuggestionForm.prompt.trim();
     if (prompt.length < 12) {
       showToast('Describe la pauta con un poco más de detalle.', 'error');
@@ -2724,7 +2761,6 @@ export default function EditorialPage() {
         ...current.filter((item) => item.id !== nextSuggestion.id),
       ]);
       setManualSuggestionForm(emptyManualSuggestionForm);
-      setRadarPanelTab('suggestions');
       setRadarGenerationFilter('active');
       showToast('Pauta manual creada. Enviando al generador.', 'success');
       void generatePostFromSuggestion(nextSuggestion);
@@ -2734,7 +2770,7 @@ export default function EditorialPage() {
     } finally {
       setManualSuggestionSaving(false);
     }
-  }, [generatePostFromSuggestion, manualSuggestionForm, showToast]);
+  }, [generatePostFromSuggestion, isAdmin, manualSuggestionBusy, manualSuggestionForm, showToast]);
 
   useEffect(() => {
     if (activeTab !== 'studio') return undefined;
@@ -3091,27 +3127,53 @@ export default function EditorialPage() {
   };
 
   const uploadManualSuggestionAttachment = async (file: File) => {
+    if (!isAdmin) {
+      showToast('Solo un administrador puede subir anexos en Studio.', 'error');
+      return;
+    }
+    if (manualSuggestionBusy) {
+      showToast('Espera a que termine la pauta anterior.', 'error');
+      return;
+    }
     setManualSuggestionSaving(true);
     try {
-      const rawExtension = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
-      const baseName = slugifyNewsTitle(file.name.replace(/\.[^.]+$/, '') || 'anexo');
-      const path = `manual-suggestions/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${baseName}.${rawExtension}`;
-      const { error: uploadError } = await supabase.storage.from('post-images').upload(path, file, {
-        cacheControl: '31536000',
-        contentType: file.type || 'application/octet-stream',
-        upsert: false,
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sesión ausente.');
+
+      const uploadResponse = await fetch('/api/editorial-suggestion', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'create_upload',
+          fileName: file.name,
+          contentType: file.type || 'application/octet-stream',
+          fileSize: file.size,
+        }),
       });
+      const uploadPayload = await uploadResponse.json().catch(() => null) as { ok?: boolean; path?: string; token?: string; publicUrl?: string; error?: string } | null;
+      if (!uploadResponse.ok || !uploadPayload?.ok || !uploadPayload.path || !uploadPayload.token || !uploadPayload.publicUrl) {
+        throw new Error(uploadPayload?.error || 'No se pudo preparar el anexo.');
+      }
+
+      const { error: uploadError } = await supabase.storage
+        .from('post-images')
+        .uploadToSignedUrl(uploadPayload.path, uploadPayload.token, file, {
+          contentType: file.type || 'application/octet-stream',
+        });
       if (uploadError) throw uploadError;
-      const { data } = supabase.storage.from('post-images').getPublicUrl(path);
       setManualSuggestionForm((current) => ({
         ...current,
-        attachmentUrl: data.publicUrl,
+        attachmentUrl: uploadPayload.publicUrl || '',
         attachmentName: file.name,
-        attachmentKind: file.type || rawExtension,
+        attachmentKind: file.type || file.name.split('.').pop() || 'archivo',
       }));
       showToast('Anexo cargado para la pauta.', 'success');
-    } catch {
-      showToast('No se pudo subir el anexo de la pauta.', 'error');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo subir el anexo de la pauta.', 'error');
     } finally {
       setManualSuggestionSaving(false);
     }
@@ -4184,7 +4246,7 @@ export default function EditorialPage() {
   const hasDailyViews = dailyViewTotal > 0;
   const editorialTabs: EditorialTabItem[] = ([
     { id: 'posts', label: isPartner ? 'Mis contenidos' : 'Contenidos', icon: 'ri-article-line', visible: hasEditorialAccess },
-    { id: 'studio', label: 'Studio', icon: 'ri-radar-line', visible: hasEditorialAccess },
+    { id: 'studio', label: 'Studio', icon: 'ri-radar-line', visible: isAdmin },
     { id: 'review', label: 'Aprobaciones', icon: 'ri-shield-check-line', visible: canPublish },
     { id: 'analytics', label: 'Analytics', icon: 'ri-bar-chart-2-line', visible: isAdmin },
     { id: 'team', label: 'Equipo', icon: 'ri-team-line', visible: isAdmin },
@@ -5541,25 +5603,94 @@ export default function EditorialPage() {
 	                      ) : (
 	                        <form onSubmit={submitManualSuggestion} className="flex min-h-0 flex-1 flex-col bg-background-50">
 	                          <div className="min-h-0 flex-1 overflow-auto p-5">
-	                            <div className="mx-auto flex h-full max-w-3xl items-center justify-center rounded-xl border border-dashed border-background-300 bg-white px-6 py-10 text-center">
-	                              <div>
-	                                <i className="ri-attachment-2 text-3xl text-accent-700" />
-	                                <p className="mt-3 text-base font-bold text-foreground-950">{manualSuggestionForm.attachmentName || 'Adjunta una arte, vídeo o material de referencia.'}</p>
-	                                <button type="button" onClick={() => manualSuggestionFileRef.current?.click()} disabled={manualSuggestionSaving} className="mt-5 inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-700 transition hover:border-accent-300 hover:text-accent-700 disabled:opacity-60">
-	                                  <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
-	                                  {manualSuggestionSaving ? 'Subiendo...' : 'Adjuntar archivo'}
-	                                </button>
-	                              </div>
+	                            <div className="mx-auto flex min-h-full max-w-4xl flex-col justify-end gap-5">
+	                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
+	                                const isGenerating = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
+	                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
+	                                const generatedPostHref = isGenerated && item.generatedPostSlug ? `/noticia/${item.generatedPostSlug}` : '';
+	                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
+	                                return (
+	                                  <div key={item.id} className="flex flex-col gap-3">
+	                                    <article className="ml-auto max-w-[82%] rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
+	                                      <p className="whitespace-pre-wrap text-sm leading-relaxed">{promptText}</p>
+	                                      {item.sourceUrl && (
+	                                        <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20">
+	                                          <i className="ri-attachment-2" />
+	                                          <span className="truncate">Anexo</span>
+	                                        </a>
+	                                      )}
+	                                    </article>
+	                                    <article className="mr-auto max-w-[82%] rounded-2xl border border-background-200 bg-white px-4 py-3 text-foreground-800 shadow-sm">
+	                                      {isGenerating ? (
+	                                        <div className="flex items-center gap-3">
+	                                          <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-accent-50 text-accent-700">
+	                                            <span className="absolute h-9 w-9 animate-ping rounded-full bg-accent-200 opacity-40" />
+	                                            <i className="ri-loader-4-line animate-spin" />
+	                                          </span>
+	                                          <div>
+	                                            <p className="text-sm font-bold text-foreground-950">Generando noticia</p>
+	                                            <p className="text-xs text-foreground-500">El enlace aparecerá aquí cuando termine.</p>
+	                                          </div>
+	                                        </div>
+	                                      ) : generatedPostHref ? (
+	                                        <div className="flex flex-col gap-3">
+	                                          <div>
+	                                            <p className="text-sm font-bold text-emerald-700">Noticia publicada</p>
+	                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generatedPostTitle || item.title}</p>
+	                                          </div>
+	                                          <a href={generatedPostHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
+	                                            <i className="ri-external-link-line" />
+	                                            Ver noticia
+	                                          </a>
+	                                        </div>
+	                                      ) : item.generationStatus === 'failed' ? (
+	                                        <div className="flex items-start gap-3">
+	                                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
+	                                            <i className="ri-error-warning-line" />
+	                                          </span>
+	                                          <div>
+	                                            <p className="text-sm font-bold text-red-700">No se pudo generar</p>
+	                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generationError || 'El generador devolvió un error. Revisa el anexo o vuelve a intentarlo.'}</p>
+	                                          </div>
+	                                        </div>
+	                                      ) : (
+	                                        <div className="flex items-center gap-3">
+	                                          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-background-100 text-foreground-500">
+	                                            <i className="ri-time-line" />
+	                                          </span>
+	                                          <div>
+	                                            <p className="text-sm font-bold text-foreground-950">Pauta en cola</p>
+	                                            <p className="text-xs text-foreground-500">Lista para enviar al generador.</p>
+	                                          </div>
+	                                        </div>
+	                                      )}
+	                                    </article>
+	                                  </div>
+	                                );
+	                              }) : (
+	                                <div className="min-h-[360px]" aria-label="Sin pautas manuales todavía" />
+	                              )}
 	                            </div>
 	                          </div>
 	                          <footer className="shrink-0 border-t border-background-200 bg-white px-5 py-4">
+	                            {manualSuggestionForm.attachmentName && (
+	                              <div className="mx-auto mb-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm">
+	                                <span className="flex min-w-0 items-center gap-2 font-semibold text-foreground-700">
+	                                  <i className="ri-attachment-2 text-accent-700" />
+	                                  <span className="truncate">{manualSuggestionForm.attachmentName}</span>
+	                                </span>
+	                                <button type="button" onClick={() => setManualSuggestionForm((current) => ({ ...current, attachmentUrl: '', attachmentName: '', attachmentKind: '' }))} disabled={manualSuggestionBusy} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 hover:text-red-600 disabled:opacity-50" aria-label="Quitar anexo">
+	                                  <i className="ri-close-line" />
+	                                </button>
+	                              </div>
+	                            )}
 	                            <div className="mx-auto flex max-w-4xl items-end gap-2 rounded-xl border border-background-200 bg-background-50 p-2 shadow-sm">
 	                              <input ref={manualSuggestionFileRef} type="file" accept="image/*,video/*,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void uploadManualSuggestionAttachment(file); }} />
-	                              <button type="button" onClick={() => manualSuggestionFileRef.current?.click()} disabled={manualSuggestionSaving} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground-500 transition hover:bg-background-100 hover:text-accent-700 disabled:opacity-60" aria-label="Adjuntar archivo">
+	                              <button type="button" onClick={() => manualSuggestionFileRef.current?.click()} disabled={manualSuggestionBusy} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground-500 transition hover:bg-background-100 hover:text-accent-700 disabled:opacity-60" aria-label="Adjuntar archivo">
 	                                <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
 	                              </button>
-	                              <textarea value={manualSuggestionForm.prompt} onChange={(event) => setManualSuggestionForm((current) => ({ ...current, prompt: event.target.value }))} rows={1} placeholder="Escribe el prompt de la pauta..." className="max-h-36 min-h-10 flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-6 outline-none" required />
-	                              <button type="submit" disabled={manualSuggestionSaving} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[#087ea4] text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60" aria-label="Enviar pauta">
+	                              <textarea value={manualSuggestionForm.prompt} onChange={(event) => setManualSuggestionForm((current) => ({ ...current, prompt: event.target.value }))} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-36 min-h-10 flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-6 outline-none disabled:cursor-not-allowed disabled:text-foreground-400" required />
+	                              <button type="submit" disabled={manualSuggestionBusy || !manualSuggestionForm.prompt.trim() || !manualSuggestionForm.attachmentUrl} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[#087ea4] text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60" aria-label="Enviar pauta">
 	                                <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-send-plane-2-line'} />
 	                              </button>
 	                            </div>

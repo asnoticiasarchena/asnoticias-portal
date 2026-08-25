@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
+import { randomUUID } from 'node:crypto';
 import { pgPoolConfig } from './_database.js';
 import { readEnv } from './_env.js';
 
@@ -8,6 +9,7 @@ const { Pool } = pg;
 const databaseUrl = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL');
 const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL');
 const supabaseReadKey = readEnv('SUPABASE_SERVICE_ROLE_KEY', 'VITE_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY');
+const supabaseServiceKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 
 const pool = databaseUrl
   ? new Pool({
@@ -33,6 +35,10 @@ function hasEditorialRole(value: unknown) {
   return ['admin', 'administrator', 'owner', 'super_admin', 'editor', 'partner', 'redactor', 'redator', 'periodista', 'jornalista'].includes(normalizeRole(value));
 }
 
+function isAdminRole(value: unknown) {
+  return ['admin', 'administrator', 'owner', 'super_admin'].includes(normalizeRole(value));
+}
+
 function cleanText(value: unknown, maxLength: number) {
   return String(value || '').replace(/\s+/g, ' ').trim().slice(0, maxLength);
 }
@@ -55,6 +61,34 @@ function titleFromPrompt(prompt: string) {
     .map((item) => cleanText(item, 150))
     .find((item) => item.length >= 12);
   return firstSentence || 'Pauta manual';
+}
+
+function safeAttachmentName(value: unknown) {
+  return cleanText(value, 180)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9._ -]/g, '')
+    .trim() || 'anexo';
+}
+
+function safeAttachmentExtension(fileName: string, contentType: string) {
+  const fromName = fileName.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || '';
+  if (fromName && fromName.length <= 8) return fromName;
+  if (contentType.startsWith('image/')) return contentType.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'jpg';
+  if (contentType.startsWith('video/')) return contentType.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'mp4';
+  if (contentType === 'application/pdf') return 'pdf';
+  return 'bin';
+}
+
+function manualAttachmentPath(fileName: string, contentType: string) {
+  const withoutExtension = safeAttachmentName(fileName).replace(/\.[^.]+$/, '') || 'anexo';
+  const baseName = withoutExtension
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 90) || 'anexo';
+  const extension = safeAttachmentExtension(fileName, contentType);
+  return `manual-suggestions/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${baseName}.${extension}`;
 }
 
 async function getAuthUser(request) {
@@ -110,6 +144,44 @@ export default async function handler(request, response) {
     }
 
     if (request.method === 'POST') {
+      if (!isAdminRole(userRows[0]?.role)) {
+        response.status(403).json({ error: 'Solo un administrador puede usar Studio.' });
+        return;
+      }
+
+      const action = String(request.body?.action || '').trim().toLowerCase();
+      if (action === 'create_upload') {
+        if (!supabaseUrl || !supabaseServiceKey) {
+          response.status(503).json({ error: 'Configuración de almacenamiento ausente.' });
+          return;
+        }
+
+        const fileName = safeAttachmentName(request.body?.fileName);
+        const contentType = cleanText(request.body?.contentType, 120) || 'application/octet-stream';
+        const fileSize = Number(request.body?.fileSize || 0);
+        if (fileSize > 80 * 1024 * 1024) {
+          response.status(413).json({ error: 'El anexo supera el límite de 80 MB.' });
+          return;
+        }
+
+        const path = manualAttachmentPath(fileName, contentType);
+        const storage = createClient(supabaseUrl, supabaseServiceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { data, error } = await storage.storage.from('post-images').createSignedUploadUrl(path);
+        if (error || !data?.token) throw error || new Error('No se pudo preparar el upload.');
+        const { data: publicData } = storage.storage.from('post-images').getPublicUrl(path);
+
+        response.status(200).json({
+          ok: true,
+          path,
+          signedUrl: data.signedUrl,
+          token: data.token,
+          publicUrl: publicData.publicUrl,
+        });
+        return;
+      }
+
       const prompt = cleanText(request.body?.prompt, 3000);
       const title = cleanText(request.body?.title, 180) || titleFromPrompt(prompt);
       const referenceUrl = normalizeUrl(request.body?.referenceUrl);
