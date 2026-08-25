@@ -1611,6 +1611,58 @@ async function describeManualSuggestionImage(imageUrl, userPrompt = '') {
   }
 }
 
+function buildManualSecondarySearchQueries(visualDescription, researchItem) {
+  const text = decodeBasicEntities([
+    visualDescription,
+    researchItem?.title,
+    researchItem?.description,
+    researchItem?.territory,
+  ].filter(Boolean).join(' '));
+  const queries = new Set();
+  const add = (query) => {
+    const cleaned = String(query || '').replace(/\s+/g, ' ').trim();
+    if (cleaned.length >= 8) queries.add(cleaned);
+  };
+
+  const territory = cleanMarkdownLabel(researchItem?.territory || 'Archena', 'Archena');
+  const importantPhrases = [
+    ...text.matchAll(/\bD[ií]a del Polvor[ií]n\b/gi),
+    ...text.matchAll(/\bNino Bravo\b/gi),
+    ...text.matchAll(/\bJos[eé]\s+Luis\s+Palmer\b/gi),
+    ...text.matchAll(/\bPlaza\s+1\s+de\s+Mayo\b/gi),
+  ].map((match) => match[0]);
+
+  if (importantPhrases.length) {
+    add(`"${importantPhrases[0]}" "${territory}"`);
+    add(importantPhrases.slice(0, 2).map((phrase) => `"${phrase}"`).join(' ') + ` "${territory}"`);
+  }
+  const dateMatch = text.match(/\b(\d{1,2})\s+de\s+([a-záéíóúñ]+)\b/i);
+  if (dateMatch) add(`"${dateMatch[1]} de ${dateMatch[2]}" "${territory}"`);
+  add(`"${territory}" ${importantPhrases.slice(0, 3).map((phrase) => `"${phrase}"`).join(' ')}`);
+
+  return [...queries].slice(0, 4);
+}
+
+async function discoverManualSecondarySources(visualDescription, researchItem) {
+  const queries = buildManualSecondarySearchQueries(visualDescription, researchItem);
+  const results = [];
+  for (const query of queries) {
+    const sourceUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:30d`)}&hl=es&gl=ES&ceid=ES:es`;
+    try {
+      const items = await discoverItemsForSource([`Búsqueda secundaria: ${query}`, sourceUrl, 'local_priority']);
+      results.push(...items.map((item) => ({
+        ...item,
+        sourceName: item.sourceName || `Búsqueda secundaria: ${query}`,
+        sourceTier: 'local_priority',
+        territory: researchItem?.territory || item.territory || '',
+      })));
+    } catch (error) {
+      console.warn(`Falha na pesquisa secundaria da pauta manual (${query}): ${error.message}`);
+    }
+  }
+  return dedupeAndRankResearchItems(results).slice(0, 4);
+}
+
 function classifyCoverSubject(article) {
   const text = normalizeText([
     article.title,
@@ -2867,10 +2919,17 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
       ].filter(Boolean).join(' ');
     }
   }
+  const secondarySources = researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl)
+    ? await discoverManualSecondarySources(researchItem.description, researchItem)
+    : [];
+  if (secondarySources.length) {
+    console.log(`Pesquisa secundaria da pauta manual encontrou ${secondarySources.length} fonte(s): ${secondarySources.map((item) => item.title).join(' | ').slice(0, 700)}`);
+  }
+  const manualResearchItems = [researchItem, ...secondarySources];
 
   activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
   console.log(`Geracao manual acionada pela pauta: ${suggestion.title} (${suggestionId})`);
-  let article = await generateArticle([researchItem], internalLinks, []);
+  let article = await generateArticle(manualResearchItems, internalLinks, []);
   if (article?.skip === true) {
     await writeSkippedManifest(article.skipReason || 'manual_suggestion_skipped_by_ai');
     await markManualSuggestionFailed(pool, suggestionId, article.skipReason || 'manual_suggestion_skipped_by_ai');
@@ -2883,7 +2942,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     manualSuggestion: true,
     primarySourceName: article.primarySourceName || researchItem.sourceName,
     primarySourceUrl: article.primarySourceUrl || researchItem.link,
-  }, [researchItem], internalLinks);
+  }, manualResearchItems, internalLinks);
   post.status = 'draft';
   post.editorial_meta = {
     ...post.editorial_meta,
