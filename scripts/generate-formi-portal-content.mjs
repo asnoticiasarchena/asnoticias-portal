@@ -865,6 +865,126 @@ function normalizeTerritoryKey(value) {
   return normalizeText(value).replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+const TERRITORY_LABELS = [
+  'Archena',
+  'Abarán',
+  'Blanca',
+  'Cieza',
+  'Ricote',
+  'Ojós',
+  'Ulea',
+  'Villanueva del Río Segura',
+  'Ceutí',
+  'Lorquí',
+  'Molina de Segura',
+  'Alguazas',
+  'Las Torres de Cotillas',
+  'Murcia',
+  'Murcia ciudad',
+  'Región de Murcia',
+  'España',
+  'Europa',
+  'Valle del Segura',
+  'Valle de Ricote',
+  'Interés general',
+];
+
+const TERRITORY_KEY_TO_LABEL = new Map(TERRITORY_LABELS.map((label) => [normalizeTerritoryKey(label), label]));
+const PORTAL_AREA_TAGS = new Set([
+  'Archena',
+  'Valle del Segura',
+  'Valle de Ricote',
+  ...CORE_PUEBLOS,
+]);
+
+function normalizeTerritoryLabel(value, fallback = '') {
+  const key = normalizeTerritoryKey(value);
+  return TERRITORY_KEY_TO_LABEL.get(key) || String(value || fallback || '').trim();
+}
+
+function sourceTerritoryText(researchItems = []) {
+  return researchItems.map((item) => [
+    item?.title,
+    item?.description,
+    item?.sourceTitle,
+    item?.sourceDescription,
+    item?.sourceArticleText,
+    item?.link,
+    item?.sourceName,
+  ].filter(Boolean).join(' ')).join(' ');
+}
+
+function sourceMentionsTerritory(territory, researchItems = []) {
+  const label = normalizeTerritoryLabel(territory);
+  if (!label) return false;
+  if (label === 'Interés general') return false;
+  const text = sourceTerritoryText(researchItems);
+  const rule = TERRITORY_RULES.find(([candidate]) => normalizeTerritoryKey(candidate) === normalizeTerritoryKey(label));
+  if (rule?.[1]?.test(text)) return true;
+  return normalizeText(text).includes(normalizeTerritoryKey(label));
+}
+
+function resolveArticleTerritory(article, researchItems = []) {
+  const candidates = [
+    researchItems[0]?.territory,
+    article.suggestionTerritory,
+    article.territory,
+    ...(Array.isArray(article.tags) ? article.tags : []),
+  ];
+  for (const candidate of candidates) {
+    const label = normalizeTerritoryLabel(candidate);
+    if (label && TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(label))) return label;
+  }
+  return inferItemTerritory(researchItems[0] || article || {});
+}
+
+function sanitizeArticleTags(article, researchItems, resolvedTerritory) {
+  const allowedTerritory = normalizeTerritoryLabel(resolvedTerritory, 'Interés general');
+  const seen = new Set();
+  const cleaned = [];
+  const add = (value) => {
+    const tag = cleanMarkdownLabel(value, '').trim();
+    if (!tag) return;
+    const key = normalizeTerritoryKey(tag);
+    if (!key || seen.has(key)) return;
+    const territoryLabel = TERRITORY_KEY_TO_LABEL.get(key);
+    if (territoryLabel) {
+      if (territoryLabel === allowedTerritory) {
+        seen.add(key);
+        cleaned.push(territoryLabel);
+      }
+      return;
+    }
+    if (PORTAL_AREA_TAGS.has(tag) && tag !== allowedTerritory && !sourceMentionsTerritory(tag, researchItems)) return;
+    seen.add(key);
+    cleaned.push(tag);
+  };
+
+  if (allowedTerritory && allowedTerritory !== 'Interés general') add(allowedTerritory);
+  for (const tag of Array.isArray(article.tags) ? article.tags : []) add(tag);
+  return cleaned.slice(0, 10);
+}
+
+function detectUnsupportedTerritoryDrift(article, researchItems, resolvedTerritory) {
+  const territory = normalizeTerritoryLabel(resolvedTerritory);
+  if (!BROAD_TERRITORIES.has(territory)) return '';
+  const articleLeadText = [
+    article?.title,
+    article?.subtitle,
+    article?.summary,
+    ...(Array.isArray(article?.tags) ? article.tags : []),
+    Array.isArray(article?.content) ? article.content[0] : '',
+  ].filter(Boolean).join(' ');
+
+  for (const candidate of PORTAL_AREA_TAGS) {
+    if (candidate === territory) continue;
+    if (!sourceMentionsTerritory(candidate, researchItems) && sourceMentionsTerritory(candidate, [{ title: articleLeadText }])) {
+      return candidate;
+    }
+  }
+  return '';
+}
+
 function dedupeAndRankResearchItems(items) {
   const seen = new Set();
   return items.filter((item) => {
@@ -1632,6 +1752,14 @@ Use as pautas abaixo apenas como referência jornalística. Não copie frases, n
 
 Evite temas nacionais, europeus, genéricos ou frios quando não houver impacto claro para Archena e arredores. Europa, España, Región de Murcia e Murcia só entram quando forem assuntos importantes, úteis, curiosos ou com impacto provável para habitantes de Archena e dos pueblos cobertos. Para Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas e Las Torres de Cotillas, cubra tudo que seja fato concreto, recente e verificável. Só retorne "skip": true quando a pauta não tiver fato concreto, data recente, fonte confiável ou utilidade real para leitores desses territórios.
 
+Território e foco factual:
+- O território explícito da pauta 1 é vinculante. Se a pauta 1 vier como "Región de Murcia", "Murcia", "España", "Europa" ou "Interés general", respeite esse território no título, subtítulo, resumo, tags/chips, abertura e SEO.
+- Não introduza Archena, Molina de Segura, Valle del Segura, Valle de Ricote ou qualquer pueblo coberto no título, subtítulo, resumo, tags ou primeiro parágrafo se esses lugares não aparecem de forma factual na fonte principal ou nas fontes secundárias consultadas.
+- Nunca use fórmulas como "con interés para Archena", "para el eje de Archena y el Segura", "para vecinos de Archena" ou variações em matérias regionais/amplas quando a fonte não mencionar esses lugares concretamente.
+- Quando a notícia for da Región de Murcia, Murcia, España ou Europa, escreva sobre o impacto real desse território sem fingir vínculo específico com Archena. O portal pode cobrir assuntos regionais sem forçar localismo artificial.
+- As tags devem representar o assunto e o território real da pauta. Não inclua território do portal apenas por branding.
+- Busque contraste e contexto quando houver mais fontes disponíveis: priorize fonte oficial relacionada ao fato, publicação pública do órgão/entidade envolvida e uma segunda fonte jornalística quando existir. Use consultedSources para registrar a fonte principal e as fontes secundárias úteis realmente consultadas.
+
 Regras obrigatórias do texto:
 - Escreva como portal de notícias. Não use fórmula de artigo de opinião, aula, consultoria ou "manual".
 - A headline precisa ser própria do AS Noticias: não copie a manchete da fonte, não traduza literalmente, não mantenha a mesma estrutura e não use a fonte como sujeito principal quando o fato puder ser contado pelo impacto local.
@@ -1732,7 +1860,7 @@ async function generateArticle(items, internalLinks = [], recentTopics = []) {
       body: JSON.stringify({
         model: OPENAI_CHAT_MODEL,
         messages: [
-          { role: 'system', content: 'Escreva como uma redação local do AS Noticias em espanhol da Espanha, com foco em Archena e nos pueblos cobertos do entorno del río Segura.' },
+          { role: 'system', content: 'Escreva como uma redação do AS Noticias em espanhol da Espanha, respeitando o território real da pauta âncora. O portal cobre Archena e pueblos do entorno, mas também Región de Murcia, Murcia, España e Europa quando a pauta justificar, sem forçar menções locais não sustentadas pelas fontes.' },
           {
             role: 'user',
             content: rejectedTitle
@@ -3112,6 +3240,10 @@ function normalizeConsultedSources(article, researchItems) {
       url: article.primarySourceUrl || researchItems[0]?.link || '',
     },
     ...(Array.isArray(article.consultedSources) ? article.consultedSources : []),
+    ...researchItems.slice(0, 6).map((item) => ({
+      name: item.sourceName,
+      url: item.link,
+    })),
   ];
   const seen = new Set();
   return sources
@@ -3130,8 +3262,10 @@ function normalizeConsultedSources(article, researchItems) {
 async function normalizeArticle(article, researchItems, internalLinks = []) {
   const title = String(article.title || '').trim();
   const summary = String(article.summary || '').trim();
-  const primary = researchItems.find((item) => item.link === article.primarySourceUrl) || researchItems[0];
-  const category = mapTopicToDbCategory([article.categoryTopic, title, summary, ...(article.tags || [])].join(' '));
+  const primary = researchItems.find((item) => normalizePublicUrl(item.link) === normalizePublicUrl(article.primarySourceUrl)) || researchItems[0];
+  const territory = resolveArticleTerritory(article, researchItems);
+  const tags = sanitizeArticleTags(article, researchItems, territory);
+  const category = mapTopicToDbCategory([article.categoryTopic, title, summary, ...tags].join(' '));
   const slug = `${slugify(title)}-${crypto.randomBytes(3).toString('hex')}`;
   const baseContent = Array.isArray(article.content)
     ? article.content
@@ -3159,7 +3293,7 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
     summary,
     content: content.length ? content : [summary],
     category,
-    tags: Array.isArray(article.tags) ? article.tags.map(String).slice(0, 10) : [],
+    tags,
     image_url: coverImage.url,
     image_alt: title,
     image_caption: sanitizeCoverImageCaption(coverImage.caption),
@@ -3174,6 +3308,7 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
       primarySource: article.primarySourceName || primary?.sourceName || '',
       primaryUrl: article.primarySourceUrl || primary?.link || '',
       consultedSources: consultedSources.length ? consultedSources : researchItems.slice(0, 6).map((item) => ({ name: item.sourceName, url: item.link })),
+      territory,
       internalLinks: internalLinks.slice(0, 6),
       visualReferences,
       inlineVisual: normalizeInlineVisualDecision(article),
@@ -3471,6 +3606,13 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     if (article?.skip === true) {
       lastSkipReason = 'no_concrete_editorial_topic';
       console.log(`Tentativa ${attempt + 1}/${attempts} pulada pela triagem editorial: ${article.skipReason || 'sem pauta factual concreta'}`);
+      continue;
+    }
+    const resolvedTerritory = resolveArticleTerritory(article, selectedItems);
+    const territoryDrift = detectUnsupportedTerritoryDrift(article, selectedItems, resolvedTerritory);
+    if (territoryDrift) {
+      lastSkipReason = 'unsupported_territory_drift';
+      console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada por forçar território sem fonte (${territoryDrift}) em pauta ${resolvedTerritory}: ${article.title || 'sem titulo'}`);
       continue;
     }
     if (!hasConcreteAutomationSubject(article)) {

@@ -435,6 +435,7 @@ const REGION_CHIP_COLORS: Record<string, string> = {
   'valle del segura': '#16a34a',
   'valle de ricote': '#059669',
   murcia: '#0ea5e9',
+  'región de murcia': '#0284c7',
   españa: '#2563eb',
   europa: '#1d4ed8',
 };
@@ -489,6 +490,8 @@ function postTags(post: any): string[] {
 }
 
 function regionLabel(post: any) {
+  const explicitTerritory = compactText(post?.editorial_meta?.territory || post?.editorialMeta?.territory);
+  if (explicitTerritory) return explicitTerritory;
   const tags = postTags(post).map((tag) => tag.toLowerCase());
   const title = compactText(post.title).toLowerCase();
   const haystack = [title, compactText(post.summary).toLowerCase(), ...tags].join(' ');
@@ -768,7 +771,7 @@ async function handlePromotionKit(request, response) {
   }
   let query = service
     .from('posts')
-    .select('id,slug,title,summary,category,tags,image_url,is_breaking,status,deleted_at')
+    .select('id,slug,title,summary,category,tags,image_url,is_breaking,status,deleted_at,editorial_meta')
     .is('deleted_at', null)
     .limit(1);
   query = postId ? query.eq('id', postId) : query.eq('slug', slug);
