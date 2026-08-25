@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useNewsItems } from '@/hooks/useNewsItems';
 import { getNewsAccessPath } from '@/lib/premium';
-import { getNewsTimeScore } from '@/lib/timeUtils';
 import { supabase } from '@/lib/supabase';
 import { getFormCategoryLabel } from '@/lib/brand';
 
@@ -17,12 +16,15 @@ interface WeeklyTopPostMetric {
 export default function MaisLidas() {
   const { newsItems } = useNewsItems();
   const [weeklyMetricSlugs, setWeeklyMetricSlugs] = useState<string[]>([]);
+  const [metricsLoaded, setMetricsLoaded] = useState(false);
   useEffect(() => {
     let cancelled = false;
 
     const loadWeeklyTopPosts = async () => {
       const { data, error } = await supabase.rpc('get_public_top_posts', { p_days: 7, p_limit: 10 });
-      if (cancelled || error) return;
+      if (cancelled) return;
+      setMetricsLoaded(true);
+      if (error) return;
 
       const rows = (data || []) as WeeklyTopPostMetric[];
       setWeeklyMetricSlugs(rows.map((row) => row.slug));
@@ -34,20 +36,15 @@ export default function MaisLidas() {
     };
   }, []);
 
-  const visibleItems = useMemo(() => newsItems
-    .filter((item) => item.category !== 'opinion' && item.category !== 'opiniao')
-    .slice()
-    .sort((a, b) => {
-      const aRank = weeklyMetricSlugs.indexOf(a.slug || a.id);
-      const bRank = weeklyMetricSlugs.indexOf(b.slug || b.id);
-      if (aRank !== -1 || bRank !== -1) {
-        if (aRank === -1) return 1;
-        if (bRank === -1) return -1;
-        return aRank - bRank;
-      }
-      return getNewsTimeScore(a) - getNewsTimeScore(b);
-    })
-    .slice(0, 10), [weeklyMetricSlugs, newsItems]);
+  const visibleItems = useMemo(() => {
+    if (!metricsLoaded) return [];
+    const rankBySlug = new Map(weeklyMetricSlugs.map((slug, index) => [slug, index]));
+    return newsItems
+      .filter((item) => rankBySlug.has(item.slug || item.id))
+      .slice()
+      .sort((a, b) => (rankBySlug.get(a.slug || a.id) ?? 999) - (rankBySlug.get(b.slug || b.id) ?? 999))
+      .slice(0, 10);
+  }, [metricsLoaded, weeklyMetricSlugs, newsItems]);
   return (
     <section className="w-full border-y border-background-200 bg-background-50" aria-label="Noticias más leídas de la semana">
       <div className="py-12 md:py-16">

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getRelativeTime, getNewsTimeScore } from '@/lib/timeUtils';
+import { getRelativeTime } from '@/lib/timeUtils';
 import { useNewsItems } from '@/hooks/useNewsItems';
 import { getNewsAccessPath, isHomeHeroContent } from '@/lib/premium';
 import { AdSenseUnit } from '@/components/feature/AdSense';
@@ -17,22 +17,14 @@ interface TopPostMetric {
   score: number;
 }
 
-function rankStories(newsItems, rankedSlugs: string[], limit: number) {
+function rankStories(newsItems, rankedSlugs: string[], limit: number, metricsLoaded: boolean) {
+  if (!metricsLoaded) return [];
+  const rankBySlug = new Map(rankedSlugs.map((slug, index) => [slug, index]));
   return newsItems
     .filter(isHomeHeroContent)
+    .filter((item) => rankBySlug.has(item.slug || item.id))
     .slice()
-    .sort((a, b) => {
-      const aRank = rankedSlugs.indexOf(a.slug || a.id);
-      const bRank = rankedSlugs.indexOf(b.slug || b.id);
-      if (aRank !== -1 || bRank !== -1) {
-        if (aRank === -1) return 1;
-        if (bRank === -1) return -1;
-        return aRank - bRank;
-      }
-      const featuredScore = Number(Boolean(b.isFeatured)) - Number(Boolean(a.isFeatured));
-      if (featuredScore !== 0) return featuredScore;
-      return getNewsTimeScore(a) - getNewsTimeScore(b);
-    })
+    .sort((a, b) => (rankBySlug.get(a.slug || a.id) ?? 999) - (rankBySlug.get(b.slug || b.id) ?? 999))
     .slice(0, limit);
 }
 
@@ -84,6 +76,7 @@ function StoryList({ title, stories }: { title: string; stories: ReturnType<type
 export default function LatestNewsSidebar() {
   const { newsItems } = useNewsItems();
   const [weekSlugs, setWeekSlugs] = useState<string[]>([]);
+  const [weekMetricsLoaded, setWeekMetricsLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,6 +84,7 @@ export default function LatestNewsSidebar() {
     const loadTopPosts = async () => {
       const week = await supabase.rpc('get_public_top_posts', { p_days: 7, p_limit: 8 });
       if (cancelled) return;
+      setWeekMetricsLoaded(true);
 
       if (!week.error) {
         setWeekSlugs(((week.data || []) as TopPostMetric[]).map((row) => row.slug));
@@ -103,7 +97,7 @@ export default function LatestNewsSidebar() {
     };
   }, []);
 
-  const weekStories = useMemo(() => rankStories(newsItems, weekSlugs, 5), [newsItems, weekSlugs]);
+  const weekStories = useMemo(() => rankStories(newsItems, weekSlugs, 5, weekMetricsLoaded), [newsItems, weekSlugs, weekMetricsLoaded]);
 
   return (
     <aside className="w-full shrink-0 lg:w-[320px] xl:w-[340px]" aria-label="Noticias destacadas">

@@ -893,7 +893,7 @@ async function publishInstagramStoryWithStorrito(item: any) {
   const storyPostUuid = deterministicUuid(`asnoticias-storrito-story:${item.id}:${item.post_id}`);
   const html = `<insta-story>
     <img src="${escapeHtmlAttribute(mediaUrl)}" style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover" />
-    <insta-link url="${escapeHtmlAttribute(postUrl)}" text="Saber más" design="black" style="position:absolute;left:76px;top:1518px;width:382px;height:86px;transform:rotate(0deg);transform-origin:center center"></insta-link>
+    <insta-link url="${escapeHtmlAttribute(postUrl)}" text="Saber más" design="black" style="position:absolute;left:76px;top:1518px;transform:scale(0.82) rotate(0deg);transform-origin:top left"></insta-link>
   </insta-story>`;
   const data = await storritoRpc('schedule-instagram-story', {
     html,
