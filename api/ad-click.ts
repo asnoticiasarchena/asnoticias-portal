@@ -51,7 +51,7 @@ export default async function handler(request, response) {
   try {
     const body = await readPayload(request);
     const placement = safeText(body.placement, 80) || 'asnoticias_whatsapp';
-    if (placement !== 'asnoticias_whatsapp') {
+    if (!['asnoticias_whatsapp', 'artali_energy'].includes(placement)) {
       response.status(400).json({ ok: false, error: 'Placement inválido.' });
       return;
     }

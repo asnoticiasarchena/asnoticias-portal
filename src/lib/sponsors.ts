@@ -7,17 +7,22 @@ export interface SponsorItem {
   description: string;
   cta: string;
   href: string;
+  logoUrl?: string;
+  bannerUrl?: string;
+  squareBannerUrl?: string;
+  eyebrow?: string;
 }
-
-const asNoticiasWhatsAppUrl = 'https://wa.me/34610159388?text=Hola%2C%20quiero%20anunciarme%20en%20AS%20Noticias.';
 
 export const sponsors: SponsorItem[] = [
   {
-    id: 'asnoticias_whatsapp',
-    product: 'AS Noticias',
-    benefit: 'Anúnciate aquí',
-    description: 'Presencia destacada para comercios, servicios y eventos de Archena, Valle de Ricote y Murcia. Llegue a lectores locales con una campaña clara y directa.',
-    cta: 'Saber más',
-    href: asNoticiasWhatsAppUrl,
+    id: 'artali_energy',
+    product: 'Artali Energy',
+    benefit: '¿Pagas de más en tus suministros?',
+    description: 'Revisamos tus facturas de energía, agua, teléfono e internet, y buscamos opciones para que pagues menos.',
+    cta: 'Quiero ahorrar',
+    href: 'https://www.artalienergy.com/',
+    logoUrl: '/sponsors/artali-energy.png',
+    bannerUrl: '/storage/post-images/sponsors/artali-energy/ad-horizontal-20260825-v2.jpg',
+    squareBannerUrl: '/storage/post-images/sponsors/artali-energy/ad-square-20260825-v2.jpg',
   },
 ];
