@@ -39,6 +39,7 @@ jobs:
           VERCEL_PROJECT_ID: prj_po5DYeV76PHuCY3BAZjGWqtlPdIz
           EXPECTED_VERCEL_PROJECT_NAME: asnoticias-portal
           EXPECTED_VERCEL_DOMAIN: asnoticias.es
+          STORRITO_API_TOKEN: ${{ secrets.STORRITO_API_TOKEN }}
         run: |
           node - <<'NODE'
           const required = ['VERCEL_TOKEN', 'VERCEL_PROJECT_ID', 'EXPECTED_VERCEL_PROJECT_NAME', 'EXPECTED_VERCEL_DOMAIN'];
@@ -150,9 +151,9 @@ jobs:
           if [ -n "${VERCEL_TEAM_ID}" ]; then
             npx vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID"
             npx vercel@latest build --prod --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID"
-            npx vercel@latest deploy --prebuilt --prod --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID"
+            npx vercel@latest deploy --prebuilt --prod --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID" --env STORRITO_API_TOKEN="$STORRITO_API_TOKEN"
           else
             npx vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN"
             npx vercel@latest build --prod --token "$VERCEL_TOKEN"
-            npx vercel@latest deploy --prebuilt --prod --token "$VERCEL_TOKEN"
+            npx vercel@latest deploy --prebuilt --prod --token "$VERCEL_TOKEN" --env STORRITO_API_TOKEN="$STORRITO_API_TOKEN"
           fi
