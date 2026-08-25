@@ -3064,7 +3064,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
       ].filter(Boolean).join(' ');
     }
   }
-  const secondarySources = researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl)
+  const secondarySources = (researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl)) || !researchItem.link.includes('/editorial/studio/pauta-')
     ? await discoverManualSecondarySources(researchItem.description, researchItem)
     : [];
   if (secondarySources.length) {

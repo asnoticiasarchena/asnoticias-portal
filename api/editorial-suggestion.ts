@@ -67,6 +67,12 @@ function normalizeUrl(value: unknown) {
   }
 }
 
+function extractFirstUrl(value: unknown) {
+  const raw = String(value || '');
+  const match = raw.match(/https?:\/\/[^\s<>"')]+/i);
+  return normalizeUrl(match?.[0] || '');
+}
+
 function titleFromPrompt(prompt: string) {
   const firstSentence = prompt
     .split(/\n|(?<=[.!?])\s+/)
@@ -345,7 +351,8 @@ export default async function handler(request, response) {
       const title = cleanText(request.body?.title, 180) || titleFromPrompt(prompt);
       const referenceUrl = normalizeUrl(request.body?.referenceUrl);
       const attachmentUrl = normalizeUrl(request.body?.attachmentUrl);
-      const sourceUrl = referenceUrl || attachmentUrl || `https://asnoticias.es/editorial/studio/pauta-${randomUUID()}`;
+      const promptUrl = extractFirstUrl(request.body?.prompt);
+      const sourceUrl = referenceUrl || attachmentUrl || promptUrl || `https://asnoticias.es/editorial/studio/pauta-${randomUUID()}`;
       const territory = cleanText(request.body?.territory, 80) || 'Archena';
       const category = cleanText(request.body?.category, 60) || 'noticias';
       const attachmentKind = cleanText(request.body?.attachmentKind, 40);
@@ -359,6 +366,7 @@ export default async function handler(request, response) {
         prompt,
         attachmentUrl ? `Material adjunto para análisis editorial: ${attachmentUrl}` : '',
         referenceUrl ? `Referencia principal: ${referenceUrl}` : '',
+        !referenceUrl && !attachmentUrl && promptUrl ? `Referencia detectada en el prompt: ${promptUrl}` : '',
         !attachmentUrl && !referenceUrl ? 'Pauta manual enviada solo con prompt. El generador debe investigar fuentes secundarias recientes y verificar hechos antes de publicar.' : '',
       ].filter(Boolean).join('\n\n').slice(0, 4000);
 
