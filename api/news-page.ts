@@ -86,6 +86,51 @@ function renderInlineFallbackMarkdown(value: string) {
   return html;
 }
 
+function renderFallbackGallery(value: string) {
+  const match = String(value || '').match(/^::gallery\s+(.+)$/s);
+  if (!match?.[1]) return '';
+
+  try {
+    const parsed = JSON.parse(match[1]);
+    const images = Array.isArray(parsed.images)
+      ? parsed.images
+          .filter((image) => image?.url && /^https:\/\//i.test(String(image.url)))
+          .map((image) => ({
+            url: String(image.url),
+            alt: String(image.alt || parsed.title || 'Foto de la noticia'),
+          }))
+      : [];
+    if (!images.length) return '';
+
+    const title = String(parsed.title || 'Galería de fotos');
+    const credit = String(parsed.credit || '');
+    const preview = images.slice(0, 4);
+    const remaining = Math.max(images.length - preview.length, 0);
+    const items = preview.map((image, index) => {
+      const overlay = index === preview.length - 1 && remaining > 0
+        ? `<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.52);color:#fff;font-size:38px;font-weight:800">+${remaining}</span>`
+        : '';
+      return `<a href="${escapeAttribute(image.url)}" target="_blank" rel="noopener noreferrer" style="position:relative;display:block;aspect-ratio:4/3;overflow:hidden;background:#f4f4f5">
+        <img src="${escapeAttribute(image.url)}" alt="${escapeAttribute(image.alt)}" loading="${index === 0 ? 'eager' : 'lazy'}" style="width:100%;height:100%;object-fit:cover" />
+        ${overlay}
+      </a>`;
+    }).join('');
+
+    return `<section itemprop="articleBody" style="margin:42px 0">
+      <div style="display:flex;align-items:end;justify-content:space-between;gap:16px;margin:0 0 14px">
+        <div>
+          <h2 style="font-size:28px;line-height:1.18;margin:0 0 4px">${escapeHtml(title)}</h2>
+          ${credit ? `<p style="font-size:14px;line-height:1.45;margin:0;color:#737373">${escapeHtml(credit)}</p>` : ''}
+        </div>
+        <span style="font-size:14px;font-weight:700;color:#087ea4;white-space:nowrap">${images.length} fotos</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow:hidden;border-radius:14px">${items}</div>
+    </section>`;
+  } catch {
+    return '';
+  }
+}
+
 function decodeHtmlEntities(value: unknown): string {
   return String(value || '')
     .replace(/&#(\d+);/g, (match, code) => {
@@ -377,6 +422,8 @@ function buildFallbackArticle(post: SharePost | null, slug: string) {
   const publishedAt = toIsoDate(post.published_at || post.created_at);
   const articleBody = paragraphs.length
     ? paragraphs.map((paragraph) => {
+      const gallery = renderFallbackGallery(paragraph);
+      if (gallery) return gallery;
       if (paragraph.startsWith('## ')) {
         return `<h2 itemprop="articleBody" style="font-size:28px;line-height:1.18;margin:42px 0 16px">${escapeHtml(paragraph.slice(3).trim())}</h2>`;
       }
