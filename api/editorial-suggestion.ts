@@ -13,6 +13,14 @@ const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL');
 const supabaseReadKey = readEnv('SUPABASE_SERVICE_ROLE_KEY', 'VITE_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY');
 const supabaseServiceKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 
+export const config = {
+  api: {
+    bodyParser: {
+      sizeLimit: '50mb',
+    },
+  },
+};
+
 const pool = databaseUrl
   ? new Pool({
       ...pgPoolConfig(databaseUrl),
@@ -170,12 +178,6 @@ export default async function handler(request, response) {
         }
 
         const fileName = safeAttachmentName(request.body?.fileName);
-        const fileSize = Number(request.body?.fileSize || 0);
-        if (fileSize > 25 * 1024 * 1024) {
-          response.status(413).json({ error: 'La imagen supera el límite de 25 MB.' });
-          return;
-        }
-
         const inputBuffer = decodeBase64Payload(request.body?.dataBase64);
         if (!inputBuffer?.length) {
           response.status(400).json({ error: 'Imagen inválida.' });
@@ -223,12 +225,6 @@ export default async function handler(request, response) {
 
         const fileName = safeAttachmentName(request.body?.fileName);
         const contentType = cleanText(request.body?.contentType, 120) || 'application/octet-stream';
-        const fileSize = Number(request.body?.fileSize || 0);
-        if (fileSize > 80 * 1024 * 1024) {
-          response.status(413).json({ error: 'El anexo supera el límite de 80 MB.' });
-          return;
-        }
-
         const path = manualAttachmentPath(fileName, contentType);
         const storage = createClient(supabaseUrl, supabaseServiceKey, {
           auth: { persistSession: false, autoRefreshToken: false },
