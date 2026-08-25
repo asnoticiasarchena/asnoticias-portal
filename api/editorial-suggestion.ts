@@ -188,6 +188,34 @@ export default async function handler(request, response) {
       return;
     }
 
+    if (String(request.body?.action || '').trim().toLowerCase() === 'reject') {
+      const { rows } = await pool.query(
+        `
+        update public.editorial_suggestions
+        set
+          status = 'rejected',
+          generation_status = case
+            when generation_status in ('running', 'draft_ready', 'completed') then generation_status
+            else 'failed'
+          end,
+          generation_error = coalesce(generation_error, 'Rechazada manualmente desde el panel editorial.'),
+          updated_at = now()
+        where id = $1
+          and status = 'new'
+        returning id, status, generation_status
+        `,
+        [id],
+      );
+
+      if (!rows[0]) {
+        response.status(404).json({ error: 'Pauta no encontrada.' });
+        return;
+      }
+
+      response.status(200).json({ ok: true, suggestion: rows[0] });
+      return;
+    }
+
     if (typeof request.body?.is_favorite !== 'boolean') {
       response.status(400).json({ error: 'Favorito inválido.' });
       return;

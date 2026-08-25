@@ -119,7 +119,7 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
     .not('source_published_at', 'is', null)
     .neq('territory', 'Sin territorio')
     .order('discovered_at', { ascending: false })
-    .limit(options.includeHistory ? 1000 : 250);
+    .limit(options.includeHistory ? 2000 : 1000);
 
   if (error) {
     console.error('formi-editorial-analytics suggestions error', error);
@@ -163,7 +163,7 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
       const territory = String(suggestion.territory || '').trim();
       if (!territory || territory === 'Sin territorio') return false;
       if (options.includeHistory) {
-        return !['archived', 'rejected'].includes(String(suggestion.status || '').toLowerCase());
+        return String(suggestion.status || '').toLowerCase() !== 'archived';
       }
 
       const sourceDateMatches = madridDateKeyFromIso(suggestion.source_published_at) === radarDate;
@@ -195,8 +195,7 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
       if (scoreDiff) return scoreDiff;
 
       return toTime(b.discovered_at) - toTime(a.discovered_at);
-    })
-    .slice(0, options.includeHistory ? 250 : 30);
+    });
 }
 
 async function getAuthUser(request) {
