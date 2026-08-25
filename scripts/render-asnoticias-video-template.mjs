@@ -193,6 +193,8 @@ function mainOverlaySvg(t) {
   const chipOpacity = easeOutCubic(chipIn);
   const headlineOpacity = easeOutCubic(clamp((local - 0.68) / 0.35, 0, 1));
   const ctaOpacity = easeOutCubic(ctaIn);
+  const shadeOpacity = easeOutCubic(clamp(local / 0.72, 0, 1));
+  const watermarkOpacity = 0.105 * easeOutCubic(clamp((local - 0.18) / 0.72, 0, 1));
 
   const margin = 76;
   const logoWidth = 100;
@@ -227,9 +229,11 @@ function mainOverlaySvg(t) {
         <stop offset="1" stop-color="#022835" stop-opacity="0"/>
       </linearGradient>
     </defs>
-    <rect x="0" y="0" width="${WIDTH}" height="500" fill="url(#topTint)"/>
-    <rect x="0" y="760" width="${WIDTH}" height="1160" fill="url(#bottomFade)"/>
-    ${watermarkSvg({ opacity: 0.105, headlineY })}
+    <g opacity="${shadeOpacity.toFixed(3)}">
+      <rect x="0" y="0" width="${WIDTH}" height="500" fill="url(#topTint)"/>
+      <rect x="0" y="760" width="${WIDTH}" height="1160" fill="url(#bottomFade)"/>
+    </g>
+    ${watermarkSvg({ opacity: watermarkOpacity, headlineY })}
     <image href="${logoDataUri}" x="${WIDTH - margin - logoWidth - 76}" y="122" width="${logoWidth}" height="${logoWidth}"
       opacity="${logoOpacity.toFixed(3)}"
       transform="translate(${WIDTH - margin - 76 - logoWidth / 2} ${122 + logoWidth / 2}) scale(${logoScale.toFixed(3)}) translate(${-WIDTH + margin + 76 + logoWidth / 2} ${-122 - logoWidth / 2})" preserveAspectRatio="xMidYMid meet"/>
