@@ -587,19 +587,25 @@ function cleanBlockquoteText(value: string) {
 
 function ArticleQuote({ text }: { text: string }) {
   return (
-    <section className="my-12 md:my-16" aria-label="Cita destacada">
-      <blockquote className="relative mx-auto max-w-3xl px-8 py-3 md:px-14">
+    <section className="my-12 px-2 md:my-16" aria-label="Cita destacada">
+      <blockquote
+        className="mx-auto flex max-w-3xl flex-col items-center text-center"
+        style={{ fontFamily: 'Georgia, Times New Roman, serif' }}
+      >
         <span
-          className="absolute -left-1 -top-9 select-none font-serif text-[7rem] font-black leading-none text-accent-600 md:-left-4 md:-top-12 md:text-[9rem]"
+          className="select-none text-[6rem] font-black leading-[0.72] text-accent-600 md:text-[7.5rem]"
           aria-hidden="true"
         >
           “
         </span>
-        <p className="font-serif text-[1.85rem] font-semibold leading-tight text-foreground-950 md:text-[2.65rem]">
+        <p
+          className="max-w-[760px] text-[1.85rem] font-semibold leading-tight text-foreground-950 md:text-[2.55rem]"
+          style={{ fontFamily: 'Georgia, Times New Roman, serif' }}
+        >
           {renderInlineMarkdown(text)}
         </p>
         <span
-          className="mt-2 block select-none text-right font-serif text-[5.5rem] font-black leading-none text-accent-600 md:text-[7rem]"
+          className="select-none text-[6rem] font-black leading-[0.72] text-accent-600 md:text-[7.5rem]"
           aria-hidden="true"
         >
           ”
