@@ -566,6 +566,40 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
   );
 }
 
+function extractStandaloneQuote(value: string) {
+  const normalized = stripRawHtml(value)
+    .replace(/^>\s?/gm, '')
+    .trim();
+  const quoteMatch = normalized.match(/^[“"]([\s\S]+)[”"]$/) || normalized.match(/^«([\s\S]+)»$/);
+  const quote = quoteMatch?.[1]?.trim() || '';
+  if (quote.split(/\s+/).filter(Boolean).length < 5) return '';
+  return quote;
+}
+
+function ArticleQuote({ text }: { text: string }) {
+  return (
+    <section className="my-12 md:my-14" aria-label="Cita destacada">
+      <blockquote className="relative mx-auto max-w-3xl px-7 py-2 md:px-12">
+        <span
+          className="absolute -left-1 -top-8 select-none font-serif text-[6.5rem] font-black leading-none text-accent-600 md:-left-3 md:-top-10 md:text-[8rem]"
+          aria-hidden="true"
+        >
+          “
+        </span>
+        <p className="font-serif text-2xl font-semibold leading-snug text-foreground-950 md:text-[2.35rem]">
+          {renderInlineMarkdown(text)}
+        </p>
+        <span
+          className="mt-1 block select-none text-right font-serif text-[5rem] font-black leading-none text-accent-600 md:text-[6.5rem]"
+          aria-hidden="true"
+        >
+          ”
+        </span>
+      </blockquote>
+    </section>
+  );
+}
+
 function MarkdownBlock({ block, news }: { block: string; news?: NewsItem }) {
   const value = String(block || '').trim();
   const gallery = value === '::gallery source' && news ? buildGalleryFromMeta(news) : parseArticleGallery(value);
@@ -638,12 +672,17 @@ function MarkdownBlock({ block, news }: { block: string; news?: NewsItem }) {
   }
 
   if (value.startsWith('> ')) {
+    const quote = extractStandaloneQuote(value);
+    if (quote) return <ArticleQuote text={quote} />;
     return (
       <blockquote className="my-8 border-l-4 border-accent-500 pl-5 font-heading text-xl leading-relaxed text-foreground-800">
         {renderInlineMarkdown(value.replace(/^>\s?/gm, ''))}
       </blockquote>
     );
   }
+
+  const standaloneQuote = extractStandaloneQuote(value);
+  if (standaloneQuote) return <ArticleQuote text={standaloneQuote} />;
 
   if (/^-\s+/m.test(value)) {
     return (
