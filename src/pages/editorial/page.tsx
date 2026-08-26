@@ -2782,7 +2782,7 @@ function MarkdownVisualEditor({
   return (
     <>
     <div className="overflow-visible rounded-md border border-background-200 bg-white">
-      <div className="sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b border-background-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
+      <div className="sticky top-0 z-30 flex flex-wrap items-center gap-1 border-b border-background-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
         <EditorIconButton label="Texto" icon="ri-text" onClick={() => runCommand('formatBlock', 'p')} />
         <EditorIconButton label="Intertítulo" icon="ri-heading" onClick={() => runCommand('formatBlock', 'h2')} />
         <EditorIconButton label="Subtítulo interno" icon="ri-h-3" onClick={() => runCommand('formatBlock', 'h3')} />
@@ -5813,18 +5813,15 @@ export default function EditorialPage() {
                   </section>
 	                </aside>
 	                </div>
-	                <footer className="flex shrink-0 flex-col gap-2 border-t border-background-200 bg-white/95 px-4 py-3 shadow-[0_-14px_30px_rgba(15,23,42,0.08)] backdrop-blur md:flex-row md:items-center md:justify-between md:px-6">
-	                  <p className="hidden min-w-0 truncate text-sm text-foreground-500 md:block">
-	                    {editing.title.trim() || 'Post sin título'}
-	                  </p>
-	                  <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-	                    <button type="button" onClick={() => confirmSavePost(undefined, 'draft')} disabled={saving || uploading} className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-background-200 px-5 text-sm font-semibold text-foreground-700 hover:border-foreground-400 disabled:opacity-60">
-	                      {(saving || uploading) && <i className="ri-loader-4-line animate-spin" />}
-	                      Guardar borrador
-	                    </button>
-	                    <button disabled={saving || uploading} className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-accent-500 px-5 text-sm font-semibold text-background-50 hover:bg-accent-600 disabled:opacity-60">
+	                <footer className="shrink-0 border-t border-background-200 bg-white/95 px-4 py-3 shadow-[0_-14px_30px_rgba(15,23,42,0.08)] backdrop-blur md:px-6">
+	                  <div className="ml-auto grid w-full gap-2 sm:max-w-[380px]">
+	                    <button disabled={saving || uploading} className="flex w-full items-center justify-center gap-2 rounded-md bg-accent-500 px-4 py-3 text-sm font-bold text-background-50 hover:bg-accent-600 disabled:opacity-60">
 	                      {(saving || uploading) && <i className="ri-loader-4-line animate-spin" />}
 	                      {primarySaveLabel}
+	                    </button>
+	                    <button type="button" onClick={() => confirmSavePost(undefined, 'draft')} disabled={saving || uploading} className="flex w-full items-center justify-center gap-2 rounded-md border border-background-200 px-4 py-3 text-sm font-bold text-foreground-700 hover:border-foreground-400 disabled:opacity-60">
+	                      {(saving || uploading) && <i className="ri-loader-4-line animate-spin" />}
+	                      Salvar rascunho
 	                    </button>
 	                  </div>
 	                </footer>
