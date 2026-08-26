@@ -2454,27 +2454,68 @@ function serializeEditorMarkdown(root: HTMLElement) {
 }
 
 function markdownToContentBlocks(value: string) {
-  return String(value || '')
+  const lines = String(value || '')
     .replace(/\r\n?/g, '\n')
-    .split(/\n{2,}/)
-    .flatMap((block) => {
-      const cleanBlock = block.trim();
-      if (!cleanBlock) return [];
-      if (
-        /^!\[[^\]]*\]\([^)]+\)$/m.test(cleanBlock)
-        || /^\[video\]\([^)]+\)$/im.test(cleanBlock)
-        || /^\[instagram\]\([^)]+\)/im.test(cleanBlock)
-        || /^\[embed\]\([^)]+\)/im.test(cleanBlock)
-        || /^#{2,3}\s+/m.test(cleanBlock)
-        || /^>\s+/m.test(cleanBlock)
-        || /^-\s+/m.test(cleanBlock)
-        || /^\d+\.\s+/m.test(cleanBlock)
-      ) {
-        return [cleanBlock];
-      }
-      return cleanBlock.split(/\n+/).map((line) => line.trim()).filter(Boolean);
-    })
-    .filter(Boolean);
+    .split('\n');
+  const blocks: string[] = [];
+  let paragraph: string[] = [];
+  let list: string[] = [];
+  let quote: string[] = [];
+
+  const flushParagraph = () => {
+    const text = paragraph.join(' ').replace(/\s+/g, ' ').trim();
+    if (text) blocks.push(text);
+    paragraph = [];
+  };
+  const flushList = () => {
+    if (list.length) blocks.push(list.join('\n'));
+    list = [];
+  };
+  const flushQuote = () => {
+    if (quote.length) blocks.push(quote.join('\n'));
+    quote = [];
+  };
+  const flushAll = () => {
+    flushParagraph();
+    flushList();
+    flushQuote();
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushAll();
+      continue;
+    }
+    const isMedia = /^!\[[^\]]*\]\([^)]+\)$/.test(line)
+      || /^\[(?:video|instagram|embed)\]\([^)]+\)/i.test(line);
+    const isHeading = /^#{2,3}\s+/.test(line);
+    const isList = /^-\s+/.test(line) || /^\d+\.\s+/.test(line);
+    const isQuote = /^>\s+/.test(line);
+
+    if (isMedia || isHeading) {
+      flushAll();
+      blocks.push(line);
+      continue;
+    }
+    if (isList) {
+      flushParagraph();
+      flushQuote();
+      list.push(line.replace(/^\d+\.\s+/, '- '));
+      continue;
+    }
+    if (isQuote) {
+      flushParagraph();
+      flushList();
+      quote.push(line);
+      continue;
+    }
+    flushList();
+    flushQuote();
+    paragraph.push(line);
+  }
+  flushAll();
+  return blocks.filter(Boolean);
 }
 
 function MarkdownVisualEditor({
@@ -2827,8 +2868,8 @@ function MarkdownVisualEditor({
 
   return (
     <>
-    <div className="overflow-visible rounded-md border border-background-200 bg-white">
-      <div className="sticky top-0 z-30 flex flex-wrap items-center gap-1 border-b border-background-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
+    <div className="overflow-visible rounded-lg border border-background-200 bg-white">
+      <div className="sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b border-background-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
         <EditorIconButton label="Texto" icon="ri-text" onClick={() => runCommand('formatBlock', 'p')} />
         <EditorIconButton label="Intertítulo" icon="ri-heading" onClick={() => runCommand('formatBlock', 'h2')} />
         <EditorIconButton label="Subtítulo interno" icon="ri-h-3" onClick={() => runCommand('formatBlock', 'h3')} />
@@ -3030,6 +3071,7 @@ export default function EditorialPage() {
   const [posts, setPosts] = useState<DatabasePost[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [postProcessingIds, setPostProcessingIds] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [postsLoadError, setPostsLoadError] = useState('');
@@ -4528,15 +4570,9 @@ export default function EditorialPage() {
       const { data, error: saveError } = saveResult;
       if (saveError) throw saveError;
 
-      if (shouldNotifyNewPost) {
-        await supabase.functions.invoke('notify-new-post', { body: { post_id: data.id } }).catch(() => null);
-      }
-
       const savedPost = data as DatabasePost;
       const selectedSocialPlatforms = socialPlatformsFromFormState(formSocialPublish);
-      if (payload.status === 'published' && selectedSocialPlatforms.length && (!editing.id || formSocialPublish.enabled)) {
-        await republishSocialChannels(savedPost, selectedSocialPlatforms);
-      }
+      const shouldPublishSocial = payload.status === 'published' && selectedSocialPlatforms.length && (!editing.id || formSocialPublish.enabled);
       setLastSavedPost(savedPost);
       setPosts((current) => {
         const exists = current.some((post) => post.id === savedPost.id);
@@ -4544,6 +4580,9 @@ export default function EditorialPage() {
           ? current.map((post) => post.id === savedPost.id ? savedPost : post)
           : [savedPost, ...current];
       });
+      if (shouldNotifyNewPost || shouldPublishSocial) {
+        setPostProcessingIds((current) => current.includes(savedPost.id) ? current : [...current, savedPost.id]);
+      }
       showToast(
         payload.status === 'published'
           ? 'Post publicado com sucesso.'
@@ -4555,14 +4594,24 @@ export default function EditorialPage() {
         'success',
         savedPost,
       );
-      await loadPosts();
-      await loadEditorialMetrics();
-      if (payload.status === 'published') {
-        window.open(getPostPath(savedPost), '_blank', 'noopener,noreferrer');
-      }
       setEditing(null);
       setActiveTab('posts');
       navigate('/conta', { replace: true });
+
+      void (async () => {
+        try {
+          if (shouldNotifyNewPost) {
+            await supabase.functions.invoke('notify-new-post', { body: { post_id: savedPost.id } }).catch(() => null);
+          }
+          if (shouldPublishSocial) {
+            await republishSocialChannels(savedPost, selectedSocialPlatforms);
+          }
+          await loadPosts();
+          await loadEditorialMetrics();
+        } finally {
+          setPostProcessingIds((current) => current.filter((id) => id !== savedPost.id));
+        }
+      })();
     } catch (saveError) {
       console.error(saveError);
       showToast(buildSaveErrorMessage(saveError), 'error');
@@ -5642,7 +5691,8 @@ export default function EditorialPage() {
                     />
                   </div>
                 </div>
-	                <aside className="border-t border-background-200 pb-10 lg:border-l lg:border-t-0 lg:border-background-200">
+	                <aside className="border-t border-background-200 lg:sticky lg:top-16 lg:flex lg:max-h-[calc(100vh-4rem)] lg:flex-col lg:overflow-hidden lg:border-l lg:border-t-0 lg:border-background-200">
+	                  <div className="min-h-0 flex-1 lg:overflow-y-auto">
 	                  <section className="border-b border-background-200 px-4 py-5 md:px-6">
 	                    <div className="mb-4 flex items-center gap-2">
                       <i className="ri-settings-3-line text-accent-600" />
@@ -5878,9 +5928,13 @@ export default function EditorialPage() {
                       description="Permite aparecer en áreas destacadas del portal."
                     />
                   </section>
-	                  <section className="sticky bottom-0 z-20 space-y-2 border-t border-background-200 bg-background-50 px-4 py-5 md:px-6">
+	                  </div>
+	                  <section className="shrink-0 space-y-2 border-t border-background-200 bg-background-50 px-4 py-5 md:px-6">
 	                    <button disabled={saving || uploading} className="w-full rounded-md bg-accent-500 text-background-50 px-4 py-3 text-sm font-bold hover:bg-accent-600 disabled:opacity-60">
-	                      {primarySaveLabel}
+	                      <span className="inline-flex items-center justify-center gap-2">
+	                        {saving && <i className="ri-loader-4-line animate-spin" />}
+	                        {primarySaveLabel}
+	                      </span>
 	                    </button>
 	                    <button type="button" onClick={() => confirmSavePost(undefined, 'draft')} disabled={saving || uploading} className="w-full rounded-md border border-background-200 px-4 py-3 text-sm font-bold text-foreground-700 hover:border-foreground-400 disabled:opacity-60">
 	                      Salvar rascunho
@@ -7260,13 +7314,22 @@ export default function EditorialPage() {
 	                          {tablePosts.map((post) => {
 	                            const metrics = postMetrics[post.slug] || { views: 0, likes: 0, comments: 0 };
 	                            const authorLabel = displayPostAuthor(post);
+	                            const isProcessingPost = postProcessingIds.includes(post.id);
 	                            return (
                               <tr key={post.id} className="align-middle">
                                 <td className="px-5 py-4">
                                   <div className="flex items-center gap-3 min-w-[360px]">
                                     <PostListImagePreview post={post} />
                                     <div>
-                                      <p className="font-semibold text-foreground-950 line-clamp-1">{post.title}</p>
+                                      <p className="flex items-center gap-2 font-semibold text-foreground-950 line-clamp-1">
+                                        <span className="truncate">{post.title}</span>
+                                        {isProcessingPost && (
+                                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-50 px-2 py-0.5 text-[11px] font-semibold text-accent-700">
+                                            <i className="ri-loader-4-line animate-spin" />
+                                            Procesando
+                                          </span>
+                                        )}
+                                      </p>
                                       <p className="text-xs text-foreground-500 line-clamp-1">{post.summary}</p>
                                     </div>
                                   </div>

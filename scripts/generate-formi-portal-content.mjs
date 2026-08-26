@@ -92,7 +92,9 @@ const CORE_PUEBLOS = new Set([
 ]);
 
 const BROAD_TERRITORIES = new Set(['Europa', 'España', 'Región de Murcia', 'Murcia', 'Murcia ciudad', 'Interés general']);
-const REGION_DE_MURCIA_NON_COVERED_PATTERN = /\b(?:cartagena|lorca|yecla|jumilla|aguilas|[aá]guilas|alcantarilla|mazarr[oó]n|san\s+javier|san\s+pedro\s+del\s+pinatar|los\s+alc[aá]zares|torre\s+pacheco|fuente\s+[aá]lamo|totana|alhama\s+de\s+murcia|caravaca\s+de\s+la\s+cruz|ceheg[ií]n|bullas|mula|pliego|albudeite|campos\s+del\s+r[ií]o|calasparra|moratalla|fortuna|abanilla|santomera|beniel|sanomera|[aá]guilas|puerto\s+lumbreras|la\s+uni[oó]n|cabo\s+de\s+palos|mar\s+menor|la\s+manga)\b/i;
+const REGION_DE_MURCIA_NON_COVERED_PATTERN = /\b(?:cartagena|lorca|yecla|jumilla|aguilas|[aá]guilas|alcantarilla|mazarr[oó]n|san\s+javier|san\s+pedro\s+del\s+pinatar|los\s+alc[aá]zares|torre\s+pacheco|fuente\s+[aá]lamo|totana|alhama\s+de\s+murcia|caravaca\s+de\s+la\s+cruz|ceheg[ií]n|bullas|mula|pliego|albudeite|campos\s+del\s+r[ií]o|calasparra|moratalla|fortuna|abanilla|santomera|beniel|sanomera|ben[ií]zar|otos|[aá]guilas|puerto\s+lumbreras|la\s+uni[oó]n|cabo\s+de\s+palos|mar\s+menor|la\s+manga)\b/i;
+const OUT_OF_COVERAGE_LOCAL_LOW_IMPACT_PATTERN = /\b(?:obra|obras|carretera|drenaje|desbordamiento|cuneta|asfalto|piscina|pabell[oó]n|plaza|calle|acera|alumbrado|colegio|mercado|fiestas?|cartelera|programaci[oó]n|recinto|camino|pedan[ií]a|barrio|jard[ií]n|parque|apertura|reparaci[oó]n|mejora|mejoras|refuerza|renueva|acondiciona)\b/i;
+const BROAD_PUBLIC_INTEREST_PATTERN = /\b(?:regi[oó]n de murcia|carm|asamblea regional|gobierno regional|112|guardia civil|polic[ií]a nacional|alerta|emergencia|incendio forestal|dana|terremoto|inundaci[oó]n|ola de calor|temporal|sanidad regional|hospital regional|educaci[oó]n regional|transporte regional|ayudas regionales|subvenciones regionales|empleo regional|turismo regional|migraci[oó]n|costa|litoral|espa[ñn]a|europa)\b/i;
 
 function territoryPriority(territory) {
   if (territory === 'Archena') return 140;
@@ -232,6 +234,29 @@ const STOP_WORDS = new Set([
   'amplia',
   'pressiona',
   'disputa',
+  'noticia',
+  'noticias',
+  'murcia',
+  'region',
+  'región',
+  'ayuntamiento',
+  'municipio',
+  'municipal',
+  'publica',
+  'publicado',
+  'fuente',
+  'segun',
+  'según',
+  'apertura',
+  'programacion',
+  'programación',
+  'temporada',
+  'mejora',
+  'mejoras',
+  'refuerza',
+  'informa',
+  'informacion',
+  'información',
 ]);
 
 const KNOWN_SUBJECTS = [
@@ -552,6 +577,7 @@ function isAgencyOnlyTopic(text) {
 
 function hasStrategicPortalRelevance(text) {
   const normalized = normalizeText(text);
+  if (isOutOfCoverageLocalTopic({ title: text })) return false;
   const territory = inferItemTerritory({ title: text, description: '', link: '', sourceName: '' });
   const localMatchCount = (normalized.match(/archena|cine de verano archena|cine aroca|cinearoca|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|las torres de cotillas|vega media|region de murcia|segura/g) || []).length;
   const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|politica|gobierno|asamblea|alcalde|concejal|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|cultura|agenda|evento|turismo|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|toros|taurin|corrida|puerta grande|educacion|colegio|absentismo|tecnologia|juegos|policia|guardia civil|112/g) || []).length;
@@ -654,9 +680,18 @@ function sourceDirectlyMatchesArticle(source, article) {
     .filter((subject) => !/^(murcia|region-de-murcia|archena|ayuntamiento|noticias)$/i.test(subject));
   const sourceNormalized = normalizeText(sourceText).replace(/\s+/g, '-');
   const sharedSubject = articleSubjects.some((subject) => sourceNormalized.includes(subject));
-  const requiredOverlap = Math.max(3, Math.min(6, Math.ceil(articleTokens.size * 0.28)));
+  const concreteArticleTokens = [...articleTokens].filter((token) => (
+    /\d/.test(token)
+    || token.length >= 7
+    || /^(rm-b|benizar|benizar|otos|drenaje|desbordamientos|criptomonedas|gasolinera|tomatina|taranto|perez|zurano)$/i.test(token)
+  ));
+  let concreteOverlap = 0;
+  for (const token of concreteArticleTokens) {
+    if (sourceTokens.has(token)) concreteOverlap += 1;
+  }
+  const requiredOverlap = Math.max(4, Math.min(8, Math.ceil(articleTokens.size * 0.36)));
 
-  return overlap >= requiredOverlap || (sharedSubject && overlap >= 2);
+  return (overlap >= requiredOverlap && concreteOverlap >= 2) || (sharedSubject && overlap >= 3 && concreteOverlap >= 1);
 }
 
 function buildAttemptItems(anchor, rankedItems) {
@@ -920,6 +955,23 @@ function inferItemTerritory(item) {
   return 'Interés general';
 }
 
+function isOutOfCoverageLocalTopic(itemOrArticle) {
+  const text = [
+    itemOrArticle?.title,
+    itemOrArticle?.subtitle,
+    itemOrArticle?.summary,
+    itemOrArticle?.description,
+    itemOrArticle?.link,
+    itemOrArticle?.primarySourceName,
+    itemOrArticle?.primarySourceUrl,
+    itemOrArticle?.sourceName,
+    ...(Array.isArray(itemOrArticle?.tags) ? itemOrArticle.tags : []),
+  ].join(' ');
+  if (!REGION_DE_MURCIA_NON_COVERED_PATTERN.test(text)) return false;
+  if (BROAD_PUBLIC_INTEREST_PATTERN.test(text) && !OUT_OF_COVERAGE_LOCAL_LOW_IMPACT_PATTERN.test(text)) return false;
+  return OUT_OF_COVERAGE_LOCAL_LOW_IMPACT_PATTERN.test(text) || !BROAD_PUBLIC_INTEREST_PATTERN.test(text);
+}
+
 function normalizeTerritoryKey(value) {
   return normalizeText(value).replace(/[^a-z0-9]+/g, ' ').trim();
 }
@@ -1078,6 +1130,7 @@ function scoreResearchItem(item, recentTerritoryCounts = new Map()) {
   ].join(' ');
   const text = normalizeText(rawText);
   let score = Math.max(0, 90 - ageMinutes);
+  if (isOutOfCoverageLocalTopic(item)) return -999;
 
   score += scoreSourceTier(item?.sourceTier);
   const localMatches = (text.match(/archena|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|las torres de cotillas|region de murcia|segura/g) || []).length;
@@ -1755,7 +1808,7 @@ function hasConcreteAutomationSubject(article) {
   const hasConcreteTerm = AUTOMATION_CONCRETE_TOPIC_PATTERN.test(text);
   const hasStrategicRelevance = hasStrategicPortalRelevance(text);
   const isAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text);
-  return hasConcreteTerm && hasStrategicRelevance && !isAbstract;
+  return hasConcreteTerm && hasStrategicRelevance && !isAbstract && !isOutOfCoverageLocalTopic(article);
 }
 
 function hasConcreteResearchSubject(item) {
@@ -1767,7 +1820,7 @@ function hasConcreteResearchSubject(item) {
   const hasConcreteTerm = AUTOMATION_CONCRETE_TOPIC_PATTERN.test(text);
   const hasStrategicRelevance = hasStrategicPortalRelevance(text);
   const isAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text);
-  return hasConcreteTerm && hasStrategicRelevance && !isAbstract;
+  return hasConcreteTerm && hasStrategicRelevance && !isAbstract && !isOutOfCoverageLocalTopic(item);
 }
 
 function hasTriageableResearchSubject(item) {
@@ -1837,6 +1890,7 @@ Território e foco factual:
 - Nunca use fórmulas como "con interés para Archena", "para el eje de Archena y el Segura", "para vecinos de Archena" ou variações em matérias regionais/amplas quando a fonte não mencionar esses lugares concretamente.
 - Quando a notícia for da Región de Murcia, Murcia, España ou Europa, escreva sobre o impacto real desse território sem fingir vínculo específico com Archena. O portal pode cobrir assuntos regionais sem forçar localismo artificial.
 - Se a pauta citar uma cidade da Región de Murcia que não está na lista de pueblos cobertos do portal, o território/chip correto é "Región de Murcia", não o nome dessa cidade.
+- Se a pauta for local/municipal de uma cidade da Región de Murcia fora da lista de cobertura, como obra em estrada local, programação municipal, piscina, bairro, pedania, pavimentação, drenagem, agenda comum ou aviso administrativo sem impacto regional claro, retorne "skip": true. Não publique apenas por estar dentro da Región de Murcia.
 - Se a pauta for de Espanha fora da Región de Murcia, o território/chip correto é "España"; se for europeia fora de Espanha, use "Europa".
 - As tags devem representar o assunto e o território real da pauta. Não inclua território do portal apenas por branding.
 - Busque contraste e contexto quando houver mais fontes disponíveis: priorize fonte oficial relacionada ao fato, publicação pública do órgão/entidade envolvida e uma segunda fonte jornalística quando existir. Use consultedSources para registrar a fonte principal e as fontes secundárias úteis realmente consultadas.
@@ -3899,6 +3953,11 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     if (article?.skip === true) {
       lastSkipReason = 'no_concrete_editorial_topic';
       console.log(`Tentativa ${attempt + 1}/${attempts} pulada pela triagem editorial: ${article.skipReason || 'sem pauta factual concreta'}`);
+      continue;
+    }
+    if (isOutOfCoverageLocalTopic(article) || isOutOfCoverageLocalTopic(selectedItems[0])) {
+      lastSkipReason = 'out_of_coverage_local_topic';
+      console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada por assunto local fora da cobertura: ${article.title || selectedItems[0]?.title || 'sem titulo'}`);
       continue;
     }
     const resolvedTerritory = resolveArticleTerritory(article, selectedItems);
