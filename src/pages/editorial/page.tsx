@@ -2192,6 +2192,22 @@ function getVideoEmbedUrl(value: string) {
   return '';
 }
 
+function getGenericEmbedUrl(value: string) {
+  const candidate = String(value || '').trim();
+  if (!candidate) return '';
+  const videoEmbed = getVideoEmbedUrl(candidate);
+  if (videoEmbed) return videoEmbed;
+  const instagram = getInstagramPermalink(candidate);
+  if (instagram) return instagram;
+  try {
+    const url = new URL(candidate);
+    if (!/^https?:$/i.test(url.protocol)) return '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
 function getInstagramPermalink(value: string) {
   const markdownPermalink = value.match(/^\[instagram\]\(([^)]+)\)/i)?.[1];
   const rawPermalink = value.match(/https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[a-zA-Z0-9_-]+\/?/i)?.[0];
@@ -2244,7 +2260,7 @@ function markdownToEditorHtml(value: string) {
       const src = image[2];
       return `
         <figure data-vm-kind="image" contenteditable="false">
-          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
           <img src="${escapeEditorHtml(src)}" alt="${escapeEditorHtml(alt)}">
           <figcaption>${escapeEditorHtml(alt)}</figcaption>
         </figure>
@@ -2257,9 +2273,26 @@ function markdownToEditorHtml(value: string) {
       const embedUrl = getVideoEmbedUrl(url);
       return `
         <figure data-vm-kind="video" data-url="${escapeEditorHtml(url)}" contenteditable="false">
-          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
           ${embedUrl ? `<iframe src="${escapeEditorHtml(embedUrl)}" title="Vídeo incorporado" loading="lazy" allowfullscreen></iframe>` : '<div class="vm-editor-video-placeholder">Vídeo</div>'}
           <figcaption>${escapeEditorHtml(url)}</figcaption>
+        </figure>
+      `;
+    }
+
+    const embed = block.match(/^\[embed\]\(([^)]+)\)(?:\n+([\s\S]+))?$/i);
+    if (embed) {
+      const url = getGenericEmbedUrl(embed[1]) || embed[1];
+      const caption = (embed[2] || '').trim();
+      return `
+        <figure data-vm-kind="embed" data-url="${escapeEditorHtml(url)}" data-caption="${escapeEditorHtml(caption)}" contenteditable="false">
+          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
+          <button type="button" class="vm-media-edit" data-vm-edit-embed="true" aria-label="Editar incorporación">Editar</button>
+          <div class="vm-editor-embed-card">
+            <span><i class="ri-global-line"></i> Incorporación externa</span>
+            <a href="${escapeEditorHtml(url)}" target="_blank" rel="noreferrer">${escapeEditorHtml(url)}</a>
+          </div>
+          <figcaption>${escapeEditorHtml(caption || 'Añade una leyenda clara para esta incorporación.')}</figcaption>
         </figure>
       `;
     }
@@ -2270,7 +2303,7 @@ function markdownToEditorHtml(value: string) {
       const caption = (instagram[2] || '').trim();
       return `
         <figure data-vm-kind="instagram" data-url="${escapeEditorHtml(url)}" data-caption="${escapeEditorHtml(caption)}" contenteditable="false">
-          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
           <button type="button" class="vm-media-edit" data-vm-edit-instagram="true" aria-label="Editar Instagram">Editar</button>
           <div class="vm-editor-instagram-card">
             <span><i class="ri-instagram-line"></i> Instagram incorporado</span>
@@ -2329,6 +2362,12 @@ function serializeEditorMediaElement(element: HTMLElement): string {
     const url = getInstagramPermalink(element.dataset.url || '') || element.dataset.url || '';
     const caption = element.dataset.caption || element.querySelector('figcaption')?.textContent?.trim() || '';
     return url ? `[instagram](${url})${caption ? `\n${caption}` : ''}` : '';
+  }
+
+  if (kind === 'embed') {
+    const url = element.dataset.url || '';
+    const caption = element.dataset.caption || element.querySelector('figcaption')?.textContent?.trim() || '';
+    return url ? `[embed](${url})${caption ? `\n${caption}` : ''}` : '';
   }
 
   return '';
@@ -2409,6 +2448,7 @@ function markdownToContentBlocks(value: string) {
         /^!\[[^\]]*\]\([^)]+\)$/m.test(cleanBlock)
         || /^\[video\]\([^)]+\)$/im.test(cleanBlock)
         || /^\[instagram\]\([^)]+\)/im.test(cleanBlock)
+        || /^\[embed\]\([^)]+\)/im.test(cleanBlock)
         || /^#{2,3}\s+/m.test(cleanBlock)
         || /^>\s+/m.test(cleanBlock)
         || /^-\s+/m.test(cleanBlock)
@@ -2436,13 +2476,14 @@ function MarkdownVisualEditor({
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
   const lastEmittedValueRef = useRef(value);
-  const [instagramDialog, setInstagramDialog] = useState<{
+  const [embedDialog, setEmbedDialog] = useState<{
     open: boolean;
+    kind: 'instagram' | 'video' | 'embed';
     url: string;
     caption: string;
     error: string;
     targetFigure: HTMLElement | null;
-  }>({ open: false, url: '', caption: '', error: '', targetFigure: null });
+  }>({ open: false, kind: 'embed', url: '', caption: '', error: '', targetFigure: null });
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -2487,7 +2528,7 @@ function MarkdownVisualEditor({
     saveSelection();
   };
 
-  const insertHtmlAtCursor = (html: string, options: { block?: boolean } = {}) => {
+  const insertHtmlAtCursor = (html: string, options: { block?: boolean; placement?: 'cursor' | 'after-block' } = {}) => {
     restoreSelection();
     const editor = editorRef.current;
     if (!editor) return;
@@ -2504,7 +2545,7 @@ function MarkdownVisualEditor({
 
     const range = selection?.getRangeAt(0);
     if (!range) return;
-    if (options.block) {
+    if (options.block && options.placement === 'after-block') {
       const anchorElement = range.startContainer instanceof HTMLElement
         ? range.startContainer
         : range.startContainer.parentElement;
@@ -2545,7 +2586,7 @@ function MarkdownVisualEditor({
     restoreSelection();
     const selection = window.getSelection();
     const selectedText = selection?.toString().trim();
-    const href = window.prompt('Cole o link interno do AS Noticias');
+    const href = window.prompt('Pega el enlace interno de AS Noticias');
     if (!href) return;
     if (selectedText) {
       runCommand('createLink', href.trim());
@@ -2554,24 +2595,21 @@ function MarkdownVisualEditor({
     }
   };
 
-  const insertVideo = () => {
-    saveSelection();
-    const url = window.prompt('Cole o link do YouTube ou Vimeo');
-    if (!url?.trim()) return;
+  const buildVideoFigureHtml = (url: string) => {
     const embedUrl = getVideoEmbedUrl(url.trim());
-    insertHtmlAtCursor(`
+    return `
       <figure data-vm-kind="video" data-url="${escapeEditorHtml(url.trim())}" contenteditable="false">
-        <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+        <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
+        <button type="button" class="vm-media-edit" data-vm-edit-video="true" aria-label="Editar vídeo">Editar</button>
         ${embedUrl ? `<iframe src="${escapeEditorHtml(embedUrl)}" title="Vídeo incorporado" loading="lazy" allowfullscreen></iframe>` : '<div class="vm-editor-video-placeholder">Vídeo</div>'}
         <figcaption>${escapeEditorHtml(url.trim())}</figcaption>
       </figure>
-      <p><br></p>
-    `, { block: true });
+    `;
   };
 
   const buildInstagramFigureHtml = (permalink: string, caption: string) => `
       <figure data-vm-kind="instagram" data-url="${escapeEditorHtml(permalink)}" data-caption="${escapeEditorHtml(caption)}" contenteditable="false">
-        <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+        <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
         <button type="button" class="vm-media-edit" data-vm-edit-instagram="true" aria-label="Editar Instagram">Editar</button>
         <div class="vm-editor-instagram-card">
           <span><i class="ri-instagram-line"></i> Instagram incorporado</span>
@@ -2581,12 +2619,25 @@ function MarkdownVisualEditor({
       </figure>
     `;
 
-  const openInstagramDialog = (targetFigure: HTMLElement | null = null) => {
+  const buildEmbedFigureHtml = (url: string, caption: string) => `
+      <figure data-vm-kind="embed" data-url="${escapeEditorHtml(url)}" data-caption="${escapeEditorHtml(caption)}" contenteditable="false">
+        <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
+        <button type="button" class="vm-media-edit" data-vm-edit-embed="true" aria-label="Editar incorporación">Editar</button>
+        <div class="vm-editor-embed-card">
+          <span><i class="ri-global-line"></i> Incorporación externa</span>
+          <a href="${escapeEditorHtml(url)}" target="_blank" rel="noreferrer">${escapeEditorHtml(url)}</a>
+        </div>
+        <figcaption>${escapeEditorHtml(caption || 'Añade una leyenda clara para esta incorporación.')}</figcaption>
+      </figure>
+    `;
+
+  const openEmbedDialog = (kind: 'instagram' | 'video' | 'embed', targetFigure: HTMLElement | null = null) => {
     saveSelection();
     const currentUrl = targetFigure?.dataset.url || '';
     const currentCaption = targetFigure?.dataset.caption || targetFigure?.querySelector('figcaption')?.textContent?.trim() || '';
-    setInstagramDialog({
+    setEmbedDialog({
       open: true,
+      kind,
       url: currentUrl,
       caption: currentCaption === 'Añade una leyenda clara para esta incorporación.' ? '' : currentCaption,
       error: '',
@@ -2594,43 +2645,68 @@ function MarkdownVisualEditor({
     });
   };
 
-  const closeInstagramDialog = () => {
-    setInstagramDialog({ open: false, url: '', caption: '', error: '', targetFigure: null });
+  const closeEmbedDialog = () => {
+    setEmbedDialog({ open: false, kind: 'embed', url: '', caption: '', error: '', targetFigure: null });
   };
 
-  const saveInstagramDialog = () => {
-    const permalink = getInstagramPermalink(instagramDialog.url);
-    if (!permalink) {
-      setInstagramDialog((current) => ({ ...current, error: 'Pega un enlace válido de publicación o reel de Instagram.' }));
+  const saveEmbedDialog = () => {
+    const rawUrl = embedDialog.url.trim();
+    const normalizedUrl = embedDialog.kind === 'instagram'
+      ? getInstagramPermalink(rawUrl)
+      : embedDialog.kind === 'video'
+        ? rawUrl
+        : getGenericEmbedUrl(rawUrl);
+    const videoEmbedUrl = embedDialog.kind === 'video' ? getVideoEmbedUrl(rawUrl) : '';
+    if (!normalizedUrl || (embedDialog.kind === 'video' && !videoEmbedUrl)) {
+      const error = embedDialog.kind === 'instagram'
+        ? 'Pega un enlace válido de publicación o reel de Instagram.'
+        : embedDialog.kind === 'video'
+          ? 'Pega un enlace válido de YouTube o Vimeo.'
+          : 'Pega un enlace válido para incorporar o referenciar.';
+      setEmbedDialog((current) => ({ ...current, error }));
       return;
     }
 
-    const captionText = instagramDialog.caption.trim();
-    const figure = instagramDialog.targetFigure;
+    const captionText = embedDialog.caption.trim();
+    const figure = embedDialog.targetFigure;
     if (figure) {
-      figure.dataset.url = permalink;
+      figure.dataset.url = normalizedUrl;
       figure.dataset.caption = captionText;
-      const link = figure.querySelector<HTMLAnchorElement>('.vm-editor-instagram-card a');
+      const link = figure.querySelector<HTMLAnchorElement>('.vm-editor-instagram-card a, .vm-editor-embed-card a');
       if (link) {
-        link.href = permalink;
-        link.textContent = permalink;
+        link.href = normalizedUrl;
+        link.textContent = normalizedUrl;
       }
       const caption = figure.querySelector('figcaption');
-      if (caption) caption.textContent = captionText || 'Añade una leyenda clara para esta incorporación.';
+      if (caption) caption.textContent = embedDialog.kind === 'video' ? normalizedUrl : captionText || 'Añade una leyenda clara para esta incorporación.';
       emitChange();
-      closeInstagramDialog();
+      closeEmbedDialog();
       return;
     }
 
+    const html = embedDialog.kind === 'instagram'
+      ? buildInstagramFigureHtml(normalizedUrl, captionText)
+      : embedDialog.kind === 'video'
+        ? buildVideoFigureHtml(normalizedUrl)
+        : buildEmbedFigureHtml(normalizedUrl, captionText);
+
     insertHtmlAtCursor(`
-      ${buildInstagramFigureHtml(permalink, captionText)}
+      ${html}
       <p><br></p>
-    `, { block: true });
-    closeInstagramDialog();
+    `, { block: true, placement: 'cursor' });
+    closeEmbedDialog();
   };
 
   const insertInstagram = () => {
-    openInstagramDialog();
+    openEmbedDialog('instagram');
+  };
+
+  const insertVideo = () => {
+    openEmbedDialog('video');
+  };
+
+  const insertEmbed = () => {
+    openEmbedDialog('embed');
   };
 
   const handleInlineImage = async (file: File) => {
@@ -2639,12 +2715,12 @@ function MarkdownVisualEditor({
       const alt = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Imagem da notícia';
       insertHtmlAtCursor(`
         <figure data-vm-kind="image" contenteditable="false">
-          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
           <img src="${escapeEditorHtml(url)}" alt="${escapeEditorHtml(alt)}">
           <figcaption>${escapeEditorHtml(alt)}</figcaption>
         </figure>
         <p><br></p>
-      `, { block: true });
+      `, { block: true, placement: 'cursor' });
     } finally {
       if (imageInputRef.current) imageInputRef.current.value = '';
     }
@@ -2659,12 +2735,13 @@ function MarkdownVisualEditor({
       emitChange();
       return;
     }
-    const editInstagramButton = target.closest('[data-vm-edit-instagram]');
-    if (editInstagramButton) {
+    const editButton = target.closest('[data-vm-edit-instagram], [data-vm-edit-video], [data-vm-edit-embed]');
+    if (editButton) {
       event.preventDefault();
-      const figure = editInstagramButton.closest('figure') as HTMLElement | null;
+      const figure = editButton.closest('figure') as HTMLElement | null;
       if (!figure) return;
-      openInstagramDialog(figure);
+      const kind = figure.dataset.vmKind === 'instagram' || figure.dataset.vmKind === 'video' ? figure.dataset.vmKind : 'embed';
+      openEmbedDialog(kind, figure);
       return;
     }
     saveSelection();
@@ -2682,28 +2759,26 @@ function MarkdownVisualEditor({
 
     const text = event.clipboardData.getData('text/plain');
     if (!text.trim()) return;
-    const html = text
-      .split(/\n{2,}/)
-      .map((paragraph) => `<p>${escapeEditorHtml(paragraph.trim()).replace(/\n/g, '<br>')}</p>`)
-      .join('');
+    const html = markdownToEditorHtml(text);
     insertHtmlAtCursor(html);
   };
 
   return (
     <>
-    <div className="overflow-hidden rounded-md border border-background-200 bg-white">
-      <div className="flex flex-wrap items-center gap-1 border-b border-background-200 bg-white px-3 py-2">
+    <div className="overflow-visible rounded-md border border-background-200 bg-white">
+      <div className="sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b border-background-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
         <EditorIconButton label="Texto" icon="ri-text" onClick={() => runCommand('formatBlock', 'p')} />
         <EditorIconButton label="Intertítulo" icon="ri-heading" onClick={() => runCommand('formatBlock', 'h2')} />
         <EditorIconButton label="Subtítulo interno" icon="ri-h-3" onClick={() => runCommand('formatBlock', 'h3')} />
-        <EditorIconButton label="Negrito" icon="ri-bold" onClick={() => runCommand('bold')} />
-        <EditorIconButton label="Itálico" icon="ri-italic" onClick={() => runCommand('italic')} />
-        <EditorIconButton label="Citação" icon="ri-double-quotes-l" onClick={() => runCommand('formatBlock', 'blockquote')} />
+        <EditorIconButton label="Negrita" icon="ri-bold" onClick={() => runCommand('bold')} />
+        <EditorIconButton label="Cursiva" icon="ri-italic" onClick={() => runCommand('italic')} />
+        <EditorIconButton label="Cita" icon="ri-double-quotes-l" onClick={() => runCommand('formatBlock', 'blockquote')} />
         <EditorIconButton label="Lista" icon="ri-list-unordered" onClick={() => runCommand('insertUnorderedList')} />
-        <EditorIconButton label="Link interno" icon="ri-link" onClick={insertLink} />
-        <EditorIconButton label="Imagem no texto" icon="ri-image-add-line" onClick={() => { saveSelection(); imageInputRef.current?.click(); }} />
+        <EditorIconButton label="Enlace interno" icon="ri-link" onClick={insertLink} />
+        <EditorIconButton label="Imagen en el texto" icon="ri-image-add-line" onClick={() => { saveSelection(); imageInputRef.current?.click(); }} />
         <EditorIconButton label="Vídeo incorporado" icon="ri-video-add-line" onClick={insertVideo} />
-        <EditorIconButton label="Instagram incorporado" icon="ri-instagram-line" onClick={insertInstagram} />
+        <EditorIconButton label="Instagram" icon="ri-instagram-line" onClick={insertInstagram} />
+        <EditorIconButton label="Incorporar enlace" icon="ri-global-line" onClick={insertEmbed} />
         <input
           ref={imageInputRef}
           type="file"
@@ -2714,19 +2789,19 @@ function MarkdownVisualEditor({
             if (file) void handleInlineImage(file);
           }}
         />
-        {uploading && <span className="ml-auto rounded-full bg-accent-100 px-3 py-1 text-xs font-bold text-accent-700">Enviando mídia...</span>}
+        {uploading && <span className="ml-auto rounded-full bg-accent-100 px-3 py-1 text-xs font-bold text-accent-700">Subiendo medio...</span>}
       </div>
       <style>{`
         .vm-article-editor:empty:before { content: attr(data-placeholder); color: #9b958c; }
-        .vm-article-editor p, .vm-article-editor div { margin: 0 0 1.35rem; font-family: Georgia, serif; font-size: 1.08rem; line-height: 1.85; color: #2f2b25; }
-        .vm-article-editor h2 { margin: 2.1rem 0 1rem; font-family: Georgia, serif; font-size: 1.85rem; line-height: 1.18; font-weight: 700; color: #14110e; }
-        .vm-article-editor h3 { margin: 1.7rem 0 .85rem; font-family: Georgia, serif; font-size: 1.35rem; line-height: 1.25; font-weight: 700; color: #14110e; }
-        .vm-article-editor blockquote { margin: 1.8rem 0; border-left: 4px solid #b98b3e; padding-left: 1rem; font-family: Georgia, serif; font-size: 1.28rem; line-height: 1.7; color: #39342d; }
-        .vm-article-editor ul, .vm-article-editor ol { margin: 0 0 1.4rem 1.4rem; padding: 0; font-size: 1.05rem; line-height: 1.8; color: #2f2b25; }
+        .vm-article-editor p, .vm-article-editor div { margin: 0 0 .85rem; font-family: Georgia, serif; font-size: 1.08rem; line-height: 1.72; color: #2f2b25; }
+        .vm-article-editor h2 { margin: 1.45rem 0 .65rem; font-family: Georgia, serif; font-size: 1.85rem; line-height: 1.18; font-weight: 700; color: #14110e; }
+        .vm-article-editor h3 { margin: 1.15rem 0 .55rem; font-family: Georgia, serif; font-size: 1.35rem; line-height: 1.25; font-weight: 700; color: #14110e; }
+        .vm-article-editor blockquote { margin: 1.25rem 0; border-left: 4px solid #087ea4; padding-left: 1rem; font-family: Georgia, serif; font-size: 1.28rem; line-height: 1.62; color: #39342d; }
+        .vm-article-editor ul, .vm-article-editor ol { margin: 0 0 .9rem 1.4rem; padding: 0; font-size: 1.05rem; line-height: 1.7; color: #2f2b25; }
         .vm-article-editor li { margin: .25rem 0; }
         .vm-article-editor a { color: #9f6d23; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
         .vm-article-editor mark { background: #f5dfb3; color: #14110e; padding: 0 .16rem; }
-        .vm-article-editor figure { position: relative; margin: 2rem 0; overflow: hidden; border: 1px solid #e6e0d7; border-radius: .5rem; background: #f6f2eb; }
+        .vm-article-editor figure { position: relative; margin: 1.25rem 0; overflow: hidden; border: 1px solid #e6e0d7; border-radius: .5rem; background: #f6f2eb; }
         .vm-article-editor figure img { display: block; width: 100%; height: auto; max-height: 560px; object-fit: contain; background: #f6f2eb; }
         .vm-article-editor figure iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #111; }
         .vm-article-editor figcaption { padding: .8rem 1rem; color: #6e675e; font-size: .82rem; line-height: 1.45; background: #fff; }
@@ -2734,9 +2809,9 @@ function MarkdownVisualEditor({
         .vm-article-editor .vm-media-edit { position: absolute; right: 5.6rem; top: .75rem; z-index: 2; border: 0; border-radius: .375rem; background: rgba(255,255,255,.94); color: #087ea4; cursor: pointer; font-size: .72rem; font-weight: 700; padding: .42rem .62rem; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
         .vm-article-editor .vm-media-remove:hover { background: #fff1f0; }
         .vm-editor-video-placeholder { display: flex; min-height: 260px; align-items: center; justify-content: center; background: #111; color: #fff; font-weight: 700; }
-        .vm-editor-instagram-card { display: grid; gap: .7rem; min-height: 170px; place-items: center; padding: 2rem 1rem; background: linear-gradient(135deg, #fff 0%, #f5fbfd 100%); color: #14110e; text-align: center; }
-        .vm-editor-instagram-card span { display: inline-flex; align-items: center; gap: .5rem; color: #087ea4; font-weight: 800; }
-        .vm-editor-instagram-card a { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #2f2b25; font-size: .9rem; }
+        .vm-editor-instagram-card, .vm-editor-embed-card { display: grid; gap: .7rem; min-height: 150px; place-items: center; padding: 1.5rem 1rem; background: linear-gradient(135deg, #fff 0%, #f5fbfd 100%); color: #14110e; text-align: center; }
+        .vm-editor-instagram-card span, .vm-editor-embed-card span { display: inline-flex; align-items: center; gap: .5rem; color: #087ea4; font-weight: 800; }
+        .vm-editor-instagram-card a, .vm-editor-embed-card a { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #2f2b25; font-size: .9rem; }
       `}</style>
       <div
         ref={editorRef}
@@ -2753,19 +2828,21 @@ function MarkdownVisualEditor({
         className="vm-article-editor min-h-[720px] bg-white px-5 py-5 outline-none md:px-7"
       />
     </div>
-    {instagramDialog.open && (
+    {embedDialog.open && (
       <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">
         <section className="w-full max-w-lg rounded-xl border border-background-200 bg-background-50 p-5 shadow-2xl">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold text-accent-700">Instagram</p>
+              <p className="text-xs font-semibold text-accent-700">
+                {embedDialog.kind === 'instagram' ? 'Instagram' : embedDialog.kind === 'video' ? 'Vídeo' : 'Incorporación'}
+              </p>
               <h3 className="mt-1 text-xl font-semibold text-foreground-950">
-                {instagramDialog.targetFigure ? 'Editar incorporación' : 'Añadir incorporación'}
+                {embedDialog.targetFigure ? 'Editar incorporación' : 'Añadir incorporación'}
               </h3>
             </div>
             <button
               type="button"
-              onClick={closeInstagramDialog}
+              onClick={closeEmbedDialog}
               className="flex h-9 w-9 items-center justify-center rounded-full text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
               aria-label="Cerrar"
             >
@@ -2774,40 +2851,44 @@ function MarkdownVisualEditor({
           </div>
           <div className="mt-5 space-y-4">
             <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Enlace de Instagram</span>
+              <span className="mb-1.5 block text-xs font-semibold text-foreground-600">
+                {embedDialog.kind === 'instagram' ? 'Enlace de Instagram' : embedDialog.kind === 'video' ? 'Enlace de YouTube o Vimeo' : 'Enlace externo'}
+              </span>
               <input
-                value={instagramDialog.url}
-                onChange={(event) => setInstagramDialog((current) => ({ ...current, url: event.target.value, error: '' }))}
-                placeholder="https://www.instagram.com/p/..."
+                value={embedDialog.url}
+                onChange={(event) => setEmbedDialog((current) => ({ ...current, url: event.target.value, error: '' }))}
+                placeholder={embedDialog.kind === 'instagram' ? 'https://www.instagram.com/p/...' : embedDialog.kind === 'video' ? 'https://www.youtube.com/watch?v=...' : 'https://...'}
                 className="h-11 w-full rounded-lg border border-background-200 bg-white px-3 text-sm outline-none transition focus:border-accent-500"
                 autoFocus
               />
             </label>
+            {embedDialog.kind !== 'video' && (
             <label className="block">
               <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Leyenda de la incorporación</span>
               <textarea
-                value={instagramDialog.caption}
-                onChange={(event) => setInstagramDialog((current) => ({ ...current, caption: event.target.value }))}
+                value={embedDialog.caption}
+                onChange={(event) => setEmbedDialog((current) => ({ ...current, caption: event.target.value }))}
                 rows={4}
                 placeholder="Contexto breve sobre lo que muestra la publicación incorporada."
                 className="min-h-[104px] w-full resize-y rounded-lg border border-background-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-accent-500"
               />
             </label>
-            {instagramDialog.error && (
-              <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{instagramDialog.error}</p>
+            )}
+            {embedDialog.error && (
+              <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{embedDialog.error}</p>
             )}
           </div>
           <div className="mt-5 flex justify-end gap-3">
             <button
               type="button"
-              onClick={closeInstagramDialog}
+              onClick={closeEmbedDialog}
               className="rounded-md border border-background-200 px-4 py-2 text-sm font-medium text-foreground-700 hover:border-foreground-400"
             >
               Cancelar
             </button>
             <button
               type="button"
-              onClick={saveInstagramDialog}
+              onClick={saveEmbedDialog}
               className="rounded-md bg-foreground-950 px-4 py-2 text-sm font-semibold text-white hover:bg-foreground-800"
             >
               Guardar

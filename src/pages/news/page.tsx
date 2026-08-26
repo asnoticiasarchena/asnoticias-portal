@@ -268,6 +268,22 @@ function getVideoEmbedUrl(value: string) {
   return '';
 }
 
+function getGenericEmbedUrl(value: string) {
+  const candidate = String(value || '').trim();
+  if (!candidate) return '';
+  const video = getVideoEmbedUrl(candidate);
+  if (video) return video;
+  const instagram = getInstagramPermalink(candidate);
+  if (instagram) return instagram;
+  try {
+    const url = new URL(candidate);
+    if (!/^https?:$/i.test(url.protocol)) return '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
 function getInstagramPermalink(value: string) {
   const dataPermalink = value.match(/data-instgrm-permalink=["']([^"']+)["']/i)?.[1];
   const markdownPermalink = value.match(/^\[instagram\]\(([^)]+)\)/i)?.[1];
@@ -714,6 +730,39 @@ function ArticleVideoPreview({ url }: { url: string }) {
   );
 }
 
+function ArticleExternalEmbed({ url, caption }: { url: string; caption?: string }) {
+  const embedUrl = getGenericEmbedUrl(url);
+  if (!embedUrl || !isAllowedLinkUrl(embedUrl)) return null;
+  const isInstagram = Boolean(getInstagramPermalink(embedUrl));
+  if (isInstagram) {
+    return (
+      <figure className="my-10 flex flex-col items-center">
+        <InstagramEmbed permalink={getInstagramPermalink(embedUrl)} />
+        {caption && <figcaption className="mt-3 text-center text-sm text-foreground-400 italic">{caption}</figcaption>}
+      </figure>
+    );
+  }
+  const video = getVideoEmbedUrl(embedUrl);
+  if (video) return <ArticleVideoPreview url={url} />;
+  return (
+    <figure className="my-10 overflow-hidden rounded-xl border border-background-200 bg-background-50">
+      <iframe
+        src={embedUrl}
+        title={caption || 'Contenido incorporado'}
+        className="block min-h-[420px] w-full border-0 bg-white"
+        loading="lazy"
+        sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms"
+      />
+      <figcaption className="flex flex-wrap items-center justify-between gap-3 border-t border-background-200 bg-white px-4 py-3 text-sm text-foreground-500">
+        <span>{caption || 'Contenido externo incorporado.'}</span>
+        <a href={embedUrl} target="_blank" rel="noreferrer" className="font-semibold text-accent-700 hover:text-accent-800">
+          Abrir fuente
+        </a>
+      </figcaption>
+    </figure>
+  );
+}
+
 function extractStandaloneQuote(value: string) {
   const normalized = stripRawHtml(value)
     .replace(/^>\s?/gm, '')
@@ -839,6 +888,11 @@ function MarkdownBlock({ block, news }: { block: string; news?: NewsItem }) {
     const embedUrl = getVideoEmbedUrl(video[1].trim());
     if (!embedUrl) return null;
     return <ArticleVideoPreview url={video[1].trim()} />;
+  }
+
+  const embed = value.match(/^\[embed\]\(([^)]+)\)(?:\n+([\s\S]+))?$/i);
+  if (embed) {
+    return <ArticleExternalEmbed url={embed[1].trim()} caption={(embed[2] || '').trim()} />;
   }
 
   if (value.startsWith('### ')) {
