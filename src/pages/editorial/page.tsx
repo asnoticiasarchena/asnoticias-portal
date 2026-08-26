@@ -2259,24 +2259,26 @@ function markdownToEditorHtml(value: string) {
       const alt = image[1] || 'Imagem da notícia';
       const src = image[2];
       return `
-        <figure data-vm-kind="image" data-caption="${escapeEditorHtml(alt)}" contenteditable="false">
+        <figure data-vm-kind="image" data-url="${escapeEditorHtml(src)}" data-caption="${escapeEditorHtml(alt)}" contenteditable="false">
           <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
-          <button type="button" class="vm-media-edit" data-vm-edit-image="true" aria-label="Editar leyenda">Editar</button>
+          <button type="button" class="vm-media-edit" data-vm-edit-image="true" aria-label="Editar imagen">Editar</button>
           <img src="${escapeEditorHtml(src)}" alt="${escapeEditorHtml(alt)}">
           <figcaption>${escapeEditorHtml(alt)}</figcaption>
         </figure>
       `;
     }
 
-    const video = block.match(/^\[video\]\(([^)]+)\)$/i);
-    if (video) {
-      const url = video[1];
+    const videoWithCaption = block.match(/^\[video\]\(([^)]+)\)(?:\n+([\s\S]+))?$/i);
+    if (videoWithCaption) {
+      const url = videoWithCaption[1];
+      const caption = (videoWithCaption[2] || '').trim();
       const embedUrl = getVideoEmbedUrl(url);
       return `
-        <figure data-vm-kind="video" data-url="${escapeEditorHtml(url)}" contenteditable="false">
+        <figure data-vm-kind="video" data-url="${escapeEditorHtml(url)}" data-caption="${escapeEditorHtml(caption)}" contenteditable="false">
           <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
+          <button type="button" class="vm-media-edit" data-vm-edit-video="true" aria-label="Editar vídeo">Editar</button>
           ${embedUrl ? `<iframe src="${escapeEditorHtml(embedUrl)}" title="Vídeo incorporado" loading="lazy" allowfullscreen></iframe>` : '<div class="vm-editor-video-placeholder">Vídeo</div>'}
-          <figcaption>${escapeEditorHtml(url)}</figcaption>
+          <figcaption>${escapeEditorHtml(caption || url)}</figcaption>
         </figure>
       `;
     }
@@ -2350,13 +2352,15 @@ function serializeEditorMediaElement(element: HTMLElement): string {
   if (kind === 'image' || image) {
     if (!image?.src) return '';
     const caption = element.querySelector('figcaption')?.textContent?.trim() || image.alt || 'Imagem da notícia';
-    return `![${escapeMarkdownLabel(caption)}](${image.getAttribute('src') || image.src})`;
+    const url = element.dataset.url || image.getAttribute('src') || image.src;
+    return `![${escapeMarkdownLabel(caption)}](${url})`;
   }
 
   const iframe = element.tagName.toLowerCase() === 'iframe' ? element as HTMLIFrameElement : element.querySelector('iframe');
   if (kind === 'video' || iframe) {
-    const url = element.dataset.url || element.querySelector('figcaption')?.textContent?.trim() || iframe?.getAttribute('src') || '';
-    return url ? `[video](${url})` : '';
+    const url = element.dataset.url || iframe?.getAttribute('src') || '';
+    const caption = element.dataset.caption || element.querySelector('figcaption')?.textContent?.trim() || '';
+    return url ? `[video](${url})${caption && caption !== url ? `\n${caption}` : ''}` : '';
   }
 
   if (kind === 'instagram') {
@@ -2474,6 +2478,7 @@ function MarkdownVisualEditor({
   uploading: boolean;
 }) {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const editMediaInputRef = useRef<HTMLInputElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
   const lastEmittedValueRef = useRef(value);
@@ -2596,14 +2601,15 @@ function MarkdownVisualEditor({
     }
   };
 
-  const buildVideoFigureHtml = (url: string) => {
+  const buildVideoFigureHtml = (url: string, caption = '') => {
     const embedUrl = getVideoEmbedUrl(url.trim());
+    const cleanCaption = caption.trim();
     return `
-      <figure data-vm-kind="video" data-url="${escapeEditorHtml(url.trim())}" contenteditable="false">
+      <figure data-vm-kind="video" data-url="${escapeEditorHtml(url.trim())}" data-caption="${escapeEditorHtml(cleanCaption)}" contenteditable="false">
         <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
         <button type="button" class="vm-media-edit" data-vm-edit-video="true" aria-label="Editar vídeo">Editar</button>
         ${embedUrl ? `<iframe src="${escapeEditorHtml(embedUrl)}" title="Vídeo incorporado" loading="lazy" allowfullscreen></iframe>` : '<div class="vm-editor-video-placeholder">Vídeo</div>'}
-        <figcaption>${escapeEditorHtml(url.trim())}</figcaption>
+        <figcaption>${escapeEditorHtml(cleanCaption || url.trim())}</figcaption>
       </figure>
     `;
   };
@@ -2634,7 +2640,8 @@ function MarkdownVisualEditor({
 
   const openEmbedDialog = (kind: 'image' | 'instagram' | 'video' | 'embed', targetFigure: HTMLElement | null = null) => {
     saveSelection();
-    const currentUrl = targetFigure?.dataset.url || '';
+    const currentImage = targetFigure?.querySelector<HTMLImageElement>('img');
+    const currentUrl = targetFigure?.dataset.url || currentImage?.getAttribute('src') || currentImage?.src || '';
     const currentCaption = targetFigure?.dataset.caption || targetFigure?.querySelector('figcaption')?.textContent?.trim() || '';
     setEmbedDialog({
       open: true,
@@ -2654,12 +2661,21 @@ function MarkdownVisualEditor({
     if (embedDialog.kind === 'image') {
       const figure = embedDialog.targetFigure;
       if (!figure) return;
+      const imageUrl = embedDialog.url.trim();
+      if (!imageUrl) {
+        setEmbedDialog((current) => ({ ...current, error: 'La imagen necesita una URL o un archivo.' }));
+        return;
+      }
       const captionText = embedDialog.caption.trim();
+      figure.dataset.url = imageUrl;
       figure.dataset.caption = captionText;
       const caption = figure.querySelector('figcaption');
       if (caption) caption.textContent = captionText || 'Imagen de la noticia';
       const image = figure.querySelector<HTMLImageElement>('img');
-      if (image) image.alt = captionText || image.alt || 'Imagen de la noticia';
+      if (image) {
+        image.src = imageUrl;
+        image.alt = captionText || image.alt || 'Imagen de la noticia';
+      }
       emitChange();
       closeEmbedDialog();
       return;
@@ -2692,17 +2708,20 @@ function MarkdownVisualEditor({
         link.href = normalizedUrl;
         link.textContent = normalizedUrl;
       }
+      const iframe = figure.querySelector<HTMLIFrameElement>('iframe');
+      if (iframe && embedDialog.kind === 'video') iframe.src = videoEmbedUrl;
       const caption = figure.querySelector('figcaption');
-      if (caption) caption.textContent = embedDialog.kind === 'video' ? normalizedUrl : captionText || 'Añade una leyenda clara para esta incorporación.';
+      if (caption) caption.textContent = captionText || (embedDialog.kind === 'video' ? normalizedUrl : 'Añade una leyenda clara para esta incorporación.');
       emitChange();
       closeEmbedDialog();
       return;
     }
 
-    const html = embedDialog.kind === 'instagram'
+    const resolvedKind = embedDialog.kind === 'embed' && getInstagramPermalink(normalizedUrl) ? 'instagram' : embedDialog.kind;
+    const html = resolvedKind === 'instagram'
       ? buildInstagramFigureHtml(normalizedUrl, captionText)
-      : embedDialog.kind === 'video'
-        ? buildVideoFigureHtml(normalizedUrl)
+      : resolvedKind === 'video'
+        ? buildVideoFigureHtml(normalizedUrl, captionText)
         : buildEmbedFigureHtml(normalizedUrl, captionText);
 
     insertHtmlAtCursor(`
@@ -2710,10 +2729,6 @@ function MarkdownVisualEditor({
       <p><br></p>
     `, { block: true, placement: 'cursor' });
     closeEmbedDialog();
-  };
-
-  const insertInstagram = () => {
-    openEmbedDialog('instagram');
   };
 
   const insertVideo = () => {
@@ -2724,14 +2739,34 @@ function MarkdownVisualEditor({
     openEmbedDialog('embed');
   };
 
+  const replaceDialogImage = async (file: File) => {
+    try {
+      setEmbedDialog((current) => ({ ...current, error: '' }));
+      const url = await onUploadImage(file);
+      const alt = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Imagen de la noticia';
+      setEmbedDialog((current) => ({
+        ...current,
+        url,
+        caption: current.caption || alt,
+      }));
+    } catch (error) {
+      setEmbedDialog((current) => ({
+        ...current,
+        error: error instanceof Error ? error.message : 'No se pudo subir la imagen.',
+      }));
+    } finally {
+      if (editMediaInputRef.current) editMediaInputRef.current.value = '';
+    }
+  };
+
   const handleInlineImage = async (file: File) => {
     try {
       const url = await onUploadImage(file);
       const alt = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Imagem da notícia';
       insertHtmlAtCursor(`
-        <figure data-vm-kind="image" data-caption="${escapeEditorHtml(alt)}" contenteditable="false">
+        <figure data-vm-kind="image" data-url="${escapeEditorHtml(url)}" data-caption="${escapeEditorHtml(alt)}" contenteditable="false">
           <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
-          <button type="button" class="vm-media-edit" data-vm-edit-image="true" aria-label="Editar leyenda">Editar</button>
+          <button type="button" class="vm-media-edit" data-vm-edit-image="true" aria-label="Editar imagen">Editar</button>
           <img src="${escapeEditorHtml(url)}" alt="${escapeEditorHtml(alt)}">
           <figcaption>${escapeEditorHtml(alt)}</figcaption>
         </figure>
@@ -2793,8 +2828,7 @@ function MarkdownVisualEditor({
         <EditorIconButton label="Enlace interno" icon="ri-link" onClick={insertLink} />
         <EditorIconButton label="Imagen en el texto" icon="ri-image-add-line" onClick={() => { saveSelection(); imageInputRef.current?.click(); }} />
         <EditorIconButton label="Vídeo incorporado" icon="ri-video-add-line" onClick={insertVideo} />
-        <EditorIconButton label="Instagram" icon="ri-instagram-line" onClick={insertInstagram} />
-        <EditorIconButton label="Incorporar enlace" icon="ri-global-line" onClick={insertEmbed} />
+        <EditorIconButton label="Incorporar" icon="ri-code-box-line" onClick={insertEmbed} />
         <input
           ref={imageInputRef}
           type="file"
@@ -2853,7 +2887,7 @@ function MarkdownVisualEditor({
                 {embedDialog.kind === 'image' ? 'Imagen' : embedDialog.kind === 'instagram' ? 'Instagram' : embedDialog.kind === 'video' ? 'Vídeo' : 'Incorporación'}
               </p>
               <h3 className="mt-1 text-xl font-semibold text-foreground-950">
-                {embedDialog.kind === 'image' ? 'Editar leyenda' : embedDialog.targetFigure ? 'Editar incorporación' : 'Añadir incorporación'}
+                {embedDialog.kind === 'image' ? 'Editar imagen' : embedDialog.kind === 'video' ? 'Editar vídeo' : embedDialog.targetFigure ? 'Editar incorporación' : 'Añadir incorporación'}
               </h3>
             </div>
             <button
@@ -2866,35 +2900,52 @@ function MarkdownVisualEditor({
             </button>
           </div>
           <div className="mt-5 space-y-4">
-            {embedDialog.kind !== 'image' && (
             <label className="block">
               <span className="mb-1.5 block text-xs font-semibold text-foreground-600">
-                {embedDialog.kind === 'instagram' ? 'Enlace de Instagram' : embedDialog.kind === 'video' ? 'Enlace de YouTube o Vimeo' : 'Enlace externo'}
+                {embedDialog.kind === 'image' ? 'URL de la imagen' : embedDialog.kind === 'instagram' ? 'Enlace de Instagram' : embedDialog.kind === 'video' ? 'Enlace de YouTube o Vimeo' : 'Enlace externo'}
               </span>
               <input
                 value={embedDialog.url}
                 onChange={(event) => setEmbedDialog((current) => ({ ...current, url: event.target.value, error: '' }))}
-                placeholder={embedDialog.kind === 'instagram' ? 'https://www.instagram.com/p/...' : embedDialog.kind === 'video' ? 'https://www.youtube.com/watch?v=...' : 'https://...'}
+                placeholder={embedDialog.kind === 'image' ? 'https://.../imagen.webp' : embedDialog.kind === 'instagram' ? 'https://www.instagram.com/p/...' : embedDialog.kind === 'video' ? 'https://www.youtube.com/watch?v=...' : 'https://...'}
                 className="h-11 w-full rounded-lg border border-background-200 bg-white px-3 text-sm outline-none transition focus:border-accent-500"
                 autoFocus
               />
             </label>
+            {embedDialog.kind === 'image' && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => editMediaInputRef.current?.click()}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-3 text-sm font-semibold text-foreground-700 hover:border-accent-300 hover:text-accent-700"
+                >
+                  <i className="ri-upload-cloud-2-line" />
+                  Cambiar archivo
+                </button>
+                <input
+                  ref={editMediaInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/avif"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void replaceDialogImage(file);
+                  }}
+                />
+              </div>
             )}
-            {embedDialog.kind !== 'video' && (
             <label className="block">
               <span className="mb-1.5 block text-xs font-semibold text-foreground-600">
-                {embedDialog.kind === 'image' ? 'Leyenda de la imagen' : 'Leyenda de la incorporación'}
+                {embedDialog.kind === 'image' ? 'Leyenda de la imagen' : embedDialog.kind === 'video' ? 'Leyenda del vídeo' : 'Leyenda de la incorporación'}
               </span>
               <textarea
                 value={embedDialog.caption}
                 onChange={(event) => setEmbedDialog((current) => ({ ...current, caption: event.target.value }))}
                 rows={4}
-                placeholder={embedDialog.kind === 'image' ? 'Describe la imagen con una leyenda clara.' : 'Contexto breve sobre lo que muestra la publicación incorporada.'}
+                placeholder={embedDialog.kind === 'image' ? 'Describe la imagen con una leyenda clara.' : embedDialog.kind === 'video' ? 'Contexto breve sobre lo que muestra el vídeo.' : 'Contexto breve sobre lo que muestra la publicación incorporada.'}
                 className="min-h-[104px] w-full resize-y rounded-lg border border-background-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-accent-500"
-                autoFocus={embedDialog.kind === 'image'}
               />
             </label>
-            )}
             {embedDialog.error && (
               <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{embedDialog.error}</p>
             )}

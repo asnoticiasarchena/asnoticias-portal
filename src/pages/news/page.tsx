@@ -659,7 +659,7 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
   );
 }
 
-function ArticleVideoPreview({ url }: { url: string }) {
+function ArticleVideoPreview({ url, caption }: { url: string; caption?: string }) {
   const [open, setOpen] = useState(false);
   const embedUrl = getVideoEmbedUrl(url);
   const isDirectVideo = /\.(?:mp4|mov|m4v|webm)(?:[?#].*)?$/i.test(url);
@@ -698,6 +698,10 @@ function ArticleVideoPreview({ url }: { url: string }) {
           <i className="ri-play-fill text-3xl" />
         </span>
       </button>
+
+      {caption && (
+        <p className="mt-3 text-center text-sm italic text-foreground-400">{caption}</p>
+      )}
 
       {open && createPortal(
         <div
@@ -743,7 +747,7 @@ function ArticleExternalEmbed({ url, caption }: { url: string; caption?: string 
     );
   }
   const video = getVideoEmbedUrl(embedUrl);
-  if (video) return <ArticleVideoPreview url={url} />;
+  if (video) return <ArticleVideoPreview url={url} caption={caption} />;
   return (
     <figure className="my-10 overflow-hidden rounded-xl border border-background-200 bg-background-50">
       <iframe
@@ -883,11 +887,11 @@ function MarkdownBlock({ block, news }: { block: string; news?: NewsItem }) {
     );
   }
 
-  const video = value.match(/^\[video\]\(([^)]+)\)$/i);
+  const video = value.match(/^\[video\]\(([^)]+)\)(?:\n+([\s\S]+))?$/i);
   if (video) {
     const embedUrl = getVideoEmbedUrl(video[1].trim());
     if (!embedUrl) return null;
-    return <ArticleVideoPreview url={video[1].trim()} />;
+    return <ArticleVideoPreview url={video[1].trim()} caption={(video[2] || '').trim()} />;
   }
 
   const embed = value.match(/^\[embed\]\(([^)]+)\)(?:\n+([\s\S]+))?$/i);
