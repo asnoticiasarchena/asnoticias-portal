@@ -224,11 +224,12 @@ const CORE_PUEBLOS = new Set(['Abarán', 'Blanca', 'Cieza', 'Ricote', 'Ojós', '
 const BROAD_TERRITORIES = new Set(['Europa', 'España', 'Región de Murcia', 'Murcia', 'Interés general']);
 const BROAD_IMPORTANCE_PATTERN = /\b(terremoto|se[ií]smo|dana|inundaci[oó]n|incendio forestal|alerta roja|emergencia nacional|papa|vaticano|gobierno de espa[ñn]a|boe|estado de alarma|protecci[oó]n civil|sanidad alerta|crisis migratoria|guardia civil|seguridad|costa|temporal|ola de calor|aviso amarillo|aviso naranja)\b/i;
 const ARCHENA_AUDIENCE_INTEREST_PATTERN = /\b(archena|valle de ricote|vega media|segura|murcia|transporte|carretera|sanidad|hospital|centro de salud|educaci[oó]n|colegio|ayudas|empleo|turismo|comercio|112|meteorolog[ií]a|alerta|dana|incendio|accidente|impuesto|vivienda|agua|sequ[ií]a|agricultura|movilidad|tren|autob[uú]s)\b/i;
-const GENERIC_BULLETIN_PATTERN = /^(actualidad:?|la\s*7\s*noticias|regi[oó]n de murcia noticias|informativos?|bolet[ií]n|edici[oó]n\s+(matinal|tarde|mediod[ií]a)|noticias\s*\([^)]*\))\b/i;
+const GENERIC_BULLETIN_PATTERN = /^(actualidad:?|la\s*7\s*noticias|regi[oó]n de murcia noticias|informativos?|bolet[ií]n|edici[oó]n\s+(matinal|tarde|mediod[ií]a)|noticias\s*\([^)]*\)|m[aá]s noticias(?:\s+de\s+.+)?|ayuntamiento\s+de\s+.+\s*-\s*ayuntamiento\s+de\s+.+|(?:todas?|[uú]ltimas?)\s+noticias(?:\s+de\s+.+)?|agenda(?:\s+municipal)?|programaci[oó]n(?:\s+municipal)?)\b/i;
 const NON_NEWS_FORMAT_PATTERN = /\b(t\d{2}c\d+|podcast|episodio|programa completo|tertulia|magazine)\b/i;
+const NON_NEWS_TITLE_PATTERN = /^\s*(?:\d{8,}|\d{1,2}[:/.-]\d{2}|\w+\s+\d{1,2}\s+\w+\s+20\d{2}(?:\s+\d{1,2}:\d{2}\s+horas?)?)\s*(?:\(\d+\))?\s*$/i;
 const OUT_OF_COVERAGE_LOCAL_PATTERN = /\b(vega baja|ceuta|cartagena|lorca|alcantarilla|san javier|san pedro del pinatar|yecla|jumilla|mazarr[oó]n|[aá]guilas|totana|alhama de murcia|torre pacheco|fuente [aá]lamo|abanilla|caravaca|bullas|moratalla|ceheg[ií]n|mula|pliego|campos del r[ií]o|santomera|alcantarilla|beniel|los alc[aá]zares|la uni[oó]n|librilla|fortuna|ca[ñn]ada gallego|matalasca[ñn]as|huelva|cantabria|santander|buenavista de valdavia|jorquera|salto|malague[ñn]o|san juan)\b/i;
 const REGIONAL_SCOPE_PATTERN = /\b(regi[oó]n de murcia|carm|asamblea regional|gobierno regional|l[oó]pez miras|sanidad|educaci[oó]n|transportes|carreteras|protecci[oó]n civil|112|meteorolog[ií]a|alerta|turismo regional|empleo regional|ayudas regionales|comunidad aut[oó]noma)\b/i;
-const FALSE_POSITIVE_LOCAL_TERM_PATTERN = /\b(arma blanca|fiesta blanca|blanca li|do[ñn]a blanca|carta blanca|marca blanca|ropa blanca)\b/i;
+const FALSE_POSITIVE_LOCAL_TERM_PATTERN = /\b(arma blanca|fiesta blanca|blanca li|do[ñn]a blanca|carta blanca|marca blanca|ropa blanca|ceuta|ceut[ií]es)\b/i;
 
 const CATEGORY_RULES = [
   ['deporte', /deporte|fútbol|baloncesto|club|campeonato|carrera|torneo|liga/i],
@@ -252,8 +253,35 @@ function stripHtml(html) {
     .replace(/&amp;/g, '&')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&aacute;/gi, 'á')
+    .replace(/&eacute;/gi, 'é')
+    .replace(/&iacute;/gi, 'í')
+    .replace(/&oacute;/gi, 'ó')
+    .replace(/&uacute;/gi, 'ú')
+    .replace(/&ntilde;/gi, 'ñ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function cleanCandidateTitle(value) {
+  return decodeEntities(stripHtml(value)).replace(/\s+/g, ' ').trim();
+}
+
+function isGenericSuggestionTitle(title, sourceName = '') {
+  const cleanTitle = cleanCandidateTitle(title);
+  if (!cleanTitle) return true;
+  if (GENERIC_BULLETIN_PATTERN.test(cleanTitle)) return true;
+  if (NON_NEWS_TITLE_PATTERN.test(cleanTitle)) return true;
+  const normalizedTitle = normalizeTopicText(cleanTitle);
+  const normalizedSource = normalizeTopicText(sourceName);
+  if (!normalizedTitle) return true;
+  if (normalizedSource && normalizedTitle === normalizedSource) return true;
+  if (/^(ayuntamiento de|mas noticias|ultimas noticias|todas las noticias|agenda|programacion)\b/.test(normalizedTitle)) return true;
+  return false;
+}
+
+function titleWithoutPublisher(value) {
+  return cleanCandidateTitle(value).replace(/\s+-\s+[^-]{2,80}$/i, '').trim();
 }
 
 async function responseTextWithCharset(response) {
@@ -592,9 +620,9 @@ function extractFeedCandidates(sourceName, sourceUrl, xml) {
   const items = [...String(xml || '').matchAll(/<(item|entry)\b[\s\S]*?<\/\1>/gi)].map((match) => match[0]);
   const candidates = [];
   for (const item of items) {
-    const title = feedTagValue(item, 'title');
+    const title = cleanCandidateTitle(feedTagValue(item, 'title'));
     if (title.includes('�')) continue;
-    if (GENERIC_BULLETIN_PATTERN.test(title)) continue;
+    if (isGenericSuggestionTitle(title, sourceName)) continue;
     if (NON_NEWS_FORMAT_PATTERN.test(title)) continue;
     if (title.length < 28 || title.length > 180) continue;
     const linkTag = feedTagValue(item, 'link');
@@ -604,7 +632,8 @@ function extractFeedCandidates(sourceName, sourceUrl, xml) {
     const publishedAt = parseFeedDate(feedTagValue(item, 'pubDate') || feedTagValue(item, 'published') || feedTagValue(item, 'updated'));
     if (!isRecentTimestamp(publishedAt)) continue;
     const description = feedTagValue(item, 'description') || feedTagValue(item, 'summary');
-    const relevanceText = `${title} ${description}`;
+    const editorialTitle = titleWithoutPublisher(title) || title;
+    const relevanceText = `${editorialTitle} ${description}`;
     const territory = detectTerritory(relevanceText, sourceName);
     if (!isCoveredOrHighlyRelevant(relevanceText, sourceName)) continue;
     const score = scoreText(`${relevanceText} ${sourceName}`, territory) + 6;
@@ -612,7 +641,7 @@ function extractFeedCandidates(sourceName, sourceUrl, xml) {
     candidates.push({
       title,
       summary: buildSuggestionSummary(title, sourceName, territory),
-      category: categorize(`${title} ${description} ${sourceName}`),
+      category: categorize(`${editorialTitle} ${description} ${sourceName}`),
       source_name: sourceName,
       source_url: url,
       source_published_at: new Date(publishedAt).toISOString(),
@@ -722,9 +751,9 @@ function extractCandidates(sourceName, sourceUrl, html) {
   const sourceHtml = String(html || '');
   for (const match of anchors) {
     const href = match[1];
-    const title = stripHtml(match[2]);
+    const title = cleanCandidateTitle(match[2]);
     if (title.includes('�')) continue;
-    if (GENERIC_BULLETIN_PATTERN.test(title)) continue;
+    if (isGenericSuggestionTitle(title, sourceName)) continue;
     if (title.length < 28 || title.length > 180) continue;
     let url;
     try {
@@ -736,9 +765,10 @@ function extractCandidates(sourceName, sourceUrl, html) {
     const contextEnd = Math.min(sourceHtml.length, Number(match.index || 0) + match[0].length + 900);
     const publishedAt = inferReliablePublishedAt(url, title, match[0], sourceHtml.slice(contextStart, contextEnd));
     if (!isRecentTimestamp(publishedAt)) continue;
-    const text = `${title} ${sourceName}`;
-    const territory = detectTerritory(title, sourceName);
-    if (!isCoveredOrHighlyRelevant(title, sourceName)) continue;
+    const editorialTitle = titleWithoutPublisher(title) || title;
+    const text = `${editorialTitle} ${sourceName}`;
+    const territory = detectTerritory(editorialTitle, sourceName);
+    if (!isCoveredOrHighlyRelevant(editorialTitle, sourceName)) continue;
     const score = scoreText(text, territory);
     if (score < 18) continue;
     candidates.push({
@@ -783,7 +813,8 @@ async function fetchExistingTopics(pool) {
   const result = await pool.query(`
     select title, summary, territory
     from public.editorial_suggestions
-    where status = 'new'
+    where status in ('new', 'accepted')
+      and coalesce(source_name, '') <> 'Pauta manual'
       and discovered_at >= now() - interval '14 days'
     union all
     select title, coalesce(subtitle, ''), coalesce(editorial_meta->>'territory', '')
@@ -813,7 +844,8 @@ async function fetchExistingTopicsViaSupabase() {
   return supabaseQuery(`
     select title, summary, territory
     from public.editorial_suggestions
-    where status = 'new'
+    where status in ('new', 'accepted')
+      and coalesce(source_name, '') <> 'Pauta manual'
       and discovered_at >= now() - interval '14 days'
     union all
     select title, coalesce(subtitle, '') as summary, coalesce(editorial_meta->>'territory', '') as territory
@@ -840,7 +872,7 @@ async function main() {
       || b.score - a.score
       || new Date(b.source_published_at || 0).getTime() - new Date(a.source_published_at || 0).getTime()
     ));
-  let candidates = dedupeCandidatesByTopic(uniqueByUrl).slice(0, 30);
+  let candidates = dedupeCandidatesByTopic(uniqueByUrl);
 
   let inserted = 0;
   if (DATABASE_URL) {

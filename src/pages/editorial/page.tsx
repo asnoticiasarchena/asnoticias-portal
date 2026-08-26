@@ -778,6 +778,17 @@ function getManualSuggestionPrompt(summary: string) {
     .trim();
 }
 
+function friendlyGenerationError(value: string) {
+  const normalized = String(value || '').trim();
+  const messages: Record<string, string> = {
+    manual_suggestion_missing_public_reference: 'No se encontró una fuente pública fiable para contrastar la pauta. Puedes revisar el prompt o volver a intentarlo.',
+    manual_suggestion_missing_concrete_cover_image: 'No se encontró una imagen de portada concreta y usable. Puedes adjuntar una referencia visual o volver a intentarlo.',
+    manual_suggestion_missing_source_url: 'La pauta no trae una fuente clara. El generador intentará buscar fuentes públicas al reintentar.',
+    manual_suggestion_missing_factual_source: 'Falta una base factual verificable para publicar con seguridad.',
+  };
+  return messages[normalized] || normalized || 'El generador devolvió un error. Revisa el anexo o vuelve a intentarlo.';
+}
+
 function isHeicAttachment(file: File) {
   return /^image\/hei[cf]$/i.test(file.type) || /\.(hei[cf])$/i.test(file.name);
 }
@@ -3053,7 +3064,7 @@ export default function EditorialPage() {
   const [radarFilterOpen, setRadarFilterOpen] = useState(false);
   const [radarTerritoryFilter, setRadarTerritoryFilter] = useState('all');
   const [radarCategoryFilter, setRadarCategoryFilter] = useState('all');
-  const [radarGenerationFilter, setRadarGenerationFilter] = useState<'active' | 'generated' | 'all'>('active');
+  const [radarGenerationFilter, setRadarGenerationFilter] = useState<'active' | 'generated' | 'failed' | 'all'>('active');
   const [radarDateFilter, setRadarDateFilter] = useState(() => getMadridDateKey());
   const [radarFavoritesOnly, setRadarFavoritesOnly] = useState(false);
   const [radarPanelTab, setRadarPanelTab] = useState<'suggestions' | 'manual' | 'reels'>('suggestions');
@@ -3138,19 +3149,23 @@ export default function EditorialPage() {
     });
   }, [posts, query, sortDirection, sortKey, statusFilter]);
 
-  const radarTerritoryOptions = useMemo(() => (
-    Array.from(new Set(editorialSuggestions.map((item) => item.territory).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'es-ES'))
+  const radarSourceSuggestions = useMemo(() => (
+    editorialSuggestions.filter((item) => !isManualEditorialSuggestion(item))
   ), [editorialSuggestions]);
 
+  const radarTerritoryOptions = useMemo(() => (
+    Array.from(new Set(radarSourceSuggestions.map((item) => item.territory).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'es-ES'))
+  ), [radarSourceSuggestions]);
+
   const radarCategoryOptions = useMemo(() => (
-    Array.from(new Set(editorialSuggestions.map((item) => item.category).filter(Boolean))).sort((a, b) => (
+    Array.from(new Set(radarSourceSuggestions.map((item) => item.category).filter(Boolean))).sort((a, b) => (
       getFormCategoryLabel(a).localeCompare(getFormCategoryLabel(b), 'es-ES')
     ))
-  ), [editorialSuggestions]);
+  ), [radarSourceSuggestions]);
 
   const filteredEditorialSuggestions = useMemo(() => {
     const normalized = radarQuery.trim().toLowerCase();
-    return editorialSuggestions.filter((item) => {
+    return radarSourceSuggestions.filter((item) => {
       const matchQuery = !normalized || `${item.title} ${item.summary} ${item.sourceName} ${item.territory} ${getFormCategoryLabel(item.category)}`.toLowerCase().includes(normalized);
       const matchTerritory = radarTerritoryFilter === 'all' || item.territory === radarTerritoryFilter;
       const matchCategory = radarCategoryFilter === 'all' || item.category === radarCategoryFilter;
@@ -3158,10 +3173,12 @@ export default function EditorialPage() {
       const isGenerated = suggestionIsFullyGenerated(item);
       const isRejected = item.status === 'rejected';
       const matchGeneration = radarGenerationFilter === 'all'
-        || (radarGenerationFilter === 'generated' ? isGenerated : (!isGenerated && !isRejected));
+        || (radarGenerationFilter === 'generated' ? isGenerated : false)
+        || (radarGenerationFilter === 'failed' ? item.generationStatus === 'failed' : false)
+        || (radarGenerationFilter === 'active' ? (!isGenerated && !isRejected && item.generationStatus !== 'failed') : false);
       return matchQuery && matchTerritory && matchCategory && matchFavorite && matchGeneration;
     });
-  }, [editorialSuggestions, radarCategoryFilter, radarFavoritesOnly, radarGenerationFilter, radarQuery, radarTerritoryFilter]);
+  }, [radarCategoryFilter, radarFavoritesOnly, radarGenerationFilter, radarQuery, radarSourceSuggestions, radarTerritoryFilter]);
 
   const manualSuggestionThreads = useMemo(() => (
     editorialSuggestions
@@ -3240,7 +3257,7 @@ export default function EditorialPage() {
         days: String(overviewDays),
         radarDate: radarDateFilter,
       });
-      if (radarGenerationFilter === 'all') {
+      if (radarGenerationFilter === 'all' || radarGenerationFilter === 'failed') {
         params.set('suggestionScope', 'all');
       }
       const response = await fetch(`/api/formi-editorial-analytics?${params.toString()}`, {
@@ -5378,7 +5395,7 @@ export default function EditorialPage() {
   const hasDailyViews = dailyViewTotal > 0;
   const editorialTabs: EditorialTabItem[] = ([
     { id: 'posts', label: isPartner ? 'Mis contenidos' : 'Contenidos', icon: 'ri-article-line', visible: hasEditorialAccess },
-    { id: 'studio', label: 'Studio', icon: 'ri-radar-line', visible: isAdmin },
+    { id: 'studio', label: 'Studio', icon: 'ri-magic-line', visible: isAdmin },
     { id: 'review', label: 'Aprobaciones', icon: 'ri-shield-check-line', visible: canPublish },
     { id: 'analytics', label: 'Analytics', icon: 'ri-bar-chart-2-line', visible: isAdmin },
     { id: 'team', label: 'Equipo', icon: 'ri-team-line', visible: isAdmin },
@@ -6713,7 +6730,11 @@ export default function EditorialPage() {
 	                        <div>
 	                          <h2 className="font-heading text-xl font-bold text-foreground-950">Generador de contenido</h2>
 	                          {radarPanelTab === 'suggestions' && (
-	                            <p className="mt-1 text-sm text-foreground-500">{filteredEditorialSuggestions.length} de {editorialSuggestions.length} pautas visibles · {formatDateKeyForDisplay(radarDateFilter)}</p>
+	                            <p className="mt-1 text-sm text-foreground-500">
+	                              {filteredEditorialSuggestions.length === 0
+	                                ? `0 pautas visibles · ${formatDateKeyForDisplay(radarDateFilter)}`
+	                                : `${filteredEditorialSuggestions.length} de ${radarSourceSuggestions.length} pautas visibles · ${formatDateKeyForDisplay(radarDateFilter)}`}
+	                            </p>
 	                          )}
 	                          {radarPanelTab === 'reels' && (
 	                            <p className="mt-1 text-sm text-foreground-500">{generatedReelSuggestions.length} vídeos generados</p>
@@ -6778,6 +6799,7 @@ export default function EditorialPage() {
 	                                      <select value={radarGenerationFilter} onChange={(event) => setRadarGenerationFilter(event.target.value as typeof radarGenerationFilter)} className="h-10 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500">
 	                                        <option value="active">Pendientes</option>
 	                                        <option value="generated">Generadas</option>
+	                                        <option value="failed">Con error</option>
 	                                        <option value="all">Todas</option>
 	                                      </select>
 	                                    </label>
@@ -6804,7 +6826,7 @@ export default function EditorialPage() {
 		                                  const articleDone = Boolean(generatedPostHref);
 		                                  const reelDone = Boolean(generatedReelHref);
 		                                  return (
-	                                    <article key={item.id} className="rounded-lg border border-background-200 bg-white p-4 shadow-sm">
+	                                    <article key={item.id} className="flex min-h-[260px] flex-col rounded-lg border border-background-200 bg-white p-4 shadow-sm">
 	                                      <div className="mb-3 flex items-start justify-between gap-3">
 	                                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
 	                                          <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
@@ -6833,8 +6855,8 @@ export default function EditorialPage() {
 	                                      </div>
 	                                      <h3 className="text-base font-bold leading-snug text-foreground-950">{item.title}</h3>
 	                                      <p className="mt-2 text-sm leading-relaxed text-foreground-500">{item.summary}</p>
-	                                      {item.generationStatus === 'failed' && item.generationError && <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs font-semibold leading-relaxed text-red-700">{item.generationError}</p>}
-	                                      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+	                                      {item.generationStatus === 'failed' && item.generationError && <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs font-semibold leading-relaxed text-red-700">{friendlyGenerationError(item.generationError)}</p>}
+	                                      <div className="mt-auto flex flex-col gap-3 pt-4 sm:flex-row sm:items-end sm:justify-between">
 	                                        <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 text-sm font-bold text-accent-700 hover:text-accent-900">
 	                                          <i className="ri-external-link-line shrink-0" />
 	                                          <span className="truncate">{item.sourceName || item.sourceUrl}</span>
@@ -6863,7 +6885,7 @@ export default function EditorialPage() {
 	                              </div>
 	                            ) : (
 	                              <div className="rounded-lg border border-dashed border-background-300 bg-white px-5 py-8 text-center">
-	                                <i className="ri-radar-line text-2xl text-accent-700" />
+	                                <i className="ri-file-search-line text-2xl text-accent-700" />
 	                                <p className="mt-2 text-sm font-bold text-foreground-800">No hay pautas con estos filtros.</p>
 	                                <p className="mt-1 text-sm text-foreground-500">Ajusta la búsqueda o limpia los filtros para ver más sugerencias.</p>
 	                              </div>
@@ -6948,7 +6970,7 @@ export default function EditorialPage() {
 	                                          </span>
 	                                          <div className="min-w-0 flex-1">
 	                                            <p className="text-sm font-bold text-red-700">No se pudo generar</p>
-	                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generationError || 'El generador devolvió un error. Revisa el anexo o vuelve a intentarlo.'}</p>
+	                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{friendlyGenerationError(item.generationError || '')}</p>
 	                                            <button
 	                                              type="button"
 	                                              onClick={() => void generatePostFromSuggestion(item)}

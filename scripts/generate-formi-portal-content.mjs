@@ -3739,20 +3739,16 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   }
 
   const researchItem = suggestionToResearchItem(suggestion);
-  if (!researchItem.link) {
-    await writeSkippedManifest('manual_suggestion_missing_source_url');
-    await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_source_url');
-    console.log(`Pauta manual sem URL de fonte: ${suggestionId}`);
-    return { status: 'skipped', reason: 'manual_suggestion_missing_source_url' };
-  }
 
-  const finalSourceUrl = await resolveFinalSourceUrl(researchItem.link);
+  const finalSourceUrl = researchItem.link ? await resolveFinalSourceUrl(researchItem.link) : '';
   if (finalSourceUrl && finalSourceUrl !== researchItem.link) {
     researchItem.link = finalSourceUrl;
     researchItem.sourceUrl = finalSourceUrl;
   }
-  const enrichedManualResearchItem = await enrichResearchItemFromSource(researchItem);
-  Object.assign(researchItem, enrichedManualResearchItem);
+  if (researchItem.link) {
+    const enrichedManualResearchItem = await enrichResearchItemFromSource(researchItem);
+    Object.assign(researchItem, enrichedManualResearchItem);
+  }
   researchItem.imageUrl = researchItem.imageUrl || (researchItem.link ? await fetchVisualReferenceFromUrl(researchItem.link) : '');
   if (researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl)) {
     const visualDescription = await describeManualSuggestionImage(researchItem.imageUrl, suggestion.summary || suggestion.title);
@@ -3766,9 +3762,17 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
       ].filter(Boolean).join(' ');
     }
   }
-  const secondarySources = (researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl)) || !researchItem.link.includes('/editorial/studio/pauta-')
+  const needsPublicReferenceSearch = !isAllowedPublicEditorialUrl(researchItem.link)
+    || (researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl))
+    || !researchItem.link.includes('/editorial/studio/pauta-');
+  const secondarySources = needsPublicReferenceSearch
     ? await discoverManualSecondarySources(researchItem.description, researchItem)
     : [];
+  if (!isAllowedPublicEditorialUrl(researchItem.link) && secondarySources[0]?.link) {
+    researchItem.link = secondarySources[0].link;
+    researchItem.sourceUrl = secondarySources[0].link;
+    researchItem.sourceName = secondarySources[0].sourceName || researchItem.sourceName;
+  }
   if (secondarySources.length) {
     console.log(`Pesquisa secundaria da pauta manual encontrou ${secondarySources.length} fonte(s): ${secondarySources.map((item) => item.title).join(' | ').slice(0, 700)}`);
   }
@@ -3815,7 +3819,10 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_concrete_cover_image');
     return { status: 'skipped', reason: 'manual_suggestion_missing_concrete_cover_image' };
   }
-  if (!post.editorial_meta?.primaryUrl || !post.editorial_meta?.consultedSources?.length) {
+  const hasPublicPrimaryUrl = isAllowedPublicEditorialUrl(post.editorial_meta?.primaryUrl);
+  const hasPublicConsultedSource = Array.isArray(post.editorial_meta?.consultedSources)
+    && post.editorial_meta.consultedSources.some((source) => isPublicEditorialReference(source?.name || source?.title, source?.url || source?.link));
+  if (!hasPublicPrimaryUrl && !hasPublicConsultedSource) {
     await writeSkippedManifest('manual_suggestion_missing_public_reference');
     await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_public_reference');
     return { status: 'skipped', reason: 'manual_suggestion_missing_public_reference' };
