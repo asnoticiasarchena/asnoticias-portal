@@ -576,21 +576,30 @@ function extractStandaloneQuote(value: string) {
   return quote;
 }
 
+function cleanBlockquoteText(value: string) {
+  return stripRawHtml(value)
+    .replace(/^>\s?/gm, '')
+    .trim()
+    .replace(/^[“"«]\s*/, '')
+    .replace(/\s*[”"»]$/, '')
+    .trim();
+}
+
 function ArticleQuote({ text }: { text: string }) {
   return (
-    <section className="my-12 md:my-14" aria-label="Cita destacada">
-      <blockquote className="relative mx-auto max-w-3xl px-7 py-2 md:px-12">
+    <section className="my-12 md:my-16" aria-label="Cita destacada">
+      <blockquote className="relative mx-auto max-w-3xl px-8 py-3 md:px-14">
         <span
-          className="absolute -left-1 -top-8 select-none font-serif text-[6.5rem] font-black leading-none text-accent-600 md:-left-3 md:-top-10 md:text-[8rem]"
+          className="absolute -left-1 -top-9 select-none font-serif text-[7rem] font-black leading-none text-accent-600 md:-left-4 md:-top-12 md:text-[9rem]"
           aria-hidden="true"
         >
           “
         </span>
-        <p className="font-serif text-2xl font-semibold leading-snug text-foreground-950 md:text-[2.35rem]">
+        <p className="font-serif text-[1.85rem] font-semibold leading-tight text-foreground-950 md:text-[2.65rem]">
           {renderInlineMarkdown(text)}
         </p>
         <span
-          className="mt-1 block select-none text-right font-serif text-[5rem] font-black leading-none text-accent-600 md:text-[6.5rem]"
+          className="mt-2 block select-none text-right font-serif text-[5.5rem] font-black leading-none text-accent-600 md:text-[7rem]"
           aria-hidden="true"
         >
           ”
@@ -672,13 +681,9 @@ function MarkdownBlock({ block, news }: { block: string; news?: NewsItem }) {
   }
 
   if (value.startsWith('> ')) {
-    const quote = extractStandaloneQuote(value);
+    const quote = cleanBlockquoteText(value);
     if (quote) return <ArticleQuote text={quote} />;
-    return (
-      <blockquote className="my-8 border-l-4 border-accent-500 pl-5 font-heading text-xl leading-relaxed text-foreground-800">
-        {renderInlineMarkdown(value.replace(/^>\s?/gm, ''))}
-      </blockquote>
-    );
+    return null;
   }
 
   const standaloneQuote = extractStandaloneQuote(value);
