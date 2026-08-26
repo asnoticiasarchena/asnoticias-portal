@@ -3790,7 +3790,7 @@ export default function EditorialPage() {
       if (radarGenerationFilter === 'all' || radarGenerationFilter === 'failed') {
         params.set('suggestionScope', 'all');
       }
-      const response = await fetch(`/api/formi-editorial-analytics?${params.toString()}`, {
+      const response = await fetch(`/api/asnoticias-editorial-analytics?${params.toString()}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
         },
