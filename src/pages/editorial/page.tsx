@@ -2276,7 +2276,7 @@ function galleryEditorHtml(images: Array<{ url: string; alt?: string; caption?: 
     }))
     .filter((image) => image.url);
   const imagesJson = escapeEditorHtml(JSON.stringify(cleanImages));
-  const previewImages = cleanImages.slice(0, 4);
+  const previewImages = cleanImages.slice(0, 2);
   const remainingCount = Math.max(cleanImages.length - previewImages.length, 0);
   return `
     <figure data-vm-kind="gallery" data-images="${imagesJson}" contenteditable="false">
@@ -3090,6 +3090,7 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
         .vm-editor-gallery-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; padding: 1rem 1rem .8rem; background: #fff; }
         .vm-editor-gallery-head strong { font-family: Georgia, serif; font-size: 1.35rem; line-height: 1.15; color: #14110e; }
         .vm-editor-gallery-head span { color: #087ea4; font-size: .86rem; font-weight: 800; }
+        .vm-article-editor figure[data-vm-kind="gallery"] { margin-top: 0; }
         .vm-editor-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; overflow: hidden; border-radius: .8rem; background: #eee8df; margin: 0 1rem 1rem; }
         .vm-editor-gallery-item { position: relative; overflow: hidden; aspect-ratio: 4 / 3; background: #e6e0d7; }
         .vm-editor-gallery-item img { width: 100%; height: 100%; max-height: none; object-fit: cover; border-radius: 0; transition: transform .45s ease; }
@@ -3108,7 +3109,7 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
         onClick={handleEditorClick}
         onFocus={saveSelection}
         onPaste={handlePaste}
-        className="vm-article-editor min-h-[720px] rounded-b-lg bg-white px-5 py-5 outline-none md:px-7"
+        className="vm-article-editor min-h-[720px] rounded-b-lg bg-white px-5 pb-5 pt-0 outline-none md:px-7"
       />
     </div>
     {galleryDialog.open && (
