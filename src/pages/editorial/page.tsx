@@ -5798,9 +5798,18 @@ export default function EditorialPage() {
 	                                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
 	                                            <i className="ri-error-warning-line" />
 	                                          </span>
-	                                          <div>
+	                                          <div className="min-w-0 flex-1">
 	                                            <p className="text-sm font-bold text-red-700">No se pudo generar</p>
 	                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generationError || 'El generador devolvió un error. Revisa el anexo o vuelve a intentarlo.'}</p>
+	                                            <button
+	                                              type="button"
+	                                              onClick={() => void generatePostFromSuggestion(item)}
+	                                              disabled={manualSuggestionSaving || generatingSuggestionIds.includes(item.id)}
+	                                              className="mt-3 inline-flex h-9 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-3 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
+	                                            >
+	                                              <i className={generatingSuggestionIds.includes(item.id) ? 'ri-loader-4-line animate-spin' : 'ri-refresh-line'} />
+	                                              Reintentar
+	                                            </button>
 	                                          </div>
 	                                        </div>
 	                                      ) : (
