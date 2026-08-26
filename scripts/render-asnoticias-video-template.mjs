@@ -19,6 +19,7 @@ const MUSIC_DUCK_VOLUME = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DU
 const MUSIC_DUCK_FADE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_FADE_SECONDS || '1.15');
 const MUSIC_DUCK_PRE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_PRE_SECONDS || '1.15');
 const MUSIC_DUCK_RELEASE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_RELEASE_SECONDS || '0.65');
+const NARRATION_TAIL_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_NARRATION_TAIL_SECONDS || '2.5');
 const FIRST_FRAME_THUMB_SECONDS = Number.parseFloat(
   process.env.ASNOTICIAS_REEL_FIRST_FRAME_FROM_SECONDS || String(1 + (5 / FPS)),
 );
@@ -304,7 +305,8 @@ async function main() {
   const effectiveNarrationDuration = hasNarration ? probeDuration(processedNarration) : 0;
   const musicInputIndex = hasNarration ? 3 : 2;
   const openingInputIndex = musicInputIndex + (hasMusic ? 1 : 0);
-  const narrationBasedDuration = hasNarration ? OPENING_SECONDS + effectiveNarrationDuration + 0.25 : 0;
+  const narrationTail = clamp(Number.isFinite(NARRATION_TAIL_SECONDS) ? NARRATION_TAIL_SECONDS : 2.5, 0.75, 5);
+  const narrationBasedDuration = hasNarration ? OPENING_SECONDS + effectiveNarrationDuration + narrationTail : 0;
   const duration = Math.max(0.1, Math.max(inputDuration, narrationBasedDuration) - (2 / FPS));
   const renderOutput = Number.isFinite(FIRST_FRAME_THUMB_SECONDS) && FIRST_FRAME_THUMB_SECONDS > 0
     ? renderPathWithSuffix(outputVideo, '.render-tmp')

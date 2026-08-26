@@ -164,7 +164,7 @@ function isInternalEditorialAssetUrl(value: string) {
   try {
     const url = new URL(value);
     return /(?:^|\.)supabase\.co$/i.test(url.hostname)
-      && /\/storage\/v1\/object\/public\/(?:post-videos|studio-attachments|studio-attachments-raw)\//i.test(url.pathname);
+      && /\/storage\/v1\/object\/public\/(?:post-videos|studio-attachments|studio-attachments-raw|post-images\/manual-suggestions)\//i.test(url.pathname);
   } catch {
     return false;
   }

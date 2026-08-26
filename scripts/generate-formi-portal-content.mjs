@@ -90,6 +90,7 @@ const CORE_PUEBLOS = new Set([
 ]);
 
 const BROAD_TERRITORIES = new Set(['Europa', 'España', 'Región de Murcia', 'Murcia', 'Murcia ciudad', 'Interés general']);
+const REGION_DE_MURCIA_NON_COVERED_PATTERN = /\b(?:cartagena|lorca|yecla|jumilla|aguilas|[aá]guilas|alcantarilla|mazarr[oó]n|san\s+javier|san\s+pedro\s+del\s+pinatar|los\s+alc[aá]zares|torre\s+pacheco|fuente\s+[aá]lamo|totana|alhama\s+de\s+murcia|caravaca\s+de\s+la\s+cruz|ceheg[ií]n|bullas|mula|pliego|albudeite|campos\s+del\s+r[ií]o|calasparra|moratalla|fortuna|abanilla|santomera|beniel|sanomera|[aá]guilas|puerto\s+lumbreras|la\s+uni[oó]n|cabo\s+de\s+palos|mar\s+menor|la\s+manga)\b/i;
 
 function territoryPriority(territory) {
   if (territory === 'Archena') return 140;
@@ -843,6 +844,8 @@ const TERRITORY_RULES = [
   ['Ceutí', /\bceuti\b|\bceut[ií]\b/i],
   ['Lorquí', /\blorqui\b|\blorqu[ií]\b/i],
   ['Alguazas', /\balguazas\b/i],
+  ['Región de Murcia', REGION_DE_MURCIA_NON_COVERED_PATTERN],
+  ['Región de Murcia', /\bcosta\s+(?:de\s+)?murcia\b|\blitoral\s+(?:de\s+la\s+)?regi[oó]n\s+de\s+murcia\b/i],
   ['Región de Murcia', /\bregion de murcia\b|\bregi[oó]n de murcia\b|\bcarm\b|\basamblea regional\b|\bgobierno regional\b|\blopez miras\b|\bl[oó]pez miras\b/i],
 ];
 
@@ -1770,6 +1773,8 @@ Território e foco factual:
 - Não introduza Archena, Molina de Segura, Valle del Segura, Valle de Ricote ou qualquer pueblo coberto no título, subtítulo, resumo, tags ou primeiro parágrafo se esses lugares não aparecem de forma factual na fonte principal ou nas fontes secundárias consultadas.
 - Nunca use fórmulas como "con interés para Archena", "para el eje de Archena y el Segura", "para vecinos de Archena" ou variações em matérias regionais/amplas quando a fonte não mencionar esses lugares concretamente.
 - Quando a notícia for da Región de Murcia, Murcia, España ou Europa, escreva sobre o impacto real desse território sem fingir vínculo específico com Archena. O portal pode cobrir assuntos regionais sem forçar localismo artificial.
+- Se a pauta citar uma cidade da Región de Murcia que não está na lista de pueblos cobertos do portal, o território/chip correto é "Región de Murcia", não o nome dessa cidade.
+- Se a pauta for de Espanha fora da Región de Murcia, o território/chip correto é "España"; se for europeia fora de Espanha, use "Europa".
 - As tags devem representar o assunto e o território real da pauta. Não inclua território do portal apenas por branding.
 - Busque contraste e contexto quando houver mais fontes disponíveis: priorize fonte oficial relacionada ao fato, publicação pública do órgão/entidade envolvida e uma segunda fonte jornalística quando existir. Use consultedSources para registrar a fonte principal e as fontes secundárias úteis realmente consultadas.
 
@@ -1905,7 +1910,7 @@ Esta pauta NÃO deve ser descartada se houver evento, data, hora, local, cidade,
 
 Contexto da pauta manual:
 Fonte/anexo: ${researchItem.link}
-Território: ${researchItem.territory || 'Archena'}
+Território: ${researchItem.territory || 'Interés general'}
 Categoria sugerida: ${researchItem.category || 'cultura'}
 Título/prompt original: ${researchItem.title}
 Resumo/OCR/contexto: ${researchItem.description}
@@ -2621,7 +2626,7 @@ function isInternalEditorialAssetUrl(value) {
   try {
     const url = new URL(value);
     return /(?:^|\.)supabase\.co$/i.test(url.hostname)
-      && /\/storage\/v1\/object\/public\/(?:post-videos|studio-attachments|studio-attachments-raw)\//i.test(url.pathname);
+      && /\/storage\/v1\/object\/public\/(?:post-videos|studio-attachments|studio-attachments-raw|post-images\/manual-suggestions)\//i.test(url.pathname);
   } catch {
     return false;
   }
@@ -3403,7 +3408,7 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
     editorial_meta: {
       primarySource: article.primarySourceName || primary?.sourceName || '',
       primaryUrl: article.primarySourceUrl || primary?.link || '',
-      consultedSources: consultedSources.length ? consultedSources : researchItems.slice(0, 6).map((item) => ({ name: item.sourceName, url: item.link })),
+      consultedSources,
       territory,
       internalLinks: internalLinks.slice(0, 6),
       visualReferences,
@@ -3528,7 +3533,7 @@ async function markManualSuggestionAccepted(pool, suggestionId, postId) {
         reason = concat(coalesce(reason, ''), case when coalesce(reason, '') = '' then '' else E'\n' end, $2::text)
     where id = $1
     `,
-    [suggestionId, `Rascunho gerado por GitHub Actions como post ${postId}.`, postId],
+    [suggestionId, `Notícia gerada por GitHub Actions como post ${postId}.`, postId],
     'marcação de pauta manual',
   );
 }
@@ -3615,7 +3620,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     primarySourceName: article.primarySourceName || researchItem.sourceName,
     primarySourceUrl: article.primarySourceUrl || researchItem.link,
   }, manualResearchItems, internalLinks);
-  post.status = 'draft';
+  post.status = 'published';
   post.editorial_meta = {
     ...post.editorial_meta,
     generatedFromSuggestionId: suggestion.id,
@@ -3634,7 +3639,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const inserted = await insertPost(pool, post);
   await markManualSuggestionAccepted(pool, suggestion.id, inserted.id);
   await writeManifest(inserted);
-  console.log(`Rascunho manual gerado no Supabase: ${inserted.title} (${inserted.slug})`);
+  console.log(`Notícia manual gerada e publicada no Supabase: ${inserted.title} (${inserted.slug})`);
   return { status: 'published', reason: '', post: inserted };
 }
 

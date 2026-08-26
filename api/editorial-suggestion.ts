@@ -390,7 +390,7 @@ export default async function handler(request, response) {
       const promptUrl = extractFirstUrl(request.body?.prompt);
       const firstAttachmentUrl = attachmentUrls[0] || attachmentUrl;
       const sourceUrl = referenceUrl || firstAttachmentUrl || promptUrl || `https://asnoticias.es/editorial/studio/pauta-${randomUUID()}`;
-      const territory = cleanText(request.body?.territory, 80) || 'Archena';
+      const territory = cleanText(request.body?.territory, 80) || 'Interés general';
       const category = cleanText(request.body?.category, 60) || 'noticias';
       const attachmentKind = cleanText(request.body?.attachmentKind, 40);
       const contentKind = normalizeContentKind(request.body?.contentKind);
