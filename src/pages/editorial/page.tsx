@@ -3092,8 +3092,8 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
         .vm-editor-gallery-head span { color: #087ea4; font-size: .86rem; font-weight: 800; }
         .vm-article-editor figure[data-vm-kind="gallery"] { margin-top: 0; }
         .vm-editor-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; overflow: hidden; border-radius: .8rem; background: #eee8df; margin: 0 1rem 1rem; }
-        .vm-editor-gallery-item { position: relative; overflow: hidden; aspect-ratio: 4 / 3; background: #e6e0d7; }
-        .vm-article-editor .vm-editor-gallery .vm-editor-gallery-item img { width: 100% !important; height: 100% !important; max-height: none !important; object-fit: cover !important; border-radius: 0; transition: transform .45s ease; }
+        .vm-editor-gallery-item { position: relative; height: clamp(150px, 22vw, 220px); overflow: hidden; background: #e6e0d7; }
+        .vm-article-editor .vm-editor-gallery .vm-editor-gallery-item img { position: absolute !important; inset: 0 !important; display: block !important; width: 100% !important; height: 100% !important; min-width: 100% !important; min-height: 100% !important; max-height: none !important; object-fit: cover !important; border-radius: 0; transition: transform .45s ease; }
         .vm-editor-gallery-item:hover img { transform: scale(1.035); }
         .vm-editor-gallery-more { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20, 17, 14, .55); color: #fff; font-family: Georgia, serif; font-size: 2.4rem; font-weight: 800; }
       `}</style>
@@ -3387,6 +3387,7 @@ export default function EditorialPage() {
   const contentEditorRef = useRef<MarkdownVisualEditorHandle | null>(null);
   const accountMainRef = useRef<HTMLElement | null>(null);
   const accountHeaderRef = useRef<HTMLElement | null>(null);
+  const accountFormMastheadRef = useRef<HTMLDivElement | null>(null);
   const [formSocialPublish, setFormSocialPublish] = useState<FormSocialPublishState>(defaultFormSocialPublish);
   const [lastSavedPost, setLastSavedPost] = useState<DatabasePost | null>(null);
   const [postMetrics, setPostMetrics] = useState<Record<string, EditorialPostMetrics>>({});
@@ -5842,9 +5843,11 @@ export default function EditorialPage() {
     if (!isFormRoute || event.deltaY <= 0) return;
     const scroller = accountMainRef.current;
     const headerHeight = accountHeaderRef.current?.offsetHeight || 0;
-    if (!scroller || !headerHeight) return;
-    if (scroller.scrollTop < headerHeight - 1) {
-      scroller.scrollTop = Math.min(headerHeight, scroller.scrollTop + event.deltaY);
+    const mastheadHeight = accountFormMastheadRef.current?.offsetHeight || 0;
+    const initialChromeHeight = headerHeight + mastheadHeight;
+    if (!scroller || !initialChromeHeight) return;
+    if (scroller.scrollTop < initialChromeHeight - 1) {
+      scroller.scrollTop = Math.min(initialChromeHeight, scroller.scrollTop + event.deltaY);
       event.preventDefault();
       event.stopPropagation();
     }
@@ -5929,10 +5932,10 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'h-screen min-h-0 w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
+      <div className={`${isFormRoute ? 'min-h-screen w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
         {isFormRoute ? (
-          <section className="flex h-full min-h-0 flex-col bg-background-50">
-            <div className="shrink-0 border-b border-background-200 bg-background-50">
+          <section className="flex min-h-screen flex-col bg-background-50">
+            <div ref={accountFormMastheadRef} className="shrink-0 border-b border-background-200 bg-background-50">
               <div className="mx-auto flex max-w-[1500px] flex-col gap-3 px-4 py-5 md:flex-row md:items-center md:justify-between md:px-6">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wide text-foreground-400">{editing?.id ? 'Edição' : 'Criação'}</p>
@@ -5963,8 +5966,9 @@ export default function EditorialPage() {
             </div>
 
 	            {editing ? (
-	              <form onSubmit={confirmSavePost} className="mx-auto grid min-h-0 w-full max-w-[1500px] flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_380px] lg:overflow-hidden">
-	                <div className="min-h-0 space-y-4 px-4 py-6 pb-10 md:px-6 lg:overflow-y-auto lg:pr-8">
+              <form onSubmit={confirmSavePost} className="mx-auto grid h-screen min-h-0 w-full max-w-[1500px] grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_380px] lg:overflow-hidden">
+                <div className="min-h-0 px-4 pb-10 pt-0 md:px-6 lg:overflow-y-auto lg:pr-8">
+                  <div className="space-y-4 pt-6">
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-foreground-600">Título</span>
                     <input value={editing.title} onChange={(event) => setEditing({ ...editing, title: event.target.value })} maxLength={180} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" required />
@@ -5994,6 +5998,7 @@ export default function EditorialPage() {
                       onUploadImage={uploadPostImage}
                       uploading={uploading}
                     />
+                  </div>
                   </div>
                 </div>
 	                <aside className="min-h-0 border-t border-background-200 lg:flex lg:flex-col lg:overflow-hidden lg:border-l lg:border-t-0 lg:border-background-200">
