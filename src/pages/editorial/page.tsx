@@ -2267,6 +2267,38 @@ function galleryBlockToMarkdown(images: Array<{ url: string; alt?: string; capti
   })}`;
 }
 
+function galleryEditorHtml(images: Array<{ url: string; alt?: string; caption?: string }>) {
+  const cleanImages = images
+    .map((image) => ({
+      url: String(image.url || '').trim(),
+      alt: String(image.alt || '').trim(),
+      caption: String(image.caption || '').trim(),
+    }))
+    .filter((image) => image.url);
+  const imagesJson = escapeEditorHtml(JSON.stringify(cleanImages));
+  const previewImages = cleanImages.slice(0, 4);
+  const remainingCount = Math.max(cleanImages.length - previewImages.length, 0);
+  return `
+    <figure data-vm-kind="gallery" data-images="${imagesJson}" contenteditable="false">
+      <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar galería">Quitar</button>
+      <button type="button" class="vm-media-edit" data-vm-edit-gallery="true" aria-label="Editar galería">Editar</button>
+      <div class="vm-editor-gallery-head">
+        <strong>Galería de fotos</strong>
+        <span>${cleanImages.length} fotos</span>
+      </div>
+      <div class="vm-editor-gallery">
+        ${previewImages.map((image, index) => `
+          <div class="vm-editor-gallery-item">
+            <img src="${escapeEditorHtml(image.url)}" alt="${escapeEditorHtml(image.alt || image.caption || 'Imagen de la galería')}">
+            ${index === previewImages.length - 1 && remainingCount > 0 ? `<span class="vm-editor-gallery-more">+${remainingCount}</span>` : ''}
+          </div>
+        `).join('')}
+      </div>
+      <figcaption>Galería de ${cleanImages.length} imagen${cleanImages.length === 1 ? '' : 'es'} insertada en la noticia.</figcaption>
+    </figure>
+  `;
+}
+
 function escapeEditorHtml(value: string) {
   return String(value || '')
     .replace(/&/g, '&amp;')
@@ -2299,21 +2331,7 @@ function markdownToEditorHtml(value: string) {
   return blocks.map((block) => {
     const gallery = parseGalleryBlock(block);
     if (gallery) {
-      const imagesJson = escapeEditorHtml(JSON.stringify(gallery.images));
-      return `
-        <figure data-vm-kind="gallery" data-images="${imagesJson}" contenteditable="false">
-          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar galería">Quitar</button>
-          <div class="vm-editor-gallery">
-            ${gallery.images.map((image) => `
-              <div class="vm-editor-gallery-item">
-                <img src="${escapeEditorHtml(image.url)}" alt="${escapeEditorHtml(image.alt || image.caption || 'Imagen de la galería')}">
-                <span>${escapeEditorHtml(image.caption || image.alt || 'Imagen de la galería')}</span>
-              </div>
-            `).join('')}
-          </div>
-          <figcaption>Galería de ${gallery.images.length} imagen${gallery.images.length === 1 ? '' : 'es'} insertada en la noticia.</figcaption>
-        </figure>
-      `;
+      return galleryEditorHtml(gallery.images);
     }
 
     const image = block.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
@@ -2601,6 +2619,7 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
 }, ref) => {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const editMediaInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryImageInputRef = useRef<HTMLInputElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
   const lastEmittedValueRef = useRef(value);
@@ -2612,6 +2631,12 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
     error: string;
     targetFigure: HTMLElement | null;
   }>({ open: false, kind: 'embed', url: '', caption: '', error: '', targetFigure: null });
+  const [galleryDialog, setGalleryDialog] = useState<{
+    open: boolean;
+    images: Array<{ url: string; alt: string; caption: string }>;
+    error: string;
+    targetFigure: HTMLElement | null;
+  }>({ open: false, images: [], error: '', targetFigure: null });
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -2789,6 +2814,51 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
     setEmbedDialog({ open: false, kind: 'embed', url: '', caption: '', error: '', targetFigure: null });
   };
 
+  const openGalleryDialog = (targetFigure: HTMLElement) => {
+    let images: Array<{ url: string; alt: string; caption: string }> = [];
+    try {
+      const parsed = JSON.parse(targetFigure.dataset.images || '[]') as Array<{ url?: string; alt?: string; caption?: string }>;
+      images = parsed
+        .map((image) => ({
+          url: String(image.url || '').trim(),
+          alt: String(image.alt || '').trim(),
+          caption: String(image.caption || '').trim(),
+        }))
+        .filter((image) => image.url);
+    } catch {
+      images = [];
+    }
+    setGalleryDialog({ open: true, images, error: '', targetFigure });
+  };
+
+  const closeGalleryDialog = () => {
+    setGalleryDialog({ open: false, images: [], error: '', targetFigure: null });
+  };
+
+  const saveGalleryDialog = () => {
+    const images = galleryDialog.images
+      .map((image) => ({
+        url: image.url.trim(),
+        alt: image.alt.trim(),
+        caption: image.caption.trim(),
+      }))
+      .filter((image) => image.url);
+    if (!images.length) {
+      setGalleryDialog((current) => ({ ...current, error: 'La galería necesita al menos una imagen.' }));
+      return;
+    }
+    const figure = galleryDialog.targetFigure;
+    if (!figure) return;
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = galleryEditorHtml(images);
+    const nextFigure = wrapper.firstElementChild;
+    if (nextFigure) {
+      figure.replaceWith(nextFigure);
+      emitChange();
+    }
+    closeGalleryDialog();
+  };
+
   const saveEmbedDialog = () => {
     if (embedDialog.kind === 'image') {
       const figure = embedDialog.targetFigure;
@@ -2891,6 +2961,25 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
     }
   };
 
+  const addGalleryImage = async (file: File) => {
+    try {
+      setGalleryDialog((current) => ({ ...current, error: '' }));
+      const url = await onUploadImage(file);
+      const label = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Imagen de la galería';
+      setGalleryDialog((current) => ({
+        ...current,
+        images: [...current.images, { url, alt: label, caption: label }],
+      }));
+    } catch (error) {
+      setGalleryDialog((current) => ({
+        ...current,
+        error: error instanceof Error ? error.message : 'No se pudo subir la imagen.',
+      }));
+    } finally {
+      if (galleryImageInputRef.current) galleryImageInputRef.current.value = '';
+    }
+  };
+
   const handleInlineImage = async (file: File) => {
     try {
       const url = await onUploadImage(file);
@@ -2918,11 +3007,15 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
       emitChange();
       return;
     }
-    const editButton = target.closest('[data-vm-edit-image], [data-vm-edit-instagram], [data-vm-edit-video], [data-vm-edit-embed]');
+    const editButton = target.closest('[data-vm-edit-image], [data-vm-edit-instagram], [data-vm-edit-video], [data-vm-edit-embed], [data-vm-edit-gallery]');
     if (editButton) {
       event.preventDefault();
       const figure = editButton.closest('figure') as HTMLElement | null;
       if (!figure) return;
+      if (figure.dataset.vmKind === 'gallery') {
+        openGalleryDialog(figure);
+        return;
+      }
       const kind = figure.dataset.vmKind === 'image' || figure.dataset.vmKind === 'instagram' || figure.dataset.vmKind === 'video' ? figure.dataset.vmKind : 'embed';
       openEmbedDialog(kind, figure);
       return;
@@ -2948,7 +3041,7 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
 
   return (
     <>
-    <div className="overflow-hidden rounded-lg border border-background-200 bg-white">
+    <div className="overflow-visible rounded-lg border border-background-200 bg-white">
       <div className="sticky top-0 z-30 flex flex-wrap items-center gap-1 rounded-b-lg border-b border-background-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
         <EditorIconButton label="Texto" icon="ri-text" onClick={() => runCommand('formatBlock', 'p')} />
         <EditorIconButton label="Intertítulo" icon="ri-heading" onClick={() => runCommand('formatBlock', 'h2')} />
@@ -2994,10 +3087,14 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
         .vm-editor-instagram-card, .vm-editor-embed-card { display: grid; gap: .7rem; min-height: 150px; place-items: center; padding: 1.5rem 1rem; background: linear-gradient(135deg, #fff 0%, #f5fbfd 100%); color: #14110e; text-align: center; }
         .vm-editor-instagram-card span, .vm-editor-embed-card span { display: inline-flex; align-items: center; gap: .5rem; color: #087ea4; font-weight: 800; }
         .vm-editor-instagram-card a, .vm-editor-embed-card a { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #2f2b25; font-size: .9rem; }
-        .vm-editor-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; padding: .85rem; background: #f6f2eb; }
-        .vm-editor-gallery-item { overflow: hidden; border: 1px solid #e6e0d7; border-radius: .45rem; background: #fff; }
-        .vm-editor-gallery-item img { width: 100%; aspect-ratio: 4 / 3; height: auto; max-height: none; object-fit: cover; border-radius: 0; }
-        .vm-editor-gallery-item span { display: block; padding: .65rem .7rem; color: #6e675e; font-size: .78rem; line-height: 1.35; }
+        .vm-editor-gallery-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; padding: 1rem 1rem .8rem; background: #fff; }
+        .vm-editor-gallery-head strong { font-family: Georgia, serif; font-size: 1.35rem; line-height: 1.15; color: #14110e; }
+        .vm-editor-gallery-head span { color: #087ea4; font-size: .86rem; font-weight: 800; }
+        .vm-editor-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; overflow: hidden; border-radius: .8rem; background: #eee8df; margin: 0 1rem 1rem; }
+        .vm-editor-gallery-item { position: relative; overflow: hidden; aspect-ratio: 4 / 3; background: #e6e0d7; }
+        .vm-editor-gallery-item img { width: 100%; height: 100%; max-height: none; object-fit: cover; border-radius: 0; transition: transform .45s ease; }
+        .vm-editor-gallery-item:hover img { transform: scale(1.035); }
+        .vm-editor-gallery-more { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20, 17, 14, .55); color: #fff; font-family: Georgia, serif; font-size: 2.4rem; font-weight: 800; }
       `}</style>
       <div
         ref={editorRef}
@@ -3011,9 +3108,114 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
         onClick={handleEditorClick}
         onFocus={saveSelection}
         onPaste={handlePaste}
-        className="vm-article-editor min-h-[720px] bg-white px-5 py-5 outline-none md:px-7"
+        className="vm-article-editor min-h-[720px] rounded-b-lg bg-white px-5 py-5 outline-none md:px-7"
       />
     </div>
+    {galleryDialog.open && (
+      <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">
+        <section className="flex max-h-[88vh] w-full max-w-3xl flex-col rounded-xl border border-background-200 bg-background-50 shadow-2xl">
+          <div className="flex items-start justify-between gap-4 border-b border-background-200 p-5">
+            <div>
+              <p className="text-xs font-semibold text-accent-700">Galería</p>
+              <h3 className="mt-1 text-xl font-semibold text-foreground-950">Editar galería</h3>
+            </div>
+            <button
+              type="button"
+              onClick={closeGalleryDialog}
+              className="flex h-9 w-9 items-center justify-center rounded-full text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
+              aria-label="Cerrar"
+            >
+              <i className="ri-close-line text-lg" />
+            </button>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-5">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <p className="text-sm font-semibold text-foreground-600">{galleryDialog.images.length} imagen{galleryDialog.images.length === 1 ? '' : 'es'}</p>
+              <button
+                type="button"
+                onClick={() => galleryImageInputRef.current?.click()}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-3 text-sm font-semibold text-foreground-700 hover:border-accent-300 hover:text-accent-700"
+              >
+                <i className="ri-image-add-line" />
+                Añadir imagen
+              </button>
+              <input
+                ref={galleryImageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/avif"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void addGalleryImage(file);
+                }}
+              />
+            </div>
+
+            <div className="space-y-4">
+              {galleryDialog.images.map((image, index) => (
+                <div key={`${image.url}-${index}`} className="grid gap-3 rounded-lg border border-background-200 bg-white p-3 md:grid-cols-[140px_minmax(0,1fr)_40px]">
+                  <img src={image.url} alt="" className="h-28 w-full rounded-md object-cover md:w-36" />
+                  <div className="space-y-2">
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Alt SEO</span>
+                      <input
+                        value={image.alt}
+                        onChange={(event) => setGalleryDialog((current) => ({
+                          ...current,
+                          images: current.images.map((item, itemIndex) => itemIndex === index ? { ...item, alt: event.target.value } : item),
+                        }))}
+                        className="h-10 w-full rounded-md border border-background-200 px-3 text-sm outline-none focus:border-accent-500"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Legenda</span>
+                      <input
+                        value={image.caption}
+                        onChange={(event) => setGalleryDialog((current) => ({
+                          ...current,
+                          images: current.images.map((item, itemIndex) => itemIndex === index ? { ...item, caption: event.target.value } : item),
+                        }))}
+                        className="h-10 w-full rounded-md border border-background-200 px-3 text-sm outline-none focus:border-accent-500"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setGalleryDialog((current) => ({ ...current, images: current.images.filter((_, itemIndex) => itemIndex !== index) }))}
+                    className="flex h-10 w-10 items-center justify-center rounded-md text-red-600 hover:bg-red-50"
+                    aria-label="Quitar imagen de la galería"
+                    title="Quitar imagen"
+                  >
+                    <i className="ri-delete-bin-line" />
+                  </button>
+                </div>
+              ))}
+            </div>
+            {galleryDialog.error && (
+              <p className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{galleryDialog.error}</p>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-3 border-t border-background-200 p-5">
+            <button
+              type="button"
+              onClick={closeGalleryDialog}
+              className="rounded-md border border-background-200 px-4 py-2 text-sm font-medium text-foreground-700 hover:border-foreground-400"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={saveGalleryDialog}
+              className="rounded-md bg-foreground-950 px-4 py-2 text-sm font-semibold text-white hover:bg-foreground-800"
+            >
+              Guardar
+            </button>
+          </div>
+        </section>
+      </div>
+    )}
     {embedDialog.open && (
       <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">
         <section className="w-full max-w-lg rounded-xl border border-background-200 bg-background-50 p-5 shadow-2xl">
@@ -5635,8 +5837,8 @@ export default function EditorialPage() {
     || activeTab === 'team';
 
 	  return (
-    <main className="flex min-h-screen flex-col bg-background-50 text-foreground-950 md:h-screen md:overflow-hidden">
-	      <header className="sticky top-0 z-30 shrink-0 border-b border-background-200 bg-background-50/95 backdrop-blur">
+    <main className={`${isFormRoute ? 'h-screen overflow-y-auto' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
+	      <header className={`${isFormRoute ? 'relative' : 'sticky top-0'} z-30 shrink-0 border-b border-background-200 bg-background-50/95 backdrop-blur`}>
 	        <div className="mx-auto flex h-16 max-w-[1500px] items-center gap-5 px-4 md:px-6">
 	          <Link to="/conta" className="group flex shrink-0 items-center" aria-label="Mi cuenta AS Noticias">
 	            <img src={BRAND.logoDark} alt="AS Noticias" className="h-8 w-auto object-contain" />
@@ -5713,7 +5915,7 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'flex-1 min-h-0 w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
+      <div className={`${isFormRoute ? 'h-screen min-h-0 w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
         {isFormRoute ? (
           <section className="flex h-full min-h-0 flex-col bg-background-50">
             <div className="shrink-0 border-b border-background-200 bg-background-50">
