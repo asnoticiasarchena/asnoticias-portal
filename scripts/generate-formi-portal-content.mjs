@@ -436,6 +436,17 @@ const ENTITY_STOP_WORDS = new Set([
   'das',
   'com',
   'sem',
+  'murcia',
+  'region',
+  'región',
+  'archena',
+  'noticias',
+  'noticia',
+  'fuente',
+  'consultada',
+  'ayuntamiento',
+  'municipio',
+  'municipal',
 ]);
 
 function normalizeText(value) {
@@ -603,6 +614,49 @@ function isClearlyDuplicateTopic(candidateText, existingText) {
   }
 
   return overlap >= 12 && overlapRatio >= 0.78;
+}
+
+function getUrlHostname(value) {
+  try {
+    return new URL(normalizePublicUrl(value)).hostname.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function sourceDirectlyMatchesArticle(source, article) {
+  const sourceUrl = normalizePublicUrl(source?.url || source?.link || source?.sourceUrl);
+  const articleText = [
+    article?.title,
+    article?.subtitle,
+    article?.summary,
+    article?.categoryTopic,
+    ...(Array.isArray(article?.tags) ? article.tags : []),
+  ].filter(Boolean).join(' ');
+  const sourceText = [
+    source?.title,
+    source?.name,
+    source?.sourceName,
+    source?.description,
+    sourceUrl,
+  ].filter(Boolean).join(' ');
+
+  const articleTokens = new Set(getContentTokens(articleText));
+  const sourceTokens = new Set(getContentTokens(sourceText));
+  if (articleTokens.size < 3 || sourceTokens.size < 3) return false;
+
+  let overlap = 0;
+  for (const token of articleTokens) {
+    if (sourceTokens.has(token)) overlap += 1;
+  }
+
+  const articleSubjects = extractNamedSubjects(articleText)
+    .filter((subject) => !/^(murcia|region-de-murcia|archena|ayuntamiento|noticias)$/i.test(subject));
+  const sourceNormalized = normalizeText(sourceText).replace(/\s+/g, '-');
+  const sharedSubject = articleSubjects.some((subject) => sourceNormalized.includes(subject));
+  const requiredOverlap = Math.max(3, Math.min(6, Math.ceil(articleTokens.size * 0.28)));
+
+  return overlap >= requiredOverlap || (sharedSubject && overlap >= 2);
 }
 
 function buildAttemptItems(anchor, rankedItems) {
@@ -2142,6 +2196,16 @@ async function discoverManualSecondarySources(visualDescription, researchItem) {
         const normalizedFinalUrl = normalizePublicUrl(finalUrl || item.link);
         if (!normalizedFinalUrl || normalizedFinalUrl === primaryUrl) continue;
         if (/news\.google\.com$/i.test(new URL(normalizedFinalUrl).hostname)) continue;
+        if (!sourceDirectlyMatchesArticle({
+          ...item,
+          url: normalizedFinalUrl,
+          link: normalizedFinalUrl,
+        }, {
+          title: researchItem?.sourceTitle || researchItem?.title || '',
+          subtitle: '',
+          summary: researchItem?.sourceDescription || researchItem?.description || '',
+          tags: [researchItem?.territory, researchItem?.sourceName].filter(Boolean),
+        })) continue;
         const sourceName = inferSourceNameFromUrl(normalizedFinalUrl, item.sourceName || item.title || 'Fuente consultada');
         results.push({
           ...item,
@@ -2170,7 +2234,16 @@ async function discoverSecondarySourcesForResearchItem(researchItem) {
         const finalUrl = await resolveFinalSourceUrl(item.link);
         const normalizedFinalUrl = normalizePublicUrl(finalUrl || item.link);
         if (!normalizedFinalUrl || normalizedFinalUrl === primaryUrl) continue;
-        if (isClearlyDuplicateTopic(item.title || '', researchItem?.sourceTitle || researchItem?.title || '')) continue;
+        if (!sourceDirectlyMatchesArticle({
+          ...item,
+          url: normalizedFinalUrl,
+          link: normalizedFinalUrl,
+        }, {
+          title: researchItem?.sourceTitle || researchItem?.title || '',
+          subtitle: '',
+          summary: researchItem?.sourceDescription || researchItem?.description || '',
+          tags: [researchItem?.territory, researchItem?.sourceName].filter(Boolean),
+        })) continue;
         results.push({
           ...item,
           link: normalizedFinalUrl,
@@ -3369,6 +3442,8 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
 }
 
 function normalizeConsultedSources(article, researchItems) {
+  const primaryUrl = normalizePublicUrl(article.primarySourceUrl || researchItems[0]?.link || '');
+  const primaryHost = getUrlHostname(primaryUrl);
   const allowedUrls = new Set(
     researchItems
       .map((item) => normalizePublicUrl(item.link))
@@ -3383,21 +3458,33 @@ function normalizeConsultedSources(article, researchItems) {
     ...researchItems.slice(0, 6).map((item) => ({
       name: item.sourceName,
       url: item.link,
+      title: item.title || item.sourceTitle || '',
+      description: item.description || item.sourceDescription || '',
     })),
   ];
   const seen = new Set();
+  const seenHosts = new Set();
   return sources
     .map((source) => ({
       name: inferSourceNameFromUrl(source?.url, source?.name || 'Fuente consultada'),
       url: normalizePublicUrl(source?.url),
+      title: source?.title || source?.name || '',
+      description: source?.description || '',
     }))
     .filter((source) => source.url && allowedUrls.has(source.url))
     .filter((source) => isPublicEditorialReference(source.name, source.url))
     .filter((source) => {
       if (seen.has(source.url)) return false;
+      const host = getUrlHostname(source.url);
+      if (!host) return false;
+      if (source.url !== primaryUrl && !sourceDirectlyMatchesArticle(source, article)) return false;
+      if (host === primaryHost && source.url !== primaryUrl) return false;
+      if (seenHosts.has(host)) return false;
       seen.add(source.url);
+      seenHosts.add(host);
       return true;
-    });
+    })
+    .map(({ name, url }) => ({ name, url }));
 }
 
 async function normalizeArticle(article, researchItems, internalLinks = []) {

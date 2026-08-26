@@ -178,6 +178,14 @@ function isNewsGoogleUrl(value: string) {
   }
 }
 
+function sourceHostname(value: string) {
+  try {
+    return new URL(value).hostname.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
 function isPublicReferenceLabel(value: unknown) {
   const label = decodeHtmlEntities(value).replace(/\s+/g, ' ').trim();
   if (!label) return false;
@@ -191,14 +199,18 @@ function extractSourceLinks(meta: DatabasePost['editorial_meta']): NewsSourceLin
   const candidate = meta as Record<string, unknown>;
   const links: NewsSourceLink[] = [];
   const seen = new Set<string>();
+  const seenHosts = new Set<string>();
 
   const addLink = (name: unknown, url: unknown) => {
     const normalizedUrl = normalizeSourceUrl(url);
     if (!normalizedUrl || seen.has(normalizedUrl)) return;
+    const host = sourceHostname(normalizedUrl);
+    if (!host || seenHosts.has(host)) return;
     if (isInternalEditorialAssetUrl(normalizedUrl)) return;
     if (isNewsGoogleUrl(normalizedUrl)) return;
     if (!isPublicReferenceLabel(name)) return;
     seen.add(normalizedUrl);
+    seenHosts.add(host);
     links.push({
       name: normalizeSourceName(name, normalizedUrl),
       url: normalizedUrl,
