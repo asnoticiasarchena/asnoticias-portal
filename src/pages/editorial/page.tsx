@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Navigate, Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
@@ -77,6 +78,8 @@ interface FormState {
   subtitle: string;
   summary: string;
   contentText: string;
+  sourceGalleryTitle: string;
+  sourceGalleryImages: string[];
   category: PostCategory;
   territory: string;
   tagsText: string;
@@ -392,6 +395,8 @@ const emptyForm: FormState = {
   subtitle: '',
   summary: '',
   contentText: '',
+  sourceGalleryTitle: '',
+  sourceGalleryImages: [],
   category: 'noticias',
   territory: 'Interés general',
   tagsText: '',
@@ -2235,9 +2240,19 @@ function getInstagramPermalink(value: string) {
   }
 }
 
-function parseGalleryBlock(value: string) {
+function parseGalleryBlock(value: string, sourceGalleryImages: string[] = []) {
   const match = String(value || '').trim().match(/^::gallery\s+(.+)$/s);
   if (!match?.[1]) return null;
+  if (match[1].trim() === 'source') {
+    const images = sourceGalleryImages
+      .map((url) => ({
+        url: String(url || '').trim(),
+        alt: 'Imagen de la galería',
+        caption: '',
+      }))
+      .filter((image) => image.url);
+    return images.length ? { images, source: true } : null;
+  }
   try {
     const parsed = JSON.parse(match[1]) as { images?: Array<{ url?: string; alt?: string; caption?: string }> };
     const images = Array.isArray(parsed.images)
@@ -2249,7 +2264,7 @@ function parseGalleryBlock(value: string) {
           }))
           .filter((image) => image.url)
       : [];
-    return images.length ? { images } : null;
+    return images.length ? { images, source: false } : null;
   } catch {
     return null;
   }
@@ -2267,7 +2282,7 @@ function galleryBlockToMarkdown(images: Array<{ url: string; alt?: string; capti
   })}`;
 }
 
-function galleryEditorHtml(images: Array<{ url: string; alt?: string; caption?: string }>) {
+function galleryEditorHtml(images: Array<{ url: string; alt?: string; caption?: string }>, options: { source?: boolean } = {}) {
   const cleanImages = images
     .map((image) => ({
       url: String(image.url || '').trim(),
@@ -2279,19 +2294,18 @@ function galleryEditorHtml(images: Array<{ url: string; alt?: string; caption?: 
   const previewImages = cleanImages.slice(0, 2);
   const remainingCount = Math.max(cleanImages.length - previewImages.length, 0);
   return `
-    <figure data-vm-kind="gallery" data-images="${imagesJson}" contenteditable="false">
+    <figure data-vm-kind="gallery" data-images="${imagesJson}"${options.source ? ' data-vm-source-gallery="true"' : ''} contenteditable="false">
       <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar galería">Quitar</button>
       <button type="button" class="vm-media-edit" data-vm-edit-gallery="true" aria-label="Editar galería">Editar</button>
       <div class="vm-editor-gallery-head">
         <strong>Galería de fotos</strong>
-        <span>${cleanImages.length} fotos</span>
       </div>
       <div class="vm-editor-gallery">
         ${previewImages.map((image, index) => `
-          <div class="vm-editor-gallery-item">
+          <button type="button" class="vm-editor-gallery-item" data-vm-open-gallery="${index}" aria-label="Abrir foto ${index + 1} de ${cleanImages.length}">
             <img src="${escapeEditorHtml(image.url)}" alt="${escapeEditorHtml(image.alt || image.caption || 'Imagen de la galería')}">
             ${index === previewImages.length - 1 && remainingCount > 0 ? `<span class="vm-editor-gallery-more">+${remainingCount}</span>` : ''}
-          </div>
+          </button>
         `).join('')}
       </div>
       <figcaption>Galería de ${cleanImages.length} imagen${cleanImages.length === 1 ? '' : 'es'} insertada en la noticia.</figcaption>
@@ -2320,7 +2334,7 @@ function inlineMarkdownToEditorHtml(value: string) {
   return html.replace(/\n/g, '<br>');
 }
 
-function markdownToEditorHtml(value: string) {
+function markdownToEditorHtml(value: string, sourceGalleryImages: string[] = []) {
   const blocks = String(value || '')
     .split(/\n{2,}/)
     .map((block) => block.trim())
@@ -2329,9 +2343,9 @@ function markdownToEditorHtml(value: string) {
   if (!blocks.length) return '<p><br></p>';
 
   return blocks.map((block) => {
-    const gallery = parseGalleryBlock(block);
+    const gallery = parseGalleryBlock(block, sourceGalleryImages);
     if (gallery) {
-      return galleryEditorHtml(gallery.images);
+      return galleryEditorHtml(gallery.images, { source: gallery.source });
     }
 
     const image = block.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
@@ -2429,6 +2443,7 @@ function isEditorMediaElement(element: HTMLElement) {
 function serializeEditorMediaElement(element: HTMLElement): string {
   const kind = element.dataset.vmKind;
   if (kind === 'gallery') {
+    if (element.dataset.vmSourceGallery === 'true') return '::gallery source';
     try {
       const images = JSON.parse(element.dataset.images || '[]') as Array<{ url?: string; alt?: string; caption?: string }>;
       return galleryBlockToMarkdown(images.map((image) => ({
@@ -2609,6 +2624,13 @@ type MarkdownVisualEditorProps = {
   onChange: (value: string) => void;
   onUploadImage: (file: File) => Promise<string>;
   uploading: boolean;
+  sourceGalleryImages?: string[];
+};
+
+type EditorGalleryImage = {
+  url: string;
+  alt: string;
+  caption: string;
 };
 
 const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisualEditorProps>(({
@@ -2616,13 +2638,16 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
   onChange,
   onUploadImage,
   uploading,
+  sourceGalleryImages = [],
 }, ref) => {
-  const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const editMediaInputRef = useRef<HTMLInputElement | null>(null);
-  const galleryImageInputRef = useRef<HTMLInputElement | null>(null);
-  const editorRef = useRef<HTMLDivElement | null>(null);
-  const savedRangeRef = useRef<Range | null>(null);
-  const lastEmittedValueRef = useRef(value);
+	  const imageInputRef = useRef<HTMLInputElement | null>(null);
+	  const editMediaInputRef = useRef<HTMLInputElement | null>(null);
+	  const galleryImageInputRef = useRef<HTMLInputElement | null>(null);
+	  const toolbarSentinelRef = useRef<HTMLDivElement | null>(null);
+	  const editorRef = useRef<HTMLDivElement | null>(null);
+	  const savedRangeRef = useRef<Range | null>(null);
+	  const lastEmittedValueRef = useRef(value);
+	  const [toolbarSticky, setToolbarSticky] = useState(false);
   const [embedDialog, setEmbedDialog] = useState<{
     open: boolean;
     kind: 'image' | 'instagram' | 'video' | 'embed';
@@ -2633,18 +2658,76 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
   }>({ open: false, kind: 'embed', url: '', caption: '', error: '', targetFigure: null });
   const [galleryDialog, setGalleryDialog] = useState<{
     open: boolean;
-    images: Array<{ url: string; alt: string; caption: string }>;
+    images: EditorGalleryImage[];
     error: string;
     targetFigure: HTMLElement | null;
   }>({ open: false, images: [], error: '', targetFigure: null });
+  const [galleryViewer, setGalleryViewer] = useState<{
+    images: EditorGalleryImage[];
+    activeIndex: number;
+  } | null>(null);
+  const activeGalleryImage = galleryViewer ? galleryViewer.images[galleryViewer.activeIndex] : null;
+  const activeGalleryImageNumber = galleryViewer ? galleryViewer.activeIndex + 1 : 0;
+  const galleryThumbnailIndexes = galleryViewer
+    ? Array.from(new Set([
+      0,
+      galleryViewer.activeIndex - 2,
+      galleryViewer.activeIndex - 1,
+      galleryViewer.activeIndex,
+      galleryViewer.activeIndex + 1,
+      galleryViewer.activeIndex + 2,
+      galleryViewer.images.length - 1,
+    ])).filter((index) => index >= 0 && index < galleryViewer.images.length)
+    : [];
+
+	  useEffect(() => {
+	    const editor = editorRef.current;
+	    if (!editor) return;
+	    if (document.activeElement === editor && value === lastEmittedValueRef.current) return;
+	    editor.innerHTML = markdownToEditorHtml(value, sourceGalleryImages);
+	    lastEmittedValueRef.current = value;
+	  }, [sourceGalleryImages, value]);
+
+	  useEffect(() => {
+	    const sentinel = toolbarSentinelRef.current;
+	    if (!sentinel) return;
+	    const observer = new IntersectionObserver(
+	      ([entry]) => setToolbarSticky(!entry.isIntersecting),
+	      { threshold: 1 },
+	    );
+	    observer.observe(sentinel);
+	    return () => observer.disconnect();
+	  }, []);
+
+  const goToGalleryViewerImage = useCallback((nextIndex: number) => {
+    setGalleryViewer((current) => {
+      if (!current?.images.length) return current;
+      const count = current.images.length;
+      return {
+        ...current,
+        activeIndex: ((nextIndex % count) + count) % count,
+      };
+    });
+  }, []);
 
   useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    if (document.activeElement === editor && value === lastEmittedValueRef.current) return;
-    editor.innerHTML = markdownToEditorHtml(value);
-    lastEmittedValueRef.current = value;
-  }, [value]);
+    if (!galleryViewer) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setGalleryViewer(null);
+      if (event.key === 'ArrowLeft') goToGalleryViewerImage(galleryViewer.activeIndex - 1);
+      if (event.key === 'ArrowRight') goToGalleryViewerImage(galleryViewer.activeIndex + 1);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [galleryViewer, goToGalleryViewerImage]);
 
   const saveSelection = () => {
     const editor = editorRef.current;
@@ -2814,11 +2897,10 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
     setEmbedDialog({ open: false, kind: 'embed', url: '', caption: '', error: '', targetFigure: null });
   };
 
-  const openGalleryDialog = (targetFigure: HTMLElement) => {
-    let images: Array<{ url: string; alt: string; caption: string }> = [];
+  const readGalleryImagesFromFigure = (targetFigure: HTMLElement): EditorGalleryImage[] => {
     try {
       const parsed = JSON.parse(targetFigure.dataset.images || '[]') as Array<{ url?: string; alt?: string; caption?: string }>;
-      images = parsed
+      return parsed
         .map((image) => ({
           url: String(image.url || '').trim(),
           alt: String(image.alt || '').trim(),
@@ -2826,9 +2908,22 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
         }))
         .filter((image) => image.url);
     } catch {
-      images = [];
+      return [];
     }
+  };
+
+  const openGalleryDialog = (targetFigure: HTMLElement) => {
+    const images = readGalleryImagesFromFigure(targetFigure);
     setGalleryDialog({ open: true, images, error: '', targetFigure });
+  };
+
+  const openGalleryViewer = (targetFigure: HTMLElement, activeIndex: number) => {
+    const images = readGalleryImagesFromFigure(targetFigure);
+    if (!images.length) return;
+    setGalleryViewer({
+      images,
+      activeIndex: Math.min(Math.max(activeIndex, 0), images.length - 1),
+    });
   };
 
   const closeGalleryDialog = () => {
@@ -3020,6 +3115,14 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
       openEmbedDialog(kind, figure);
       return;
     }
+    const galleryOpenButton = target.closest('[data-vm-open-gallery]') as HTMLElement | null;
+    if (galleryOpenButton) {
+      event.preventDefault();
+      const figure = galleryOpenButton.closest('figure') as HTMLElement | null;
+      if (!figure) return;
+      openGalleryViewer(figure, Number(galleryOpenButton.dataset.vmOpenGallery || 0));
+      return;
+    }
     saveSelection();
   };
 
@@ -3040,9 +3143,10 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
   };
 
   return (
-    <>
-    <div className="overflow-visible rounded-lg border border-background-200 bg-white">
-      <div className="sticky top-0 z-30 flex flex-wrap items-center gap-1 rounded-b-lg border-b border-background-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
+	    <>
+	    <div className="overflow-visible rounded-lg border border-background-200 bg-white">
+	      <div ref={toolbarSentinelRef} className="h-px" aria-hidden="true" />
+	      <div className={`sticky top-0 z-30 flex flex-wrap items-center gap-1 border-b border-background-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur transition-[border-radius] ${toolbarSticky ? 'rounded-b-lg' : 'rounded-lg'}`}>
         <EditorIconButton label="Texto" icon="ri-text" onClick={() => runCommand('formatBlock', 'p')} />
         <EditorIconButton label="Intertítulo" icon="ri-heading" onClick={() => runCommand('formatBlock', 'h2')} />
         <EditorIconButton label="Subtítulo interno" icon="ri-h-3" onClick={() => runCommand('formatBlock', 'h3')} />
@@ -3080,22 +3184,23 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
         .vm-article-editor figure img { display: block; width: 100%; height: auto; max-height: 560px; object-fit: contain; background: #f6f2eb; }
         .vm-article-editor figure iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #111; }
         .vm-article-editor figcaption { padding: .8rem 1rem; color: #6e675e; font-size: .82rem; line-height: 1.45; background: #fff; }
-        .vm-article-editor .vm-media-remove { position: absolute; right: .75rem; top: .75rem; z-index: 2; border: 0; border-radius: .375rem; background: rgba(255,255,255,.94); color: #b42318; cursor: pointer; font-size: .72rem; font-weight: 700; padding: .42rem .62rem; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
-        .vm-article-editor .vm-media-edit { position: absolute; right: 5.6rem; top: .75rem; z-index: 2; border: 0; border-radius: .375rem; background: rgba(255,255,255,.94); color: #087ea4; cursor: pointer; font-size: .72rem; font-weight: 700; padding: .42rem .62rem; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
+        .vm-article-editor .vm-media-remove { position: absolute; right: .75rem; top: .75rem; z-index: 2; border: 0; border-radius: .375rem; background: rgba(255,255,255,.94); color: #b42318; cursor: pointer; font-size: .72rem; font-weight: 600; padding: .42rem .62rem; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
+        .vm-article-editor .vm-media-edit { position: absolute; right: 4.85rem; top: .75rem; z-index: 2; border: 0; border-radius: .375rem; background: rgba(255,255,255,.94); color: #087ea4; cursor: pointer; font-size: .72rem; font-weight: 600; padding: .42rem .62rem; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
         .vm-article-editor .vm-media-remove:hover { background: #fff1f0; }
         .vm-editor-video-placeholder { display: flex; min-height: 260px; align-items: center; justify-content: center; background: #111; color: #fff; font-weight: 700; }
         .vm-editor-instagram-card, .vm-editor-embed-card { display: grid; gap: .7rem; min-height: 150px; place-items: center; padding: 1.5rem 1rem; background: linear-gradient(135deg, #fff 0%, #f5fbfd 100%); color: #14110e; text-align: center; }
         .vm-editor-instagram-card span, .vm-editor-embed-card span { display: inline-flex; align-items: center; gap: .5rem; color: #087ea4; font-weight: 800; }
         .vm-editor-instagram-card a, .vm-editor-embed-card a { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #2f2b25; font-size: .9rem; }
-        .vm-editor-gallery-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; padding: 1rem 1rem .8rem; background: #fff; }
-        .vm-editor-gallery-head strong { font-family: Georgia, serif; font-size: 1.35rem; line-height: 1.15; color: #14110e; }
-        .vm-editor-gallery-head span { color: #087ea4; font-size: .86rem; font-weight: 800; }
         .vm-article-editor figure[data-vm-kind="gallery"] { margin-top: 0; }
-        .vm-editor-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; overflow: hidden; border-radius: .8rem; background: #eee8df; margin: 0 1rem 1rem; }
-        .vm-editor-gallery-item { position: relative; height: clamp(150px, 22vw, 220px); overflow: hidden; background: #e6e0d7; }
+        .vm-article-editor figure[data-vm-kind="gallery"] figcaption { margin: 0; }
+        .vm-article-editor .vm-editor-gallery-head { display: flex; align-items: flex-end; justify-content: flex-start; gap: 1rem; margin: 0; padding: 1.1rem 9rem .9rem 1.5rem; background: #fff; font-family: var(--font-body); }
+        .vm-article-editor .vm-editor-gallery-head strong { font-family: var(--font-heading); font-size: 1.35rem; line-height: 1.15; color: #14110e; }
+        .vm-article-editor .vm-editor-gallery-head span { display: none !important; }
+        .vm-article-editor .vm-editor-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; overflow: hidden; border-radius: .8rem; background: #eee8df; margin: 1.35rem 1.5rem; font-family: var(--font-body); }
+        .vm-article-editor .vm-editor-gallery-item { position: relative; display: block; height: clamp(150px, 22vw, 220px); margin: 0; overflow: hidden; border: 0; background: #e6e0d7; padding: 0; cursor: pointer; text-align: left; }
         .vm-article-editor .vm-editor-gallery .vm-editor-gallery-item img { position: absolute !important; inset: 0 !important; display: block !important; width: 100% !important; height: 100% !important; min-width: 100% !important; min-height: 100% !important; max-height: none !important; object-fit: cover !important; border-radius: 0; transition: transform .45s ease; }
-        .vm-editor-gallery-item:hover img { transform: scale(1.035); }
-        .vm-editor-gallery-more { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20, 17, 14, .55); color: #fff; font-family: Georgia, serif; font-size: 2.4rem; font-weight: 800; }
+        .vm-article-editor .vm-editor-gallery-item:hover img { transform: scale(1.035); }
+        .vm-article-editor .vm-editor-gallery-more { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20, 17, 14, .55); color: #fff; font-family: var(--font-heading); font-size: 1.75rem; font-weight: 700; }
       `}</style>
       <div
         ref={editorRef}
@@ -3112,9 +3217,9 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
         className="vm-article-editor min-h-[720px] rounded-b-lg bg-white px-5 pb-5 pt-0 outline-none md:px-7"
       />
     </div>
-    {galleryDialog.open && (
-      <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">
-        <section className="flex max-h-[88vh] w-full max-w-3xl flex-col rounded-xl border border-background-200 bg-background-50 shadow-2xl">
+	    {galleryDialog.open && (
+	      <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">
+	        <section className="flex max-h-[88vh] w-full max-w-3xl flex-col rounded-xl border border-background-200 bg-background-50 shadow-2xl">
           <div className="flex items-start justify-between gap-4 border-b border-background-200 p-5">
             <div>
               <p className="text-xs font-semibold text-accent-700">Galería</p>
@@ -3155,8 +3260,19 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
 
             <div className="space-y-4">
               {galleryDialog.images.map((image, index) => (
-                <div key={`${image.url}-${index}`} className="grid gap-3 rounded-lg border border-background-200 bg-white p-3 md:grid-cols-[140px_minmax(0,1fr)_40px]">
-                  <img src={image.url} alt="" className="h-28 w-full rounded-md object-cover md:w-36" />
+                <div key={`${image.url}-${index}`} className="grid items-stretch gap-3 rounded-lg border border-background-200 bg-white p-3 md:grid-cols-[160px_minmax(0,1fr)]">
+                  <div className="relative min-h-[132px] overflow-hidden rounded-md bg-background-100">
+                    <img src={image.url} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setGalleryDialog((current) => ({ ...current, images: current.images.filter((_, itemIndex) => itemIndex !== index) }))}
+                      className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-md bg-white/95 text-red-600 shadow-md hover:bg-red-50"
+                      aria-label="Quitar imagen de la galería"
+                      title="Quitar imagen"
+                    >
+                      <i className="ri-delete-bin-line" />
+                    </button>
+                  </div>
                   <div className="space-y-2">
                     <label className="block">
                       <span className="mb-1 block text-xs font-semibold text-foreground-600">Alt SEO</span>
@@ -3181,15 +3297,6 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
                       />
                     </label>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setGalleryDialog((current) => ({ ...current, images: current.images.filter((_, itemIndex) => itemIndex !== index) }))}
-                    className="flex h-10 w-10 items-center justify-center rounded-md text-red-600 hover:bg-red-50"
-                    aria-label="Quitar imagen de la galería"
-                    title="Quitar imagen"
-                  >
-                    <i className="ri-delete-bin-line" />
-                  </button>
                 </div>
               ))}
             </div>
@@ -3214,10 +3321,96 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
               Guardar
             </button>
           </div>
-        </section>
-      </div>
-    )}
-    {embedDialog.open && (
+	        </section>
+	      </div>
+	    )}
+	    {galleryViewer && activeGalleryImage && createPortal(
+	      <div
+	        className="fixed inset-0 z-[2147483647] flex items-center justify-center px-4 py-6"
+	        style={{ backgroundColor: 'rgba(3, 7, 18, 0.88)' }}
+	        role="dialog"
+	        aria-modal="true"
+	        aria-label="Galería de fotos"
+	        onClick={() => setGalleryViewer(null)}
+	      >
+	        <div className="absolute left-4 top-4 z-20 rounded-full bg-black/45 px-4 py-2 text-sm font-semibold text-white backdrop-blur">
+	          {activeGalleryImageNumber} de {galleryViewer.images.length}
+	        </div>
+	        <button
+	          type="button"
+	          onClick={() => setGalleryViewer(null)}
+	          className="absolute right-4 top-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/45 text-2xl text-white backdrop-blur transition hover:bg-black/65"
+	          aria-label="Cerrar galería"
+	        >
+	          <i className="ri-close-line" aria-hidden="true" />
+	        </button>
+	        {galleryViewer.images.length > 1 && (
+	          <>
+	            <button
+	              type="button"
+	              onClick={(event) => {
+	                event.stopPropagation();
+	                goToGalleryViewerImage(galleryViewer.activeIndex - 1);
+	              }}
+	              className="absolute left-4 top-1/2 z-20 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-3xl text-white backdrop-blur transition hover:bg-black/65"
+	              aria-label="Foto anterior"
+	            >
+	              <i className="ri-arrow-left-s-line" aria-hidden="true" />
+	            </button>
+	            <button
+	              type="button"
+	              onClick={(event) => {
+	                event.stopPropagation();
+	                goToGalleryViewerImage(galleryViewer.activeIndex + 1);
+	              }}
+	              className="absolute right-4 top-1/2 z-20 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-3xl text-white backdrop-blur transition hover:bg-black/65"
+	              aria-label="Foto siguiente"
+	            >
+	              <i className="ri-arrow-right-s-line" aria-hidden="true" />
+	            </button>
+	          </>
+	        )}
+	        <figure className="relative z-10 flex max-h-full w-full max-w-5xl flex-col items-center gap-4" onClick={(event) => event.stopPropagation()}>
+	          <NewsImage
+	            src={activeGalleryImage.url}
+	            alt={activeGalleryImage.alt || activeGalleryImage.caption || 'Foto de la galería'}
+	            className="max-h-[78vh] w-auto max-w-full rounded-lg object-contain shadow-[0_30px_90px_rgba(0,0,0,0.55)]"
+	            loading="eager"
+	          />
+	          <figcaption className="rounded-full bg-black/35 px-4 py-2 text-center text-sm text-white/80 backdrop-blur">
+	            <span className="font-semibold text-white">{activeGalleryImageNumber} de {galleryViewer.images.length}</span>
+	            {activeGalleryImage.caption && <span className="mx-2 text-white/35">·</span>}
+	            {activeGalleryImage.caption || ''}
+	          </figcaption>
+	          {galleryViewer.images.length > 1 && (
+	            <div className="flex max-w-full gap-2 overflow-x-auto rounded-full bg-black/25 p-2 backdrop-blur">
+	              {galleryThumbnailIndexes.map((index) => {
+	                const image = galleryViewer.images[index];
+	                const isActive = index === galleryViewer.activeIndex;
+	                return (
+	                  <button
+	                    key={`${image.url}-editor-thumb-${index}`}
+	                    type="button"
+	                    onClick={() => setGalleryViewer((current) => current ? { ...current, activeIndex: index } : current)}
+	                    className={`h-12 w-16 shrink-0 overflow-hidden rounded-md ring-2 transition ${isActive ? 'ring-white' : 'ring-transparent opacity-70 hover:opacity-100'}`}
+	                    aria-label={`Ir a la foto ${index + 1}`}
+	                  >
+	                    <NewsImage
+	                      src={image.url}
+	                      alt={image.alt || `Foto ${index + 1}`}
+	                      className="h-full w-full object-cover"
+	                      loading="lazy"
+	                    />
+	                  </button>
+	                );
+	              })}
+	            </div>
+	          )}
+	        </figure>
+	      </div>,
+	      document.body,
+	    )}
+	    {embedDialog.open && (
       <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">
         <section className="w-full max-w-lg rounded-xl border border-background-200 bg-background-50 p-5 shadow-2xl">
           <div className="flex items-start justify-between gap-4">
@@ -3325,8 +3518,10 @@ function postToForm(post: DatabasePost): FormState {
     title: post.title,
     subtitle: post.subtitle || '',
     summary: post.summary,
-    contentText: content,
-    category: post.category as PostCategory,
+	    contentText: content,
+	    sourceGalleryTitle: String(meta.sourceGalleryTitle || '').trim(),
+	    sourceGalleryImages: Array.isArray(meta.sourceGalleryImages) ? meta.sourceGalleryImages.map(String).filter(Boolean) : [],
+	    category: post.category as PostCategory,
     territory: territoryOptions.includes(territory) ? territory : tagTerritory || 'Interés general',
     tagsText: (post.tags || []).join(', '),
     imageUrl: post.image_url,
@@ -5994,10 +6189,11 @@ export default function EditorialPage() {
                     <MarkdownVisualEditor
                       ref={contentEditorRef}
                       value={editing.contentText}
-                      onChange={(contentText) => setEditing((current) => current ? { ...current, contentText } : current)}
-                      onUploadImage={uploadPostImage}
-                      uploading={uploading}
-                    />
+	                      onChange={(contentText) => setEditing((current) => current ? { ...current, contentText } : current)}
+	                      onUploadImage={uploadPostImage}
+	                      uploading={uploading}
+	                      sourceGalleryImages={editing.sourceGalleryImages}
+	                    />
                   </div>
                   </div>
                 </div>

@@ -532,7 +532,7 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
 
   return (
     <section className="my-10" aria-label={gallery.title || 'Galería de fotos'}>
-      <div className="mb-4 flex items-end justify-between gap-4">
+      <div className="mb-4">
         <div>
           {gallery.title && (
             <h2 className="font-heading text-2xl font-bold leading-tight tracking-normal text-foreground-950 md:text-[30px]">
@@ -541,10 +541,9 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
           )}
           {gallery.credit && <p className="mt-1 text-sm text-foreground-500">{gallery.credit}</p>}
         </div>
-        <span className="shrink-0 text-sm font-semibold text-accent-700">{gallery.images.length} fotos</span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 overflow-hidden rounded-xl bg-background-100">
+      <div className="grid grid-cols-2 gap-0 overflow-hidden rounded-xl bg-background-100">
         {previewImages.map((image, index) => {
           const showOverlay = index === previewImages.length - 1 && remainingCount > 0;
           return (
@@ -562,7 +561,7 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
                 loading={index === 0 ? 'eager' : 'lazy'}
               />
               {showOverlay && (
-                <span className="absolute inset-0 flex items-center justify-center bg-foreground-950/55 font-heading text-4xl font-bold text-white">
+                <span className="absolute inset-0 flex items-center justify-center bg-foreground-950/55 font-heading text-2xl font-bold text-white md:text-3xl">
                   +{remainingCount}
                 </span>
               )}
