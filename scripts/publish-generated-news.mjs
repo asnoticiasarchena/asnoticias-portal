@@ -114,7 +114,7 @@ async function isImageCoverIn16by9(url) {
 async function loadPost(pool, id) {
   const { rows } = await pool.query(
     `
-    select id, slug, title, status, image_url, image_alt, image_caption, deleted_at
+    select id, slug, title, status, image_url, image_alt, image_caption, published_at, deleted_at
     from public.posts
     where id = $1
     limit 1
@@ -127,7 +127,7 @@ async function loadPost(pool, id) {
 async function validatePost(pool, post) {
   if (!post) throw new Error('Post gerado nao encontrado.');
   if (post.deleted_at) throw new Error('Post gerado foi removido.');
-  if (post.status !== 'draft') throw new Error(`Post precisa estar como draft antes de publicar. Status atual: ${post.status}`);
+  if (!['draft', 'scheduled', 'pending_review'].includes(post.status)) throw new Error(`Status inesperado no post gerado: ${post.status}`);
   if (!isSupabasePostImage(post.image_url)) {
     throw new Error('Imagem principal precisa estar no Supabase Storage em post-images.');
   }
@@ -154,6 +154,16 @@ async function validatePost(pool, post) {
 }
 
 async function publishPost(pool, post) {
+  if (post.status === 'scheduled' || post.status === 'pending_review') {
+    return {
+      id: post.id,
+      slug: post.slug,
+      title: post.title,
+      status: post.status,
+      published_at: post.published_at,
+      skippedPublish: post.status,
+    };
+  }
   const { rows } = await pool.query(
     `
     update public.posts
@@ -193,6 +203,11 @@ async function notifyPost(postId) {
 async function markSuggestionPublished(pool, manifest, post) {
   const suggestionId = String(manifest?.suggestionId || '').trim();
   if (!suggestionId) return;
+  const message = post.status === 'scheduled'
+    ? `Generada y agendada como ${post.slug}.`
+    : post.status === 'pending_review'
+      ? `Generada para revisión como ${post.slug}.`
+      : `Publicada y validada como ${post.slug}.`;
   await pool.query(
     `
     update public.editorial_suggestions
@@ -205,7 +220,7 @@ async function markSuggestionPublished(pool, manifest, post) {
         reason = concat(coalesce(reason, ''), case when coalesce(reason, '') = '' then '' else E'\n' end, $2::text)
     where id = $1
     `,
-    [suggestionId, `Publicada y validada como ${post.slug}.`, post.id],
+    [suggestionId, message, post.id],
   );
 }
 
@@ -221,9 +236,13 @@ async function main() {
     await validatePost(pool, post);
     const published = await publishPost(pool, post);
     await markSuggestionPublished(pool, manifest, published);
-    const notify = await notifyPost(published.id);
-    console.log(`Post publicado apos validacao: ${published.title} (${published.slug})`);
-    if (notify?.skipped) console.log(`Notificacao: ${notify.skipped}`);
+    if (published.skippedPublish) {
+      console.log(`Post validado sem publicar agora (${published.skippedPublish}): ${published.title} (${published.slug})`);
+    } else {
+      const notify = await notifyPost(published.id);
+      console.log(`Post publicado apos validacao: ${published.title} (${published.slug})`);
+      if (notify?.skipped) console.log(`Notificacao: ${notify.skipped}`);
+    }
   } finally {
     await pool.end();
   }

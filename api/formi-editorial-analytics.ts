@@ -115,6 +115,7 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
       discovered_at,
       updated_at,
       generated_post_id
+      ,generation_options
       ,content_kind
       ,attachment_urls
       ,attachment_names

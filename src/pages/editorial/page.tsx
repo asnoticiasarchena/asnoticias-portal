@@ -164,6 +164,15 @@ interface ManualSuggestionFormState {
   attachments: Array<{ url: string; name: string; kind: string }>;
 }
 
+type StudioPublicationMode = 'now' | 'scheduled' | 'review';
+type StudioChannelKey = 'push' | 'email' | 'whatsapp_channel' | 'instagram_story' | 'instagram_feed' | 'youtube';
+
+interface StudioPublicationSettings {
+  mode: StudioPublicationMode;
+  scheduledAt: string;
+  channels: Record<StudioChannelKey, boolean>;
+}
+
 interface NotificationPreferences {
   newsEmail: boolean;
   newsPush: boolean;
@@ -391,6 +400,94 @@ const emptyManualSuggestionForm: ManualSuggestionFormState = {
   attachments: [],
 };
 
+const defaultStudioPublicationChannels: Record<StudioChannelKey, boolean> = {
+  push: true,
+  email: true,
+  whatsapp_channel: true,
+  instagram_story: true,
+  instagram_feed: true,
+  youtube: false,
+};
+
+const studioChannelOptions: Array<{ key: StudioChannelKey; label: string; icon: string; disabled?: boolean }> = [
+  { key: 'push', label: 'Push', icon: 'ri-notification-3-line' },
+  { key: 'email', label: 'Email', icon: 'ri-mail-line' },
+  { key: 'whatsapp_channel', label: 'Canal WhatsApp', icon: 'ri-whatsapp-line' },
+  { key: 'instagram_story', label: 'Stories Instagram', icon: 'ri-instagram-line' },
+  { key: 'instagram_feed', label: 'Feed Instagram', icon: 'ri-image-line' },
+  { key: 'youtube', label: 'YouTube', icon: 'ri-youtube-line', disabled: true },
+];
+
+function getDefaultStudioScheduledAt() {
+  const date = new Date();
+  date.setMinutes(date.getMinutes() + 65);
+  date.setMinutes(Math.ceil(date.getMinutes() / 5) * 5, 0, 0);
+  return date.toISOString();
+}
+
+const defaultStudioPublicationSettings: StudioPublicationSettings = {
+  mode: 'now',
+  scheduledAt: getDefaultStudioScheduledAt(),
+  channels: defaultStudioPublicationChannels,
+};
+
+function toMadridDateKey(value: string) {
+  const date = value ? new Date(value) : new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Madrid',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${byType.year}-${byType.month}-${byType.day}`;
+}
+
+function toMadridTimeKey(value: string) {
+  const date = value ? new Date(value) : new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Madrid',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${byType.hour}:${byType.minute}`;
+}
+
+function buildMadridDateTimeIso(dateKey: string, timeKey: string) {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const [hour, minute] = timeKey.split(':').map(Number);
+  if (![year, month, day, hour, minute].every(Number.isFinite)) return getDefaultStudioScheduledAt();
+  const probe = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  const madridParts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Madrid',
+    timeZoneName: 'shortOffset',
+  }).formatToParts(probe);
+  const offsetName = madridParts.find((part) => part.type === 'timeZoneName')?.value || 'GMT+1';
+  const match = offsetName.match(/GMT([+-]\d{1,2})(?::?(\d{2}))?/i);
+  const offsetHours = match ? Number(match[1]) : 1;
+  const offsetMinutes = match?.[2] ? Number(match[2]) : 0;
+  const utcMs = Date.UTC(year, month - 1, day, hour - offsetHours, minute - offsetMinutes, 0, 0);
+  return new Date(utcMs).toISOString();
+}
+
+function formatStudioScheduleLabel(settings: StudioPublicationSettings) {
+  if (settings.mode === 'review') return 'Revisar antes';
+  if (settings.mode === 'scheduled') {
+    return `Agendar ${toMadridDateKey(settings.scheduledAt).split('-').reverse().join('/')} ${toMadridTimeKey(settings.scheduledAt)}`;
+  }
+  return 'Publicar ahora';
+}
+
+function getSuggestionGenerateLabel(item: EditorialSuggestion, settings: StudioPublicationSettings) {
+  if (item.generationStatus === 'failed') return 'Reintentar';
+  if (item.contentKind === 'reels') return settings.mode === 'scheduled' ? 'Agendar reel' : settings.mode === 'review' ? 'Generar reel' : 'Publicar reel';
+  if (settings.mode === 'scheduled') return 'Agendar noticia';
+  if (settings.mode === 'review') return 'Generar para revisión';
+  return 'Publicar noticia';
+}
+
 function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggestion {
   return {
     id: String(item.id || ''),
@@ -434,9 +531,10 @@ function suggestionHasReel(item: EditorialSuggestion) {
 }
 
 function suggestionArticleHref(item: EditorialSuggestion) {
-  return item.generatedPostSlug && item.generatedPostStatus === 'published'
+  if (!item.generatedPostSlug) return '';
+  return item.generatedPostStatus === 'published'
     ? `/noticia/${item.generatedPostSlug}`
-    : '';
+    : `/preview/${item.generatedPostSlug}`;
 }
 
 function suggestionReelHref(item: EditorialSuggestion) {
@@ -2431,6 +2529,8 @@ export default function EditorialPage() {
   const [radarDateFilter, setRadarDateFilter] = useState(() => getMadridDateKey());
   const [radarFavoritesOnly, setRadarFavoritesOnly] = useState(false);
   const [radarPanelTab, setRadarPanelTab] = useState<'suggestions' | 'manual'>('suggestions');
+  const [studioPublicationSettings, setStudioPublicationSettings] = useState<StudioPublicationSettings>(defaultStudioPublicationSettings);
+  const [studioPublishMenuOpen, setStudioPublishMenuOpen] = useState(false);
   const [manualSuggestionSaving, setManualSuggestionSaving] = useState(false);
   const [manualSuggestionForm, setManualSuggestionForm] = useState<ManualSuggestionFormState>(emptyManualSuggestionForm);
   const [pushPermission, setPushPermission] = useState<string>(() => (
@@ -2884,7 +2984,13 @@ export default function EditorialPage() {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ suggestion_id: suggestion.id, mode: 'dispatch' }),
+        body: JSON.stringify({
+          suggestion_id: suggestion.id,
+          mode: 'dispatch',
+          publicationMode: studioPublicationSettings.mode,
+          scheduledAt: studioPublicationSettings.scheduledAt,
+          channels: studioPublicationSettings.channels,
+        }),
       });
       const payload = await response.json().catch(() => null) as { ok?: boolean; post?: DatabasePost; error?: string } | null;
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'No se pudo enviar la pauta al generador.');
@@ -2900,7 +3006,7 @@ export default function EditorialPage() {
     } finally {
       setGeneratingSuggestionIds((current) => current.filter((id) => id !== suggestion.id));
     }
-  }, [generatingSuggestionIds, loadEditorialMetrics, showToast]);
+  }, [generatingSuggestionIds, loadEditorialMetrics, showToast, studioPublicationSettings]);
 
   const submitManualSuggestion = useCallback(async (event: React.FormEvent) => {
     event.preventDefault();
@@ -5763,6 +5869,114 @@ export default function EditorialPage() {
 	                              Sugerir pauta
 	                            </button>
 	                          </div>
+	                          <div className="relative">
+	                            <button
+	                              type="button"
+	                              onClick={() => setStudioPublishMenuOpen((current) => !current)}
+	                              className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 bg-white px-3 text-sm font-bold text-foreground-800 shadow-sm transition hover:border-accent-300 hover:text-accent-700"
+	                            >
+	                              <span>{formatStudioScheduleLabel(studioPublicationSettings)}</span>
+	                              <i className={studioPublishMenuOpen ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
+	                            </button>
+	                            {studioPublishMenuOpen && (
+	                              <div className="absolute right-0 top-12 z-50 w-[360px] rounded-xl border border-background-200 bg-white p-4 text-left shadow-2xl max-sm:right-auto max-sm:w-[calc(100vw-40px)]">
+	                                <div className="grid grid-cols-3 gap-1 rounded-lg bg-background-100 p-1">
+	                                  {[
+	                                    ['now', 'Ahora'],
+	                                    ['scheduled', 'Agendar'],
+	                                    ['review', 'Revisar'],
+	                                  ].map(([mode, label]) => (
+	                                    <button
+	                                      key={mode}
+	                                      type="button"
+	                                      onClick={() => setStudioPublicationSettings((current) => ({ ...current, mode: mode as StudioPublicationMode }))}
+	                                      className={`h-9 rounded-md text-sm font-bold transition ${studioPublicationSettings.mode === mode ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-800'}`}
+	                                    >
+	                                      {label}
+	                                    </button>
+	                                  ))}
+	                                </div>
+	                                {studioPublicationSettings.mode === 'scheduled' && (
+	                                  <div className="mt-4 rounded-lg border border-background-200 p-3">
+	                                    <div className="mb-2 flex items-center justify-between">
+	                                      <p className="text-xs font-bold text-foreground-500">Fecha y hora</p>
+	                                      <p className="text-xs text-foreground-400">Madrid</p>
+	                                    </div>
+	                                    <div className="grid grid-cols-7 gap-1">
+	                                      {Array.from({ length: 21 }).map((_, index) => {
+	                                        const date = new Date();
+	                                        date.setDate(date.getDate() + index);
+	                                        const dateKey = toMadridDateKey(date.toISOString());
+	                                        const active = dateKey === toMadridDateKey(studioPublicationSettings.scheduledAt);
+	                                        return (
+	                                          <button
+	                                            key={dateKey}
+	                                            type="button"
+	                                            onClick={() => setStudioPublicationSettings((current) => ({
+	                                              ...current,
+	                                              scheduledAt: buildMadridDateTimeIso(dateKey, toMadridTimeKey(current.scheduledAt)),
+	                                            }))}
+	                                            className={`flex h-11 flex-col items-center justify-center rounded-md text-xs transition ${active ? 'bg-[#087ea4] text-white' : 'bg-background-50 text-foreground-700 hover:bg-background-100'}`}
+	                                          >
+	                                            <span className="text-[10px] font-semibold">{new Intl.DateTimeFormat('es-ES', { weekday: 'short', timeZone: 'Europe/Madrid' }).format(date).replace('.', '')}</span>
+	                                            <span className="font-bold">{new Intl.DateTimeFormat('es-ES', { day: '2-digit', timeZone: 'Europe/Madrid' }).format(date)}</span>
+	                                          </button>
+	                                        );
+	                                      })}
+	                                    </div>
+	                                    <div className="mt-3 flex items-center gap-2">
+	                                      <select
+	                                        value={toMadridTimeKey(studioPublicationSettings.scheduledAt).slice(0, 2)}
+	                                        onChange={(event) => setStudioPublicationSettings((current) => ({
+	                                          ...current,
+	                                          scheduledAt: buildMadridDateTimeIso(toMadridDateKey(current.scheduledAt), `${event.target.value}:${toMadridTimeKey(current.scheduledAt).slice(3, 5)}`),
+	                                        }))}
+	                                        className="h-10 flex-1 rounded-md border border-background-200 bg-background-50 px-3 text-sm font-bold outline-none focus:border-accent-500"
+	                                      >
+	                                        {Array.from({ length: 24 }).map((_, hour) => <option key={hour} value={String(hour).padStart(2, '0')}>{String(hour).padStart(2, '0')}</option>)}
+	                                      </select>
+	                                      <span className="text-foreground-400">:</span>
+	                                      <select
+	                                        value={toMadridTimeKey(studioPublicationSettings.scheduledAt).slice(3, 5)}
+	                                        onChange={(event) => setStudioPublicationSettings((current) => ({
+	                                          ...current,
+	                                          scheduledAt: buildMadridDateTimeIso(toMadridDateKey(current.scheduledAt), `${toMadridTimeKey(current.scheduledAt).slice(0, 2)}:${event.target.value}`),
+	                                        }))}
+	                                        className="h-10 flex-1 rounded-md border border-background-200 bg-background-50 px-3 text-sm font-bold outline-none focus:border-accent-500"
+	                                      >
+	                                        {Array.from({ length: 12 }).map((_, index) => String(index * 5).padStart(2, '0')).map((minute) => <option key={minute} value={minute}>{minute}</option>)}
+	                                      </select>
+	                                    </div>
+	                                  </div>
+	                                )}
+	                                <div className="mt-4">
+	                                  <p className="mb-2 text-xs font-bold text-foreground-500">Canales al publicarse</p>
+	                                  <div className="grid gap-2">
+	                                    {studioChannelOptions.map((channel) => (
+	                                      <button
+	                                        key={channel.key}
+	                                        type="button"
+	                                        disabled={channel.disabled}
+	                                        onClick={() => setStudioPublicationSettings((current) => ({
+	                                          ...current,
+	                                          channels: { ...current.channels, [channel.key]: !current.channels[channel.key] },
+	                                        }))}
+	                                        className={`flex h-10 items-center justify-between rounded-md border px-3 text-sm transition ${studioPublicationSettings.channels[channel.key] ? 'border-accent-200 bg-accent-50 text-accent-800' : 'border-background-200 bg-background-50 text-foreground-600'} ${channel.disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-accent-300'}`}
+	                                      >
+	                                        <span className="flex items-center gap-2 font-semibold">
+	                                          <i className={channel.icon} />
+	                                          {channel.label}
+	                                        </span>
+	                                        <span className={`h-5 w-9 rounded-full p-0.5 transition ${studioPublicationSettings.channels[channel.key] ? 'bg-[#087ea4]' : 'bg-background-300'}`}>
+	                                          <span className={`block h-4 w-4 rounded-full bg-white transition ${studioPublicationSettings.channels[channel.key] ? 'translate-x-4' : ''}`} />
+	                                        </span>
+	                                      </button>
+	                                    ))}
+	                                  </div>
+	                                </div>
+	                              </div>
+	                            )}
+	                          </div>
 	                        </div>
 	                      </header>
 
@@ -5829,10 +6043,10 @@ export default function EditorialPage() {
 		                                  const isGenerating = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
 		                                  const isDraftReady = item.generationStatus === 'draft_ready';
 		                                  const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
-		                                  const generatedPostHref = item.generatedPostSlug && item.generatedPostStatus === 'published' ? `/noticia/${item.generatedPostSlug}` : '';
+		                                  const generatedPostHref = suggestionArticleHref(item);
 		                                  const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
 		                                  const isArticleReels = item.contentKind === 'article_reels';
-		                                  const articleDone = Boolean(item.generatedPostSlug && item.generatedPostStatus === 'published');
+		                                  const articleDone = Boolean(generatedPostHref);
 		                                  const reelDone = Boolean(generatedReelHref);
 		                                  return (
 	                                    <article key={item.id} className="rounded-lg border border-background-200 bg-white p-4 shadow-sm">
@@ -5878,12 +6092,12 @@ export default function EditorialPage() {
 		                                          {generatedPostHref || generatedReelHref ? (
 		                                            <a href={generatedPostHref || generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
 		                                              <i className="ri-external-link-line" />
-		                                              {generatedReelHref && !generatedPostHref ? 'Ver reel' : 'Ver noticia'}
+		                                              {generatedReelHref && !generatedPostHref ? 'Ver reel' : item.generatedPostStatus === 'published' ? 'Ver noticia' : 'Ver preview'}
 		                                            </a>
 		                                          ) : (
 	                                            <button type="button" onClick={() => void generatePostFromSuggestion(item)} disabled={isGenerating || isDraftReady} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
 	                                              <i className={isGenerating || isDraftReady ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
-	                                              {isGenerating ? 'Generando...' : isDraftReady ? 'Validando...' : item.generationStatus === 'failed' ? 'Reintentar' : item.contentKind === 'reels' ? 'Publicar reel' : 'Publicar noticia'}
+	                                              {isGenerating ? 'Generando...' : isDraftReady ? 'Validando...' : getSuggestionGenerateLabel(item, studioPublicationSettings)}
 	                                            </button>
 	                                          )}
 	                                        </div>
@@ -5908,10 +6122,10 @@ export default function EditorialPage() {
 	                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 		                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
 		                                const isGenerating = !isGenerated && (item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id));
-		                                const generatedPostHref = item.generatedPostSlug && item.generatedPostStatus === 'published' ? `/noticia/${item.generatedPostSlug}` : '';
+		                                const generatedPostHref = suggestionArticleHref(item);
 		                                const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
 		                                const isArticleReels = item.contentKind === 'article_reels';
-		                                const articleDone = Boolean(item.generatedPostSlug && item.generatedPostStatus === 'published');
+		                                const articleDone = Boolean(generatedPostHref);
 		                                const reelDone = Boolean(generatedReelHref);
 		                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
 	                                return (
@@ -5960,7 +6174,7 @@ export default function EditorialPage() {
 	                                            {generatedPostHref && (
 	                                              <a href={generatedPostHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
 	                                                <i className="ri-external-link-line" />
-	                                                Ver noticia
+	                                                {item.generatedPostStatus === 'published' ? 'Ver noticia' : 'Ver preview'}
 	                                              </a>
 	                                            )}
 		                                            {generatedReelHref && (

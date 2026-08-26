@@ -3557,6 +3557,54 @@ async function markManualSuggestionFailed(pool, suggestionId, reason) {
   );
 }
 
+const DEFAULT_PUBLICATION_CHANNELS = {
+  push: true,
+  email: true,
+  whatsapp_channel: true,
+  instagram_story: true,
+  instagram_feed: true,
+  youtube: false,
+};
+
+function parseManualSuggestionGenerationOptions(suggestion) {
+  const raw = suggestion?.generation_options && typeof suggestion.generation_options === 'object'
+    ? suggestion.generation_options
+    : {};
+  const mode = ['now', 'scheduled', 'review'].includes(String(raw.mode || '').trim())
+    ? String(raw.mode).trim()
+    : 'now';
+  const channels = { ...DEFAULT_PUBLICATION_CHANNELS };
+  if (raw.channels && typeof raw.channels === 'object' && !Array.isArray(raw.channels)) {
+    for (const key of Object.keys(channels)) {
+      if (Object.prototype.hasOwnProperty.call(raw.channels, key)) channels[key] = raw.channels[key] === true;
+    }
+  }
+  const scheduledAt = raw.scheduledAt ? new Date(String(raw.scheduledAt)) : null;
+  const hasValidFutureSchedule = scheduledAt && Number.isFinite(scheduledAt.getTime()) && scheduledAt.getTime() > Date.now() + 60_000;
+  if (mode === 'scheduled' && hasValidFutureSchedule) {
+    return {
+      mode,
+      status: 'scheduled',
+      publishedAt: scheduledAt.toISOString(),
+      channels,
+    };
+  }
+  if (mode === 'review') {
+    return {
+      mode,
+      status: 'pending_review',
+      publishedAt: null,
+      channels,
+    };
+  }
+  return {
+    mode: 'now',
+    status: 'published',
+    publishedAt: new Date().toISOString(),
+    channels,
+  };
+}
+
 async function generatePostFromManualSuggestion(pool, suggestionId, internalLinks) {
   const suggestion = await fetchManualSuggestion(pool, suggestionId);
   if (!suggestion) {
@@ -3623,12 +3671,16 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     primarySourceName: article.primarySourceName || researchItem.sourceName,
     primarySourceUrl: article.primarySourceUrl || researchItem.link,
   }, manualResearchItems, internalLinks);
-  post.status = 'published';
+  const publicationOptions = parseManualSuggestionGenerationOptions(suggestion);
+  post.status = publicationOptions.status;
+  post.published_at = publicationOptions.publishedAt;
   post.editorial_meta = {
     ...post.editorial_meta,
     generatedFromSuggestionId: suggestion.id,
     generationMode: 'manual_suggestion_github_action',
     manualSuggestion: true,
+    publicationMode: publicationOptions.mode,
+    publicationChannels: publicationOptions.channels,
     suggestionTerritory: suggestion.territory || '',
     suggestionScore: suggestion.score || null,
   };

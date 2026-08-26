@@ -11,6 +11,16 @@ const githubRef = readEnv('GITHUB_REF_NAME', 'GITHUB_REF') || 'main';
 const githubWorkflowId = readEnv('GITHUB_EDITORIAL_WORKFLOW_ID') || 'asnoticias-portal-editorial-hourly.yml';
 const githubReelsWorkflowId = readEnv('GITHUB_REELS_WORKFLOW_ID') || 'asnoticias-portal-reels.yml';
 const githubArticleReelsWorkflowId = readEnv('GITHUB_ARTICLE_REELS_WORKFLOW_ID') || 'asnoticias-portal-article-reels.yml';
+const allowedPublicationModes = new Set(['now', 'scheduled', 'review']);
+const allowedChannels = new Set(['push', 'email', 'whatsapp_channel', 'instagram_story', 'instagram_feed', 'youtube']);
+const defaultChannels: Record<string, boolean> = {
+  push: true,
+  email: true,
+  whatsapp_channel: true,
+  instagram_story: true,
+  instagram_feed: true,
+  youtube: false,
+};
 
 function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
   const rawHeader = request.headers.authorization || request.headers.Authorization;
@@ -31,6 +41,29 @@ function isAdminRole(value: unknown) {
 function isEditorRole(value: unknown) {
   const role = normalizeRole(value);
   return isAdminRole(role) || role === 'editor' || role === 'partner';
+}
+
+function normalizePublicationOptions(body: Record<string, unknown>) {
+  const rawMode = String(body.publicationMode || body.publication_mode || 'now').trim().toLowerCase();
+  const mode = allowedPublicationModes.has(rawMode) ? rawMode : 'now';
+  const rawChannels = body.channels && typeof body.channels === 'object' && !Array.isArray(body.channels)
+    ? body.channels as Record<string, unknown>
+    : {};
+  const channels = { ...defaultChannels };
+  for (const [key, value] of Object.entries(rawChannels)) {
+    if (allowedChannels.has(key)) channels[key] = value === true;
+  }
+  const scheduledAt = String(body.scheduledAt || body.scheduled_at || '').trim();
+  const scheduledTime = new Date(scheduledAt).getTime();
+  const validScheduledAt = Number.isFinite(scheduledTime) && scheduledTime > Date.now() + 60_000
+    ? new Date(scheduledTime).toISOString()
+    : '';
+
+  return {
+    mode: mode === 'scheduled' && !validScheduledAt ? 'now' : mode,
+    scheduledAt: mode === 'scheduled' ? validScheduledAt : '',
+    channels,
+  };
 }
 
 async function dispatchSuggestionWorkflow(suggestionId: string, workflowId = githubWorkflowId) {
@@ -125,6 +158,7 @@ export default async function handler(request, response) {
       return;
     }
 
+    const publicationOptions = normalizePublicationOptions(request.body || {});
     const { error: markError } = await service
       .from('editorial_suggestions')
       .update({
@@ -132,6 +166,11 @@ export default async function handler(request, response) {
         generation_started_at: new Date().toISOString(),
         generation_finished_at: null,
         generation_error: null,
+        generation_options: {
+          ...publicationOptions,
+          requestedBy: appUser.uid || appUser.email || authUser.id,
+          requestedAt: new Date().toISOString(),
+        },
       })
       .eq('id', suggestionId);
 

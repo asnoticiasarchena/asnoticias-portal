@@ -184,6 +184,18 @@ Deno.serve(async (req) => {
       return json({ success: true, sent: 0, pushSent: 0, skipped: "publicacao_antiga" });
     }
 
+    const publicationChannels = post.editorial_meta?.publicationChannels && typeof post.editorial_meta.publicationChannels === "object"
+      ? post.editorial_meta.publicationChannels as Record<string, unknown>
+      : {};
+    const hasChannelPreferences = Object.keys(publicationChannels).length > 0;
+    const shouldSendEmail = !hasChannelPreferences || publicationChannels.email !== false;
+    const shouldSendPush = !hasChannelPreferences || publicationChannels.push !== false;
+    if (!shouldSendEmail && !shouldSendPush) {
+      return json({ success: true, sent: 0, pushSent: 0, skipped: "notifications_disabled_for_post" });
+    }
+
+    let sent = 0;
+    if (shouldSendEmail) {
     const { data: subscribers, error: subscribersError } = await supabase
       .from("newsletter_subscribers")
       .select("id, email")
@@ -192,7 +204,6 @@ Deno.serve(async (req) => {
       .limit(1000);
     if (subscribersError) throw subscribersError;
 
-    let sent = 0;
     for (const subscriber of subscribers || []) {
       const { data: reserved, error: reservationError } = await supabase
         .from("post_notifications")
@@ -224,7 +235,10 @@ Deno.serve(async (req) => {
 
       sent += 1;
     }
+    }
 
+    let pushSent = 0;
+    if (shouldSendPush) {
     const { data: pushSubscribers, error: pushError } = await supabase
       .from("push_subscriptions")
       .select("id, endpoint, p256dh, auth")
@@ -232,7 +246,6 @@ Deno.serve(async (req) => {
       .limit(5000);
     if (pushError) throw pushError;
 
-    let pushSent = 0;
     for (const subscription of pushSubscribers || []) {
       try {
         const ok = await sendPush(subscription, post);
@@ -254,6 +267,7 @@ Deno.serve(async (req) => {
           console.error("push send error", pushSendError);
         }
       }
+    }
     }
 
     return json({ success: true, sent, pushSent });
