@@ -150,11 +150,7 @@ jobs:
           NODE
           . .vercel/resolved-env.sh
           if [ -n "${VERCEL_TEAM_ID}" ]; then
-            npx vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID"
-            npx vercel@latest build --prod --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID"
-            npx vercel@latest deploy --prebuilt --prod --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID" --env STORRITO_API_TOKEN="$STORRITO_API_TOKEN"
+            npx vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID"
           else
-            npx vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN"
-            npx vercel@latest build --prod --token "$VERCEL_TOKEN"
-            npx vercel@latest deploy --prebuilt --prod --token "$VERCEL_TOKEN" --env STORRITO_API_TOKEN="$STORRITO_API_TOKEN"
+            npx vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
           fi
