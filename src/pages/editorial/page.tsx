@@ -3093,7 +3093,7 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
         .vm-article-editor figure[data-vm-kind="gallery"] { margin-top: 0; }
         .vm-editor-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; overflow: hidden; border-radius: .8rem; background: #eee8df; margin: 0 1rem 1rem; }
         .vm-editor-gallery-item { position: relative; overflow: hidden; aspect-ratio: 4 / 3; background: #e6e0d7; }
-        .vm-editor-gallery-item img { width: 100%; height: 100%; max-height: none; object-fit: cover; border-radius: 0; transition: transform .45s ease; }
+        .vm-article-editor .vm-editor-gallery .vm-editor-gallery-item img { width: 100% !important; height: 100% !important; max-height: none !important; object-fit: cover !important; border-radius: 0; transition: transform .45s ease; }
         .vm-editor-gallery-item:hover img { transform: scale(1.035); }
         .vm-editor-gallery-more { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20, 17, 14, .55); color: #fff; font-family: Georgia, serif; font-size: 2.4rem; font-weight: 800; }
       `}</style>
@@ -3385,6 +3385,8 @@ export default function EditorialPage() {
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [editing, setEditing] = useState<FormState | null>(null);
   const contentEditorRef = useRef<MarkdownVisualEditorHandle | null>(null);
+  const accountMainRef = useRef<HTMLElement | null>(null);
+  const accountHeaderRef = useRef<HTMLElement | null>(null);
   const [formSocialPublish, setFormSocialPublish] = useState<FormSocialPublishState>(defaultFormSocialPublish);
   const [lastSavedPost, setLastSavedPost] = useState<DatabasePost | null>(null);
   const [postMetrics, setPostMetrics] = useState<Record<string, EditorialPostMetrics>>({});
@@ -5836,10 +5838,21 @@ export default function EditorialPage() {
     || activeTab === 'review'
     || activeTab === 'analytics'
     || activeTab === 'team';
+  const handleFormWheelCapture = (event: React.WheelEvent<HTMLElement>) => {
+    if (!isFormRoute || event.deltaY <= 0) return;
+    const scroller = accountMainRef.current;
+    const headerHeight = accountHeaderRef.current?.offsetHeight || 0;
+    if (!scroller || !headerHeight) return;
+    if (scroller.scrollTop < headerHeight - 1) {
+      scroller.scrollTop = Math.min(headerHeight, scroller.scrollTop + event.deltaY);
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
 
 	  return (
-    <main className={`${isFormRoute ? 'h-screen overflow-y-auto' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
-	      <header className={`${isFormRoute ? 'relative' : 'sticky top-0'} z-30 shrink-0 border-b border-background-200 bg-background-50/95 backdrop-blur`}>
+    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} className={`${isFormRoute ? 'h-screen overflow-y-auto' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
+	      <header ref={accountHeaderRef} className={`${isFormRoute ? 'relative' : 'sticky top-0'} z-30 shrink-0 border-b border-background-200 bg-background-50/95 backdrop-blur`}>
 	        <div className="mx-auto flex h-16 max-w-[1500px] items-center gap-5 px-4 md:px-6">
 	          <Link to="/conta" className="group flex shrink-0 items-center" aria-label="Mi cuenta AS Noticias">
 	            <img src={BRAND.logoDark} alt="AS Noticias" className="h-8 w-auto object-contain" />
