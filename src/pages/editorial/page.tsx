@@ -5855,17 +5855,14 @@ export default function EditorialPage() {
                       description="Destaca la noticia en las áreas de última hora del portal."
                       tone="danger"
                     />
-                    <ToggleSwitch
+	                    <ToggleSwitch
                       checked={editing.isFeatured}
                       onChange={(isFeatured) => setEditing({ ...editing, isFeatured })}
                       label="Destaque editorial"
                       description="Permite aparecer en áreas destacadas del portal."
                     />
                   </section>
-	                </aside>
-	                </div>
-	                <footer className="sticky bottom-0 ml-auto shrink-0 border-t border-background-200 bg-background-50 px-4 py-5 md:px-6 lg:w-[380px]">
-	                  <div className="grid w-full gap-2">
+	                  <section className="space-y-2 px-4 py-5 md:px-6">
 	                    <button disabled={saving || uploading} className="w-full rounded-md bg-accent-500 text-background-50 px-4 py-3 text-sm font-bold hover:bg-accent-600 disabled:opacity-60">
 	                      {(saving || uploading) && <i className="ri-loader-4-line animate-spin" />}
 	                      {primarySaveLabel}
@@ -5874,8 +5871,9 @@ export default function EditorialPage() {
 	                      {(saving || uploading) && <i className="ri-loader-4-line animate-spin" />}
 	                      Salvar rascunho
 	                    </button>
-	                  </div>
-	                </footer>
+	                  </section>
+	                </aside>
+	                </div>
               </form>
             ) : (
               <div className="p-10 text-center text-sm text-foreground-500">Carregando post...</div>
