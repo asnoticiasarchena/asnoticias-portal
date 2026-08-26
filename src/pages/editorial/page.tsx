@@ -365,10 +365,10 @@ const formSocialChannels: Array<{
   icon: string;
   colorClass: string;
 }> = [
-  { key: 'instagram_story', platform: 'instagram_story', label: 'Stories', icon: 'ri-instagram-line', colorClass: 'text-pink-600 bg-pink-50 border-pink-200' },
-  { key: 'instagram_feed', platform: 'instagram_feed', label: 'Feed', icon: 'ri-image-line', colorClass: 'text-fuchsia-600 bg-fuchsia-50 border-fuchsia-200' },
-  { key: 'whatsapp_channel', platform: 'whatsapp_channel', label: 'WhatsApp', icon: 'ri-whatsapp-line', colorClass: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
-  { key: 'youtube', platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50 border-red-200' },
+  { key: 'instagram_story', platform: 'instagram_story', label: 'Stories', icon: 'ri-instagram-line', colorClass: 'border-pink-200 bg-pink-50 text-pink-600' },
+  { key: 'instagram_feed', platform: 'instagram_feed', label: 'Feed', icon: 'ri-instagram-fill', colorClass: 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-600' },
+  { key: 'whatsapp_channel', platform: 'whatsapp_channel', label: 'Canal', icon: 'ri-whatsapp-line', colorClass: 'border-emerald-200 bg-emerald-50 text-emerald-600' },
+  { key: 'youtube', platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'border-red-200 bg-red-50 text-red-600' },
 ];
 
 const reelSocialChannels: Array<{
@@ -5497,12 +5497,9 @@ export default function EditorialPage() {
                     {canPublish && (
                       <div className="mt-4 rounded-lg border border-background-200 bg-background-50 p-3">
                         <div className="flex items-center justify-between gap-3">
-                          <div>
-                            <p className="text-sm font-semibold text-foreground-950">{editing.id ? 'Republicar en redes' : 'Publicar en redes'}</p>
-                            <p className="mt-0.5 text-xs text-foreground-500">
-                              {editing.id ? 'Reenvía el post después de guardar.' : 'Se enviará al publicar la noticia.'}
-                            </p>
-                          </div>
+	                          <div>
+	                            <p className="text-sm font-semibold text-foreground-950">{editing.id ? 'Republicar en redes' : 'Publicar en redes'}</p>
+	                          </div>
                           <button
                             type="button"
                             onClick={() => setFormSocialPublish((current) => ({ ...current, enabled: !current.enabled }))}
@@ -5514,7 +5511,7 @@ export default function EditorialPage() {
                             <span className={`inline-block h-5 w-5 transform rounded-full bg-background-50 shadow transition-transform ${formSocialPublish.enabled ? 'translate-x-6' : 'translate-x-1'}`} />
                           </button>
                         </div>
-                        <div className="mt-3 flex flex-wrap gap-2">
+	                        <div className="mt-3 grid grid-cols-2 gap-2">
                           {availableFormSocialChannels.map((channel) => {
                             const active = formSocialPublish.enabled && formSocialPublish.channels.includes(channel.key);
                             return (
@@ -5531,12 +5528,13 @@ export default function EditorialPage() {
                                       : [...current.channels, channel.key],
                                   };
                                 })}
-                                className={`flex h-10 w-10 items-center justify-center rounded-full border text-lg transition ${active ? channel.colorClass : 'border-background-200 bg-background-100 text-foreground-300 opacity-55'}`}
-                                aria-label={channel.label}
-                                title={channel.label}
-                              >
-                                <i className={channel.icon} />
-                              </button>
+	                                className={`flex h-10 items-center justify-center gap-2 rounded-md border px-3 text-sm font-medium transition ${active ? channel.colorClass : 'border-background-200 bg-white text-foreground-350 opacity-55 hover:opacity-80'}`}
+	                                aria-label={channel.label}
+	                                title={channel.label}
+	                              >
+	                                <i className={channel.icon} />
+	                                <span>{channel.label}</span>
+	                              </button>
                             );
                           })}
                         </div>
@@ -5628,11 +5626,12 @@ export default function EditorialPage() {
 	                      </div>
 	                      <button
 	                        type="button"
-	                        onClick={() => setEditing({ ...editing, references: [...editing.references, { title: '', url: '' }] })}
-	                        className="inline-flex h-8 items-center gap-1 rounded-md border border-background-200 px-2 text-xs font-bold text-foreground-700 hover:border-accent-300 hover:text-accent-700"
+	                        onClick={() => setEditing({ ...editing, references: [{ title: '', url: '' }, ...editing.references] })}
+	                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-background-200 text-base text-foreground-700 hover:border-accent-300 hover:text-accent-700"
+	                        aria-label="Añadir referencia"
+	                        title="Añadir referencia"
 	                      >
 	                        <i className="ri-add-line" />
-	                        Añadir
 	                      </button>
 	                    </div>
 	                    {editing.references.length ? (
@@ -5675,10 +5674,10 @@ export default function EditorialPage() {
 	                      <button
 	                        type="button"
 	                        onClick={() => setEditing({ ...editing, references: [{ title: '', url: '' }] })}
-	                        className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-background-300 bg-background-50 px-3 py-4 text-sm font-semibold text-foreground-500 hover:border-accent-300 hover:text-accent-700"
+	                        className="flex h-12 w-full items-center justify-center rounded-lg border border-dashed border-background-300 bg-background-50 text-lg text-foreground-500 hover:border-accent-300 hover:text-accent-700"
+	                        aria-label="Añadir referencia"
 	                      >
 	                        <i className="ri-add-line" />
-	                        Añadir primera referencia
 	                      </button>
 	                    )}
 	                  </section>

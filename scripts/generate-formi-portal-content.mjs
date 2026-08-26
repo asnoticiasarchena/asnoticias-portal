@@ -1327,8 +1327,6 @@ function mapTopicToDbCategory(topic) {
     .find((topicName) => startsWithTopic(topicName));
   const signalText = declaredTopic ? normalized.slice(declaredTopic.length).trim() : normalized;
 
-  if (declaredTopic === 'opinion' || /\b(opinion|columna|analisis|articulo)\b/i.test(signalText)) return 'opinion';
-
   const countSignalMatches = (pattern) => (signalText.match(pattern) || []).length;
   const newsMatches = countSignalMatches(/\b(actualidad|aviso|alerta|obra|trafico|servicio publico|municipal|vecinos)\b/gi);
   const sportMatches = countSignalMatches(/\b(deporte|deportivo|futbol|baloncesto|club|campeonato|torneo|liga|carrera|maraton|media maraton|atletismo|competicion)\b/gi);
@@ -1340,6 +1338,7 @@ function mapTopicToDbCategory(topic) {
   const educationMatches = countSignalMatches(/\b(educacion|colegio|instituto|escuela|universidad|alumno|profesor|absentismo|formacion)\b/gi);
   const techMatches = countSignalMatches(/\b(tecnologia|innovacion|digital|ciber|ia|inteligencia artificial|app|software)\b/gi);
   const gamesMatches = countSignalMatches(/\b(juego|juegos|gaming|videojuego|e-?sports|ajedrez)\b/gi);
+  const opinionMatches = countSignalMatches(/\b(opinion|columna|analisis|articulo)\b/gi);
 
   const scores = {
     noticias: newsMatches * 14,
@@ -1352,7 +1351,9 @@ function mapTopicToDbCategory(topic) {
     educacion: educationMatches * 16,
     tecnologia: techMatches * 16,
     juegos: gamesMatches * 16,
+    opinion: opinionMatches * 12,
   };
+  if (declaredTopic === 'opinion') scores.opinion += 24;
 
   const declaredCategory = {
     noticias: 'noticias',
