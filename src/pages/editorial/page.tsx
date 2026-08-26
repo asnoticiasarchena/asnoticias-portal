@@ -5593,9 +5593,8 @@ export default function EditorialPage() {
             </div>
 
 	            {editing ? (
-	              <form onSubmit={confirmSavePost} className="mx-auto flex h-[calc(100dvh-137px)] w-full max-w-[1500px] flex-col">
-	                <div className="grid min-h-0 flex-1 grid-cols-1 items-stretch overflow-auto lg:grid-cols-[minmax(0,1fr)_380px]">
-	                <div className="min-h-0 space-y-4 px-4 py-6 pb-10 md:px-6 lg:pr-8">
+	              <form onSubmit={confirmSavePost} className="mx-auto grid w-full max-w-[1500px] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px]">
+	                <div className="space-y-4 px-4 py-6 pb-10 md:px-6 lg:pr-8">
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-foreground-600">Título</span>
                     <input value={editing.title} onChange={(event) => setEditing({ ...editing, title: event.target.value })} maxLength={180} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" required />
@@ -5864,16 +5863,13 @@ export default function EditorialPage() {
                   </section>
 	                  <section className="space-y-2 px-4 py-5 md:px-6">
 	                    <button disabled={saving || uploading} className="w-full rounded-md bg-accent-500 text-background-50 px-4 py-3 text-sm font-bold hover:bg-accent-600 disabled:opacity-60">
-	                      {(saving || uploading) && <i className="ri-loader-4-line animate-spin" />}
 	                      {primarySaveLabel}
 	                    </button>
 	                    <button type="button" onClick={() => confirmSavePost(undefined, 'draft')} disabled={saving || uploading} className="w-full rounded-md border border-background-200 px-4 py-3 text-sm font-bold text-foreground-700 hover:border-foreground-400 disabled:opacity-60">
-	                      {(saving || uploading) && <i className="ri-loader-4-line animate-spin" />}
 	                      Salvar rascunho
 	                    </button>
 	                  </section>
 	                </aside>
-	                </div>
               </form>
             ) : (
               <div className="p-10 text-center text-sm text-foreground-500">Carregando post...</div>
