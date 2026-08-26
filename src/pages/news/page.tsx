@@ -735,15 +735,31 @@ function splitParagraphWithEditorialQuotes(value: string) {
     const wordCount = quote.split(/\s+/).filter(Boolean).length;
     if (wordCount < 5) continue;
 
-    const before = value.slice(lastIndex, match.index).trim();
+    const before = cleanTextBeforeEditorialQuote(value.slice(lastIndex, match.index));
     if (before) parts.push({ type: 'text', value: before });
     parts.push({ type: 'quote', value: quote });
     lastIndex = match.index + match[0].length;
   }
 
-  const after = value.slice(lastIndex).trim();
+  const after = cleanTextAfterEditorialQuote(value.slice(lastIndex));
   if (after) parts.push({ type: 'text', value: after });
   return parts.length >= 2 ? parts : [];
+}
+
+function cleanTextBeforeEditorialQuote(value: string) {
+  return value
+    .trim()
+    .replace(/\s+([,.;:!?])$/u, '$1')
+    .trim();
+}
+
+function cleanTextAfterEditorialQuote(value: string) {
+  const cleaned = value
+    .trim()
+    .replace(/^[,.;:!?\s-]+/u, '')
+    .trim();
+  if (!cleaned) return '';
+  return cleaned.replace(/^(\p{Ll})/u, (letter) => letter.toLocaleUpperCase('es-ES'));
 }
 
 function cleanBlockquoteText(value: string) {
