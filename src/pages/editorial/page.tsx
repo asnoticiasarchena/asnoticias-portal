@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Navigate, Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
@@ -2235,6 +2235,38 @@ function getInstagramPermalink(value: string) {
   }
 }
 
+function parseGalleryBlock(value: string) {
+  const match = String(value || '').trim().match(/^::gallery\s+(.+)$/s);
+  if (!match?.[1]) return null;
+  try {
+    const parsed = JSON.parse(match[1]) as { images?: Array<{ url?: string; alt?: string; caption?: string }> };
+    const images = Array.isArray(parsed.images)
+      ? parsed.images
+          .map((image) => ({
+            url: String(image?.url || '').trim(),
+            alt: String(image?.alt || '').trim(),
+            caption: String(image?.caption || '').trim(),
+          }))
+          .filter((image) => image.url)
+      : [];
+    return images.length ? { images } : null;
+  } catch {
+    return null;
+  }
+}
+
+function galleryBlockToMarkdown(images: Array<{ url: string; alt?: string; caption?: string }>) {
+  return `::gallery ${JSON.stringify({
+    images: images
+      .map((image) => ({
+        url: String(image.url || '').trim(),
+        alt: String(image.alt || '').trim(),
+        caption: String(image.caption || '').trim(),
+      }))
+      .filter((image) => image.url),
+  })}`;
+}
+
 function escapeEditorHtml(value: string) {
   return String(value || '')
     .replace(/&/g, '&amp;')
@@ -2265,6 +2297,25 @@ function markdownToEditorHtml(value: string) {
   if (!blocks.length) return '<p><br></p>';
 
   return blocks.map((block) => {
+    const gallery = parseGalleryBlock(block);
+    if (gallery) {
+      const imagesJson = escapeEditorHtml(JSON.stringify(gallery.images));
+      return `
+        <figure data-vm-kind="gallery" data-images="${imagesJson}" contenteditable="false">
+          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar galería">Quitar</button>
+          <div class="vm-editor-gallery">
+            ${gallery.images.map((image) => `
+              <div class="vm-editor-gallery-item">
+                <img src="${escapeEditorHtml(image.url)}" alt="${escapeEditorHtml(image.alt || image.caption || 'Imagen de la galería')}">
+                <span>${escapeEditorHtml(image.caption || image.alt || 'Imagen de la galería')}</span>
+              </div>
+            `).join('')}
+          </div>
+          <figcaption>Galería de ${gallery.images.length} imagen${gallery.images.length === 1 ? '' : 'es'} insertada en la noticia.</figcaption>
+        </figure>
+      `;
+    }
+
     const image = block.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (image) {
       const alt = image[1] || 'Imagem da notícia';
@@ -2359,6 +2410,19 @@ function isEditorMediaElement(element: HTMLElement) {
 
 function serializeEditorMediaElement(element: HTMLElement): string {
   const kind = element.dataset.vmKind;
+  if (kind === 'gallery') {
+    try {
+      const images = JSON.parse(element.dataset.images || '[]') as Array<{ url?: string; alt?: string; caption?: string }>;
+      return galleryBlockToMarkdown(images.map((image) => ({
+        url: String(image.url || ''),
+        alt: String(image.alt || ''),
+        caption: String(image.caption || ''),
+      })));
+    } catch {
+      return '';
+    }
+  }
+
   const image = element.tagName.toLowerCase() === 'img' ? element as HTMLImageElement : element.querySelector('img');
   if (kind === 'image' || image) {
     if (!image?.src) return '';
@@ -2518,17 +2582,23 @@ function markdownToContentBlocks(value: string) {
   return blocks.filter(Boolean);
 }
 
-function MarkdownVisualEditor({
-  value,
-  onChange,
-  onUploadImage,
-  uploading,
-}: {
+type MarkdownVisualEditorHandle = {
+  getMarkdown: () => string;
+};
+
+type MarkdownVisualEditorProps = {
   value: string;
   onChange: (value: string) => void;
   onUploadImage: (file: File) => Promise<string>;
   uploading: boolean;
-}) {
+};
+
+const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisualEditorProps>(({
+  value,
+  onChange,
+  onUploadImage,
+  uploading,
+}, ref) => {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const editMediaInputRef = useRef<HTMLInputElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
@@ -2578,6 +2648,16 @@ function MarkdownVisualEditor({
     lastEmittedValueRef.current = nextValue;
     onChange(nextValue);
   };
+
+  useImperativeHandle(ref, () => ({
+    getMarkdown: () => {
+      const editor = editorRef.current;
+      if (!editor) return value;
+      const nextValue = serializeEditorMarkdown(editor);
+      lastEmittedValueRef.current = nextValue;
+      return nextValue;
+    },
+  }), [value]);
 
   const runCommand = (command: string, commandValue?: string) => {
     restoreSelection();
@@ -2868,8 +2948,8 @@ function MarkdownVisualEditor({
 
   return (
     <>
-    <div className="overflow-visible rounded-lg border border-background-200 bg-white">
-      <div className="sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b border-background-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
+    <div className="overflow-hidden rounded-lg border border-background-200 bg-white">
+      <div className="sticky top-0 z-30 flex flex-wrap items-center gap-1 rounded-b-lg border-b border-background-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
         <EditorIconButton label="Texto" icon="ri-text" onClick={() => runCommand('formatBlock', 'p')} />
         <EditorIconButton label="Intertítulo" icon="ri-heading" onClick={() => runCommand('formatBlock', 'h2')} />
         <EditorIconButton label="Subtítulo interno" icon="ri-h-3" onClick={() => runCommand('formatBlock', 'h3')} />
@@ -2914,6 +2994,10 @@ function MarkdownVisualEditor({
         .vm-editor-instagram-card, .vm-editor-embed-card { display: grid; gap: .7rem; min-height: 150px; place-items: center; padding: 1.5rem 1rem; background: linear-gradient(135deg, #fff 0%, #f5fbfd 100%); color: #14110e; text-align: center; }
         .vm-editor-instagram-card span, .vm-editor-embed-card span { display: inline-flex; align-items: center; gap: .5rem; color: #087ea4; font-weight: 800; }
         .vm-editor-instagram-card a, .vm-editor-embed-card a { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #2f2b25; font-size: .9rem; }
+        .vm-editor-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; padding: .85rem; background: #f6f2eb; }
+        .vm-editor-gallery-item { overflow: hidden; border: 1px solid #e6e0d7; border-radius: .45rem; background: #fff; }
+        .vm-editor-gallery-item img { width: 100%; aspect-ratio: 4 / 3; height: auto; max-height: none; object-fit: cover; border-radius: 0; }
+        .vm-editor-gallery-item span { display: block; padding: .65rem .7rem; color: #6e675e; font-size: .78rem; line-height: 1.35; }
       `}</style>
       <div
         ref={editorRef}
@@ -3023,7 +3107,9 @@ function MarkdownVisualEditor({
     )}
     </>
   );
-}
+});
+
+MarkdownVisualEditor.displayName = 'MarkdownVisualEditor';
 
 function postToForm(post: DatabasePost): FormState {
   const content = Array.isArray(post.content) ? post.content.map(contentBlockToMarkdown).join('\n\n') : '';
@@ -3095,6 +3181,7 @@ export default function EditorialPage() {
   const [sortKey, setSortKey] = useState<SortKey>('published_at');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [editing, setEditing] = useState<FormState | null>(null);
+  const contentEditorRef = useRef<MarkdownVisualEditorHandle | null>(null);
   const [formSocialPublish, setFormSocialPublish] = useState<FormSocialPublishState>(defaultFormSocialPublish);
   const [lastSavedPost, setLastSavedPost] = useState<DatabasePost | null>(null);
   const [postMetrics, setPostMetrics] = useState<Record<string, EditorialPostMetrics>>({});
@@ -4450,7 +4537,8 @@ export default function EditorialPage() {
       const publishedAt = resolvedStatus === 'published'
         ? (selectedPublishedAt || new Date().toISOString())
         : selectedPublishedAt;
-      const content = markdownToContentBlocks(editing.contentText);
+      const latestContentText = contentEditorRef.current?.getMarkdown() || editing.contentText;
+      const content = markdownToContentBlocks(latestContentText);
       const isExistingPost = Boolean(editing.id);
       const selectedAuthor = isAdmin && editing.sourceKind !== 'automation'
         ? authorOptions.find((author) => author.id === editing.authorId)
@@ -5547,7 +5635,7 @@ export default function EditorialPage() {
     || activeTab === 'team';
 
 	  return (
-    <main className={`${isFormRoute ? 'min-h-screen' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
+    <main className="flex min-h-screen flex-col bg-background-50 text-foreground-950 md:h-screen md:overflow-hidden">
 	      <header className="sticky top-0 z-30 shrink-0 border-b border-background-200 bg-background-50/95 backdrop-blur">
 	        <div className="mx-auto flex h-16 max-w-[1500px] items-center gap-5 px-4 md:px-6">
 	          <Link to="/conta" className="group flex shrink-0 items-center" aria-label="Mi cuenta AS Noticias">
@@ -5625,10 +5713,10 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
+      <div className={`${isFormRoute ? 'flex-1 min-h-0 w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
         {isFormRoute ? (
-          <section className="bg-background-50">
-            <div className="border-b border-background-200 bg-background-50">
+          <section className="flex h-full min-h-0 flex-col bg-background-50">
+            <div className="shrink-0 border-b border-background-200 bg-background-50">
               <div className="mx-auto flex max-w-[1500px] flex-col gap-3 px-4 py-5 md:flex-row md:items-center md:justify-between md:px-6">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wide text-foreground-400">{editing?.id ? 'Edição' : 'Criação'}</p>
@@ -5659,8 +5747,8 @@ export default function EditorialPage() {
             </div>
 
 	            {editing ? (
-	              <form onSubmit={confirmSavePost} className="mx-auto grid w-full max-w-[1500px] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px]">
-	                <div className="space-y-4 px-4 py-6 pb-10 md:px-6 lg:pr-8">
+	              <form onSubmit={confirmSavePost} className="mx-auto grid min-h-0 w-full max-w-[1500px] flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_380px] lg:overflow-hidden">
+	                <div className="min-h-0 space-y-4 px-4 py-6 pb-10 md:px-6 lg:overflow-y-auto lg:pr-8">
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-foreground-600">Título</span>
                     <input value={editing.title} onChange={(event) => setEditing({ ...editing, title: event.target.value })} maxLength={180} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" required />
@@ -5684,14 +5772,15 @@ export default function EditorialPage() {
                       </span>
                     </div>
                     <MarkdownVisualEditor
+                      ref={contentEditorRef}
                       value={editing.contentText}
-                      onChange={(contentText) => setEditing({ ...editing, contentText })}
+                      onChange={(contentText) => setEditing((current) => current ? { ...current, contentText } : current)}
                       onUploadImage={uploadPostImage}
                       uploading={uploading}
                     />
                   </div>
                 </div>
-	                <aside className="border-t border-background-200 lg:sticky lg:top-16 lg:flex lg:max-h-[calc(100vh-4rem)] lg:flex-col lg:overflow-hidden lg:border-l lg:border-t-0 lg:border-background-200">
+	                <aside className="min-h-0 border-t border-background-200 lg:flex lg:flex-col lg:overflow-hidden lg:border-l lg:border-t-0 lg:border-background-200">
 	                  <div className="min-h-0 flex-1 lg:overflow-y-auto">
 	                  <section className="border-b border-background-200 px-4 py-5 md:px-6">
 	                    <div className="mb-4 flex items-center gap-2">
