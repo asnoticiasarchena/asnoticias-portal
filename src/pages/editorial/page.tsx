@@ -361,8 +361,8 @@ const formSocialChannels: Array<{
 ];
 
 const defaultFormSocialPublish: FormSocialPublishState = {
-  enabled: true,
-  channels: ['instagram_story', 'instagram_feed', 'whatsapp_channel'],
+  enabled: false,
+  channels: [],
 };
 
 const emptyForm: FormState = {
@@ -457,11 +457,11 @@ const emptyManualSuggestionForm: ManualSuggestionFormState = {
 };
 
 const defaultStudioPublicationChannels: Record<StudioChannelKey, boolean> = {
-  push: true,
-  email: true,
-  whatsapp_channel: true,
-  instagram_story: true,
-  instagram_feed: true,
+  push: false,
+  email: false,
+  whatsapp_channel: false,
+  instagram_story: false,
+  instagram_feed: false,
   youtube: false,
 };
 
@@ -477,7 +477,7 @@ const studioChannelOptions: Array<{ key: StudioChannelKey; label: string; icon: 
 function getDefaultStudioScheduledAt() {
   const date = new Date();
   date.setMinutes(date.getMinutes() + 65);
-  date.setMinutes(Math.ceil(date.getMinutes() / 5) * 5, 0, 0);
+  date.setMinutes(Math.ceil(date.getMinutes() / 10) * 10, 0, 0);
   return date.toISOString();
 }
 
@@ -530,10 +530,29 @@ function buildMadridDateTimeIso(dateKey: string, timeKey: string) {
 
 function formatStudioScheduleLabel(settings: StudioPublicationSettings) {
   if (settings.mode === 'review') return 'Revisar antes';
-  if (settings.mode === 'scheduled') {
-    return `Agendar ${toMadridDateKey(settings.scheduledAt).split('-').reverse().join('/')} ${toMadridTimeKey(settings.scheduledAt)}`;
-  }
+  if (settings.mode === 'scheduled') return 'Agendar';
   return 'Publicar ahora';
+}
+
+function getStudioScheduleDateOptions() {
+  return Array.from({ length: 21 }).map((_, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() + index);
+    const dateKey = toMadridDateKey(date.toISOString());
+    return {
+      key: dateKey,
+      weekday: new Intl.DateTimeFormat('es-ES', { weekday: 'short', timeZone: 'Europe/Madrid' }).format(date).replace('.', ''),
+      day: new Intl.DateTimeFormat('es-ES', { day: '2-digit', timeZone: 'Europe/Madrid' }).format(date),
+      month: new Intl.DateTimeFormat('es-ES', { month: 'short', timeZone: 'Europe/Madrid' }).format(date).replace('.', ''),
+    };
+  });
+}
+
+function getStudioScheduleTimeOptions() {
+  return Array.from({ length: 24 * 6 }).map((_, index) => {
+    const minutes = index * 10;
+    return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  });
 }
 
 function getSuggestionGenerateLabel(item: EditorialSuggestion, settings: StudioPublicationSettings) {
@@ -1611,6 +1630,19 @@ function socialPlatformsFromFormState(state: FormSocialPublishState): SocialPubl
   return formSocialChannels
     .filter((channel) => channel.platform && state.channels.includes(channel.key))
     .map((channel) => channel.platform as SocialPublishPlatform);
+}
+
+function postHasPublicVideo(post?: DatabasePost | null) {
+  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object'
+    ? post.editorial_meta as Record<string, unknown>
+    : {};
+  return Boolean(String(
+    meta.generatedReelUrl
+      || meta.reelUrl
+      || meta.videoUrl
+      || meta.publicVideoUrl
+      || '',
+  ).trim());
 }
 
 function getMadridDateKey(date = new Date()) {
@@ -2791,6 +2823,8 @@ export default function EditorialPage() {
   const [toast, setToast] = useState<EditorialToast | null>(null);
   const [socialMediaPost, setSocialMediaPost] = useState<DatabasePost | null>(null);
   const [socialPublicationRows, setSocialPublicationRows] = useState<SocialPublicationStatus[]>([]);
+  const [socialMediaReel, setSocialMediaReel] = useState<EditorialSuggestion | null>(null);
+  const [reelRepublishing, setReelRepublishing] = useState(false);
   const [socialStatusLoading, setSocialStatusLoading] = useState(false);
   const [socialPublishingPlatforms, setSocialPublishingPlatforms] = useState<SocialPublishPlatform[]>([]);
   const [selectedSocialPlatforms, setSelectedSocialPlatforms] = useState<SocialPublishPlatform[]>(() => socialPublishChannels.map((channel) => channel.platform));
@@ -2817,9 +2851,10 @@ export default function EditorialPage() {
   const [radarGenerationFilter, setRadarGenerationFilter] = useState<'active' | 'generated' | 'all'>('active');
   const [radarDateFilter, setRadarDateFilter] = useState(() => getMadridDateKey());
   const [radarFavoritesOnly, setRadarFavoritesOnly] = useState(false);
-  const [radarPanelTab, setRadarPanelTab] = useState<'suggestions' | 'manual'>('suggestions');
+  const [radarPanelTab, setRadarPanelTab] = useState<'suggestions' | 'manual' | 'reels'>('suggestions');
   const [studioPublicationSettings, setStudioPublicationSettings] = useState<StudioPublicationSettings>(defaultStudioPublicationSettings);
   const [studioPublishMenuOpen, setStudioPublishMenuOpen] = useState(false);
+  const [studioSchedulePickerOpen, setStudioSchedulePickerOpen] = useState(false);
   const [manualSuggestionSaving, setManualSuggestionSaving] = useState(false);
   const [manualSuggestionForm, setManualSuggestionForm] = useState<ManualSuggestionFormState>(emptyManualSuggestionForm);
   const [pushPermission, setPushPermission] = useState<string>(() => (
@@ -2930,6 +2965,16 @@ export default function EditorialPage() {
         const aTime = new Date(a.discoveredAt || a.sourcePublishedAt || 0).getTime();
         const bTime = new Date(b.discoveredAt || b.sourcePublishedAt || 0).getTime();
         return aTime - bTime;
+      })
+  ), [editorialSuggestions]);
+
+  const generatedReelSuggestions = useMemo(() => (
+    editorialSuggestions
+      .filter((item) => Boolean(item.generatedReelUrl || item.generatedReelProviderUrl))
+      .sort((a, b) => {
+        const aTime = new Date(a.generationFinishedAt || a.discoveredAt || a.sourcePublishedAt || 0).getTime();
+        const bTime = new Date(b.generationFinishedAt || b.discoveredAt || b.sourcePublishedAt || 0).getTime();
+        return bTime - aTime;
       })
   ), [editorialSuggestions]);
 
@@ -3513,8 +3558,11 @@ export default function EditorialPage() {
   }, [showToast]);
 
   const openSocialMediaPanel = useCallback((post: DatabasePost) => {
+    const availablePlatforms = socialPublishChannels
+      .filter((channel) => channel.platform !== 'youtube_video' || postHasPublicVideo(post))
+      .map((channel) => channel.platform);
     setSocialMediaPost(post);
-    setSelectedSocialPlatforms(socialPublishChannels.map((channel) => channel.platform));
+    setSelectedSocialPlatforms(availablePlatforms);
     void loadSocialPublicationStatus(post);
   }, [loadSocialPublicationStatus]);
 
@@ -3527,9 +3575,10 @@ export default function EditorialPage() {
   }, []);
 
   const republishSocialChannels = useCallback(async (post: DatabasePost, platforms: SocialPublishPlatform[]) => {
-    const uniquePlatforms = socialPublishChannels
-      .map((channel) => channel.platform)
-      .filter((platform) => platforms.includes(platform));
+    const availablePlatforms = socialPublishChannels
+      .filter((channel) => channel.platform !== 'youtube_video' || postHasPublicVideo(post))
+      .map((channel) => channel.platform);
+    const uniquePlatforms = availablePlatforms.filter((platform) => platforms.includes(platform));
     if (!uniquePlatforms.length) {
       showToast('Selecciona al menos una red social.', 'error');
       return;
@@ -3582,6 +3631,42 @@ export default function EditorialPage() {
       return acc;
     }, {});
   }, [socialPublicationRows]);
+
+  const republishReelToInstagram = useCallback(async (suggestion: EditorialSuggestion) => {
+    if (!suggestion.id || reelRepublishing) return;
+    setReelRepublishing(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sesión ausente.');
+
+      const response = await fetch('/api/portal-social-publish', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'republish-reel',
+          suggestion_id: suggestion.id,
+        }),
+      });
+      const payload = await response.json().catch(() => null) as { success?: boolean; error?: string; suggestion?: Record<string, unknown> } | null;
+      if (!response.ok || payload?.success === false) throw new Error(payload?.error || 'No se pudo republicar el reel.');
+      if (payload?.suggestion) {
+        const updated = mapEditorialSuggestion(payload.suggestion);
+        setEditorialSuggestions((current) => current.map((item) => item.id === updated.id ? updated : item));
+        setSocialMediaReel(updated);
+      } else {
+        await loadEditorialMetrics();
+      }
+      showToast('Reel republicado en Instagram.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo republicar el reel.', 'error');
+    } finally {
+      setReelRepublishing(false);
+    }
+  }, [loadEditorialMetrics, reelRepublishing, showToast]);
 
   const loadAccountInteractions = useCallback(async (profileId: string) => {
     const { data } = await supabase.rpc('get_public_account_interactions', {
@@ -5002,6 +5087,8 @@ export default function EditorialPage() {
   const currentEditingPost = editing?.id
     ? (lastSavedPost?.id === editing.id ? lastSavedPost : posts.find((post) => post.id === editing.id) || null)
     : lastSavedPost;
+  const availableFormSocialChannels = formSocialChannels.filter((channel) => channel.key !== 'youtube' || postHasPublicVideo(currentEditingPost));
+  const availableSocialPublishChannels = socialPublishChannels.filter((channel) => channel.platform !== 'youtube_video' || postHasPublicVideo(socialMediaPost));
   const authorOptions = (() => {
     const profilesById = new Map<string, EditorialProfile>();
     if (profile?.id && profile.active) profilesById.set(profile.id, profile);
@@ -5355,7 +5442,7 @@ export default function EditorialPage() {
                           </button>
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2">
-                          {formSocialChannels.map((channel) => {
+                          {availableFormSocialChannels.map((channel) => {
                             const active = formSocialPublish.enabled && formSocialPublish.channels.includes(channel.key);
                             return (
                               <button
@@ -6391,6 +6478,9 @@ export default function EditorialPage() {
 	                          {radarPanelTab === 'suggestions' && (
 	                            <p className="mt-1 text-sm text-foreground-500">{filteredEditorialSuggestions.length} de {editorialSuggestions.length} pautas visibles · {formatDateKeyForDisplay(radarDateFilter)}</p>
 	                          )}
+	                          {radarPanelTab === 'reels' && (
+	                            <p className="mt-1 text-sm text-foreground-500">{generatedReelSuggestions.length} reels generados</p>
+	                          )}
 	                        </div>
 	                        <div className="flex flex-wrap items-center gap-2">
 	                          <div className="inline-flex rounded-lg border border-background-200 bg-background-100 p-1">
@@ -6400,114 +6490,9 @@ export default function EditorialPage() {
 	                            <button type="button" onClick={() => setRadarPanelTab('manual')} className={`h-9 rounded-md px-3 text-sm font-medium transition ${radarPanelTab === 'manual' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Sugerir pauta
 	                            </button>
-	                          </div>
-	                          <div className="relative">
-	                            <button
-	                              type="button"
-	                              onClick={() => setStudioPublishMenuOpen((current) => !current)}
-	                              className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 bg-white px-3 text-sm font-bold text-foreground-800 shadow-sm transition hover:border-accent-300 hover:text-accent-700"
-	                            >
-	                              <span>{formatStudioScheduleLabel(studioPublicationSettings)}</span>
-	                              <i className={studioPublishMenuOpen ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
+	                            <button type="button" onClick={() => setRadarPanelTab('reels')} className={`h-9 rounded-md px-3 text-sm font-medium transition ${radarPanelTab === 'reels' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                              Reels
 	                            </button>
-	                            {studioPublishMenuOpen && (
-	                              <div className="absolute right-0 top-12 z-50 w-[360px] rounded-xl border border-background-200 bg-white p-4 text-left shadow-2xl max-sm:right-auto max-sm:w-[calc(100vw-40px)]">
-	                                <div className="grid grid-cols-3 gap-1 rounded-lg bg-background-100 p-1">
-	                                  {[
-	                                    ['now', 'Ahora'],
-	                                    ['scheduled', 'Agendar'],
-	                                    ['review', 'Revisar'],
-	                                  ].map(([mode, label]) => (
-	                                    <button
-	                                      key={mode}
-	                                      type="button"
-	                                      onClick={() => setStudioPublicationSettings((current) => ({ ...current, mode: mode as StudioPublicationMode }))}
-	                                      className={`h-9 rounded-md text-sm font-bold transition ${studioPublicationSettings.mode === mode ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-800'}`}
-	                                    >
-	                                      {label}
-	                                    </button>
-	                                  ))}
-	                                </div>
-	                                {studioPublicationSettings.mode === 'scheduled' && (
-	                                  <div className="mt-4 rounded-lg border border-background-200 p-3">
-	                                    <div className="mb-2 flex items-center justify-between">
-	                                      <p className="text-xs font-bold text-foreground-500">Fecha y hora</p>
-	                                      <p className="text-xs text-foreground-400">Madrid</p>
-	                                    </div>
-	                                    <div className="grid grid-cols-7 gap-1">
-	                                      {Array.from({ length: 21 }).map((_, index) => {
-	                                        const date = new Date();
-	                                        date.setDate(date.getDate() + index);
-	                                        const dateKey = toMadridDateKey(date.toISOString());
-	                                        const active = dateKey === toMadridDateKey(studioPublicationSettings.scheduledAt);
-	                                        return (
-	                                          <button
-	                                            key={dateKey}
-	                                            type="button"
-	                                            onClick={() => setStudioPublicationSettings((current) => ({
-	                                              ...current,
-	                                              scheduledAt: buildMadridDateTimeIso(dateKey, toMadridTimeKey(current.scheduledAt)),
-	                                            }))}
-	                                            className={`flex h-11 flex-col items-center justify-center rounded-md text-xs transition ${active ? 'bg-[#087ea4] text-white' : 'bg-background-50 text-foreground-700 hover:bg-background-100'}`}
-	                                          >
-	                                            <span className="text-[10px] font-semibold">{new Intl.DateTimeFormat('es-ES', { weekday: 'short', timeZone: 'Europe/Madrid' }).format(date).replace('.', '')}</span>
-	                                            <span className="font-bold">{new Intl.DateTimeFormat('es-ES', { day: '2-digit', timeZone: 'Europe/Madrid' }).format(date)}</span>
-	                                          </button>
-	                                        );
-	                                      })}
-	                                    </div>
-	                                    <div className="mt-3 flex items-center gap-2">
-	                                      <select
-	                                        value={toMadridTimeKey(studioPublicationSettings.scheduledAt).slice(0, 2)}
-	                                        onChange={(event) => setStudioPublicationSettings((current) => ({
-	                                          ...current,
-	                                          scheduledAt: buildMadridDateTimeIso(toMadridDateKey(current.scheduledAt), `${event.target.value}:${toMadridTimeKey(current.scheduledAt).slice(3, 5)}`),
-	                                        }))}
-	                                        className="h-10 flex-1 rounded-md border border-background-200 bg-background-50 px-3 text-sm font-bold outline-none focus:border-accent-500"
-	                                      >
-	                                        {Array.from({ length: 24 }).map((_, hour) => <option key={hour} value={String(hour).padStart(2, '0')}>{String(hour).padStart(2, '0')}</option>)}
-	                                      </select>
-	                                      <span className="text-foreground-400">:</span>
-	                                      <select
-	                                        value={toMadridTimeKey(studioPublicationSettings.scheduledAt).slice(3, 5)}
-	                                        onChange={(event) => setStudioPublicationSettings((current) => ({
-	                                          ...current,
-	                                          scheduledAt: buildMadridDateTimeIso(toMadridDateKey(current.scheduledAt), `${toMadridTimeKey(current.scheduledAt).slice(0, 2)}:${event.target.value}`),
-	                                        }))}
-	                                        className="h-10 flex-1 rounded-md border border-background-200 bg-background-50 px-3 text-sm font-bold outline-none focus:border-accent-500"
-	                                      >
-	                                        {Array.from({ length: 12 }).map((_, index) => String(index * 5).padStart(2, '0')).map((minute) => <option key={minute} value={minute}>{minute}</option>)}
-	                                      </select>
-	                                    </div>
-	                                  </div>
-	                                )}
-	                                <div className="mt-4">
-	                                  <p className="mb-2 text-xs font-bold text-foreground-500">Canales al publicarse</p>
-	                                  <div className="grid gap-2">
-	                                    {studioChannelOptions.map((channel) => (
-	                                      <button
-	                                        key={channel.key}
-	                                        type="button"
-	                                        disabled={channel.disabled}
-	                                        onClick={() => setStudioPublicationSettings((current) => ({
-	                                          ...current,
-	                                          channels: { ...current.channels, [channel.key]: !current.channels[channel.key] },
-	                                        }))}
-	                                        className={`flex h-10 items-center justify-between rounded-md border px-3 text-sm transition ${studioPublicationSettings.channels[channel.key] ? 'border-accent-200 bg-accent-50 text-accent-800' : 'border-background-200 bg-background-50 text-foreground-600'} ${channel.disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-accent-300'}`}
-	                                      >
-	                                        <span className="flex items-center gap-2 font-semibold">
-	                                          <i className={channel.icon} />
-	                                          {channel.label}
-	                                        </span>
-	                                        <span className={`h-5 w-9 rounded-full p-0.5 transition ${studioPublicationSettings.channels[channel.key] ? 'bg-[#087ea4]' : 'bg-background-300'}`}>
-	                                          <span className={`block h-4 w-4 rounded-full bg-white transition ${studioPublicationSettings.channels[channel.key] ? 'translate-x-4' : ''}`} />
-	                                        </span>
-	                                      </button>
-	                                    ))}
-	                                  </div>
-	                                </div>
-	                              </div>
-	                            )}
 	                          </div>
 	                        </div>
 	                      </header>
@@ -6648,7 +6633,7 @@ export default function EditorialPage() {
 	                            )}
 	                          </div>
 	                        </>
-	                      ) : (
+	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="flex min-h-0 flex-1 flex-col bg-background-50">
 	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-5">
 	                            <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-2">
@@ -6791,12 +6776,154 @@ export default function EditorialPage() {
 	                                <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
 	                              </button>
 	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[200px] min-h-10 flex-1 resize-none overflow-y-auto bg-transparent px-1 py-2 text-sm leading-6 outline-none disabled:cursor-not-allowed disabled:text-foreground-400" required />
-	                              <button type="submit" disabled={manualSuggestionBusy || !manualSuggestionForm.prompt.trim()} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[#087ea4] text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60" aria-label="Enviar pauta">
-	                                <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-send-plane-2-line'} />
-	                              </button>
+	                              <div className="relative flex shrink-0">
+	                                <button type="submit" disabled={manualSuggestionBusy || !manualSuggestionForm.prompt.trim()} className="flex h-10 items-center justify-center gap-2 rounded-l-md bg-[#087ea4] px-3 text-sm font-semibold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
+	                                  <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-send-plane-2-line'} />
+	                                  <span className="hidden sm:inline">{formatStudioScheduleLabel(studioPublicationSettings)}</span>
+	                                </button>
+	                                <button type="button" onClick={() => setStudioPublishMenuOpen((current) => !current)} disabled={manualSuggestionBusy} className="flex h-10 w-10 items-center justify-center rounded-r-md border-l border-white/20 bg-[#087ea4] text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60" aria-label="Configurar publicación">
+	                                  <i className={studioPublishMenuOpen ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
+	                                </button>
+	                                {studioPublishMenuOpen && (
+	                                  <div className="absolute bottom-12 right-0 z-50 w-[380px] rounded-xl border border-background-200 bg-white p-4 text-left shadow-2xl max-sm:right-[-8px] max-sm:w-[calc(100vw-40px)]">
+	                                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-background-100 p-1">
+	                                      {[
+	                                        ['now', 'Ahora'],
+	                                        ['scheduled', 'Agendar'],
+	                                        ['review', 'Revisar'],
+	                                      ].map(([mode, label]) => (
+	                                        <button
+	                                          key={mode}
+	                                          type="button"
+	                                          onClick={() => {
+	                                            setStudioPublicationSettings((current) => ({ ...current, mode: mode as StudioPublicationMode }));
+	                                            setStudioSchedulePickerOpen(mode === 'scheduled');
+	                                          }}
+	                                          className={`h-9 rounded-md text-sm font-semibold transition ${studioPublicationSettings.mode === mode ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-800'}`}
+	                                        >
+	                                          {label}
+	                                        </button>
+	                                      ))}
+	                                    </div>
+	                                    {studioPublicationSettings.mode === 'scheduled' && studioSchedulePickerOpen && (
+	                                      <div className="mt-4 grid max-h-[330px] grid-cols-[128px_minmax(0,1fr)] gap-3 rounded-lg border border-background-200 p-3">
+	                                        <div className="min-h-0 overflow-y-auto pr-1">
+	                                          {getStudioScheduleDateOptions().map((date) => {
+	                                            const active = date.key === toMadridDateKey(studioPublicationSettings.scheduledAt);
+	                                            return (
+	                                              <button
+	                                                key={date.key}
+	                                                type="button"
+	                                                onClick={() => setStudioPublicationSettings((current) => ({
+	                                                  ...current,
+	                                                  scheduledAt: buildMadridDateTimeIso(date.key, toMadridTimeKey(current.scheduledAt)),
+	                                                }))}
+	                                                className={`mb-1 flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs transition ${active ? 'bg-[#087ea4] text-white' : 'bg-background-50 text-foreground-700 hover:bg-background-100'}`}
+	                                              >
+	                                                <span className="font-semibold capitalize">{date.weekday}</span>
+	                                                <span>{date.day} {date.month}</span>
+	                                              </button>
+	                                            );
+	                                          })}
+	                                        </div>
+	                                        <div className="grid max-h-[304px] min-h-0 grid-cols-3 gap-1 overflow-y-auto">
+	                                          {getStudioScheduleTimeOptions().map((time) => {
+	                                            const active = time === toMadridTimeKey(studioPublicationSettings.scheduledAt);
+	                                            return (
+	                                              <button
+	                                                key={time}
+	                                                type="button"
+	                                                onClick={() => setStudioPublicationSettings((current) => ({
+	                                                  ...current,
+	                                                  scheduledAt: buildMadridDateTimeIso(toMadridDateKey(current.scheduledAt), time),
+	                                                }))}
+	                                                className={`h-9 rounded-md text-xs font-semibold transition ${active ? 'bg-[#087ea4] text-white' : 'bg-background-50 text-foreground-700 hover:bg-background-100'}`}
+	                                              >
+	                                                {time}
+	                                              </button>
+	                                            );
+	                                          })}
+	                                        </div>
+	                                      </div>
+	                                    )}
+	                                    <div className="mt-4">
+	                                      <p className="mb-2 text-xs font-semibold text-foreground-500">Canales al publicarse</p>
+	                                      <div className="grid gap-2">
+	                                        {studioChannelOptions.map((channel) => (
+	                                          <button
+	                                            key={channel.key}
+	                                            type="button"
+	                                            disabled={channel.disabled}
+	                                            onClick={() => setStudioPublicationSettings((current) => ({
+	                                              ...current,
+	                                              channels: { ...current.channels, [channel.key]: !current.channels[channel.key] },
+	                                            }))}
+	                                            className={`flex h-10 items-center justify-between rounded-md border px-3 text-sm transition ${studioPublicationSettings.channels[channel.key] ? 'border-accent-200 bg-accent-50 text-accent-800' : 'border-background-200 bg-background-50 text-foreground-600'} ${channel.disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-accent-300'}`}
+	                                          >
+	                                            <span className="flex items-center gap-2 font-semibold">
+	                                              <i className={channel.icon} />
+	                                              {channel.label}
+	                                            </span>
+	                                            <span className={`h-5 w-9 rounded-full p-0.5 transition ${studioPublicationSettings.channels[channel.key] ? 'bg-[#087ea4]' : 'bg-background-300'}`}>
+	                                              <span className={`block h-4 w-4 rounded-full bg-white transition ${studioPublicationSettings.channels[channel.key] ? 'translate-x-4' : ''}`} />
+	                                            </span>
+	                                          </button>
+	                                        ))}
+	                                      </div>
+	                                    </div>
+	                                  </div>
+	                                )}
+	                              </div>
 	                            </div>
 	                          </footer>
 	                        </form>
+	                      ) : (
+	                        <div className="min-h-0 flex-1 overflow-auto bg-background-50 p-5">
+	                          {generatedReelSuggestions.length ? (
+	                            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+	                              {generatedReelSuggestions.map((item) => {
+	                                const reelHref = suggestionReelHref(item);
+	                                const published = Boolean(item.generatedReelProviderUrl || item.generatedReelProviderId);
+	                                return (
+	                                  <article key={item.id} className="overflow-hidden rounded-xl border border-background-200 bg-white shadow-sm">
+	                                    <div className="aspect-[9/16] bg-foreground-950">
+	                                      {item.generatedReelUrl ? (
+	                                        <video src={item.generatedReelUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+	                                      ) : (
+	                                        <div className="flex h-full items-center justify-center text-sm font-semibold text-white/70">Reel</div>
+	                                      )}
+	                                    </div>
+	                                    <div className="p-4">
+	                                      <div className="mb-2 flex items-center justify-between gap-3">
+	                                        <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${published ? 'bg-emerald-50 text-emerald-700' : 'bg-background-100 text-foreground-500'}`}>
+	                                          {published ? 'Publicado' : 'Generado'}
+	                                        </span>
+	                                        <button type="button" onClick={() => setSocialMediaReel(item)} className="flex h-8 w-8 items-center justify-center rounded-md text-foreground-500 transition hover:bg-background-100 hover:text-accent-700" aria-label="Social media">
+	                                          <i className="ri-more-2-fill" />
+	                                        </button>
+	                                      </div>
+	                                      <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-foreground-950">{item.generatedPostTitle || item.title}</h3>
+	                                      <p className="mt-2 text-xs text-foreground-500">{formatSocialPublicationDate(item.generationFinishedAt || item.discoveredAt)}</p>
+	                                      {reelHref && (
+	                                        <a href={reelHref} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-accent-700 hover:underline">
+	                                          Ver reel
+	                                          <i className="ri-external-link-line" />
+	                                        </a>
+	                                      )}
+	                                    </div>
+	                                  </article>
+	                                );
+	                              })}
+	                            </div>
+	                          ) : (
+	                            <div className="flex min-h-[420px] items-center justify-center rounded-xl border border-dashed border-background-300 bg-white text-center">
+	                              <div>
+	                                <i className="ri-instagram-line text-3xl text-accent-700" />
+	                                <p className="mt-3 text-sm font-semibold text-foreground-800">Todavía no hay reels generados.</p>
+	                              </div>
+	                            </div>
+	                          )}
+	                        </div>
 	                      )}
 	                    </div>
 	                  ) : loading ? (
@@ -6970,7 +7097,7 @@ export default function EditorialPage() {
             </header>
             <div className="max-h-[72vh] overflow-y-auto p-5">
               <div className="grid gap-3 sm:grid-cols-2">
-                {socialPublishChannels.map((channel) => {
+                {availableSocialPublishChannels.map((channel) => {
                   const row = socialStatusByPlatform[channel.platform];
                   const selected = selectedSocialPlatforms.includes(channel.platform);
                   const publishing = socialPublishingPlatforms.includes(channel.platform);
@@ -7014,7 +7141,7 @@ export default function EditorialPage() {
                         </span>
                         <span className="text-right text-foreground-500">{dateValue ? formatSocialPublicationDate(dateValue) : 'Sin fecha'}</span>
                       </div>
-                      {row?.provider_url && (
+                      {published && row?.provider_url && (
                         <a href={row.provider_url} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-accent-700 hover:underline">
                           Ver publicación
                           <i className="ri-external-link-line" />
@@ -7038,12 +7165,12 @@ export default function EditorialPage() {
               <button
                 type="button"
                 onClick={() => {
-                  const allPlatforms = socialPublishChannels.map((channel) => channel.platform);
+                  const allPlatforms = availableSocialPublishChannels.map((channel) => channel.platform);
                   setSelectedSocialPlatforms((current) => current.length === allPlatforms.length ? [] : allPlatforms);
                 }}
                 className="text-left text-sm font-medium text-foreground-600 hover:text-foreground-950"
               >
-                {selectedSocialPlatforms.length === socialPublishChannels.length ? 'Quitar selección' : 'Seleccionar todo'}
+                {selectedSocialPlatforms.length === availableSocialPublishChannels.length ? 'Quitar selección' : 'Seleccionar todo'}
               </button>
               <div className="flex justify-end gap-3">
                 <button
@@ -7063,6 +7190,70 @@ export default function EditorialPage() {
                   {socialPublishingPlatforms.length ? 'Republicando...' : 'Republicar seleccionados'}
                 </button>
               </div>
+            </footer>
+          </section>
+        </div>
+      )}
+
+      {socialMediaReel && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">
+          <section className="w-full max-w-xl overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-2xl">
+            <header className="flex items-start justify-between gap-4 border-b border-background-200 px-5 py-4">
+              <div>
+                <p className="text-xs font-semibold text-accent-700">Social media</p>
+                <h2 className="mt-1 text-lg font-semibold text-foreground-950">{socialMediaReel.generatedPostTitle || socialMediaReel.title}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSocialMediaReel(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
+                aria-label="Cerrar social media"
+              >
+                <i className="ri-close-line text-lg" />
+              </button>
+            </header>
+            <div className="p-5">
+              <article className="rounded-lg border border-accent-500 bg-accent-50/40 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-pink-50 text-pink-600">
+                      <i className="ri-instagram-line text-xl" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-foreground-950">Reels Instagram</span>
+                      <span className="mt-0.5 block text-xs text-foreground-500">
+                        {reelRepublishing ? 'Republicando ahora' : socialMediaReel.generatedReelProviderUrl || socialMediaReel.generatedReelProviderId ? 'Publicado' : 'Generado'}
+                      </span>
+                    </span>
+                  </div>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-accent-600 bg-accent-600 text-white">
+                    <i className="ri-check-line text-sm" />
+                  </span>
+                </div>
+                <div className="mt-4 flex items-center justify-between gap-3 rounded-md bg-background-100 px-3 py-2 text-xs">
+                  <span className={`inline-flex items-center gap-1 font-semibold ${reelRepublishing ? 'text-sky-700' : socialMediaReel.generatedReelProviderUrl || socialMediaReel.generatedReelProviderId ? 'text-emerald-700' : 'text-foreground-500'}`}>
+                    <i className={reelRepublishing ? 'ri-loader-4-line animate-spin' : socialMediaReel.generatedReelProviderUrl || socialMediaReel.generatedReelProviderId ? 'ri-check-line' : 'ri-time-line'} />
+                    {reelRepublishing ? 'Procesando' : socialMediaReel.generatedReelProviderUrl || socialMediaReel.generatedReelProviderId ? 'Success' : 'Sin envío'}
+                  </span>
+                  <span className="text-right text-foreground-500">{formatSocialPublicationDate(socialMediaReel.generationFinishedAt || socialMediaReel.discoveredAt)}</span>
+                </div>
+                {socialMediaReel.generatedReelProviderUrl && (
+                  <a href={socialMediaReel.generatedReelProviderUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-accent-700 hover:underline">
+                    Ver publicación
+                    <i className="ri-external-link-line" />
+                  </a>
+                )}
+              </article>
+            </div>
+            <footer className="flex justify-end gap-3 border-t border-background-200 px-5 py-4">
+              <button
+                type="button"
+                onClick={() => socialMediaReel && void republishReelToInstagram(socialMediaReel)}
+                disabled={reelRepublishing || !socialMediaReel.generatedReelUrl}
+                className="rounded-md bg-foreground-950 px-4 py-2 text-sm font-semibold text-white hover:bg-foreground-800 disabled:opacity-60"
+              >
+                {reelRepublishing ? 'Republicando...' : 'Republicar'}
+              </button>
             </footer>
           </section>
         </div>

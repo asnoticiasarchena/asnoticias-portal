@@ -1027,10 +1027,10 @@ async function waitForStorritoStoryExecution(storyPostUuid: string) {
   throw new Error(`Storrito story pendente apos aguardar execucao: ${storyPostUuid}${lastStatus ? ` (${lastStatus})` : ''}`);
 }
 
-async function publishInstagramStoryWithStorrito(item: any) {
+async function publishInstagramStoryWithStorrito(item: any, retryIndex = 0) {
   const mediaUrl = await uploadInstagramCreative(item.post, 'instagram_story', { includeCta: false, suffix: 'link-sticker' });
   const postUrl = buildPostUrl(item.post);
-  const storyPostUuid = deterministicUuid(`asnoticias-storrito-story:${item.id}:${item.post_id}:${item.attempts || 0}:${item.updated_at || Date.now()}`);
+  const storyPostUuid = deterministicUuid(`asnoticias-storrito-story:${item.id}:${item.post_id}:${item.attempts || 0}:${retryIndex}:${Date.now()}`);
   const html = `<insta-story>
     <img src="${escapeHtmlAttribute(mediaUrl)}" style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover" />
     <insta-link url="${escapeHtmlAttribute(postUrl)}" text="Saber más" design="black" style="position:absolute;left:76px;top:1518px;transform:scale(0.44) rotate(0deg);transform-origin:top left;text-transform:none"></insta-link>
@@ -1050,12 +1050,18 @@ async function publishInstagramStoryWithStorrito(item: any) {
 }
 
 async function publishInstagramStoryWithLinkFallback(item: any) {
-  try {
-    return await publishInstagramStoryWithStorrito(item);
-  } catch (error) {
-    console.warn(`Storrito falhou; usando fallback atual para stories: ${error instanceof Error ? error.message : String(error)}`);
-    return publishInstagramExternal(item, 'instagram_story');
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await publishInstagramStoryWithStorrito(item, attempt);
+    } catch (error) {
+      lastError = error;
+      console.warn(`Storrito falhou na tentativa ${attempt + 1}/2 para stories: ${error instanceof Error ? error.message : String(error)}`);
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 2500));
+    }
   }
+  console.warn(`Storrito falhou duas vezes; usando fallback atual para stories: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
+  return publishInstagramExternal(item, 'instagram_story');
 }
 
 function getPostVideoUrl(post: any) {
@@ -1096,6 +1102,80 @@ async function publishYouTubeVideo(item: any) {
     assetUrl: mediaUrl,
     message: 'Vídeo publicado en YouTube.',
   };
+}
+
+function buildReelCaptionFromSuggestion(suggestion: any) {
+  const summary = truncateText(suggestion?.summary || suggestion?.generated_post_title || suggestion?.title || '', 260);
+  const title = truncateText(suggestion?.generated_post_title || suggestion?.title || 'AS Noticias', 120);
+  const base = summary && summary !== title ? summary : title;
+  return `${base}\n\nPara más noticias como esta, sigue nuestro perfil.\n\n#asnoticias #archenaseguranoticias #archena #murcia #reels`;
+}
+
+async function publishGeneratedReelToInstagram(suggestion: any) {
+  const mediaUrl = compactText(suggestion?.generated_reel_url);
+  if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para republicar.');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (instagramPublishToken) headers.Authorization = `Bearer ${instagramPublishToken}`;
+  const response = await fetch(instagramPublishUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      description: buildReelCaptionFromSuggestion(suggestion),
+      media: mediaUrl,
+      contentType: 'reels',
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false || data?.ok === false) {
+    throw new Error(data?.error || data?.message || `Instagram reels ${response.status}`);
+  }
+  return {
+    providerId: String(data?.postId || data?.scheduleUid || data?.id || ''),
+    providerUrl: String(data?.postUrl || data?.url || ''),
+    assetUrl: mediaUrl,
+  };
+}
+
+async function handleRepublishReel(request, response) {
+  const user = await getPromotionKitUser(request);
+  if (!user) {
+    response.status(401).json({ success: false, error: 'Sin acceso para republicar reels.' });
+    return;
+  }
+  const suggestionId = String(request.body?.suggestion_id || request.body?.suggestionId || '').trim();
+  if (!suggestionId) {
+    response.status(400).json({ success: false, error: 'Reel ausente.' });
+    return;
+  }
+  const supabase = getSupabaseAdmin();
+  if (!supabase) throw new Error('Supabase admin nao configurado.');
+  const { data: suggestion, error } = await supabase
+    .from('editorial_suggestions')
+    .select('*')
+    .eq('id', suggestionId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!suggestion) {
+    response.status(404).json({ success: false, error: 'Reel no encontrado.' });
+    return;
+  }
+  const result = await publishGeneratedReelToInstagram(suggestion);
+  const { data: updated, error: updateError } = await supabase
+    .from('editorial_suggestions')
+    .update({
+      generated_reel_provider_url: result.providerUrl || suggestion.generated_reel_provider_url || null,
+      generated_reel_provider_id: result.providerId || suggestion.generated_reel_provider_id || null,
+      generation_finished_at: new Date().toISOString(),
+    })
+    .eq('id', suggestionId)
+    .select('*')
+    .maybeSingle();
+  if (updateError) throw updateError;
+  response.status(200).json({
+    success: true,
+    result,
+    suggestion: updated || suggestion,
+  });
 }
 
 async function refreshInstagramToken(client: pg.PoolClient, account: any, accessToken: string) {
@@ -1665,6 +1745,10 @@ export default async function handler(request, response) {
         }
       }
       response.status(200).json({ success: true, processed: results.length, results });
+      return;
+    }
+    if (action === 'republish-reel') {
+      await handleRepublishReel(request, response);
       return;
     }
     if (!isAuthorized(request)) {
