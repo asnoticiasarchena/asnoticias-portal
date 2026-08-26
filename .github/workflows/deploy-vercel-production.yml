@@ -149,8 +149,12 @@ jobs:
           console.log(`Projeto Vercel validado: ${resolvedProject.name || 'sem nome'} (${resolvedProject.id}).`);
           NODE
           . .vercel/resolved-env.sh
+          DEPLOY_DIR="$(mktemp -d)"
+          git archive HEAD | tar -x -C "$DEPLOY_DIR"
+          mkdir -p "$DEPLOY_DIR/.vercel"
+          cp .vercel/project.json "$DEPLOY_DIR/.vercel/project.json"
           if [ -n "${VERCEL_TEAM_ID}" ]; then
-            npx vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID"
+            npx vercel@latest deploy "$DEPLOY_DIR" --prod --yes --token "$VERCEL_TOKEN" --scope "$VERCEL_TEAM_ID"
           else
-            npx vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
+            npx vercel@latest deploy "$DEPLOY_DIR" --prod --yes --token "$VERCEL_TOKEN"
           fi
