@@ -2259,8 +2259,9 @@ function markdownToEditorHtml(value: string) {
       const alt = image[1] || 'Imagem da notícia';
       const src = image[2];
       return `
-        <figure data-vm-kind="image" contenteditable="false">
+        <figure data-vm-kind="image" data-caption="${escapeEditorHtml(alt)}" contenteditable="false">
           <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
+          <button type="button" class="vm-media-edit" data-vm-edit-image="true" aria-label="Editar leyenda">Editar</button>
           <img src="${escapeEditorHtml(src)}" alt="${escapeEditorHtml(alt)}">
           <figcaption>${escapeEditorHtml(alt)}</figcaption>
         </figure>
@@ -2478,7 +2479,7 @@ function MarkdownVisualEditor({
   const lastEmittedValueRef = useRef(value);
   const [embedDialog, setEmbedDialog] = useState<{
     open: boolean;
-    kind: 'instagram' | 'video' | 'embed';
+    kind: 'image' | 'instagram' | 'video' | 'embed';
     url: string;
     caption: string;
     error: string;
@@ -2631,7 +2632,7 @@ function MarkdownVisualEditor({
       </figure>
     `;
 
-  const openEmbedDialog = (kind: 'instagram' | 'video' | 'embed', targetFigure: HTMLElement | null = null) => {
+  const openEmbedDialog = (kind: 'image' | 'instagram' | 'video' | 'embed', targetFigure: HTMLElement | null = null) => {
     saveSelection();
     const currentUrl = targetFigure?.dataset.url || '';
     const currentCaption = targetFigure?.dataset.caption || targetFigure?.querySelector('figcaption')?.textContent?.trim() || '';
@@ -2650,6 +2651,20 @@ function MarkdownVisualEditor({
   };
 
   const saveEmbedDialog = () => {
+    if (embedDialog.kind === 'image') {
+      const figure = embedDialog.targetFigure;
+      if (!figure) return;
+      const captionText = embedDialog.caption.trim();
+      figure.dataset.caption = captionText;
+      const caption = figure.querySelector('figcaption');
+      if (caption) caption.textContent = captionText || 'Imagen de la noticia';
+      const image = figure.querySelector<HTMLImageElement>('img');
+      if (image) image.alt = captionText || image.alt || 'Imagen de la noticia';
+      emitChange();
+      closeEmbedDialog();
+      return;
+    }
+
     const rawUrl = embedDialog.url.trim();
     const normalizedUrl = embedDialog.kind === 'instagram'
       ? getInstagramPermalink(rawUrl)
@@ -2714,8 +2729,9 @@ function MarkdownVisualEditor({
       const url = await onUploadImage(file);
       const alt = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Imagem da notícia';
       insertHtmlAtCursor(`
-        <figure data-vm-kind="image" contenteditable="false">
+        <figure data-vm-kind="image" data-caption="${escapeEditorHtml(alt)}" contenteditable="false">
           <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
+          <button type="button" class="vm-media-edit" data-vm-edit-image="true" aria-label="Editar leyenda">Editar</button>
           <img src="${escapeEditorHtml(url)}" alt="${escapeEditorHtml(alt)}">
           <figcaption>${escapeEditorHtml(alt)}</figcaption>
         </figure>
@@ -2735,12 +2751,12 @@ function MarkdownVisualEditor({
       emitChange();
       return;
     }
-    const editButton = target.closest('[data-vm-edit-instagram], [data-vm-edit-video], [data-vm-edit-embed]');
+    const editButton = target.closest('[data-vm-edit-image], [data-vm-edit-instagram], [data-vm-edit-video], [data-vm-edit-embed]');
     if (editButton) {
       event.preventDefault();
       const figure = editButton.closest('figure') as HTMLElement | null;
       if (!figure) return;
-      const kind = figure.dataset.vmKind === 'instagram' || figure.dataset.vmKind === 'video' ? figure.dataset.vmKind : 'embed';
+      const kind = figure.dataset.vmKind === 'image' || figure.dataset.vmKind === 'instagram' || figure.dataset.vmKind === 'video' ? figure.dataset.vmKind : 'embed';
       openEmbedDialog(kind, figure);
       return;
     }
@@ -2834,10 +2850,10 @@ function MarkdownVisualEditor({
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold text-accent-700">
-                {embedDialog.kind === 'instagram' ? 'Instagram' : embedDialog.kind === 'video' ? 'Vídeo' : 'Incorporación'}
+                {embedDialog.kind === 'image' ? 'Imagen' : embedDialog.kind === 'instagram' ? 'Instagram' : embedDialog.kind === 'video' ? 'Vídeo' : 'Incorporación'}
               </p>
               <h3 className="mt-1 text-xl font-semibold text-foreground-950">
-                {embedDialog.targetFigure ? 'Editar incorporación' : 'Añadir incorporación'}
+                {embedDialog.kind === 'image' ? 'Editar leyenda' : embedDialog.targetFigure ? 'Editar incorporación' : 'Añadir incorporación'}
               </h3>
             </div>
             <button
@@ -2850,6 +2866,7 @@ function MarkdownVisualEditor({
             </button>
           </div>
           <div className="mt-5 space-y-4">
+            {embedDialog.kind !== 'image' && (
             <label className="block">
               <span className="mb-1.5 block text-xs font-semibold text-foreground-600">
                 {embedDialog.kind === 'instagram' ? 'Enlace de Instagram' : embedDialog.kind === 'video' ? 'Enlace de YouTube o Vimeo' : 'Enlace externo'}
@@ -2862,15 +2879,19 @@ function MarkdownVisualEditor({
                 autoFocus
               />
             </label>
+            )}
             {embedDialog.kind !== 'video' && (
             <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Leyenda de la incorporación</span>
+              <span className="mb-1.5 block text-xs font-semibold text-foreground-600">
+                {embedDialog.kind === 'image' ? 'Leyenda de la imagen' : 'Leyenda de la incorporación'}
+              </span>
               <textarea
                 value={embedDialog.caption}
                 onChange={(event) => setEmbedDialog((current) => ({ ...current, caption: event.target.value }))}
                 rows={4}
-                placeholder="Contexto breve sobre lo que muestra la publicación incorporada."
+                placeholder={embedDialog.kind === 'image' ? 'Describe la imagen con una leyenda clara.' : 'Contexto breve sobre lo que muestra la publicación incorporada.'}
                 className="min-h-[104px] w-full resize-y rounded-lg border border-background-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-accent-500"
+                autoFocus={embedDialog.kind === 'image'}
               />
             </label>
             )}
@@ -2963,6 +2984,7 @@ export default function EditorialPage() {
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [confirmCurrentPassword, setConfirmCurrentPassword] = useState('');
   const [showConfirmCurrentPassword, setShowConfirmCurrentPassword] = useState(false);
+  const [confirmActionLoading, setConfirmActionLoading] = useState(false);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | PostStatus>('all');
   const [filterOpen, setFilterOpen] = useState(false);
@@ -3140,6 +3162,7 @@ export default function EditorialPage() {
 	  const openConfirmDialog = useCallback((dialog: ConfirmDialogState) => {
 	    setConfirmCurrentPassword('');
 	    setShowConfirmCurrentPassword(false);
+	    setConfirmActionLoading(false);
 	    setConfirmDialog(dialog);
 	  }, []);
 
@@ -4253,7 +4276,12 @@ export default function EditorialPage() {
       detail: editing.title.trim() || 'Post sem título',
       confirmLabel: nextLabel,
       tone,
-      onConfirm: () => savePost(undefined, action),
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        setConfirmCurrentPassword('');
+        await savePost(undefined, action);
+        return false;
+      },
     });
   };
 
@@ -5514,8 +5542,9 @@ export default function EditorialPage() {
             </div>
 
 	            {editing ? (
-	              <form onSubmit={confirmSavePost} className="mx-auto grid min-h-[calc(100vh-137px)] w-full max-w-[1500px] grid-cols-1 items-stretch lg:grid-cols-[minmax(0,1fr)_380px]">
-	                <div className="min-h-0 space-y-4 px-4 py-6 md:px-6 lg:pr-8">
+	              <form onSubmit={confirmSavePost} className="mx-auto flex h-[calc(100dvh-137px)] w-full max-w-[1500px] flex-col">
+	                <div className="grid min-h-0 flex-1 grid-cols-1 items-stretch overflow-auto lg:grid-cols-[minmax(0,1fr)_380px]">
+	                <div className="min-h-0 space-y-4 px-4 py-6 pb-10 md:px-6 lg:pr-8">
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-foreground-600">Título</span>
                     <input value={editing.title} onChange={(event) => setEditing({ ...editing, title: event.target.value })} maxLength={180} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" required />
@@ -5546,7 +5575,7 @@ export default function EditorialPage() {
                     />
                   </div>
                 </div>
-	                <aside className="border-t border-background-200 lg:sticky lg:top-16 lg:border-l lg:border-t-0 lg:border-background-200">
+	                <aside className="border-t border-background-200 pb-10 lg:border-l lg:border-t-0 lg:border-background-200">
 	                  <section className="border-b border-background-200 px-4 py-5 md:px-6">
 	                    <div className="mb-4 flex items-center gap-2">
                       <i className="ri-settings-3-line text-accent-600" />
@@ -5779,18 +5808,26 @@ export default function EditorialPage() {
                       checked={editing.isFeatured}
                       onChange={(isFeatured) => setEditing({ ...editing, isFeatured })}
                       label="Destaque editorial"
-                      description="Permite aparecer em áreas de destaque do portal."
+                      description="Permite aparecer en áreas destacadas del portal."
                     />
                   </section>
-	                  <section className="space-y-2 px-4 py-5 md:px-6">
-	                    <button disabled={saving || uploading} className="w-full rounded-md bg-accent-500 text-background-50 px-4 py-3 text-sm font-bold hover:bg-accent-600 disabled:opacity-60">
-                      {primarySaveLabel}
-                    </button>
-	                    <button type="button" onClick={() => confirmSavePost(undefined, 'draft')} disabled={saving || uploading} className="w-full rounded-md border border-background-200 px-4 py-3 text-sm font-bold text-foreground-700 hover:border-foreground-400 disabled:opacity-60">
-	                      Salvar rascunho
-	                    </button>
-	                  </section>
 	                </aside>
+	                </div>
+	                <footer className="flex shrink-0 flex-col gap-2 border-t border-background-200 bg-white/95 px-4 py-3 shadow-[0_-14px_30px_rgba(15,23,42,0.08)] backdrop-blur md:flex-row md:items-center md:justify-between md:px-6">
+	                  <p className="hidden min-w-0 truncate text-sm text-foreground-500 md:block">
+	                    {editing.title.trim() || 'Post sin título'}
+	                  </p>
+	                  <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+	                    <button type="button" onClick={() => confirmSavePost(undefined, 'draft')} disabled={saving || uploading} className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-background-200 px-5 text-sm font-semibold text-foreground-700 hover:border-foreground-400 disabled:opacity-60">
+	                      {(saving || uploading) && <i className="ri-loader-4-line animate-spin" />}
+	                      Guardar borrador
+	                    </button>
+	                    <button disabled={saving || uploading} className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-accent-500 px-5 text-sm font-semibold text-background-50 hover:bg-accent-600 disabled:opacity-60">
+	                      {(saving || uploading) && <i className="ri-loader-4-line animate-spin" />}
+	                      {primarySaveLabel}
+	                    </button>
+	                  </div>
+	                </footer>
               </form>
             ) : (
               <div className="p-10 text-center text-sm text-foreground-500">Carregando post...</div>
@@ -7506,8 +7543,8 @@ export default function EditorialPage() {
 	            <div className="mt-6 flex justify-end gap-3">
 	              <button
 	                type="button"
-	                onClick={() => { setConfirmDialog(null); setConfirmCurrentPassword(''); }}
-	                disabled={saving || inviteLoading || profileSaving || passwordSaving || Boolean(teamActionId)}
+	                onClick={() => { setConfirmDialog(null); setConfirmCurrentPassword(''); setConfirmActionLoading(false); }}
+	                disabled={confirmActionLoading || saving || inviteLoading || profileSaving || passwordSaving || Boolean(teamActionId)}
 	                className="rounded-md border border-background-200 px-4 py-2 text-sm font-bold text-foreground-700 hover:border-foreground-400 disabled:opacity-60"
 	              >
                 Cancelar
@@ -7516,19 +7553,23 @@ export default function EditorialPage() {
 	                type="button"
 	                onClick={() => {
 	                  const action = confirmDialog.onConfirm;
-	                  void Promise.resolve(action(confirmCurrentPassword)).then((result) => {
-	                    if (result === false) return;
-	                    setConfirmDialog(null);
-	                    setConfirmCurrentPassword('');
-	                  });
+	                  setConfirmActionLoading(true);
+	                  void Promise.resolve(action(confirmCurrentPassword))
+	                    .then((result) => {
+	                      if (result === false) return;
+	                      setConfirmDialog(null);
+	                      setConfirmCurrentPassword('');
+	                    })
+	                    .finally(() => setConfirmActionLoading(false));
 	                }}
-	                disabled={saving || inviteLoading || profileSaving || passwordSaving || Boolean(teamActionId) || (confirmDialog.currentPasswordRequired && !confirmCurrentPassword)}
-                className={`rounded-md px-4 py-2 text-sm font-bold text-white disabled:opacity-60 ${
+	                disabled={confirmActionLoading || saving || inviteLoading || profileSaving || passwordSaving || Boolean(teamActionId) || (confirmDialog.currentPasswordRequired && !confirmCurrentPassword)}
+                className={`inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-bold text-white disabled:opacity-60 ${
                   confirmDialog.tone === 'danger' ? 'bg-red-600 hover:bg-red-700'
                     : confirmDialog.tone === 'warning' ? 'bg-amber-600 hover:bg-amber-700'
                       : 'bg-foreground-950 hover:bg-foreground-800'
                 }`}
               >
+                {confirmActionLoading && <i className="ri-loader-4-line animate-spin" />}
                 {confirmDialog.confirmLabel}
               </button>
             </div>
