@@ -5864,13 +5864,13 @@ export default function EditorialPage() {
                   </section>
 	                </aside>
 	                </div>
-	                <footer className="shrink-0 border-t border-background-200 bg-white/95 px-4 py-3 shadow-[0_-14px_30px_rgba(15,23,42,0.08)] backdrop-blur md:px-6">
-	                  <div className="ml-auto grid w-full gap-2 sm:max-w-[380px]">
-	                    <button disabled={saving || uploading} className="flex w-full items-center justify-center gap-2 rounded-md bg-accent-500 px-4 py-3 text-sm font-bold text-background-50 hover:bg-accent-600 disabled:opacity-60">
+	                <footer className="sticky bottom-0 ml-auto shrink-0 border-t border-background-200 bg-background-50 px-4 py-5 md:px-6 lg:w-[380px]">
+	                  <div className="grid w-full gap-2">
+	                    <button disabled={saving || uploading} className="w-full rounded-md bg-accent-500 text-background-50 px-4 py-3 text-sm font-bold hover:bg-accent-600 disabled:opacity-60">
 	                      {(saving || uploading) && <i className="ri-loader-4-line animate-spin" />}
 	                      {primarySaveLabel}
 	                    </button>
-	                    <button type="button" onClick={() => confirmSavePost(undefined, 'draft')} disabled={saving || uploading} className="flex w-full items-center justify-center gap-2 rounded-md border border-background-200 px-4 py-3 text-sm font-bold text-foreground-700 hover:border-foreground-400 disabled:opacity-60">
+	                    <button type="button" onClick={() => confirmSavePost(undefined, 'draft')} disabled={saving || uploading} className="w-full rounded-md border border-background-200 px-4 py-3 text-sm font-bold text-foreground-700 hover:border-foreground-400 disabled:opacity-60">
 	                      {(saving || uploading) && <i className="ri-loader-4-line animate-spin" />}
 	                      Salvar rascunho
 	                    </button>
