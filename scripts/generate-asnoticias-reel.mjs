@@ -21,6 +21,9 @@ const OPENAI_TTS_VOICE = readEnv('OPENAI_TTS_VOICE') || 'alloy';
 const INSTAGRAM_PUBLISH_URL = readEnv('PORTAL_INSTAGRAM_PUBLISH_URL')
   || 'https://app.oformi.com.br/api/external/as-noticias/instagram/publish';
 const INSTAGRAM_PUBLISH_TOKEN = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN');
+const YOUTUBE_PUBLISH_URL = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL')
+  || 'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish';
+const YOUTUBE_PUBLISH_TOKEN = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN', 'YOUTUBE_PUBLISH_TOKEN');
 const DRY_RUN = readEnv('ASNOTICIAS_REEL_DRY_RUN') === '1';
 const SUGGESTION_ID = readEnv('MANUAL_SUGGESTION_ID', 'SUGGESTION_ID');
 const OUTPUT_DIR = path.join(ROOT, '.asnoticias-portal', 'reels', SUGGESTION_ID || `manual-${Date.now()}`);
@@ -480,6 +483,40 @@ async function publishInstagram(mediaUrl, caption) {
   return data;
 }
 
+function getSuggestionChannels(suggestion) {
+  const options = suggestion?.generation_options && typeof suggestion.generation_options === 'object'
+    ? suggestion.generation_options
+    : {};
+  const channels = options.channels && typeof options.channels === 'object' && !Array.isArray(options.channels)
+    ? options.channels
+    : {};
+  return {
+    instagram: channels.instagram_feed !== false,
+    youtube: channels.youtube === true,
+  };
+}
+
+async function publishYouTube(mediaUrl, brief) {
+  if (DRY_RUN) return { success: true, status: 'dry_run', mediaUrl };
+  const headers = { 'Content-Type': 'application/json' };
+  if (YOUTUBE_PUBLISH_TOKEN) headers.Authorization = `Bearer ${YOUTUBE_PUBLISH_TOKEN}`;
+  const response = await fetch(YOUTUBE_PUBLISH_URL, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      description: brief.caption,
+      media: mediaUrl,
+      title: String(brief.headline || 'AS Noticias').slice(0, 95),
+      visibility: 'public',
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false || data?.ok === false) {
+    throw new Error(data?.error || data?.message || `YouTube reels ${response.status}`);
+  }
+  return data;
+}
+
 async function main() {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error('Supabase env ausente.');
   await fs.mkdir(OUTPUT_DIR, { recursive: true });
@@ -506,7 +543,9 @@ async function main() {
     const narration = await generateNarration(brief.narration);
     const rendered = await renderTemplate(montage, narration, brief);
     const publicUrl = await uploadVideo(supabase, rendered, brief.headline);
-    const publish = await publishInstagram(publicUrl, brief.caption);
+    const channels = getSuggestionChannels(suggestion);
+    const publish = channels.instagram ? await publishInstagram(publicUrl, brief.caption) : { skipped: 'instagram_disabled' };
+    const youtube = channels.youtube ? await publishYouTube(publicUrl, brief) : { skipped: 'youtube_disabled' };
 
     await markSuggestion(supabase, {
       status: 'accepted',
@@ -521,6 +560,7 @@ async function main() {
       ok: true,
       reelUrl: publicUrl,
       postUrl: publish?.postUrl || '',
+      youtubeUrl: youtube?.postUrl || youtube?.url || youtube?.videoUrl || '',
       title: brief.headline,
     }, null, 2));
   } catch (error) {

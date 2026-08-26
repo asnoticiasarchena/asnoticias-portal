@@ -13,6 +13,7 @@ interface PostActionsMenuProps {
   onEdit: (post: DatabasePost) => void;
   onDelete: (post: DatabasePost) => void;
   onDownloadPromotionKit: (post: DatabasePost) => void;
+  onRepublishSocial: (post: DatabasePost, platform: 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'youtube_video') => void;
 }
 
 export default function PostActionsMenu({
@@ -25,6 +26,7 @@ export default function PostActionsMenu({
   onEdit,
   onDelete,
   onDownloadPromotionKit,
+  onRepublishSocial,
 }: PostActionsMenuProps) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0 });
@@ -37,7 +39,7 @@ export default function PostActionsMenu({
     if (!rect) return;
 
     const menuWidth = 176;
-    const menuHeight = showReviewActions && canPublish ? 268 : 196;
+    const menuHeight = showReviewActions && canPublish ? 436 : 364;
     const viewportPadding = 12;
     const preferredTop = rect.bottom + 8;
     const top = preferredTop + menuHeight > window.innerHeight
@@ -127,8 +129,29 @@ export default function PostActionsMenu({
           )}
           <button type="button" onClick={() => { close(); onDownloadPromotionKit(post); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
             <i className="ri-download-cloud-2-line" />
-            Divulgação
+            Divulgación
           </button>
+          {post.status === 'published' && (
+            <>
+              <div className="my-1 border-t border-background-200" />
+              <button type="button" onClick={() => { close(); onRepublishSocial(post, 'instagram_story'); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
+                <i className="ri-instagram-line" />
+                Republicar stories
+              </button>
+              <button type="button" onClick={() => { close(); onRepublishSocial(post, 'instagram_feed'); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
+                <i className="ri-image-line" />
+                Republicar feed
+              </button>
+              <button type="button" onClick={() => { close(); onRepublishSocial(post, 'whatsapp_channel'); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
+                <i className="ri-whatsapp-line" />
+                Republicar WhatsApp
+              </button>
+              <button type="button" onClick={() => { close(); onRepublishSocial(post, 'youtube_video'); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
+                <i className="ri-youtube-line" />
+                Republicar YouTube
+              </button>
+            </>
+          )}
           <button type="button" onClick={() => { close(); onEdit(post); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-sm font-bold text-foreground-700 hover:bg-background-100">
             <i className="ri-edit-line" />
             Editar

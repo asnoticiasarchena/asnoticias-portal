@@ -3240,7 +3240,11 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
 
   const sortedCandidates = [...candidates].sort((a, b) => scoreCoverCandidate(b) - scoreCoverCandidate(a));
   const concreteReferenceCandidates = sortedCandidates
-    .filter((candidate) => !candidateMissesArticleSubject(candidate, article))
+    .filter((candidate) => {
+      if (!candidateMissesArticleSubject(candidate, article)) return true;
+      const isSourcePhoto = /source_image|source_og_image|source_page_image/i.test(candidate.source);
+      return isSourcePhoto && !isLikelyWeakCoverImageCandidate(candidate.url, candidate.caption) && !isLikelySourceBrandingImage(candidate);
+    })
     .filter((candidate) => scoreCoverCandidate(candidate) >= 0)
     .slice(0, 3);
 

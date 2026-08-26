@@ -34,6 +34,9 @@ const whapiPublishUrl = readEnv('ASNOTICIAS_WHAPI_IMAGE_URL', 'WHAPI_IMAGE_URL')
 const whapiPublishToken = readEnv('ASNOTICIAS_WHAPI_TOKEN', 'WHAPI_TOKEN');
 const whapiChannelId = readEnv('ASNOTICIAS_WHAPI_CHANNEL_ID', 'WHAPI_CHANNEL_ID')
   || '120363430688931489@newsletter';
+const youtubePublishUrl = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL')
+  || 'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish';
+const youtubePublishToken = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN', 'YOUTUBE_PUBLISH_TOKEN');
 
 const SOCIAL_BUCKET = 'post-images';
 const FEED_WIDTH = 1080;
@@ -88,6 +91,8 @@ function canAccessPromotionKit(value: unknown) {
   const role = normalizeRole(value);
   return ['admin', 'administrator', 'owner', 'super_admin', 'editor', 'creative_partner'].includes(role);
 }
+
+const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'youtube_video']);
 
 function parseLimit(value: unknown) {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -1024,6 +1029,46 @@ async function publishInstagramStoryWithLinkFallback(item: any) {
   }
 }
 
+function getPostVideoUrl(post: any) {
+  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
+  return compactText(
+    meta.generatedReelUrl
+      || meta.reelUrl
+      || meta.videoUrl
+      || meta.publicVideoUrl
+      || post?.video_url
+  );
+}
+
+async function publishYouTubeVideo(item: any) {
+  const mediaUrl = getPostVideoUrl(item.post);
+  if (!mediaUrl) throw new PermanentSocialPublishError('Este post todavía no tiene vídeo público para publicar en YouTube.');
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (youtubePublishToken) headers.Authorization = `Bearer ${youtubePublishToken}`;
+  const response = await fetch(youtubePublishUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      description: socialDescription(item.post),
+      media: mediaUrl,
+      title: truncateText(item.post?.title || 'AS Noticias', 95),
+      visibility: 'public',
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false || data?.ok === false) {
+    throw new Error(data?.error || data?.message || `YouTube ${response.status}`);
+  }
+  return {
+    providerId: String(data?.videoId || data?.postId || data?.id || data?.scheduleUid || ''),
+    providerUrl: String(data?.url || data?.postUrl || data?.videoUrl || ''),
+    assetUrl: mediaUrl,
+    message: 'Vídeo publicado en YouTube.',
+  };
+}
+
 async function refreshInstagramToken(client: pg.PoolClient, account: any, accessToken: string) {
   const expiresAt = account.token_expires_at ? new Date(account.token_expires_at).getTime() : 0;
   if (expiresAt && expiresAt > Date.now() + 5 * 60 * 1000) return accessToken;
@@ -1359,7 +1404,7 @@ async function markFailed(client: pg.PoolClient, item: any, error: unknown) {
   return { status: nextStatus, error: message };
 }
 
-async function claimDueItemsSupabase(limit: number, postId?: string) {
+async function claimDueItemsSupabase(limit: number, postId?: string, platform?: string) {
   const supabase = getSupabaseAdmin();
   if (!supabase) throw new Error('Supabase admin nao configurado.');
 
@@ -1386,6 +1431,7 @@ async function claimDueItemsSupabase(limit: number, postId?: string) {
     .limit(limit);
 
   if (postId) query = query.eq('post_id', postId);
+  if (platform) query = query.eq('platform', platform);
 
   const { data, error } = await query;
   if (error) throw error;
@@ -1409,6 +1455,33 @@ async function claimDueItemsSupabase(limit: number, postId?: string) {
   }
 
   return claimed;
+}
+
+async function enqueueManualSocialPublication(postId: string, platform: string) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) throw new Error('Supabase admin nao configurado.');
+  if (!allowedManualSocialPlatforms.has(platform)) throw new Error('Canal social no válido.');
+
+  const { data: post, error: postError } = await supabase
+    .from('posts')
+    .select('id,status,deleted_at')
+    .eq('id', postId)
+    .maybeSingle();
+  if (postError) throw postError;
+  if (!post || post.deleted_at || post.status !== 'published') throw new Error('Post publicado no encontrado.');
+
+  const { error } = await supabase
+    .from('portal_social_publications')
+    .upsert({
+      post_id: postId,
+      platform,
+      status: 'pending',
+      attempts: 0,
+      last_error: null,
+      next_attempt_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'post_id,platform' });
+  if (error) throw error;
 }
 
 async function markPublishedSupabase(item: any, result: any) {
@@ -1472,6 +1545,11 @@ async function processItem(client: pg.PoolClient, claimedItem: any) {
     await markPublished(client, item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
   }
+  if (item.platform === 'youtube_video') {
+    const result = await publishYouTubeVideo(item);
+    await markPublished(client, item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
+  }
   if (item.platform === 'linkedin') {
     const result = await publishLinkedInCompany(item);
     await markPublished(client, item, result);
@@ -1499,6 +1577,11 @@ async function processItemSupabase(item: any) {
     await markPublishedSupabase(item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
   }
+  if (item.platform === 'youtube_video') {
+    const result = await publishYouTubeVideo(item);
+    await markPublishedSupabase(item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
+  }
 
   throw new PermanentSocialPublishError(`Plataforma social desconhecida: ${item.platform}`);
 }
@@ -1519,16 +1602,42 @@ export default async function handler(request, response) {
     await handlePromotionKit(request, response);
     return;
   }
-  if (!isAuthorized(request)) {
-    response.status(401).json({ success: false, error: 'Nao autorizado.' });
-    return;
-  }
 
   const limit = parseLimit(request.query?.limit);
   const body = request.method === 'POST' ? (request.body || {}) : {};
   const postId = String(body.post_id || body.postId || request.query?.post_id || '').trim();
+  const action = String(body.action || request.query?.action || '').trim();
 
   try {
+    if (action === 'republish') {
+      const user = await getPromotionKitUser(request);
+      if (!user) {
+        response.status(401).json({ success: false, error: 'Sin acceso para republicar contenido.' });
+        return;
+      }
+      const platform = String(body.platform || '').trim();
+      if (!postId || !allowedManualSocialPlatforms.has(platform)) {
+        response.status(400).json({ success: false, error: 'Post o canal ausente.' });
+        return;
+      }
+      await enqueueManualSocialPublication(postId, platform);
+      const claimed = await claimDueItemsSupabase(1, postId, platform);
+      const results: any[] = [];
+      for (const item of claimed) {
+        try {
+          results.push(await processItemSupabase(item));
+        } catch (error) {
+          const failed = await markFailedSupabase(item, error);
+          results.push({ id: item.id, platform: item.platform, ...failed });
+        }
+      }
+      response.status(200).json({ success: true, processed: results.length, results });
+      return;
+    }
+    if (!isAuthorized(request)) {
+      response.status(401).json({ success: false, error: 'Nao autorizado.' });
+      return;
+    }
     const claimed = await claimDueItemsSupabase(limit, postId || undefined);
     const results: any[] = [];
     for (const item of claimed) {

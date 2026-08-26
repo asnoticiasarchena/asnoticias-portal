@@ -83,6 +83,7 @@ interface FormState {
   imageUrl: string;
   imageAlt: string;
   imageCaption: string;
+  references: Array<{ title: string; url: string }>;
   authorName: string;
   authorId: string;
   status: PostStatus;
@@ -321,6 +322,7 @@ const emptyForm: FormState = {
   imageUrl: '',
   imageAlt: '',
   imageCaption: '',
+  references: [],
   authorName: 'Redacción',
   authorId: '',
   status: 'draft',
@@ -415,7 +417,7 @@ const studioChannelOptions: Array<{ key: StudioChannelKey; label: string; icon: 
   { key: 'whatsapp_channel', label: 'Canal WhatsApp', icon: 'ri-whatsapp-line' },
   { key: 'instagram_story', label: 'Stories Instagram', icon: 'ri-instagram-line' },
   { key: 'instagram_feed', label: 'Feed Instagram', icon: 'ri-image-line' },
-  { key: 'youtube', label: 'YouTube', icon: 'ri-youtube-line', disabled: true },
+  { key: 'youtube', label: 'YouTube', icon: 'ri-youtube-line' },
 ];
 
 function getDefaultStudioScheduledAt() {
@@ -486,6 +488,27 @@ function getSuggestionGenerateLabel(item: EditorialSuggestion, settings: StudioP
   if (settings.mode === 'scheduled') return 'Agendar noticia';
   if (settings.mode === 'review') return 'Generar para revisión';
   return 'Publicar noticia';
+}
+
+function normalizeEditorialReferences(references: Array<{ title: string; url: string }>) {
+  const seen = new Set<string>();
+  return references
+    .map((reference) => ({
+      name: reference.title.trim() || reference.url.trim(),
+      url: reference.url.trim(),
+    }))
+    .filter((reference) => {
+      if (!/^https?:\/\//i.test(reference.url)) return false;
+      const key = reference.url.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 12);
+}
+
+function isUuidLike(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
 function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggestion {
@@ -2462,6 +2485,19 @@ function postToForm(post: DatabasePost): FormState {
   const meta = post.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta as Record<string, unknown> : {};
   const territory = String(meta.territory || '').trim();
   const tagTerritory = (post.tags || []).find((tag) => territoryOptions.includes(tag));
+  const references = Array.isArray(meta.consultedSources)
+    ? meta.consultedSources.map((source) => {
+        if (typeof source === 'string') return { title: '', url: source };
+        if (source && typeof source === 'object') {
+          const record = source as Record<string, unknown>;
+          return {
+            title: String(record.name || record.title || record.sourceName || ''),
+            url: String(record.url || record.link || ''),
+          };
+        }
+        return { title: '', url: '' };
+      }).filter((source) => source.url)
+    : [];
   return {
     id: post.id,
     title: post.title,
@@ -2474,6 +2510,7 @@ function postToForm(post: DatabasePost): FormState {
     imageUrl: post.image_url,
     imageAlt: post.image_alt || '',
     imageCaption: post.image_caption || '',
+    references,
     authorName: displayPostAuthor(post),
     authorId: post.author_id || '',
     status: post.status,
@@ -3202,6 +3239,42 @@ export default function EditorialPage() {
     }
   }, [showToast]);
 
+  const republishSocialPost = useCallback(async (post: DatabasePost, platform: 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'youtube_video') => {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sesión ausente.');
+
+      const response = await fetch('/api/portal-social-publish', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'republish',
+          post_id: post.id,
+          platform,
+        }),
+      });
+      const payload = await response.json().catch(() => null) as { success?: boolean; error?: string; results?: Array<{ status?: string; error?: string }> } | null;
+      if (!response.ok || payload?.success === false) throw new Error(payload?.error || 'No se pudo reenviar el contenido.');
+      const failed = payload?.results?.find((item) => item.status === 'failed' || item.status === 'skipped');
+      if (failed) throw new Error(failed.error || 'El canal devolvió un error.');
+
+      const label = platform === 'instagram_story'
+        ? 'stories'
+        : platform === 'instagram_feed'
+          ? 'feed'
+          : platform === 'whatsapp_channel'
+            ? 'Canal WhatsApp'
+            : 'YouTube';
+      showToast(`Reenvío para ${label} concluido.`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo reenviar el contenido.', 'error');
+    }
+  }, [showToast]);
+
   const loadAccountInteractions = useCallback(async (profileId: string) => {
     const { data } = await supabase.rpc('get_public_account_interactions', {
       p_profile_id: profileId,
@@ -3312,7 +3385,7 @@ export default function EditorialPage() {
     if (!otpVerified || !profile) return;
     void loadEditorialMetrics();
     void loadTeamMembers();
-  }, [loadEditorialMetrics, loadTeamMembers, otpVerified, profile]);
+  }, [loadEditorialMetrics, loadTeamMembers, otpVerified, profile, showToast]);
 
   useEffect(() => {
     if (!otpVerified || !authUser) return;
@@ -3337,6 +3410,7 @@ export default function EditorialPage() {
     }
 
     if (postId) {
+      if (saving) return;
       const post = posts.find((item) => item.id === postId || item.slug === postId);
       if (post) {
         setEditing(postToForm(post));
@@ -3345,17 +3419,36 @@ export default function EditorialPage() {
         setMessage('');
         return;
       }
-      setEditing(null);
-      setLastSavedPost(null);
-      setToast(null);
-      showToast('Post não encontrado.', 'error');
-      return;
+      let cancelled = false;
+      void (async () => {
+        await new Promise((resolve) => window.setTimeout(resolve, 350));
+        let query = supabase
+          .from('posts')
+          .select('*')
+          .limit(1);
+        query = isUuidLike(postId) ? query.eq('id', postId) : query.eq('slug', postId);
+        const { data } = await query
+          .maybeSingle();
+        if (cancelled) return;
+        if (data) {
+          setEditing(postToForm(data as DatabasePost));
+          setLastSavedPost(null);
+          setToast(null);
+          setMessage('');
+          return;
+        }
+        setEditing(null);
+        setLastSavedPost(null);
+        setToast(null);
+        showToast('Post no encontrado.', 'error');
+      })();
+      return () => { cancelled = true; };
     }
 
     setEditing(null);
     setLastSavedPost(null);
     setToast(null);
-  }, [isCreatingPost, loading, otpVerified, postId, posts, profile, showToast]);
+  }, [isCreatingPost, loading, otpVerified, postId, posts, profile, saving, showToast]);
 
   useEffect(() => {
     if (!toast) return;
@@ -3710,6 +3803,7 @@ export default function EditorialPage() {
         editorial_meta: {
           ...previousMeta,
           territory: editing.territory,
+          consultedSources: normalizeEditorialReferences(editing.references),
         },
         deleted_at: null,
       };
@@ -3783,6 +3877,12 @@ export default function EditorialPage() {
 
       const savedPost = data as DatabasePost;
       setLastSavedPost(savedPost);
+      setPosts((current) => {
+        const exists = current.some((post) => post.id === savedPost.id);
+        return exists
+          ? current.map((post) => post.id === savedPost.id ? savedPost : post)
+          : [savedPost, ...current];
+      });
       showToast(
         payload.status === 'published'
           ? 'Post publicado com sucesso.'
@@ -4991,6 +5091,68 @@ export default function EditorialPage() {
 	                    </label>
 	                  </section>
 	                  <section className="space-y-3 border-b border-background-200 px-4 py-5 md:px-6">
+	                    <div className="flex items-center justify-between gap-3">
+	                      <div className="flex items-center gap-2">
+	                        <i className="ri-links-line text-accent-600" />
+	                        <h3 className="text-sm font-bold text-foreground-950">Referencias</h3>
+	                      </div>
+	                      <button
+	                        type="button"
+	                        onClick={() => setEditing({ ...editing, references: [...editing.references, { title: '', url: '' }] })}
+	                        className="inline-flex h-8 items-center gap-1 rounded-md border border-background-200 px-2 text-xs font-bold text-foreground-700 hover:border-accent-300 hover:text-accent-700"
+	                      >
+	                        <i className="ri-add-line" />
+	                        Añadir
+	                      </button>
+	                    </div>
+	                    {editing.references.length ? (
+	                      <div className="space-y-3">
+	                        {editing.references.map((reference, index) => (
+	                          <div key={index} className="rounded-lg border border-background-200 bg-background-50 p-3">
+	                            <div className="mb-2 flex items-center justify-between">
+	                              <span className="text-xs font-bold text-foreground-500">Referencia {index + 1}</span>
+	                              <button
+	                                type="button"
+	                                onClick={() => setEditing({ ...editing, references: editing.references.filter((_, itemIndex) => itemIndex !== index) })}
+	                                className="flex h-7 w-7 items-center justify-center rounded-md text-foreground-400 hover:bg-red-50 hover:text-red-600"
+	                                aria-label="Eliminar referencia"
+	                              >
+	                                <i className="ri-close-line" />
+	                              </button>
+	                            </div>
+	                            <input
+	                              value={reference.title}
+	                              onChange={(event) => setEditing({
+	                                ...editing,
+	                                references: editing.references.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item),
+	                              })}
+	                              placeholder="Título de la fuente"
+	                              className="mb-2 w-full rounded-md border border-background-200 bg-white px-3 py-2 text-sm outline-none focus:border-accent-500"
+	                            />
+	                            <input
+	                              value={reference.url}
+	                              onChange={(event) => setEditing({
+	                                ...editing,
+	                                references: editing.references.map((item, itemIndex) => itemIndex === index ? { ...item, url: event.target.value } : item),
+	                              })}
+	                              placeholder="https://..."
+	                              className="w-full rounded-md border border-background-200 bg-white px-3 py-2 text-sm outline-none focus:border-accent-500"
+	                            />
+	                          </div>
+	                        ))}
+	                      </div>
+	                    ) : (
+	                      <button
+	                        type="button"
+	                        onClick={() => setEditing({ ...editing, references: [{ title: '', url: '' }] })}
+	                        className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-background-300 bg-background-50 px-3 py-4 text-sm font-semibold text-foreground-500 hover:border-accent-300 hover:text-accent-700"
+	                      >
+	                        <i className="ri-add-line" />
+	                        Añadir primera referencia
+	                      </button>
+	                    )}
+	                  </section>
+	                  <section className="space-y-3 border-b border-background-200 px-4 py-5 md:px-6">
 	                    <ToggleSwitch
                       checked={editing.isBreaking}
                       onChange={(isBreaking) => setEditing({ ...editing, isBreaking })}
@@ -6040,7 +6202,8 @@ export default function EditorialPage() {
 	                            {filteredEditorialSuggestions.length ? (
 	                              <div className="grid gap-3 xl:grid-cols-2">
 		                                {filteredEditorialSuggestions.map((item) => {
-		                                  const isGenerating = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
+			                                  const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
+			                                  const isGenerating = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
 		                                  const isDraftReady = item.generationStatus === 'draft_ready';
 		                                  const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
 		                                  const generatedPostHref = suggestionArticleHref(item);
@@ -6065,8 +6228,8 @@ export default function EditorialPage() {
 		                                              <span className={`rounded-full px-2.5 py-1 ${articleDone ? 'bg-emerald-50 text-emerald-700' : isGenerating || isDraftReady ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
 		                                                {articleDone ? 'Materia lista' : isGenerating || isDraftReady ? 'Materia generando' : 'Materia pendiente'}
 		                                              </span>
-		                                              <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : isGenerating || isDraftReady ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
-		                                                {reelDone ? 'Reels listo' : isGenerating || isDraftReady ? 'Reels generando' : 'Reels pendiente'}
+			                                              <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : workflowRunning ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
+			                                                {reelDone ? 'Reels listo' : workflowRunning ? 'Reels generando' : 'Reels pendiente'}
 		                                              </span>
 		                                            </>
 		                                          )}
@@ -6120,8 +6283,9 @@ export default function EditorialPage() {
 	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-5">
 	                            <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-2">
 	                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
-		                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
-		                                const isGenerating = !isGenerated && (item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id));
+			                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
+			                                const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
+			                                const isGenerating = !isGenerated && workflowRunning;
 		                                const generatedPostHref = suggestionArticleHref(item);
 		                                const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
 		                                const isArticleReels = item.contentKind === 'article_reels';
@@ -6148,8 +6312,8 @@ export default function EditorialPage() {
 		                                          <span className={`rounded-full px-2.5 py-1 ${articleDone ? 'bg-emerald-50 text-emerald-700' : isGenerating ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
 		                                            {articleDone ? 'Materia lista' : isGenerating ? 'Materia generando' : 'Materia pendiente'}
 		                                          </span>
-		                                          <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : isGenerating ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
-		                                            {reelDone ? 'Reels listo' : isGenerating ? 'Reels generando' : 'Reels pendiente'}
+			                                          <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : workflowRunning ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
+			                                            {reelDone ? 'Reels listo' : workflowRunning ? 'Reels generando' : 'Reels pendiente'}
 		                                          </span>
 		                                        </div>
 		                                      )}
@@ -6398,6 +6562,7 @@ export default function EditorialPage() {
                                     onEdit={(targetPost) => navigate(`/conta/${targetPost.id}/editar`)}
                                     onDelete={confirmDeletePost}
                                     onDownloadPromotionKit={downloadPromotionKit}
+                                    onRepublishSocial={republishSocialPost}
                                   />
                                 </td>
                               </tr>
