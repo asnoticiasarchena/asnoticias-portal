@@ -94,15 +94,20 @@ async function markSuggestion(supabase, patch) {
 }
 
 async function downloadMedia(url, index) {
-  const response = await fetch(url, { headers: { Accept: 'video/mp4,video/*,*/*' } });
-  if (!response.ok) throw new Error(`No se pudo descargar el video ${index + 1}: ${response.status}`);
+  const response = await fetch(url, { headers: { Accept: 'video/mp4,video/*,image/*,*/*' } });
+  if (!response.ok) throw new Error(`No se pudo descargar el anexo ${index + 1}: ${response.status}`);
   const contentType = String(response.headers.get('content-type') || '').toLowerCase();
-  if (!contentType.includes('video') && !/\.mp4(\?|$)/i.test(url)) {
-    throw new Error(`El anexo ${index + 1} no parece video (${contentType || 'sin content-type'}).`);
+  const isVideo = contentType.includes('video') || /\.(mp4|mov|m4v|webm)(\?|$)/i.test(url);
+  const isImage = contentType.startsWith('image/') || /\.(jpe?g|png|webp|avif)(\?|$)/i.test(url);
+  if (!isVideo && !isImage) {
+    throw new Error(`El anexo ${index + 1} no parece imagen ni video (${contentType || 'sin content-type'}).`);
   }
-  const file = path.join(OUTPUT_DIR, `input-${String(index + 1).padStart(2, '0')}.mp4`);
+  const extension = isVideo
+    ? (/\.mov(\?|$)/i.test(url) ? 'mov' : 'mp4')
+    : (/png/i.test(contentType) || /\.png(\?|$)/i.test(url) ? 'png' : /webp/i.test(contentType) || /\.webp(\?|$)/i.test(url) ? 'webp' : 'jpg');
+  const file = path.join(OUTPUT_DIR, `input-${String(index + 1).padStart(2, '0')}.${extension}`);
   await fs.writeFile(file, Buffer.from(await response.arrayBuffer()));
-  return file;
+  return { file, kind: isVideo ? 'video' : 'image' };
 }
 
 function probeDuration(file) {
@@ -112,25 +117,36 @@ function probeDuration(file) {
   return duration;
 }
 
-function montageFilter(files) {
-  const perClip = Math.max(4, Math.min(10, TARGET_SECONDS / files.length));
+function montageFilter(items) {
+  const perClip = Math.max(4, TARGET_SECONDS / items.length);
   const parts = [];
   const labels = [];
-  files.forEach((file, index) => {
-    const duration = probeDuration(file);
-    const start = Math.max(0, Math.min(duration - perClip, Math.floor(duration * 0.12)));
-    const length = Math.min(perClip, duration - start);
-    parts.push(`[${index}:v]trim=start=${start.toFixed(3)}:duration=${length.toFixed(3)},setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30[v${index}]`);
+  items.forEach((item, index) => {
+    const length = index === items.length - 1
+      ? Math.max(4, TARGET_SECONDS - (perClip * index))
+      : perClip;
+    if (item.kind === 'image') {
+      parts.push(`[${index}:v]scale=1200:1920:force_original_aspect_ratio=increase,crop=1080:1920:x='(iw-ow)*(0.5+0.28*sin(PI*t/${length.toFixed(3)}))':y='(ih-oh)/2',trim=duration=${length.toFixed(3)},setpts=PTS-STARTPTS,setsar=1,fps=30[v${index}]`);
+    } else {
+      const duration = probeDuration(item.file);
+      const start = Math.max(0, Math.min(Math.max(0, duration - Math.min(length, duration)), duration * 0.12));
+      parts.push(`[${index}:v]trim=start=${start.toFixed(3)}:duration=${length.toFixed(3)},setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30[v${index}]`);
+    }
     labels.push(`[v${index}]`);
   });
-  parts.push(`${labels.join('')}concat=n=${files.length}:v=1:a=0[v]`);
+  parts.push(`${labels.join('')}concat=n=${items.length}:v=1:a=0[v]`);
   parts.push(`anullsrc=channel_layout=stereo:sample_rate=44100:d=${TARGET_SECONDS}[a]`);
   return parts.join(';');
 }
 
-async function createMontage(files) {
+async function createMontage(items) {
   const output = path.join(OUTPUT_DIR, 'montage-muted.mp4');
-  const args = ['-y', ...files.flatMap((file) => ['-i', file]), '-filter_complex', montageFilter(files), '-map', '[v]', '-map', '[a]', '-t', String(TARGET_SECONDS), '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-r', '30', '-b:v', '7000k', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', output];
+  const inputArgs = items.flatMap((item) => (
+    item.kind === 'image'
+      ? ['-loop', '1', '-t', String(Math.max(4, TARGET_SECONDS / items.length)), '-i', item.file]
+      : ['-stream_loop', '-1', '-i', item.file]
+  ));
+  const args = ['-y', ...inputArgs, '-filter_complex', montageFilter(items), '-map', '[v]', '-map', '[a]', '-t', String(TARGET_SECONDS), '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-r', '30', '-b:v', '7000k', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', output];
   run(FFMPEG, args, 'ffmpeg montage');
   return output;
 }
@@ -328,14 +344,14 @@ async function main() {
     });
     const suggestion = await loadSuggestion(supabase);
     const prompt = extractPrompt(suggestion.summary || suggestion.title);
-    const mediaUrls = extractMediaUrls(suggestion).filter((url) => /\/post-videos\/|\.mp4(\?|$)/i.test(url));
+    const mediaUrls = extractMediaUrls(suggestion).filter((url) => /\/post-videos\/|\/post-images\/|\/studio-attachments\/|\.(mp4|mov|m4v|webm|jpe?g|png|webp|avif)(\?|$)/i.test(url));
     if (!mediaUrls.length) throw new Error('reel_missing_video_attachments');
-    const localFiles = [];
+    const mediaItems = [];
     for (let index = 0; index < mediaUrls.length; index += 1) {
-      localFiles.push(await downloadMedia(mediaUrls[index], index));
+      mediaItems.push(await downloadMedia(mediaUrls[index], index));
     }
     const brief = await generateReelBrief(suggestion, prompt);
-    const montage = await createMontage(localFiles.slice(0, 8));
+    const montage = await createMontage(mediaItems.slice(0, 8));
     const narration = await generateNarration(brief.narration);
     const rendered = await renderTemplate(montage, narration, brief);
     const publicUrl = await uploadVideo(supabase, rendered, brief.headline);

@@ -76,6 +76,7 @@ function normalizeEditorialMeta(meta: DatabasePost['editorial_meta']): NewsItem[
   if (!meta || typeof meta !== 'object') return undefined;
   const candidate = meta as Partial<NonNullable<NewsItem['editorialMeta']>>;
   return {
+    territory: String(candidate.territory || '').trim() || undefined,
     country: String(candidate.country || 'España'),
     publicationDate: String(candidate.publicationDate || ''),
     publicationTime: String(candidate.publicationTime || ''),
@@ -98,6 +99,21 @@ function normalizeEditorialMeta(meta: DatabasePost['editorial_meta']): NewsItem[
     sourceGalleryImages: Array.isArray(candidate.sourceGalleryImages) ? candidate.sourceGalleryImages.map(String).filter(Boolean) : undefined,
     sourceGalleryUrl: String(candidate.sourceGalleryUrl || '').trim() || undefined,
     sourceGalleryImageCount: Number.isFinite(Number(candidate.sourceGalleryImageCount)) ? Number(candidate.sourceGalleryImageCount) : undefined,
+    visualReferences: Array.isArray(candidate.visualReferences)
+      ? candidate.visualReferences
+        .map((item) => {
+          if (!item || typeof item !== 'object') return null;
+          const source = item as Record<string, unknown>;
+          return {
+            label: String(source.label || '').trim() || undefined,
+            caption: String(source.caption || '').trim() || undefined,
+            sourceUrl: String(source.sourceUrl || '').trim() || undefined,
+            imageUrl: String(source.imageUrl || '').trim() || undefined,
+            embedKind: String(source.embedKind || '').trim() || undefined,
+          };
+        })
+        .filter(Boolean) as NonNullable<NewsItem['editorialMeta']>['visualReferences']
+      : undefined,
   };
 }
 
@@ -144,6 +160,32 @@ function normalizeSourceName(value: unknown, fallbackUrl: string) {
   }
 }
 
+function isInternalEditorialAssetUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return /(?:^|\.)supabase\.co$/i.test(url.hostname)
+      && /\/storage\/v1\/object\/public\/(?:post-videos|studio-attachments|studio-attachments-raw)\//i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function isNewsGoogleUrl(value: string) {
+  try {
+    return /(?:^|\.)news\.google\.com$/i.test(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isPublicReferenceLabel(value: unknown) {
+  const label = decodeHtmlEntities(value).replace(/\s+/g, ' ').trim();
+  if (!label) return false;
+  if (/^material\s+(?:audiovisual|adjunto|remitido|enviado)|anexo|archivo|attachment/i.test(label)) return false;
+  if (/^b[uú]squeda\s+(?:secundaria|de contraste)/i.test(label)) return false;
+  return true;
+}
+
 function extractSourceLinks(meta: DatabasePost['editorial_meta']): NewsSourceLink[] {
   if (!meta || typeof meta !== 'object') return [];
   const candidate = meta as Record<string, unknown>;
@@ -153,6 +195,9 @@ function extractSourceLinks(meta: DatabasePost['editorial_meta']): NewsSourceLin
   const addLink = (name: unknown, url: unknown) => {
     const normalizedUrl = normalizeSourceUrl(url);
     if (!normalizedUrl || seen.has(normalizedUrl)) return;
+    if (isInternalEditorialAssetUrl(normalizedUrl)) return;
+    if (isNewsGoogleUrl(normalizedUrl)) return;
+    if (!isPublicReferenceLabel(name)) return;
     seen.add(normalizedUrl);
     links.push({
       name: normalizeSourceName(name, normalizedUrl),

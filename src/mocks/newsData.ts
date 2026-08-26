@@ -51,6 +51,7 @@ export interface NewsItem {
   inlineImages?: Record<number, { url: string; alt: string; caption?: string }>;
   sourceLinks?: NewsSourceLink[];
   editorialMeta?: {
+    territory?: string;
     country: string;
     publicationDate: string;
     publicationTime: string;
@@ -74,6 +75,13 @@ export interface NewsItem {
     sourceGalleryImages?: string[];
     sourceGalleryUrl?: string;
     sourceGalleryImageCount?: number;
+    visualReferences?: Array<{
+      label?: string;
+      caption?: string;
+      sourceUrl?: string;
+      imageUrl?: string;
+      embedKind?: string;
+    }>;
   };
 }
 

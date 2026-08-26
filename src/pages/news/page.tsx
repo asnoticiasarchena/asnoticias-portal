@@ -1,5 +1,5 @@
 import { Navigate, useParams, Link, useLocation } from 'react-router-dom';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Navbar from '@/components/feature/Navbar';
 import Footer from '@/pages/home/components/Footer';
@@ -245,7 +245,7 @@ function getVideoEmbedUrl(value: string) {
 
 function getInstagramPermalink(value: string) {
   const dataPermalink = value.match(/data-instgrm-permalink=["']([^"']+)["']/i)?.[1];
-  const markdownPermalink = value.match(/^\[instagram\]\(([^)]+)\)$/i)?.[1];
+  const markdownPermalink = value.match(/^\[instagram\]\(([^)]+)\)/i)?.[1];
   const rawPermalink = value.match(/https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[a-zA-Z0-9_-]+\/?/i)?.[0];
   const candidate = dataPermalink || markdownPermalink || rawPermalink || '';
   try {
@@ -260,13 +260,65 @@ function getInstagramPermalink(value: string) {
   }
 }
 
-function getInstagramEmbedUrl(value: string) {
+function getInstagramCaption(value: string, news?: NewsItem) {
   const permalink = getInstagramPermalink(value);
-  if (!permalink) return '';
-  const url = new URL(permalink);
-  const basePath = url.pathname.replace(/\/?$/, '/');
-  url.pathname = `${basePath}embed/captioned/`;
-  return url.toString();
+  const inlineCaption = value
+    .replace(/^\[instagram\]\([^)]+\)/i, '')
+    .replace(/^[-–—:\s]+/, '')
+    .trim();
+  if (inlineCaption.length >= 8) return inlineCaption;
+  const visualReference = news?.editorialMeta?.visualReferences?.find((item) => {
+    if (!item.sourceUrl || !permalink) return false;
+    return getInstagramPermalink(item.sourceUrl) === permalink;
+  });
+  if (visualReference?.caption) return visualReference.caption;
+  if (visualReference?.label) return visualReference.label;
+  return `Publicación de Instagram relacionada con ${news?.title || 'esta noticia'}.`;
+}
+
+function InstagramEmbed({ permalink }: { permalink: string }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const processEmbed = () => {
+      const instagram = (window as unknown as { instgrm?: { Embeds?: { process?: (element?: HTMLElement | null) => void } } }).instgrm;
+      instagram?.Embeds?.process?.(containerRef.current);
+    };
+    const existingScript = document.querySelector<HTMLScriptElement>('script[src="https://www.instagram.com/embed.js"]');
+    if (existingScript) {
+      processEmbed();
+      existingScript.addEventListener('load', processEmbed, { once: true });
+      return () => existingScript.removeEventListener('load', processEmbed);
+    }
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = 'https://www.instagram.com/embed.js';
+    script.onload = processEmbed;
+    document.body.appendChild(script);
+    return () => {
+      script.onload = null;
+    };
+  }, [permalink]);
+
+  return (
+    <div ref={containerRef} className="w-full">
+      <blockquote
+        className="instagram-media"
+        data-instgrm-permalink={permalink}
+        data-instgrm-version="14"
+        style={{
+          background: '#fff',
+          border: 0,
+          margin: '0 auto',
+          maxWidth: 540,
+          minWidth: 326,
+          width: '100%',
+        }}
+      >
+        <a href={permalink} target="_blank" rel="noreferrer">Ver esta publicación en Instagram</a>
+      </blockquote>
+    </div>
+  );
 }
 
 function renderInlineMarkdown(text: string): ReactNode[] {
@@ -621,22 +673,13 @@ function MarkdownBlock({ block, news }: { block: string; news?: NewsItem }) {
   if (gallery) return <ArticleGallery gallery={gallery} />;
   if (value.startsWith('::gallery')) return null;
 
-  const instagramEmbedUrl = getInstagramEmbedUrl(value);
-  if (instagramEmbedUrl) {
+  const instagramPermalink = getInstagramPermalink(value);
+  if (instagramPermalink) {
     return (
       <figure className="my-10 flex flex-col items-center">
-        <div className="w-full max-w-[540px] bg-background-50">
-          <iframe
-            src={instagramEmbedUrl}
-            title="Publicación incorporada de Instagram"
-            className="block h-[1040px] w-full border-0 sm:h-[1080px]"
-            scrolling="no"
-            loading="lazy"
-            allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
-          />
-        </div>
+        <InstagramEmbed permalink={instagramPermalink} />
         <figcaption className="mt-3 text-center text-sm text-foreground-400 italic">
-          Publicación pública incorporada como referencia visual de la noticia.
+          {getInstagramCaption(value, news)}
         </figcaption>
       </figure>
     );
@@ -1075,6 +1118,11 @@ export default function NewsDetail() {
                 <span className="bg-accent-500 text-background-50 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap">
                   {CATEGORY_LABELS[news.category]}
                 </span>
+                {news.editorialMeta?.territory && (
+                  <span className="bg-background-50/14 text-background-50 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap ring-1 ring-background-50/20">
+                    {news.editorialMeta.territory}
+                  </span>
+                )}
                 {news.isBreaking && <BreakingNewsBadge />}
               </div>
               <h1 className="font-heading text-2xl md:text-4xl lg:text-5xl font-bold text-background-50 leading-tight max-w-4xl">

@@ -304,7 +304,8 @@ async function main() {
   const effectiveNarrationDuration = hasNarration ? probeDuration(processedNarration) : 0;
   const musicInputIndex = hasNarration ? 3 : 2;
   const openingInputIndex = musicInputIndex + (hasMusic ? 1 : 0);
-  const duration = Math.max(0.1, inputDuration - (2 / FPS));
+  const narrationBasedDuration = hasNarration ? OPENING_SECONDS + effectiveNarrationDuration + 0.25 : 0;
+  const duration = Math.max(0.1, Math.max(inputDuration, narrationBasedDuration) - (2 / FPS));
   const renderOutput = Number.isFinite(FIRST_FRAME_THUMB_SECONDS) && FIRST_FRAME_THUMB_SECONDS > 0
     ? renderPathWithSuffix(outputVideo, '.render-tmp')
     : outputVideo;
@@ -353,9 +354,9 @@ async function main() {
 
   const filter = [
     `color=c=black:s=${WIDTH}x${HEIGHT}:d=${duration.toFixed(3)}[base]`,
-    `[0:v]scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},setsar=1[vid]`,
+    `[0:v]trim=duration=${duration.toFixed(3)},setpts=PTS-STARTPTS,scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},setsar=1[vid]`,
     `[${openingInputIndex}:v]scale=${WIDTH}:${HEIGHT},format=rgba[opening]`,
-    `[base][vid]overlay=0:0:eof_action=pass[bg]`,
+    `[base][vid]overlay=0:0:eof_action=repeat[bg]`,
     `[bg][opening]overlay=0:0:format=auto:eof_action=pass[with_opening]`,
     `[with_opening][1:v]overlay=0:0:format=auto[v]`,
     ...audioFilter,
@@ -363,7 +364,7 @@ async function main() {
 
   const ffmpegInputs = [
     '-y',
-    '-i', inputVideo,
+    '-stream_loop', '-1', '-i', inputVideo,
     '-framerate', String(FPS),
     '-i', path.join(FRAME_DIR, '%05d.png'),
   ];

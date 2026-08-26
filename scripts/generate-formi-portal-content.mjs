@@ -925,15 +925,28 @@ function sourceMentionsTerritory(territory, researchItems = []) {
 }
 
 function resolveArticleTerritory(article, researchItems = []) {
+  const articleText = [
+    article?.title,
+    article?.subtitle,
+    article?.summary,
+    Array.isArray(article?.content) ? article.content.join(' ') : '',
+    sourceTerritoryText(researchItems),
+  ].filter(Boolean).join(' ');
+  for (const [territory, pattern] of TERRITORY_RULES) {
+    if (pattern.test(articleText)) return territory;
+  }
+
   const candidates = [
-    researchItems[0]?.territory,
-    article.suggestionTerritory,
     article.territory,
     ...(Array.isArray(article.tags) ? article.tags : []),
+    researchItems[0]?.territory,
+    article.suggestionTerritory,
   ];
   for (const candidate of candidates) {
     const label = normalizeTerritoryLabel(candidate);
-    if (label && TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(label))) return label;
+    if (!label || !TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(label))) continue;
+    if (label === 'Archena' && !sourceMentionsTerritory('Archena', researchItems) && !/\barchena\b/i.test(articleText)) continue;
+    return label;
   }
   return inferItemTerritory(researchItems[0] || article || {});
 }
@@ -1910,8 +1923,8 @@ Regras:
 - Para evento cultural/local, normalmente categoryTopic deve ser "cultura"; use "noticias" só se for aviso público geral.
 - isBreaking deve ser false salvo urgência real.
 - isFeatured deve ser true se for evento relevante para Archena.
-- Use a imagem anexada como principal referência visual; em visualReferences inclua essa URL.
-- Em primarySourceName/consultedSources, se o contexto indicar prefeitura/ayuntamiento, use "Ayuntamiento de Archena" ou o órgão correto como fonte, com a URL do anexo como referência visual enviada à redação.
+	- Use a imagem anexada como referência visual, mas arquivo/anexo enviado à redação NÃO é fonte pública e não deve aparecer em consultedSources.
+	- Em primarySourceName/consultedSources, inclua apenas URLs públicas de fonte jornalística, órgão oficial, post público de Instagram/Facebook ou página oficial. Se só houver anexo interno, deixe consultedSources vazio e use a referência visual apenas em visualReferences.
 
 Matérias internas disponíveis:
 ${internalContext}
@@ -1927,7 +1940,7 @@ Retorne somente JSON válido:
   "isFeatured": true,
   "primarySourceName": "Anexo editorial AS Noticias",
   "primarySourceUrl": "${researchItem.link}",
-  "consultedSources": [{"name":"Anexo editorial AS Noticias", "url":"${researchItem.link}"}],
+	  "consultedSources": [],
   "focusKeyword": "palabra clave de foco en español",
   "metaDescription": "meta description entre 135 e 158 caracteres",
   "visualReferences": [{"label":"Cartel oficial del evento", "sourceUrl":"${researchItem.link}", "imageUrl":"${researchItem.imageUrl || researchItem.link}", "caption":"Cartel del evento anunciado en Archena."}],
@@ -2006,17 +2019,33 @@ async function describeManualSuggestionImage(imageUrl, userPrompt = '') {
 function buildManualSecondarySearchQueries(visualDescription, researchItem) {
   const text = decodeBasicEntities([
     visualDescription,
+    researchItem?.sourceTitle,
     researchItem?.title,
+    researchItem?.sourceDescription,
     researchItem?.description,
-    researchItem?.territory,
   ].filter(Boolean).join(' '));
   const queries = new Set();
   const add = (query) => {
-    const cleaned = String(query || '').replace(/\s+/g, ' ').trim();
+    const cleaned = String(query || '')
+      .replace(/https?:\/\/\S+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (cleaned.length >= 8) queries.add(cleaned);
   };
 
-  const territory = cleanMarkdownLabel(researchItem?.territory || 'Archena', 'Archena');
+  const title = cleanMarkdownLabel(researchItem?.sourceTitle || researchItem?.title || '', '').replace(/\s*\|\s*.*$/, '');
+  const territory = cleanMarkdownLabel(researchItem?.territory || '', '');
+  if (title) add(`"${title.slice(0, 100)}"`);
+
+  const corePhrases = [
+    ...text.matchAll(/\bCala de los [A-ZÁÉÍÓÚÑa-záéíóúñ ]{3,35}\b/g),
+    ...text.matchAll(/\bCartagena\b/gi),
+    ...text.matchAll(/\bembarcaci[oó]n\b/gi),
+    ...text.matchAll(/\binmigrantes\b/gi),
+    ...text.matchAll(/\bGuardia Civil\b/gi),
+  ].map((match) => match[0]);
+  if (corePhrases.length) add(corePhrases.slice(0, 4).map((phrase) => `"${phrase}"`).join(' '));
+
   const importantPhrases = [
     ...text.matchAll(/\bD[ií]a del Polvor[ií]n\b/gi),
     ...text.matchAll(/\bNino Bravo\b/gi),
@@ -2025,12 +2054,14 @@ function buildManualSecondarySearchQueries(visualDescription, researchItem) {
   ].map((match) => match[0]);
 
   if (importantPhrases.length) {
-    add(`"${importantPhrases[0]}" "${territory}"`);
-    add(importantPhrases.slice(0, 2).map((phrase) => `"${phrase}"`).join(' ') + ` "${territory}"`);
+    add([`"${importantPhrases[0]}"`, territory ? `"${territory}"` : ''].filter(Boolean).join(' '));
+    add([...importantPhrases.slice(0, 2).map((phrase) => `"${phrase}"`), territory ? `"${territory}"` : ''].filter(Boolean).join(' '));
   }
   const dateMatch = text.match(/\b(\d{1,2})\s+de\s+([a-záéíóúñ]+)\b/i);
-  if (dateMatch) add(`"${dateMatch[1]} de ${dateMatch[2]}" "${territory}"`);
-  add(`"${territory}" ${importantPhrases.slice(0, 3).map((phrase) => `"${phrase}"`).join(' ')}`);
+  if (dateMatch && (importantPhrases.length || title)) add([`"${dateMatch[1]} de ${dateMatch[2]}"`, territory ? `"${territory}"` : '', title ? `"${title.slice(0, 60)}"` : ''].filter(Boolean).join(' '));
+  if (territory && (title || corePhrases.length || importantPhrases.length)) {
+    add([`"${territory}"`, title ? `"${title.slice(0, 70)}"` : corePhrases.slice(0, 3).map((phrase) => `"${phrase}"`).join(' ')].filter(Boolean).join(' '));
+  }
 
   return [...queries].slice(0, 4);
 }
@@ -2086,16 +2117,25 @@ function buildSecondarySearchQueriesForResearchItem(researchItem) {
 async function discoverManualSecondarySources(visualDescription, researchItem) {
   const queries = buildManualSecondarySearchQueries(visualDescription, researchItem);
   const results = [];
+  const primaryUrl = normalizePublicUrl(researchItem?.link);
   for (const query of queries) {
     const sourceUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:30d`)}&hl=es&gl=ES&ceid=ES:es`;
     try {
-      const items = await discoverItemsForSource([`Búsqueda secundaria: ${query}`, sourceUrl, 'local_priority']);
-      results.push(...items.map((item) => ({
-        ...item,
-        sourceName: item.sourceName || `Búsqueda secundaria: ${query}`,
-        sourceTier: 'local_priority',
-        territory: researchItem?.territory || item.territory || '',
-      })));
+      const items = await discoverItemsForSource([`Búsqueda secundaria`, sourceUrl, 'local_priority']);
+      for (const item of items) {
+        const finalUrl = await resolveFinalSourceUrl(item.link);
+        const normalizedFinalUrl = normalizePublicUrl(finalUrl || item.link);
+        if (!normalizedFinalUrl || normalizedFinalUrl === primaryUrl) continue;
+        if (/news\.google\.com$/i.test(new URL(normalizedFinalUrl).hostname)) continue;
+        const sourceName = inferSourceNameFromUrl(normalizedFinalUrl, item.sourceName || item.title || 'Fuente consultada');
+        results.push({
+          ...item,
+          link: normalizedFinalUrl,
+          sourceName,
+          sourceTier: 'local_priority',
+          territory: researchItem?.territory || item.territory || '',
+        });
+      }
     } catch (error) {
       console.warn(`Falha na pesquisa secundaria da pauta manual (${query}): ${error.message}`);
     }
@@ -2577,14 +2617,68 @@ function cleanMarkdownLabel(value, fallback = 'fonte') {
   return (label || fallback).slice(0, 90);
 }
 
+function isInternalEditorialAssetUrl(value) {
+  try {
+    const url = new URL(value);
+    return /(?:^|\.)supabase\.co$/i.test(url.hostname)
+      && /\/storage\/v1\/object\/public\/(?:post-videos|studio-attachments|studio-attachments-raw)\//i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function isNewsGoogleUrl(value) {
+  try {
+    return /(?:^|\.)news\.google\.com$/i.test(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isPublicEditorialReference(name, url) {
+  const label = cleanMarkdownLabel(name, '');
+  const normalizedUrl = normalizePublicUrl(url);
+  if (!normalizedUrl) return false;
+  if (isInternalEditorialAssetUrl(normalizedUrl)) return false;
+  if (isNewsGoogleUrl(normalizedUrl)) return false;
+  if (/^material\s+(?:audiovisual|adjunto|remitido|enviado)|anexo|archivo|attachment/i.test(label)) return false;
+  if (/^b[uú]squeda\s+(?:secundaria|de contraste)/i.test(label)) return false;
+  return true;
+}
+
+function inferSourceNameFromUrl(url, fallback = 'Fuente consultada') {
+  const knownSources = [
+    ['laverdad.es', 'La Verdad'],
+    ['infobae.com', 'Infobae'],
+    ['europapress.es', 'Europa Press'],
+    ['murcia.com', 'Murcia.com'],
+    ['murciaplaza.com', 'Murcia Plaza'],
+    ['laopiniondemurcia.es', 'La Opinión de Murcia'],
+    ['orm.es', 'Onda Regional de Murcia'],
+    ['carm.es', 'Región de Murcia'],
+    ['archena.es', 'Ayuntamiento de Archena'],
+    ['sensacine.com', 'SensaCine'],
+  ];
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '').toLowerCase();
+    const match = knownSources.find(([domain]) => host === domain || host.endsWith(`.${domain}`));
+    if (match) return match[1];
+    const root = host.split('.')[0] || fallback;
+    return root.replace(/[-_]+/g, ' ').replace(/\b\p{L}/gu, (letter) => letter.toUpperCase()).slice(0, 70);
+  } catch {
+    return cleanMarkdownLabel(fallback, 'Fuente consultada');
+  }
+}
+
 function collectSourceLinks(article, researchItems) {
   const links = [];
   const seen = new Set();
   const addLink = (name, url) => {
     const normalizedUrl = normalizePublicUrl(url);
     if (!normalizedUrl || seen.has(normalizedUrl)) return;
+    if (!isPublicEditorialReference(name, normalizedUrl)) return;
     seen.add(normalizedUrl);
-    links.push({ name: cleanMarkdownLabel(name, 'fonte'), url: normalizedUrl });
+    links.push({ name: inferSourceNameFromUrl(normalizedUrl, name || 'Fuente consultada'), url: normalizedUrl });
   };
 
   addLink(article.primarySourceName, article.primarySourceUrl);
@@ -2925,7 +3019,7 @@ async function resolveVisualReferences(article, researchItems, slug) {
       sourceUrl,
       imageUrl: mirroredImageUrl,
       embedKind: isInstagramReference ? 'instagram' : 'image',
-      caption: cleanMarkdownLabel(rawReference?.caption || `Referência visual pública citada pela fonte ${fallbackItem?.sourceName || article.primarySourceName || 'consultada'}.`, 'Referência visual pública.'),
+	  caption: cleanMarkdownLabel(rawReference?.caption || fallbackItem?.description || `${article.title || 'Referencia visual de la noticia'}.`, 'Referencia visual de la noticia.'),
     });
   };
 
@@ -3008,11 +3102,12 @@ async function insertVisualReferenceBlocks(content, visualReferences, article, c
     const insertAt = Math.min(decision.placementAfterParagraph, Math.max(1, content.length));
     return [...content.slice(0, insertAt), `![${alt}](${generatedUrl})`, ...content.slice(insertAt)];
   }
-  const reference = visualReferences[0];
-  if (reference?.embedKind === 'instagram' && isInstagramPermalink(reference.sourceUrl)) {
-    const insertAt = Math.min(decision.placementAfterParagraph, Math.max(1, content.length));
-    return [...content.slice(0, insertAt), `[instagram](${normalizePublicUrl(reference.sourceUrl)})`, ...content.slice(insertAt)];
-  }
+	  const reference = visualReferences[0];
+	  if (reference?.embedKind === 'instagram' && isInstagramPermalink(reference.sourceUrl)) {
+	    const insertAt = Math.min(decision.placementAfterParagraph, Math.max(1, content.length));
+	    const caption = cleanMarkdownLabel(reference.caption || reference.label || `${article.title || 'Referencia visual de la noticia'}.`, 'Referencia visual de la noticia.');
+	    return [...content.slice(0, insertAt), `[instagram](${normalizePublicUrl(reference.sourceUrl)})\n${caption}`, ...content.slice(insertAt)];
+	  }
   if (shouldInsertInlineVisualReference(article, reference, coverImage)) {
     const referenceUrl = normalizePublicUrl(reference.imageUrl, reference.sourceUrl);
     const alt = decision.caption || cleanMarkdownLabel(reference.caption || reference.label || 'Imagem da pauta', 'Imagem da pauta');
@@ -3232,7 +3327,7 @@ function normalizeConsultedSources(article, researchItems) {
   const allowedUrls = new Set(
     researchItems
       .map((item) => normalizePublicUrl(item.link))
-      .filter(Boolean),
+      .filter((url) => url && !isInternalEditorialAssetUrl(url) && !isNewsGoogleUrl(url)),
   );
   const sources = [
     {
@@ -3248,10 +3343,11 @@ function normalizeConsultedSources(article, researchItems) {
   const seen = new Set();
   return sources
     .map((source) => ({
-      name: cleanMarkdownLabel(source?.name || 'Fuente consultada', 'Fuente consultada'),
+      name: inferSourceNameFromUrl(source?.url, source?.name || 'Fuente consultada'),
       url: normalizePublicUrl(source?.url),
     }))
     .filter((source) => source.url && allowedUrls.has(source.url))
+    .filter((source) => isPublicEditorialReference(source.name, source.url))
     .filter((source) => {
       if (seen.has(source.url)) return false;
       seen.add(source.url);

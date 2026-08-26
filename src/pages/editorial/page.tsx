@@ -78,6 +78,7 @@ interface FormState {
   summary: string;
   contentText: string;
   category: PostCategory;
+  territory: string;
   tagsText: string;
   imageUrl: string;
   imageAlt: string;
@@ -306,6 +307,7 @@ const emptyForm: FormState = {
   summary: '',
   contentText: '',
   category: 'noticias',
+  territory: 'Interés general',
   tagsText: '',
   imageUrl: '',
   imageAlt: '',
@@ -359,6 +361,27 @@ const editableCategoryOptions: PostCategory[] = [
   'juegos',
 ];
 
+const territoryOptions = [
+  'Archena',
+  'Abarán',
+  'Blanca',
+  'Cieza',
+  'Ricote',
+  'Ojós',
+  'Ulea',
+  'Villanueva del Río Segura',
+  'Ceutí',
+  'Lorquí',
+  'Molina de Segura',
+  'Alguazas',
+  'Las Torres de Cotillas',
+  'Murcia',
+  'Región de Murcia',
+  'España',
+  'Europa',
+  'Interés general',
+];
+
 const emptyManualSuggestionForm: ManualSuggestionFormState = {
   prompt: '',
   attachmentUrl: '',
@@ -400,6 +423,30 @@ function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggest
     generatedReelProviderUrl: String(item.generated_reel_provider_url || ''),
     generatedReelProviderId: String(item.generated_reel_provider_id || ''),
   };
+}
+
+function suggestionHasArticle(item: EditorialSuggestion) {
+  return item.contentKind === 'article' || item.contentKind === 'article_reels';
+}
+
+function suggestionHasReel(item: EditorialSuggestion) {
+  return item.contentKind === 'reels' || item.contentKind === 'article_reels';
+}
+
+function suggestionArticleHref(item: EditorialSuggestion) {
+  return item.generatedPostSlug && item.generatedPostStatus === 'published'
+    ? `/noticia/${item.generatedPostSlug}`
+    : '';
+}
+
+function suggestionReelHref(item: EditorialSuggestion) {
+  return item.generatedReelProviderUrl || item.generatedReelUrl || '';
+}
+
+function suggestionIsFullyGenerated(item: EditorialSuggestion) {
+  const articleReady = !suggestionHasArticle(item) || Boolean(suggestionArticleHref(item));
+  const reelReady = !suggestionHasReel(item) || Boolean(suggestionReelHref(item));
+  return articleReady && reelReady;
 }
 
 function isManualEditorialSuggestion(item: EditorialSuggestion) {
@@ -1785,6 +1832,22 @@ function getVideoEmbedUrl(value: string) {
   return '';
 }
 
+function getInstagramPermalink(value: string) {
+  const markdownPermalink = value.match(/^\[instagram\]\(([^)]+)\)/i)?.[1];
+  const rawPermalink = value.match(/https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[a-zA-Z0-9_-]+\/?/i)?.[0];
+  const candidate = markdownPermalink || rawPermalink || '';
+  try {
+    const url = new URL(candidate);
+    if (!/(^|\.)instagram\.com$/i.test(url.hostname)) return '';
+    if (!/^\/(?:p|reel|tv)\/[a-zA-Z0-9_-]+\/?$/i.test(url.pathname)) return '';
+    url.search = '';
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
 function escapeEditorHtml(value: string) {
   return String(value || '')
     .replace(/&/g, '&amp;')
@@ -1841,6 +1904,23 @@ function markdownToEditorHtml(value: string) {
       `;
     }
 
+    const instagram = block.match(/^\[instagram\]\(([^)]+)\)(?:\n+([\s\S]+))?$/i);
+    if (instagram) {
+      const url = getInstagramPermalink(instagram[1]) || instagram[1];
+      const caption = (instagram[2] || '').trim();
+      return `
+        <figure data-vm-kind="instagram" data-url="${escapeEditorHtml(url)}" data-caption="${escapeEditorHtml(caption)}" contenteditable="false">
+          <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+          <button type="button" class="vm-media-edit" data-vm-edit-instagram="true" aria-label="Editar Instagram">Editar</button>
+          <div class="vm-editor-instagram-card">
+            <span><i class="ri-instagram-line"></i> Instagram incorporado</span>
+            <a href="${escapeEditorHtml(url)}" target="_blank" rel="noreferrer">${escapeEditorHtml(url)}</a>
+          </div>
+          <figcaption>${escapeEditorHtml(caption || 'Añade una leyenda clara para esta incorporación.')}</figcaption>
+        </figure>
+      `;
+    }
+
     if (block.startsWith('### ')) return `<h3>${inlineMarkdownToEditorHtml(block.slice(4))}</h3>`;
     if (block.startsWith('## ')) return `<h2>${inlineMarkdownToEditorHtml(block.slice(3))}</h2>`;
     if (block.startsWith('> ')) return `<blockquote>${inlineMarkdownToEditorHtml(block.replace(/^>\s?/gm, ''))}</blockquote>`;
@@ -1883,6 +1963,12 @@ function serializeEditorMediaElement(element: HTMLElement): string {
   if (kind === 'video' || iframe) {
     const url = element.dataset.url || element.querySelector('figcaption')?.textContent?.trim() || iframe?.getAttribute('src') || '';
     return url ? `[video](${url})` : '';
+  }
+
+  if (kind === 'instagram') {
+    const url = getInstagramPermalink(element.dataset.url || '') || element.dataset.url || '';
+    const caption = element.dataset.caption || element.querySelector('figcaption')?.textContent?.trim() || '';
+    return url ? `[instagram](${url})${caption ? `\n${caption}` : ''}` : '';
   }
 
   return '';
@@ -1962,6 +2048,7 @@ function markdownToContentBlocks(value: string) {
       if (
         /^!\[[^\]]*\]\([^)]+\)$/m.test(cleanBlock)
         || /^\[video\]\([^)]+\)$/im.test(cleanBlock)
+        || /^\[instagram\]\([^)]+\)/im.test(cleanBlock)
         || /^#{2,3}\s+/m.test(cleanBlock)
         || /^>\s+/m.test(cleanBlock)
         || /^-\s+/m.test(cleanBlock)
@@ -2115,6 +2202,26 @@ function MarkdownVisualEditor({
     `, { block: true });
   };
 
+  const insertInstagram = () => {
+    saveSelection();
+    const rawUrl = window.prompt('Cole o link da publicação ou reel do Instagram');
+    const permalink = getInstagramPermalink(rawUrl || '');
+    if (!permalink) return;
+    const caption = window.prompt('Legenda contextual dessa incorporação')?.trim() || '';
+    insertHtmlAtCursor(`
+      <figure data-vm-kind="instagram" data-url="${escapeEditorHtml(permalink)}" data-caption="${escapeEditorHtml(caption)}" contenteditable="false">
+        <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
+        <button type="button" class="vm-media-edit" data-vm-edit-instagram="true" aria-label="Editar Instagram">Editar</button>
+        <div class="vm-editor-instagram-card">
+          <span><i class="ri-instagram-line"></i> Instagram incorporado</span>
+          <a href="${escapeEditorHtml(permalink)}" target="_blank" rel="noreferrer">${escapeEditorHtml(permalink)}</a>
+        </div>
+        <figcaption>${escapeEditorHtml(caption || 'Añade una leyenda clara para esta incorporación.')}</figcaption>
+      </figure>
+      <p><br></p>
+    `, { block: true });
+  };
+
   const handleInlineImage = async (file: File) => {
     try {
       const url = await onUploadImage(file);
@@ -2138,6 +2245,29 @@ function MarkdownVisualEditor({
     if (removeButton) {
       event.preventDefault();
       removeButton.closest('figure')?.remove();
+      emitChange();
+      return;
+    }
+    const editInstagramButton = target.closest('[data-vm-edit-instagram]');
+    if (editInstagramButton) {
+      event.preventDefault();
+      const figure = editInstagramButton.closest('figure') as HTMLElement | null;
+      if (!figure) return;
+      const currentUrl = figure.dataset.url || '';
+      const currentCaption = figure.dataset.caption || figure.querySelector('figcaption')?.textContent?.trim() || '';
+      const rawUrl = window.prompt('Link da publicação ou reel do Instagram', currentUrl);
+      const permalink = getInstagramPermalink(rawUrl || '');
+      if (!permalink) return;
+      const captionText = window.prompt('Legenda contextual dessa incorporação', currentCaption)?.trim() || '';
+      figure.dataset.url = permalink;
+      figure.dataset.caption = captionText;
+      const link = figure.querySelector<HTMLAnchorElement>('.vm-editor-instagram-card a');
+      if (link) {
+        link.href = permalink;
+        link.textContent = permalink;
+      }
+      const caption = figure.querySelector('figcaption');
+      if (caption) caption.textContent = captionText || 'Añade una leyenda clara para esta incorporación.';
       emitChange();
       return;
     }
@@ -2176,6 +2306,7 @@ function MarkdownVisualEditor({
         <EditorIconButton label="Link interno" icon="ri-link" onClick={insertLink} />
         <EditorIconButton label="Imagem no texto" icon="ri-image-add-line" onClick={() => { saveSelection(); imageInputRef.current?.click(); }} />
         <EditorIconButton label="Vídeo incorporado" icon="ri-video-add-line" onClick={insertVideo} />
+        <EditorIconButton label="Instagram incorporado" icon="ri-instagram-line" onClick={insertInstagram} />
         <input
           ref={imageInputRef}
           type="file"
@@ -2203,14 +2334,18 @@ function MarkdownVisualEditor({
         .vm-article-editor figure iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #111; }
         .vm-article-editor figcaption { padding: .8rem 1rem; color: #6e675e; font-size: .82rem; line-height: 1.45; background: #fff; }
         .vm-article-editor .vm-media-remove { position: absolute; right: .75rem; top: .75rem; z-index: 2; border: 0; border-radius: .375rem; background: rgba(255,255,255,.94); color: #b42318; cursor: pointer; font-size: .72rem; font-weight: 700; padding: .42rem .62rem; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
+        .vm-article-editor .vm-media-edit { position: absolute; right: 5.6rem; top: .75rem; z-index: 2; border: 0; border-radius: .375rem; background: rgba(255,255,255,.94); color: #087ea4; cursor: pointer; font-size: .72rem; font-weight: 700; padding: .42rem .62rem; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
         .vm-article-editor .vm-media-remove:hover { background: #fff1f0; }
         .vm-editor-video-placeholder { display: flex; min-height: 260px; align-items: center; justify-content: center; background: #111; color: #fff; font-weight: 700; }
+        .vm-editor-instagram-card { display: grid; gap: .7rem; min-height: 170px; place-items: center; padding: 2rem 1rem; background: linear-gradient(135deg, #fff 0%, #f5fbfd 100%); color: #14110e; text-align: center; }
+        .vm-editor-instagram-card span { display: inline-flex; align-items: center; gap: .5rem; color: #087ea4; font-weight: 800; }
+        .vm-editor-instagram-card a { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #2f2b25; font-size: .9rem; }
       `}</style>
       <div
         ref={editorRef}
         contentEditable
         suppressContentEditableWarning
-        data-placeholder="Escreva a notícia aqui..."
+        data-placeholder="Escribe la noticia aquí..."
         onInput={emitChange}
         onBlur={() => { emitChange(); saveSelection(); }}
         onKeyUp={saveSelection}
@@ -2226,6 +2361,9 @@ function MarkdownVisualEditor({
 
 function postToForm(post: DatabasePost): FormState {
   const content = Array.isArray(post.content) ? post.content.map(contentBlockToMarkdown).join('\n\n') : '';
+  const meta = post.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta as Record<string, unknown> : {};
+  const territory = String(meta.territory || '').trim();
+  const tagTerritory = (post.tags || []).find((tag) => territoryOptions.includes(tag));
   return {
     id: post.id,
     title: post.title,
@@ -2233,6 +2371,7 @@ function postToForm(post: DatabasePost): FormState {
     summary: post.summary,
     contentText: content,
     category: post.category as PostCategory,
+    territory: territoryOptions.includes(territory) ? territory : tagTerritory || 'Interés general',
     tagsText: (post.tags || []).join(', '),
     imageUrl: post.image_url,
     imageAlt: post.image_alt || '',
@@ -2387,7 +2526,7 @@ export default function EditorialPage() {
       const matchTerritory = radarTerritoryFilter === 'all' || item.territory === radarTerritoryFilter;
       const matchCategory = radarCategoryFilter === 'all' || item.category === radarCategoryFilter;
       const matchFavorite = !radarFavoritesOnly || item.isFavorite;
-      const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
+      const isGenerated = suggestionIsFullyGenerated(item);
       const isRejected = item.status === 'rejected';
       const matchGeneration = radarGenerationFilter === 'all'
         || (radarGenerationFilter === 'generated' ? isGenerated : (!isGenerated && !isRejected));
@@ -2409,7 +2548,7 @@ export default function EditorialPage() {
   const latestManualSuggestionBusy = Boolean(latestManualSuggestion && (
     generatingSuggestionIds.includes(latestManualSuggestion.id)
     || latestManualSuggestion.generationStatus === 'running'
-    || (latestManualSuggestion.generationStatus === 'draft_ready' && !latestManualSuggestion.generatedPostSlug)
+    || (latestManualSuggestion.generationStatus === 'draft_ready' && !suggestionIsFullyGenerated(latestManualSuggestion))
   ));
   const manualSuggestionBusy = manualSuggestionSaving || latestManualSuggestionBusy;
 
@@ -3418,6 +3557,9 @@ export default function EditorialPage() {
         }
       }
       const previousPost = editing.id ? posts.find((post) => post.id === editing.id) : null;
+      const previousMeta = previousPost?.editorial_meta && typeof previousPost.editorial_meta === 'object'
+        ? previousPost.editorial_meta as Record<string, unknown>
+        : {};
       const publishedAt = resolvedStatus === 'published'
         ? (selectedPublishedAt || new Date().toISOString())
         : selectedPublishedAt;
@@ -3459,6 +3601,10 @@ export default function EditorialPage() {
         is_breaking: editing.isBreaking,
         is_featured: editing.isFeatured,
         published_at: publishedAt,
+        editorial_meta: {
+          ...previousMeta,
+          territory: editing.territory,
+        },
         deleted_at: null,
       };
 
@@ -4654,6 +4800,12 @@ export default function EditorialPage() {
                       </label>
                     )}
                     </div>
+                    <label className="mt-3 block">
+                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Territorio</span>
+                      <select value={editing.territory} onChange={(event) => setEditing({ ...editing, territory: event.target.value })} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm">
+                        {territoryOptions.map((territory) => <option key={territory} value={territory}>{territory}</option>)}
+                      </select>
+                    </label>
                     {isAdmin && editing.sourceKind !== 'automation' && (
                       <label className="mt-3 block">
                         <span className="mb-1 block text-xs font-semibold text-foreground-600">Autor</span>
@@ -5673,13 +5825,16 @@ export default function EditorialPage() {
 	                          <div className="min-h-0 flex-1 overflow-auto p-5">
 	                            {filteredEditorialSuggestions.length ? (
 	                              <div className="grid gap-3 xl:grid-cols-2">
-	                                {filteredEditorialSuggestions.map((item) => {
-	                                  const isGenerating = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
-	                                  const isDraftReady = item.generationStatus === 'draft_ready';
-	                                  const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
-	                                  const generatedPostHref = isGenerated && item.generatedPostSlug ? `/noticia/${item.generatedPostSlug}` : '';
-	                                  const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
-	                                  return (
+		                                {filteredEditorialSuggestions.map((item) => {
+		                                  const isGenerating = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
+		                                  const isDraftReady = item.generationStatus === 'draft_ready';
+		                                  const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
+		                                  const generatedPostHref = item.generatedPostSlug && item.generatedPostStatus === 'published' ? `/noticia/${item.generatedPostSlug}` : '';
+		                                  const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
+		                                  const isArticleReels = item.contentKind === 'article_reels';
+		                                  const articleDone = Boolean(item.generatedPostSlug && item.generatedPostStatus === 'published');
+		                                  const reelDone = Boolean(generatedReelHref);
+		                                  return (
 	                                    <article key={item.id} className="rounded-lg border border-background-200 bg-white p-4 shadow-sm">
 	                                      <div className="mb-3 flex items-start justify-between gap-3">
 	                                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
@@ -5688,9 +5843,19 @@ export default function EditorialPage() {
 	                                          {item.contentKind !== 'article' && <span className="rounded-full bg-pink-50 px-2.5 py-1 text-pink-700">{item.contentKind === 'reels' ? 'Reels' : 'Materia + reels'}</span>}
 	                                          <span className="rounded-full bg-background-100 px-2.5 py-1">{getFormCategoryLabel(item.category)}</span>
 	                                          <span className="rounded-full bg-background-100 px-2.5 py-1">{formatRadarDate(item.sourcePublishedAt)}</span>
-	                                          {isGenerating && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-sky-700">Generando</span>}
-	                                          {isDraftReady && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">Validando</span>}
-	                                          {isGenerated && <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">Generada</span>}
+		                                          {isGenerating && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-sky-700">Generando</span>}
+		                                          {isDraftReady && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">Validando</span>}
+		                                          {isGenerated && <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">Generada</span>}
+		                                          {isArticleReels && (
+		                                            <>
+		                                              <span className={`rounded-full px-2.5 py-1 ${articleDone ? 'bg-emerald-50 text-emerald-700' : isGenerating || isDraftReady ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
+		                                                {articleDone ? 'Materia lista' : isGenerating || isDraftReady ? 'Materia generando' : 'Materia pendiente'}
+		                                              </span>
+		                                              <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : isGenerating || isDraftReady ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
+		                                                {reelDone ? 'Reels listo' : isGenerating || isDraftReady ? 'Reels generando' : 'Reels pendiente'}
+		                                              </span>
+		                                            </>
+		                                          )}
 	                                          {item.status === 'rejected' && <span className="rounded-full bg-red-50 px-2.5 py-1 text-red-700">Rechazada</span>}
 	                                        </div>
 	                                        <button type="button" onClick={() => void toggleSuggestionFavorite(item)} disabled={favoritingSuggestionId === item.id} className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition ${item.isFavorite ? 'bg-amber-50 text-amber-600' : 'text-foreground-400 hover:bg-background-100 hover:text-foreground-800'} disabled:opacity-60`} aria-label={item.isFavorite ? 'Quitar de favoritas' : 'Marcar como favorita'} title={item.isFavorite ? 'Quitar favorita' : 'Favorita'}>
@@ -5710,12 +5875,12 @@ export default function EditorialPage() {
 	                                            <i className={rejectingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : 'ri-close-circle-line'} />
 	                                            Rechazar
 	                                          </button>
-	                                          {generatedPostHref || generatedReelHref ? (
-	                                            <a href={generatedPostHref || generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
-	                                              <i className="ri-external-link-line" />
-	                                              {generatedReelHref && !generatedPostHref ? 'Ver reel' : 'Ver noticia'}
-	                                            </a>
-	                                          ) : (
+		                                          {generatedPostHref || generatedReelHref ? (
+		                                            <a href={generatedPostHref || generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
+		                                              <i className="ri-external-link-line" />
+		                                              {generatedReelHref && !generatedPostHref ? 'Ver reel' : 'Ver noticia'}
+		                                            </a>
+		                                          ) : (
 	                                            <button type="button" onClick={() => void generatePostFromSuggestion(item)} disabled={isGenerating || isDraftReady} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
 	                                              <i className={isGenerating || isDraftReady ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
 	                                              {isGenerating ? 'Generando...' : isDraftReady ? 'Validando...' : item.generationStatus === 'failed' ? 'Reintentar' : item.contentKind === 'reels' ? 'Publicar reel' : 'Publicar noticia'}
@@ -5741,11 +5906,14 @@ export default function EditorialPage() {
 	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-5">
 	                            <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-2">
 	                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
-	                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
-	                                const isGenerating = !isGenerated && (item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id));
-	                                const generatedPostHref = isGenerated && item.generatedPostSlug ? `/noticia/${item.generatedPostSlug}` : '';
-	                                const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
-	                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
+		                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
+		                                const isGenerating = !isGenerated && (item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id));
+		                                const generatedPostHref = item.generatedPostSlug && item.generatedPostStatus === 'published' ? `/noticia/${item.generatedPostSlug}` : '';
+		                                const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
+		                                const isArticleReels = item.contentKind === 'article_reels';
+		                                const articleDone = Boolean(item.generatedPostSlug && item.generatedPostStatus === 'published');
+		                                const reelDone = Boolean(generatedReelHref);
+		                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
 	                                return (
 	                                  <div key={item.id} className="flex flex-col gap-3">
 	                                    <article className="ml-auto max-w-[82%] rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
@@ -5760,9 +5928,19 @@ export default function EditorialPage() {
 	                                        </a>
 	                                      ))}
 	                                    </article>
-	                                    <article className="mr-auto max-w-[82%] rounded-2xl border border-background-200 bg-white px-4 py-3 text-foreground-800 shadow-sm">
-	                                      {isGenerating ? (
-	                                        <div className="flex items-center gap-3">
+		                                    <article className="mr-auto max-w-[82%] rounded-2xl border border-background-200 bg-white px-4 py-3 text-foreground-800 shadow-sm">
+		                                      {isArticleReels && (
+		                                        <div className="mb-3 flex flex-wrap gap-2 text-[11px] font-bold">
+		                                          <span className={`rounded-full px-2.5 py-1 ${articleDone ? 'bg-emerald-50 text-emerald-700' : isGenerating ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
+		                                            {articleDone ? 'Materia lista' : isGenerating ? 'Materia generando' : 'Materia pendiente'}
+		                                          </span>
+		                                          <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : isGenerating ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
+		                                            {reelDone ? 'Reels listo' : isGenerating ? 'Reels generando' : 'Reels pendiente'}
+		                                          </span>
+		                                        </div>
+		                                      )}
+		                                      {isGenerating ? (
+		                                        <div className="flex items-center gap-3">
 	                                          <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-accent-50 text-accent-700">
 	                                            <span className="absolute h-9 w-9 animate-ping rounded-full bg-accent-200 opacity-40" />
 	                                            <i className="ri-loader-4-line animate-spin" />
@@ -5772,27 +5950,27 @@ export default function EditorialPage() {
 	                                            <p className="text-xs text-foreground-500">El enlace aparecerá aquí cuando termine.</p>
 	                                          </div>
 	                                        </div>
-	                                      ) : generatedPostHref || generatedReelHref ? (
-	                                        <div className="flex flex-col gap-3">
-	                                          <div>
-	                                            <p className="text-sm font-bold text-emerald-700">{generatedReelHref && !generatedPostHref ? 'Reel publicado' : generatedPostHref && generatedReelHref ? 'Materia y reel publicados' : 'Noticia publicada'}</p>
-	                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generatedPostTitle || item.title}</p>
-	                                          </div>
-	                                          <div className="flex flex-wrap gap-2">
+		                                      ) : generatedPostHref || generatedReelHref ? (
+		                                        <div className="flex flex-col gap-3">
+		                                          <div>
+		                                            <p className="text-sm font-bold text-emerald-700">{generatedReelHref && !generatedPostHref ? 'Reel publicado' : generatedPostHref && generatedReelHref ? 'Materia y reel publicados' : 'Noticia publicada'}</p>
+		                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generatedPostTitle || item.title}</p>
+		                                          </div>
+		                                          <div className="flex flex-wrap gap-2">
 	                                            {generatedPostHref && (
 	                                              <a href={generatedPostHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
 	                                                <i className="ri-external-link-line" />
 	                                                Ver noticia
 	                                              </a>
 	                                            )}
-	                                            {generatedReelHref && (
-	                                              <a href={generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c]">
-	                                                <i className="ri-instagram-line" />
-	                                                Ver reel
-	                                              </a>
-	                                            )}
-	                                          </div>
-	                                        </div>
+		                                            {generatedReelHref && (
+		                                              <a href={generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c]">
+		                                                <i className="ri-instagram-line" />
+		                                                Ver reel
+		                                              </a>
+		                                            )}
+		                                          </div>
+		                                        </div>
 	                                      ) : item.generationStatus === 'failed' ? (
 	                                        <div className="flex items-start gap-3">
 	                                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
