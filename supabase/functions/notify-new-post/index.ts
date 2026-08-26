@@ -116,6 +116,11 @@ async function sendEmail(email: string, post: any) {
       }],
       from: { email: FROM_EMAIL, name: FROM_NAME },
       template_id: templateId,
+      tracking_settings: {
+        click_tracking: { enable: false, enable_text: false },
+        open_tracking: { enable: false },
+        subscription_tracking: { enable: false },
+      },
     }),
   });
   if (!response.ok) throw new Error(`SendGrid ${response.status}: ${await response.text()}`);

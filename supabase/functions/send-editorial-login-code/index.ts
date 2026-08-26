@@ -56,9 +56,14 @@ async function sendCode(email: string, code: string, purpose: CodePurpose) {
           footer_note: securityText,
           expires_in: "10 minutos",
 	      },
-	    }],
+    }],
     from: { email: fromEmail, name: "AS Noticias" },
     template_id: templateId,
+    tracking_settings: {
+      click_tracking: { enable: false, enable_text: false },
+      open_tracking: { enable: false },
+      subscription_tracking: { enable: false },
+    },
   };
 
   const send = async (body: unknown) => await fetch("https://api.sendgrid.com/v3/mail/send", {

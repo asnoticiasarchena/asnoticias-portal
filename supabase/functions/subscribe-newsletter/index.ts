@@ -87,6 +87,11 @@ async function sendWelcomeEmail(email: string, firstName: string, type: string) 
     from: { email: fromEmail, name: "AS Noticias" },
     template_id: templateId,
     ...(asmGroupId ? { asm: { group_id: asmGroupId, groups_to_display: [asmGroupId] } } : {}),
+    tracking_settings: {
+      click_tracking: { enable: false, enable_text: false },
+      open_tracking: { enable: false },
+      subscription_tracking: { enable: false },
+    },
   };
 
   const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
