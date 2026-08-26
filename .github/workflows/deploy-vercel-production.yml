@@ -36,7 +36,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: prj_po5DYeV76PHuCY3BAZjGWqtlPdIz
+          VERCEL_PROJECT_ID: prj_TTotYSu3cCaRFwGnD8FPFofHWy0i
           EXPECTED_VERCEL_PROJECT_NAME: asnoticias-portal
           EXPECTED_VERCEL_DOMAIN: asnoticias.es
           STORRITO_API_TOKEN: ${{ secrets.STORRITO_API_TOKEN }}
@@ -56,7 +56,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: prj_po5DYeV76PHuCY3BAZjGWqtlPdIz
+          VERCEL_PROJECT_ID: prj_TTotYSu3cCaRFwGnD8FPFofHWy0i
           EXPECTED_VERCEL_PROJECT_NAME: asnoticias-portal
           EXPECTED_VERCEL_DOMAIN: asnoticias.es
           STORRITO_API_TOKEN: ${{ secrets.STORRITO_API_TOKEN }}
