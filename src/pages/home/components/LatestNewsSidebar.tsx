@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getRelativeTime } from '@/lib/timeUtils';
 import { useNewsItems } from '@/hooks/useNewsItems';
-import { getNewsAccessPath, isHomeHeroContent } from '@/lib/premium';
+import { getNewsAccessPath } from '@/lib/premium';
 import { AdSenseUnit } from '@/components/feature/AdSense';
 import { ADSENSE_SLOTS } from '@/lib/adsense';
 import { supabase } from '@/lib/supabase';
@@ -21,7 +21,6 @@ function rankStories(newsItems, rankedSlugs: string[], limit: number, metricsLoa
   if (!metricsLoaded) return [];
   const rankBySlug = new Map(rankedSlugs.map((slug, index) => [slug, index]));
   return newsItems
-    .filter(isHomeHeroContent)
     .filter((item) => rankBySlug.has(item.slug || item.id))
     .slice()
     .sort((a, b) => (rankBySlug.get(a.slug || a.id) ?? 999) - (rankBySlug.get(b.slug || b.id) ?? 999))
@@ -82,7 +81,7 @@ export default function LatestNewsSidebar() {
     let cancelled = false;
 
     const loadTopPosts = async () => {
-      const week = await supabase.rpc('get_public_top_posts', { p_days: 7, p_limit: 8 });
+      const week = await supabase.rpc('get_public_top_posts', { p_days: 7, p_limit: 10 });
       if (cancelled) return;
       setWeekMetricsLoaded(true);
 

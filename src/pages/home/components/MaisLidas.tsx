@@ -5,7 +5,7 @@ import { getNewsAccessPath } from '@/lib/premium';
 import { supabase } from '@/lib/supabase';
 import { getFormCategoryLabel } from '@/lib/brand';
 
-interface WeeklyTopPostMetric {
+interface TopPostMetric {
   slug: string;
   views_count: number;
   likes_count: number;
@@ -15,22 +15,22 @@ interface WeeklyTopPostMetric {
 
 export default function MaisLidas() {
   const { newsItems } = useNewsItems();
-  const [weeklyMetricSlugs, setWeeklyMetricSlugs] = useState<string[]>([]);
+  const [monthlyMetricSlugs, setMonthlyMetricSlugs] = useState<string[]>([]);
   const [metricsLoaded, setMetricsLoaded] = useState(false);
   useEffect(() => {
     let cancelled = false;
 
-    const loadWeeklyTopPosts = async () => {
-      const { data, error } = await supabase.rpc('get_public_top_posts', { p_days: 7, p_limit: 10 });
+    const loadMonthlyTopPosts = async () => {
+      const { data, error } = await supabase.rpc('get_public_top_posts', { p_days: 30, p_limit: 10 });
       if (cancelled) return;
       setMetricsLoaded(true);
       if (error) return;
 
-      const rows = (data || []) as WeeklyTopPostMetric[];
-      setWeeklyMetricSlugs(rows.map((row) => row.slug));
+      const rows = (data || []) as TopPostMetric[];
+      setMonthlyMetricSlugs(rows.map((row) => row.slug));
     };
 
-    void loadWeeklyTopPosts();
+    void loadMonthlyTopPosts();
     return () => {
       cancelled = true;
     };
@@ -38,24 +38,24 @@ export default function MaisLidas() {
 
   const visibleItems = useMemo(() => {
     if (!metricsLoaded) return [];
-    const rankBySlug = new Map(weeklyMetricSlugs.map((slug, index) => [slug, index]));
+    const rankBySlug = new Map(monthlyMetricSlugs.map((slug, index) => [slug, index]));
     return newsItems
       .filter((item) => rankBySlug.has(item.slug || item.id))
       .slice()
       .sort((a, b) => (rankBySlug.get(a.slug || a.id) ?? 999) - (rankBySlug.get(b.slug || b.id) ?? 999))
       .slice(0, 10);
-  }, [metricsLoaded, weeklyMetricSlugs, newsItems]);
+  }, [metricsLoaded, monthlyMetricSlugs, newsItems]);
   return (
-    <section className="w-full border-y border-background-200 bg-background-50" aria-label="Noticias más leídas de la semana">
+    <section className="w-full border-y border-background-200 bg-background-50" aria-label="Noticias más leídas del mes">
       <div className="py-12 md:py-16">
         <div className="mx-auto max-w-[1400px] px-4 md:px-6">
           <div className="mb-5 flex items-end justify-between gap-4">
           <div className="flex items-center gap-3">
             <div>
               <h2 className="font-heading text-xl md:text-2xl font-bold text-foreground-950">
-                Noticias más leídas de la semana
+                Noticias más leídas del mes
               </h2>
-              <p className="mt-1 text-sm text-foreground-500">Lecturas destacadas de los últimos siete días</p>
+              <p className="mt-1 text-sm text-foreground-500">Lecturas destacadas de los últimos treinta días</p>
             </div>
           </div>
           <Link
