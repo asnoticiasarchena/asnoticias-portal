@@ -154,6 +154,30 @@ function getCategoryKeywords(category: string): string {
   }
 }
 
+function getTerritoryBadgeClass(territory: string) {
+  const normalized = territory
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (normalized === 'archena') return 'bg-[#087ea4] text-white';
+  if (normalized === 'espana') return 'bg-rose-500 text-white';
+  if (normalized === 'europa') return 'bg-indigo-500 text-white';
+  if (normalized === 'region de murcia') return 'bg-emerald-600 text-white';
+  if (normalized === 'murcia') return 'bg-sky-600 text-white';
+  if (normalized === 'interes general') return 'bg-foreground-900 text-white';
+  const puebloClasses = [
+    'bg-amber-500 text-white',
+    'bg-teal-600 text-white',
+    'bg-violet-500 text-white',
+    'bg-cyan-600 text-white',
+    'bg-lime-600 text-white',
+    'bg-fuchsia-500 text-white',
+  ];
+  let hash = 0;
+  for (const char of normalized) hash = (hash + char.charCodeAt(0)) % puebloClasses.length;
+  return puebloClasses[hash] || 'bg-[#087ea4] text-white';
+}
+
 function truncateDescription(text: string, maxLength: number = 158): string {
   const cleanText = decodeHtmlEntities(text);
   if (cleanText.length <= maxLength) return cleanText;
@@ -700,6 +724,28 @@ function extractStandaloneQuote(value: string) {
   return quote;
 }
 
+function splitParagraphWithEditorialQuotes(value: string) {
+  const parts: Array<{ type: 'text' | 'quote'; value: string }> = [];
+  const pattern = /[“"«]([^”"»]{18,420})[”"»]/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(value))) {
+    const quote = match[1].trim();
+    const wordCount = quote.split(/\s+/).filter(Boolean).length;
+    if (wordCount < 5) continue;
+
+    const before = value.slice(lastIndex, match.index).trim();
+    if (before) parts.push({ type: 'text', value: before });
+    parts.push({ type: 'quote', value: quote });
+    lastIndex = match.index + match[0].length;
+  }
+
+  const after = value.slice(lastIndex).trim();
+  if (after) parts.push({ type: 'text', value: after });
+  return parts.length >= 2 ? parts : [];
+}
+
 function cleanBlockquoteText(value: string) {
   return stripRawHtml(value)
     .replace(/^>\s?/gm, '')
@@ -820,11 +866,23 @@ function MarkdownBlock({ block, news }: { block: string; news?: NewsItem }) {
 
   return (
     <>
-      {paragraphs.map((paragraph, index) => (
-        <p key={index} className="text-foreground-700 leading-relaxed mb-6 text-base md:text-lg">
-          {renderInlineMarkdown(paragraph)}
-        </p>
-      ))}
+      {paragraphs.flatMap((paragraph, index) => {
+        const parts = splitParagraphWithEditorialQuotes(paragraph);
+        if (!parts.length) {
+          return [(
+            <p key={index} className="text-foreground-700 leading-relaxed mb-6 text-base md:text-lg">
+              {renderInlineMarkdown(paragraph)}
+            </p>
+          )];
+        }
+        return parts.map((part, partIndex) => part.type === 'quote'
+          ? <ArticleQuote key={`${index}-${partIndex}`} text={part.value} />
+          : (
+            <p key={`${index}-${partIndex}`} className="text-foreground-700 leading-relaxed mb-6 text-base md:text-lg">
+              {renderInlineMarkdown(part.value)}
+            </p>
+          ));
+      })}
     </>
   );
 }
@@ -1187,7 +1245,7 @@ export default function NewsDetail() {
                   {CATEGORY_LABELS[news.category]}
                 </span>
                 {news.editorialMeta?.territory && (
-                  <span className="bg-background-50/14 text-background-50 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap ring-1 ring-background-50/20">
+                  <span className={`${getTerritoryBadgeClass(news.editorialMeta.territory)} px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap shadow-sm`}>
                     {news.editorialMeta.territory}
                   </span>
                 )}

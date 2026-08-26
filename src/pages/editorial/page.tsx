@@ -4236,11 +4236,14 @@ export default function EditorialPage() {
       const selectedAuthor = isAdmin && editing.sourceKind !== 'automation'
         ? authorOptions.find((author) => author.id === editing.authorId)
         : null;
+      const isEditorialDeskAuthor = isAdmin && editing.sourceKind !== 'automation' && !editing.authorId;
       const currentUserAuthorName = profile?.display_name || editing.authorName.trim() || 'Redacción';
       const publicationChannelsPreference = buildPublicationChannelsPreference(formSocialPublish);
       const normalizedReferences = normalizeEditorialReferences(editing.references);
       const resolvedAuthorName = editing.sourceKind === 'automation'
         ? 'Redacción'
+        : isEditorialDeskAuthor
+          ? 'Redacción'
         : isAdmin
           ? selectedAuthor?.display_name || editing.authorName.trim() || previousPost?.author_name || currentUserAuthorName
           : isExistingPost
@@ -4248,6 +4251,8 @@ export default function EditorialPage() {
             : currentUserAuthorName;
       const resolvedAuthorId = editing.sourceKind === 'automation'
         ? null
+        : isEditorialDeskAuthor
+          ? null
         : isAdmin
           ? selectedAuthor?.id || editing.authorId || previousPost?.author_id || null
           : isExistingPost
