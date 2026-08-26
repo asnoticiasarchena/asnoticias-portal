@@ -311,6 +311,35 @@ interface ConfirmDialogState {
   onConfirm: (currentPassword?: string) => void | boolean | Promise<void | boolean>;
 }
 
+type SocialPublishPlatform = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'youtube_video';
+
+interface SocialPublicationStatus {
+  id: string;
+  post_id: string;
+  platform: SocialPublishPlatform;
+  status: 'pending' | 'publishing' | 'published' | 'failed' | 'skipped' | string;
+  published_at: string | null;
+  provider_url: string | null;
+  asset_url: string | null;
+  last_error: string | null;
+  attempts: number | null;
+  next_attempt_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+const socialPublishChannels: Array<{
+  platform: SocialPublishPlatform;
+  label: string;
+  icon: string;
+  colorClass: string;
+}> = [
+  { platform: 'instagram_story', label: 'Stories Instagram', icon: 'ri-instagram-line', colorClass: 'text-pink-600 bg-pink-50' },
+  { platform: 'instagram_feed', label: 'Feed Instagram', icon: 'ri-image-line', colorClass: 'text-fuchsia-600 bg-fuchsia-50' },
+  { platform: 'whatsapp_channel', label: 'Canal WhatsApp', icon: 'ri-whatsapp-line', colorClass: 'text-emerald-600 bg-emerald-50' },
+  { platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50' },
+];
+
 const emptyForm: FormState = {
   title: '',
   subtitle: '',
@@ -1456,6 +1485,17 @@ function formatRadarDate(value?: string) {
   }).format(new Date(timestamp));
 }
 
+function formatSocialPublicationDate(value?: string | null) {
+  if (!value) return 'Sin fecha';
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return 'Sin fecha';
+  return new Intl.DateTimeFormat('es-ES', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: MADRID_TIME_ZONE,
+  }).format(new Date(timestamp));
+}
+
 function getMadridDateKey(date = new Date()) {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: MADRID_TIME_ZONE,
@@ -2543,6 +2583,11 @@ export default function EditorialPage() {
   const [postsLoadError, setPostsLoadError] = useState('');
   const [message, setMessage] = useState('');
   const [toast, setToast] = useState<EditorialToast | null>(null);
+  const [socialMediaPost, setSocialMediaPost] = useState<DatabasePost | null>(null);
+  const [socialPublicationRows, setSocialPublicationRows] = useState<SocialPublicationStatus[]>([]);
+  const [socialStatusLoading, setSocialStatusLoading] = useState(false);
+  const [socialPublishingPlatforms, setSocialPublishingPlatforms] = useState<SocialPublishPlatform[]>([]);
+  const [selectedSocialPlatforms, setSelectedSocialPlatforms] = useState<SocialPublishPlatform[]>(() => socialPublishChannels.map((channel) => channel.platform));
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [confirmCurrentPassword, setConfirmCurrentPassword] = useState('');
   const [showConfirmCurrentPassword, setShowConfirmCurrentPassword] = useState(false);
@@ -3239,41 +3284,97 @@ export default function EditorialPage() {
     }
   }, [showToast]);
 
-  const republishSocialPost = useCallback(async (post: DatabasePost, platform: 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'youtube_video') => {
+  const loadSocialPublicationStatus = useCallback(async (post: DatabasePost) => {
+    setSocialStatusLoading(true);
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const accessToken = sessionData.session?.access_token;
       if (!accessToken) throw new Error('Sesión ausente.');
 
-      const response = await fetch('/api/portal-social-publish', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'republish',
-          post_id: post.id,
-          platform,
-        }),
+      const response = await fetch(`/api/portal-social-publish?action=social-status&post_id=${encodeURIComponent(post.id)}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
       });
-      const payload = await response.json().catch(() => null) as { success?: boolean; error?: string; results?: Array<{ status?: string; error?: string }> } | null;
-      if (!response.ok || payload?.success === false) throw new Error(payload?.error || 'No se pudo reenviar el contenido.');
-      const failed = payload?.results?.find((item) => item.status === 'failed' || item.status === 'skipped');
-      if (failed) throw new Error(failed.error || 'El canal devolvió un error.');
-
-      const label = platform === 'instagram_story'
-        ? 'stories'
-        : platform === 'instagram_feed'
-          ? 'feed'
-          : platform === 'whatsapp_channel'
-            ? 'Canal WhatsApp'
-            : 'YouTube';
-      showToast(`Reenvío para ${label} concluido.`);
+      const payload = await response.json().catch(() => null) as { success?: boolean; error?: string; items?: SocialPublicationStatus[] } | null;
+      if (!response.ok || payload?.success === false) throw new Error(payload?.error || 'No se pudo cargar social media.');
+      setSocialPublicationRows(payload?.items || []);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'No se pudo reenviar el contenido.', 'error');
+      setSocialPublicationRows([]);
+      showToast(error instanceof Error ? error.message : 'No se pudo cargar social media.', 'error');
+    } finally {
+      setSocialStatusLoading(false);
     }
   }, [showToast]);
+
+  const openSocialMediaPanel = useCallback((post: DatabasePost) => {
+    setSocialMediaPost(post);
+    setSelectedSocialPlatforms(socialPublishChannels.map((channel) => channel.platform));
+    void loadSocialPublicationStatus(post);
+  }, [loadSocialPublicationStatus]);
+
+  const toggleSelectedSocialPlatform = useCallback((platform: SocialPublishPlatform) => {
+    setSelectedSocialPlatforms((current) => (
+      current.includes(platform)
+        ? current.filter((item) => item !== platform)
+        : [...current, platform]
+    ));
+  }, []);
+
+  const republishSocialChannels = useCallback(async (post: DatabasePost, platforms: SocialPublishPlatform[]) => {
+    const uniquePlatforms = socialPublishChannels
+      .map((channel) => channel.platform)
+      .filter((platform) => platforms.includes(platform));
+    if (!uniquePlatforms.length) {
+      showToast('Selecciona al menos una red social.', 'error');
+      return;
+    }
+
+    setSocialPublishingPlatforms(uniquePlatforms);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sesión ausente.');
+
+      for (const platform of uniquePlatforms) {
+        setSocialPublishingPlatforms((current) => current.includes(platform) ? current : [...current, platform]);
+        const response = await fetch('/api/portal-social-publish', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            action: 'republish',
+            post_id: post.id,
+            platform,
+          }),
+        });
+        const payload = await response.json().catch(() => null) as { success?: boolean; error?: string; results?: Array<{ status?: string; error?: string }> } | null;
+        const failed = payload?.results?.find((item) => item.status === 'failed' || item.status === 'skipped');
+        if (!response.ok || payload?.success === false || failed) {
+          throw new Error(payload?.error || failed?.error || 'El canal devolvió un error.');
+        }
+        setSocialPublishingPlatforms((current) => current.filter((item) => item !== platform));
+        await loadSocialPublicationStatus(post);
+      }
+
+      showToast('Republicación social concluida.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo reenviar el contenido.', 'error');
+      await loadSocialPublicationStatus(post);
+    } finally {
+      setSocialPublishingPlatforms([]);
+    }
+  }, [loadSocialPublicationStatus, showToast]);
+
+  const socialStatusByPlatform = useMemo(() => {
+    return socialPublicationRows.reduce<Record<string, SocialPublicationStatus>>((acc, item) => {
+      const current = acc[item.platform];
+      const currentTime = current ? new Date(current.updated_at || current.created_at || 0).getTime() : 0;
+      const itemTime = new Date(item.updated_at || item.created_at || 0).getTime();
+      if (!current || itemTime >= currentTime) acc[item.platform] = item;
+      return acc;
+    }, {});
+  }, [socialPublicationRows]);
 
   const loadAccountInteractions = useCallback(async (profileId: string) => {
     const { data } = await supabase.rpc('get_public_account_interactions', {
@@ -6562,7 +6663,7 @@ export default function EditorialPage() {
                                     onEdit={(targetPost) => navigate(`/conta/${targetPost.id}/editar`)}
                                     onDelete={confirmDeletePost}
                                     onDownloadPromotionKit={downloadPromotionKit}
-                                    onRepublishSocial={republishSocialPost}
+                                    onOpenSocialMedia={openSocialMediaPanel}
                                   />
                                 </td>
                               </tr>
@@ -6576,6 +6677,127 @@ export default function EditorialPage() {
 	          </section>
         )}
       </div>
+
+      {socialMediaPost && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">
+          <section className="w-full max-w-3xl overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-2xl">
+            <header className="flex items-start justify-between gap-4 border-b border-background-200 px-5 py-4">
+              <div>
+                <p className="text-xs font-semibold text-accent-700">Social media</p>
+                <h2 className="mt-1 text-xl font-semibold text-foreground-950">{socialMediaPost.title}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSocialMediaPost(null);
+                  setSocialPublicationRows([]);
+                  setSocialPublishingPlatforms([]);
+                }}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
+                aria-label="Cerrar social media"
+              >
+                <i className="ri-close-line text-lg" />
+              </button>
+            </header>
+            <div className="max-h-[72vh] overflow-y-auto p-5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {socialPublishChannels.map((channel) => {
+                  const row = socialStatusByPlatform[channel.platform];
+                  const selected = selectedSocialPlatforms.includes(channel.platform);
+                  const publishing = socialPublishingPlatforms.includes(channel.platform);
+                  const published = row?.status === 'published';
+                  const failed = row?.status === 'failed' || row?.status === 'skipped';
+                  const dateValue = row?.published_at || row?.updated_at || row?.created_at;
+                  return (
+                    <article key={channel.platform} className={`rounded-lg border p-4 transition-colors ${selected ? 'border-accent-500 bg-accent-50/40' : 'border-background-200 bg-background-50'}`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectedSocialPlatform(channel.platform)}
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        >
+                          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${channel.colorClass}`}>
+                            <i className={`${channel.icon} text-xl`} />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-foreground-950">{channel.label}</span>
+                            <span className="mt-0.5 block text-xs text-foreground-500">
+                              {publishing ? 'Republicando ahora'
+                                : published ? 'Publicado'
+                                  : failed ? 'Error'
+                                    : row ? 'Pendiente' : 'No publicado'}
+                            </span>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectedSocialPlatform(channel.platform)}
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${selected ? 'border-accent-600 bg-accent-600 text-white' : 'border-background-300 text-foreground-400'}`}
+                          aria-label={selected ? `Quitar ${channel.label}` : `Seleccionar ${channel.label}`}
+                        >
+                          {selected && <i className="ri-check-line text-sm" />}
+                        </button>
+                      </div>
+                      <div className="mt-4 flex items-center justify-between gap-3 rounded-md bg-background-100 px-3 py-2 text-xs">
+                        <span className={`inline-flex items-center gap-1 font-semibold ${publishing ? 'text-sky-700' : published ? 'text-emerald-700' : failed ? 'text-red-700' : 'text-foreground-500'}`}>
+                          <i className={publishing ? 'ri-loader-4-line animate-spin' : published ? 'ri-check-line' : failed ? 'ri-error-warning-line' : 'ri-time-line'} />
+                          {publishing ? 'Procesando' : published ? 'Success' : failed ? 'Fail' : 'Sin envío'}
+                        </span>
+                        <span className="text-right text-foreground-500">{dateValue ? formatSocialPublicationDate(dateValue) : 'Sin fecha'}</span>
+                      </div>
+                      {row?.provider_url && (
+                        <a href={row.provider_url} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-accent-700 hover:underline">
+                          Ver publicación
+                          <i className="ri-external-link-line" />
+                        </a>
+                      )}
+                      {failed && row?.last_error && (
+                        <p className="mt-3 line-clamp-2 text-xs text-red-700">{row.last_error}</p>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+              {socialStatusLoading && (
+                <div className="mt-4 flex items-center gap-2 rounded-lg bg-background-100 px-4 py-3 text-sm text-foreground-600">
+                  <i className="ri-loader-4-line animate-spin" />
+                  Cargando estado social...
+                </div>
+              )}
+            </div>
+            <footer className="flex flex-col gap-3 border-t border-background-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  const allPlatforms = socialPublishChannels.map((channel) => channel.platform);
+                  setSelectedSocialPlatforms((current) => current.length === allPlatforms.length ? [] : allPlatforms);
+                }}
+                className="text-left text-sm font-medium text-foreground-600 hover:text-foreground-950"
+              >
+                {selectedSocialPlatforms.length === socialPublishChannels.length ? 'Quitar selección' : 'Seleccionar todo'}
+              </button>
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => socialMediaPost && void loadSocialPublicationStatus(socialMediaPost)}
+                  disabled={socialStatusLoading || Boolean(socialPublishingPlatforms.length)}
+                  className="rounded-md border border-background-200 px-4 py-2 text-sm font-medium text-foreground-700 hover:border-foreground-400 disabled:opacity-60"
+                >
+                  Actualizar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => socialMediaPost && void republishSocialChannels(socialMediaPost, selectedSocialPlatforms)}
+                  disabled={!selectedSocialPlatforms.length || Boolean(socialPublishingPlatforms.length)}
+                  className="rounded-md bg-foreground-950 px-4 py-2 text-sm font-semibold text-white hover:bg-foreground-800 disabled:opacity-60"
+                >
+                  {socialPublishingPlatforms.length ? 'Republicando...' : 'Republicar seleccionados'}
+                </button>
+              </div>
+            </footer>
+          </section>
+        </div>
+      )}
 
       {confirmDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4">

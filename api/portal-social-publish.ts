@@ -870,6 +870,35 @@ async function handlePromotionKit(request, response) {
   response.status(200).send(zip);
 }
 
+async function handleSocialStatus(request, response) {
+  const user = await getPromotionKitUser(request);
+  if (!user) {
+    response.status(401).json({ success: false, error: 'Sin acceso para ver publicaciones sociales.' });
+    return;
+  }
+
+  const service = getSupabaseAdmin();
+  const postId = String(request.query?.post_id || request.query?.postId || '').trim();
+  if (!service || !postId) {
+    response.status(400).json({ success: false, error: 'Post ausente.' });
+    return;
+  }
+
+  const { data, error } = await service
+    .from('portal_social_publications')
+    .select('id,post_id,platform,status,published_at,provider_url,asset_url,last_error,attempts,next_attempt_at,created_at,updated_at')
+    .eq('post_id', postId)
+    .in('platform', Array.from(allowedManualSocialPlatforms))
+    .order('created_at', { ascending: true });
+
+  if (error) {
+    response.status(500).json({ success: false, error: 'No se pudo cargar el estado social.' });
+    return;
+  }
+
+  response.status(200).json({ success: true, items: data || [] });
+}
+
 async function uploadInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean; suffix?: string } = {}) {
   if (!supabaseUrl || !supabaseServiceRoleKey) throw new Error('Supabase Storage nao configurado.');
   const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
@@ -1600,6 +1629,10 @@ export default async function handler(request, response) {
   }
   if (request.method === 'GET' && String(request.query?.action || '') === 'promotion-kit') {
     await handlePromotionKit(request, response);
+    return;
+  }
+  if (request.method === 'GET' && String(request.query?.action || '') === 'social-status') {
+    await handleSocialStatus(request, response);
     return;
   }
 
