@@ -436,11 +436,81 @@ const REGION_CHIP_COLORS: Record<string, string> = {
   archena: '#7c3aed',
   'valle del segura': '#16a34a',
   'valle de ricote': '#059669',
+  abarán: '#16a34a',
+  blanca: '#16a34a',
+  cieza: '#16a34a',
+  ricote: '#16a34a',
+  ojós: '#16a34a',
+  ulea: '#16a34a',
+  'villanueva del río segura': '#16a34a',
+  ceutí: '#16a34a',
+  lorquí: '#16a34a',
+  'molina de segura': '#16a34a',
+  alguazas: '#16a34a',
+  'las torres de cotillas': '#16a34a',
   murcia: '#0ea5e9',
   'región de murcia': '#0284c7',
   españa: '#2563eb',
   europa: '#1d4ed8',
 };
+
+const COVERED_SOCIAL_TERRITORIES = [
+  'Archena',
+  'Abarán',
+  'Blanca',
+  'Cieza',
+  'Ricote',
+  'Ojós',
+  'Ulea',
+  'Villanueva del Río Segura',
+  'Ceutí',
+  'Lorquí',
+  'Molina de Segura',
+  'Alguazas',
+  'Las Torres de Cotillas',
+  'Murcia',
+  'Región de Murcia',
+  'España',
+  'Europa',
+  'Valle del Segura',
+  'Valle de Ricote',
+];
+
+const REGIONAL_NON_COVERED_CITY_PATTERN = /\b(cartagena|lorca|yecla|jumilla|[aá]guilas|alcantarilla|mazarr[oó]n|san javier|san pedro del pinatar|los alc[aá]zares|torre pacheco|fuente [aá]lamo|totana|alhama de murcia|caravaca|ceheg[ií]n|bullas|mula|pliego|calasparra|moratalla|fortuna|abanilla|santomera|beniel|puerto lumbreras|la uni[oó]n|cabo de palos|mar menor|la manga)\b/i;
+
+function normalizeSocialKey(value: unknown) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function normalizeSocialTerritory(value: unknown, context = '') {
+  const key = normalizeSocialKey(value);
+  const exact = COVERED_SOCIAL_TERRITORIES.find((territory) => normalizeSocialKey(territory) === key);
+  if (exact) return exact;
+  const haystack = `${String(value || '')} ${context}`;
+  if (/\barchena\b/i.test(haystack)) return 'Archena';
+  if (/\bvillanueva del r[ií]o segura\b|\bvillanueva del segura\b/i.test(haystack)) return 'Villanueva del Río Segura';
+  if (/\bmolina de segura\b/i.test(haystack)) return 'Molina de Segura';
+  if (/\blas torres de cotillas\b/i.test(haystack)) return 'Las Torres de Cotillas';
+  if (/\babar[aá]n\b/i.test(haystack)) return 'Abarán';
+  if (/\bblanca\s+(?:murcia|regi[oó]n de murcia)\b|\bmunicipio de blanca\b|\bayuntamiento de blanca\b/i.test(haystack)) return 'Blanca';
+  if (/\bcieza\b/i.test(haystack)) return 'Cieza';
+  if (/\boj[oó]s\b/i.test(haystack)) return 'Ojós';
+  if (/\bulea\b/i.test(haystack)) return 'Ulea';
+  if (/\bricote\b/i.test(haystack)) return 'Ricote';
+  if (/\bceut[ií]\b/i.test(haystack)) return 'Ceutí';
+  if (/\blorqu[ií]\b/i.test(haystack)) return 'Lorquí';
+  if (/\balguazas\b/i.test(haystack)) return 'Alguazas';
+  if (/\bmurcia ciudad\b|\bayuntamiento de murcia\b|\bmunicipio de murcia\b/i.test(haystack)) return 'Murcia';
+  if (REGIONAL_NON_COVERED_CITY_PATTERN.test(haystack) || /\bregi[oó]n de murcia\b|\bcosta de murcia\b|\blitoral de la regi[oó]n\b/i.test(haystack)) return 'Región de Murcia';
+  if (/\bespa[ñn]a\b|\bgobierno de espa[ñn]a\b|\bmallorca\b|\bmadrid\b|\bbarcelona\b/i.test(haystack)) return 'España';
+  if (/\beuropa\b|\buni[oó]n europea\b|\bbruselas\b|\bcomisi[oó]n europea\b/i.test(haystack)) return 'Europa';
+  return '';
+}
 
 function socialCategoryChip(post: any) {
   const haystack = [
@@ -492,17 +562,10 @@ function postTags(post: any): string[] {
 }
 
 function regionLabel(post: any) {
-  const explicitTerritory = compactText(post?.editorial_meta?.territory || post?.editorialMeta?.territory);
+  const context = [post?.title, post?.summary, ...postTags(post)].join(' ');
+  const explicitTerritory = normalizeSocialTerritory(post?.editorial_meta?.territory || post?.editorialMeta?.territory, context);
   if (explicitTerritory) return explicitTerritory;
-  const tags = postTags(post).map((tag) => tag.toLowerCase());
-  const title = compactText(post.title).toLowerCase();
-  const haystack = [title, compactText(post.summary).toLowerCase(), ...tags].join(' ');
-  if (haystack.includes('archena')) return 'Archena';
-  if (haystack.includes('valle de ricote')) return 'Valle de Ricote';
-  if (haystack.includes('murcia')) return 'Murcia';
-  if (haystack.includes('españa') || haystack.includes('espana')) return 'España';
-  if (haystack.includes('europa')) return 'Europa';
-  return 'Valle del Segura';
+  return normalizeSocialTerritory('', context) || 'España';
 }
 
 function chipMarkup(label: string, x: number, y: number, color: string) {
@@ -521,12 +584,18 @@ function chipMarkup(label: string, x: number, y: number, color: string) {
 
 function buildChips(post: any) {
   const region = regionLabel(post);
-  const chips = [
+  const chips: { label: string; color: string }[] = [
     socialCategoryChip(post),
-    { label: region, color: REGION_CHIP_COLORS[region.toLowerCase()] || '#16a34a' },
+    { label: region, color: REGION_CHIP_COLORS[region.toLowerCase()] || '#2563eb' },
   ];
   if (post.is_breaking) chips.unshift({ label: 'Última hora', color: '#e11d48' });
-  return chips.slice(0, 3);
+  const seen = new Set<string>();
+  return chips.filter((chip) => {
+    const key = normalizeSocialKey(chip.label);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 3);
 }
 
 function renderSocialChips(post: any, x: number, y: number) {

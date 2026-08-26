@@ -277,6 +277,14 @@ function territoryPriority(territory) {
   return 0;
 }
 
+function sourcePriority(sourceName = '') {
+  if (/^Ayuntamiento\b|Comunidad Autónoma|^112 Región|Comisión Europea|Consejo Europeo|Eurostat|RTVE/i.test(sourceName)) return 90;
+  if (/La Verdad|La Opinión|Onda Regional|La 7|Cadena SER|COPE|Onda Cero|Europa Press|MurciaEconomía|Murcia\.com|El País|El Mundo|ABC|20 Minutos|elDiario|EFE|Euronews|BBC|France 24|DW/i.test(sourceName)) return 70;
+  if (/^Google News\b/i.test(sourceName)) return 45;
+  if (/Instagram|Facebook|X oficial|YouTube/i.test(sourceName)) return 25;
+  return 40;
+}
+
 function scoreText(text, territory = '') {
   const normalized = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   let score = 0;
@@ -828,6 +836,7 @@ async function main() {
     })
     .sort((a, b) => (
       territoryPriority(b.territory) - territoryPriority(a.territory)
+      || sourcePriority(b.source_name) - sourcePriority(a.source_name)
       || b.score - a.score
       || new Date(b.source_published_at || 0).getTime() - new Date(a.source_published_at || 0).getTime()
     ));

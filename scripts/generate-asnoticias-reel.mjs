@@ -58,6 +58,152 @@ function compactText(value, max = 5000) {
   return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+function normalizeText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+const CORE_TERRITORIES = [
+  'Archena',
+  'Abarán',
+  'Blanca',
+  'Cieza',
+  'Ricote',
+  'Ojós',
+  'Ulea',
+  'Villanueva del Río Segura',
+  'Ceutí',
+  'Lorquí',
+  'Molina de Segura',
+  'Alguazas',
+  'Las Torres de Cotillas',
+  'Murcia',
+  'Región de Murcia',
+  'España',
+  'Europa',
+];
+
+const TERRITORY_COLORS = {
+  archena: '#7c3aed',
+  abaran: '#16a34a',
+  blanca: '#16a34a',
+  cieza: '#16a34a',
+  ricote: '#16a34a',
+  ojos: '#16a34a',
+  ulea: '#16a34a',
+  'villanueva del rio segura': '#16a34a',
+  ceuti: '#16a34a',
+  lorqui: '#16a34a',
+  'molina de segura': '#16a34a',
+  alguazas: '#16a34a',
+  'las torres de cotillas': '#16a34a',
+  murcia: '#0ea5e9',
+  'region de murcia': '#0284c7',
+  espana: '#2563eb',
+  europa: '#1d4ed8',
+};
+
+const CATEGORY_CHIPS = [
+  ['Última hora', '#e11d48', /\b(última hora|ultima hora|urgente|breaking|alerta inmediata)\b/i],
+  ['Tendencia', '#db2777', /\b(tendencia|trend|viral|gen ?z|generaci[oó]n z)\b/i],
+  ['Sucesos', '#b91c1c', /\b(suceso|guardia civil|polic[ií]a|detenido|incendio|rescate|accidente|emergencia)\b/i],
+  ['Deporte', '#f97316', /\b(deporte|f[uú]tbol|club|campeonato|carrera|liga|torneo)\b/i],
+  ['Salud', '#0ea5e9', /\b(salud|sanidad|hospital|centro de salud|farmacia)\b/i],
+  ['Comercio', '#16a34a', /\b(comercio|empresa|empleo|hosteler[ií]a|turismo|mercado|factura|suministro)\b/i],
+  ['Cultura', '#9333ea', /\b(cultura|fiesta|concierto|artista|dj|m[uú]sica|cine|agenda|teatro)\b/i],
+  ['Política', '#dc2626', /\b(pol[ií]tica|gobierno|alcald|concejal|pleno|asamblea|ministro|s[aá]nchez)\b/i],
+  ['Noticia', '#087ea4', /./],
+];
+
+const TERRITORY_RULES = [
+  ['Archena', /\barchena\b/i],
+  ['Villanueva del Río Segura', /\bvillanueva del r[ií]o segura\b|\bvillanueva del segura\b/i],
+  ['Molina de Segura', /\bmolina de segura\b/i],
+  ['Las Torres de Cotillas', /\blas torres de cotillas\b/i],
+  ['Abarán', /\babar[aá]n\b/i],
+  ['Blanca', /\bblanca\s+(?:murcia|regi[oó]n de murcia)\b|\bmunicipio de blanca\b|\bayuntamiento de blanca\b/i],
+  ['Cieza', /\bcieza\b/i],
+  ['Ojós', /\boj[oó]s\b/i],
+  ['Ulea', /\bulea\b/i],
+  ['Ricote', /\bricote\b/i],
+  ['Ceutí', /\bceut[ií]\b/i],
+  ['Lorquí', /\blorqu[ií]\b/i],
+  ['Alguazas', /\balguazas\b/i],
+  ['Murcia', /\bmurcia ciudad\b|\bayuntamiento de murcia\b|\bmunicipio de murcia\b/i],
+  ['Región de Murcia', /\b(cartagena|lorca|yecla|jumilla|[aá]guilas|alcantarilla|mazarr[oó]n|san javier|san pedro del pinatar|los alc[aá]zares|torre pacheco|fuente [aá]lamo|totana|alhama de murcia|caravaca|ceheg[ií]n|bullas|mula|pliego|albudeite|campos del r[ií]o|calasparra|moratalla|fortuna|abanilla|santomera|beniel|puerto lumbreras|la uni[oó]n|cabo de palos|mar menor|la manga)\b/i],
+  ['Región de Murcia', /\bregi[oó]n de murcia\b|\bcarm\b|\basamblea regional\b|\bgobierno regional\b|\bcosta de murcia\b|\blitoral de la regi[oó]n\b/i],
+  ['España', /\bespa[ñn]a\b|\bgobierno de espa[ñn]a\b|\bmallorca\b|\bvalencia\b|\bmadrid\b|\bbarcelona\b/i],
+  ['Europa', /\beuropa\b|\buni[oó]n europea\b|\bbruselas\b|\bcomisi[oó]n europea\b/i],
+];
+
+function normalizeTerritoryLabel(value, context = '') {
+  const raw = compactText(value, 80);
+  const key = normalizeText(raw).replace(/[^a-z0-9]+/g, ' ').trim();
+  const exact = CORE_TERRITORIES.find((territory) => (
+    normalizeText(territory).replace(/[^a-z0-9]+/g, ' ').trim() === key
+  ));
+  if (exact) return exact;
+  const haystack = `${raw} ${context}`;
+  for (const [label, pattern] of TERRITORY_RULES) {
+    if (pattern.test(haystack)) return label;
+  }
+  return '';
+}
+
+function isTerritoryChip(label) {
+  return Boolean(normalizeTerritoryLabel(label, label));
+}
+
+function categoryChipFor(suggestion, brief, prompt) {
+  const text = `${suggestion?.category || ''} ${suggestion?.title || ''} ${brief?.headline || ''} ${prompt || ''}`;
+  const explicitCategory = normalizeText(suggestion?.category || '');
+  const categoryByName = {
+    sucesos: ['Sucesos', '#b91c1c'],
+    deporte: ['Deporte', '#f97316'],
+    salud: ['Salud', '#0ea5e9'],
+    comercio: ['Comercio', '#16a34a'],
+    cultura: ['Cultura', '#9333ea'],
+    entretenimiento: ['Cultura', '#9333ea'],
+    politica: ['Política', '#dc2626'],
+    noticias: ['Noticia', '#087ea4'],
+    reels: ['Noticia', '#087ea4'],
+  }[explicitCategory];
+  if (categoryByName) return { label: categoryByName[0], color: categoryByName[1] };
+  const match = CATEGORY_CHIPS.find(([, , pattern]) => pattern.test(text));
+  return { label: match[0], color: match[1] };
+}
+
+function sanitizeReelChips(brief, suggestion, prompt) {
+  const context = `${suggestion?.territory || ''} ${suggestion?.title || ''} ${suggestion?.summary || ''} ${brief?.headline || ''} ${prompt || ''}`;
+  const territory = normalizeTerritoryLabel(suggestion?.territory, context)
+    || normalizeTerritoryLabel('', context)
+    || 'España';
+  const territoryKey = normalizeText(territory).replace(/[^a-z0-9]+/g, ' ').trim();
+  const territoryChip = { label: territory, color: TERRITORY_COLORS[territoryKey] || '#2563eb' };
+  const categoryChip = categoryChipFor(suggestion, brief, prompt);
+  const generatedCategory = (Array.isArray(brief?.chips) ? brief.chips : [])
+    .map((chip) => ({
+      label: compactText(chip?.label, 18),
+      color: /^#[0-9a-f]{6}$/i.test(String(chip?.color || '')) ? chip.color : '#087ea4',
+    }))
+    .find((chip) => chip.label && !isTerritoryChip(chip.label) && !/^última hora$/i.test(chip.label));
+  const isBreaking = Boolean(suggestion?.is_breaking)
+    || /\b(última hora|ultima hora|urgente|alerta inmediata)\b/i.test(`${suggestion?.title || ''} ${prompt || ''}`);
+  const chips = [];
+  if (isBreaking) chips.push({ label: 'Última hora', color: '#e11d48' });
+  chips.push(generatedCategory || categoryChip);
+  chips.push(territoryChip);
+  const seen = new Set();
+  return chips.filter((chip) => {
+    const key = normalizeText(chip.label).replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 3);
+}
+
 function extractPrompt(summary) {
   const text = String(summary || '').trim();
   return text.split(/\n\s*\n/)[0]?.trim() || text;
@@ -162,7 +308,10 @@ async function generateReelBrief(suggestion, prompt) {
     narration: `${fallbackHeadline}. ${compactText(prompt, 420)} Para más noticias como esta, sigue nuestro perfil.`,
     caption: `${fallbackHeadline}: una tendencia que mezcla redes, calle y cultura joven en España.\n\nPara más noticias como esta, sigue nuestro perfil.\n\n#asnoticias #archenaseguranoticias #tendencia #genz #españa`,
   };
-  if (!OPENAI_API_KEY) return fallback;
+  if (!OPENAI_API_KEY) {
+    fallback.chips = sanitizeReelChips(fallback, suggestion, prompt);
+    return fallback;
+  }
 
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -188,7 +337,7 @@ async function generateReelBrief(suggestion, prompt) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`OpenAI reel brief falhou (${response.status}). ${JSON.stringify(data).slice(0, 500)}`);
   const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
-  return {
+  const brief = {
     headline: compactText(parsed.headline || fallback.headline, 110),
     chips: Array.isArray(parsed.chips) && parsed.chips.length ? parsed.chips.slice(0, 3).map((chip) => ({
       label: compactText(chip.label, 18),
@@ -197,6 +346,8 @@ async function generateReelBrief(suggestion, prompt) {
     narration: compactText(parsed.narration || fallback.narration, 1800),
     caption: normalizeCaption(parsed.caption || fallback.caption),
   };
+  brief.chips = sanitizeReelChips(brief, suggestion, prompt);
+  return brief;
 }
 
 function normalizeCaption(value) {
