@@ -5783,7 +5783,7 @@ export default function EditorialPage() {
 	                      <input value={editing.imageCaption} onChange={(event) => setEditing({ ...editing, imageCaption: event.target.value })} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm" />
 	                    </label>
 	                  </section>
-	                  <section className="space-y-3 border-b border-background-200 px-4 py-5 md:px-6">
+	                  <section className="space-y-3 px-4 py-5 md:px-6">
 	                    <div className="flex items-center justify-between gap-3">
 	                      <div className="flex items-center gap-2">
 	                        <i className="ri-links-line text-accent-600" />
@@ -5861,7 +5861,7 @@ export default function EditorialPage() {
                       description="Permite aparecer en áreas destacadas del portal."
                     />
                   </section>
-	                  <section className="space-y-2 px-4 py-5 md:px-6">
+	                  <section className="sticky bottom-0 z-20 space-y-2 border-t border-background-200 bg-background-50 px-4 py-5 md:px-6">
 	                    <button disabled={saving || uploading} className="w-full rounded-md bg-accent-500 text-background-50 px-4 py-3 text-sm font-bold hover:bg-accent-600 disabled:opacity-60">
 	                      {primarySaveLabel}
 	                    </button>
