@@ -1301,6 +1301,12 @@ async function enrichResearchItemsFromSources(items = []) {
   const enriched = [];
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
+    const finalSourceUrl = await resolveFinalSourceUrl(item?.link || item?.sourceUrl);
+    if (finalSourceUrl && finalSourceUrl !== item?.link) {
+      item.link = finalSourceUrl;
+      item.sourceUrl = finalSourceUrl;
+      item.sourceName = inferSourceNameFromUrl(finalSourceUrl, item.sourceName || item.title || 'Fuente consultada');
+    }
     if (index === 0 || !item?.description || !item?.imageUrl) {
       enriched.push(await enrichResearchItemFromSource(item));
     } else {
@@ -2643,6 +2649,14 @@ function isNewsGoogleUrl(value) {
   }
 }
 
+function isAllowedPublicEditorialUrl(value) {
+  const normalizedUrl = normalizePublicUrl(value);
+  if (!normalizedUrl) return false;
+  if (isInternalEditorialAssetUrl(normalizedUrl)) return false;
+  if (isNewsGoogleUrl(normalizedUrl)) return false;
+  return true;
+}
+
 function isPublicEditorialReference(name, url) {
   const label = cleanMarkdownLabel(name, '');
   const normalizedUrl = normalizePublicUrl(url);
@@ -2700,6 +2714,24 @@ function collectSourceLinks(article, researchItems) {
   }
   for (const item of researchItems) addLink(item.sourceName, item.link);
   return links.slice(0, 6);
+}
+
+function pickPrimaryPublicSource(article, researchItems, consultedSources = []) {
+  const candidates = [
+    { name: article.primarySourceName || '', url: article.primarySourceUrl || '' },
+    ...consultedSources,
+    ...researchItems.map((item) => ({ name: item.sourceName || item.title || '', url: item.link || item.sourceUrl || '' })),
+  ];
+  for (const candidate of candidates) {
+    const url = normalizePublicUrl(candidate?.url);
+    if (!isAllowedPublicEditorialUrl(url)) continue;
+    if (!isPublicEditorialReference(candidate?.name, url)) continue;
+    return {
+      name: inferSourceNameFromUrl(url, candidate?.name || 'Fuente consultada'),
+      url,
+    };
+  }
+  return { name: '', url: '' };
 }
 
 function ensureHyperlinks(content) {
@@ -3389,6 +3421,7 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
   const coverImage = await resolveArticleCoverImage(article, researchItems, visualReferences, slug);
   const coverWasGenerated = String(coverImage.source || '').startsWith('generated');
   const consultedSources = normalizeConsultedSources(article, researchItems);
+  const primaryPublicSource = pickPrimaryPublicSource(article, researchItems, consultedSources);
   const contentWithReferences = await insertVisualReferenceBlocks(baseContent.length ? baseContent : [summary], visualReferences, article, coverImage);
   const contentWithSourceLinks = ensureHyperlinks(contentWithReferences, article, researchItems);
   const content = ensureInternalPortalLinks(contentWithSourceLinks, article, internalLinks);
@@ -3413,8 +3446,8 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
     is_featured: shouldMarkFeatured(article, researchItems),
     published_at: new Date().toISOString(),
     editorial_meta: {
-      primarySource: article.primarySourceName || primary?.sourceName || '',
-      primaryUrl: article.primarySourceUrl || primary?.link || '',
+      primarySource: primaryPublicSource.name || article.primarySourceName || primary?.sourceName || '',
+      primaryUrl: primaryPublicSource.url,
       consultedSources,
       territory,
       internalLinks: internalLinks.slice(0, 6),
@@ -3694,6 +3727,11 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_concrete_cover_image');
     return { status: 'skipped', reason: 'manual_suggestion_missing_concrete_cover_image' };
   }
+  if (!post.editorial_meta?.primaryUrl || !post.editorial_meta?.consultedSources?.length) {
+    await writeSkippedManifest('manual_suggestion_missing_public_reference');
+    await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_public_reference');
+    return { status: 'skipped', reason: 'manual_suggestion_missing_public_reference' };
+  }
 
   const inserted = await insertPost(pool, post);
   await markManualSuggestionAccepted(pool, suggestion.id, inserted.id);
@@ -3800,6 +3838,11 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     if (!post.image_url || ['missing'].includes(String(post.editorial_meta?.coverImageSource || ''))) {
       lastSkipReason = 'missing_concrete_cover_image';
       console.log(`Tentativa ${attempt + 1}/${attempts} sem capa publica concreta aprovada: ${post.title || 'sem titulo'}`);
+      continue;
+    }
+    if (!post.editorial_meta?.primaryUrl || !post.editorial_meta?.consultedSources?.length) {
+      lastSkipReason = 'missing_public_reference';
+      console.log(`Tentativa ${attempt + 1}/${attempts} sem referência pública válida: ${post.title || 'sem titulo'}`);
       continue;
     }
 

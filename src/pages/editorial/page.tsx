@@ -579,7 +579,7 @@ function getStudioScheduleTimeOptions() {
 
 function getSuggestionGenerateLabel(item: EditorialSuggestion, settings: StudioPublicationSettings) {
   if (item.generationStatus === 'failed') return 'Reintentar';
-  if (item.contentKind === 'reels') return settings.mode === 'scheduled' ? 'Agendar reel' : settings.mode === 'review' ? 'Generar reel' : 'Publicar reel';
+  if (item.contentKind === 'reels') return settings.mode === 'scheduled' ? 'Agendar vídeo' : settings.mode === 'review' ? 'Generar vídeo' : 'Publicar vídeo';
   if (settings.mode === 'scheduled') return 'Agendar noticia';
   if (settings.mode === 'review') return 'Generar para revisión';
   return 'Publicar noticia';
@@ -748,6 +748,18 @@ function suggestionArticleHref(item: EditorialSuggestion) {
 
 function suggestionReelHref(item: EditorialSuggestion) {
   return item.generatedReelProviderUrl || item.generatedReelUrl || '';
+}
+
+function suggestionPublishedReelLinks(item: EditorialSuggestion) {
+  return reelSocialChannels
+    .map((channel) => {
+      const row = item.generatedReelSocial[channel.platform];
+      const legacyUrl = channel.platform === 'instagram_reel' ? item.generatedReelProviderUrl : '';
+      const url = row?.providerUrl || legacyUrl;
+      const published = Boolean(url && (row?.status === 'published' || legacyUrl));
+      return published ? { ...channel, url } : null;
+    })
+    .filter(Boolean) as Array<(typeof reelSocialChannels)[number] & { url: string }>;
 }
 
 function suggestionIsFullyGenerated(item: EditorialSuggestion) {
@@ -3431,7 +3443,7 @@ export default function EditorialPage() {
       ]);
       setManualSuggestionForm(emptyManualSuggestionForm);
       setRadarGenerationFilter('active');
-      showToast(manualSuggestionForm.contentKind === 'reels' ? 'Pauta de reels creada. Enviando al generador.' : 'Pauta manual creada. Enviando al generador.', 'success');
+      showToast(manualSuggestionForm.contentKind === 'reels' ? 'Pauta de vídeo creada. Enviando al generador.' : 'Pauta manual creada. Enviando al generador.', 'success');
       void generatePostFromSuggestion(nextSuggestion);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No se pudo crear la pauta manual.';
@@ -3719,7 +3731,7 @@ export default function EditorialPage() {
         setReelPublishingPlatforms((current) => current.filter((item) => item !== platform));
       }
 
-      showToast('Publicación social de reels concluida.');
+      showToast('Publicación social de vídeos concluida.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'No se pudo publicar el reel.', 'error');
       await loadEditorialMetrics();
@@ -6540,7 +6552,7 @@ export default function EditorialPage() {
 	                            <p className="mt-1 text-sm text-foreground-500">{filteredEditorialSuggestions.length} de {editorialSuggestions.length} pautas visibles · {formatDateKeyForDisplay(radarDateFilter)}</p>
 	                          )}
 	                          {radarPanelTab === 'reels' && (
-	                            <p className="mt-1 text-sm text-foreground-500">{generatedReelSuggestions.length} reels generados</p>
+	                            <p className="mt-1 text-sm text-foreground-500">{generatedReelSuggestions.length} vídeos generados</p>
 	                          )}
 	                        </div>
 	                        <div className="flex flex-wrap items-center gap-2">
@@ -6552,7 +6564,7 @@ export default function EditorialPage() {
 	                              Sugerir pauta
 	                            </button>
 	                            <button type="button" onClick={() => setRadarPanelTab('reels')} className={`h-9 rounded-md px-3 text-sm font-medium transition ${radarPanelTab === 'reels' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
-	                              Reels
+	                              Vídeos
 	                            </button>
 	                          </div>
 	                        </div>
@@ -6633,7 +6645,7 @@ export default function EditorialPage() {
 	                                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
 	                                          <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
 	                                          {item.territory && <span className="rounded-full bg-[#087ea4]/10 px-2.5 py-1 text-[#087ea4]">{item.territory}</span>}
-	                                          {item.contentKind !== 'article' && <span className="rounded-full bg-pink-50 px-2.5 py-1 text-pink-700">{item.contentKind === 'reels' ? 'Reels' : 'Materia + reels'}</span>}
+	                                          {item.contentKind !== 'article' && <span className="rounded-full bg-pink-50 px-2.5 py-1 text-pink-700">{item.contentKind === 'reels' ? 'Vídeo' : 'Materia + vídeo'}</span>}
 	                                          <span className="rounded-full bg-background-100 px-2.5 py-1">{getFormCategoryLabel(item.category)}</span>
 	                                          <span className="rounded-full bg-background-100 px-2.5 py-1">{formatRadarDate(item.sourcePublishedAt)}</span>
 		                                          {isGenerating && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-sky-700">Generando</span>}
@@ -6645,7 +6657,7 @@ export default function EditorialPage() {
 		                                                {articleDone ? 'Materia lista' : isGenerating || isDraftReady ? 'Materia generando' : 'Materia pendiente'}
 		                                              </span>
 			                                              <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : workflowRunning ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
-			                                                {reelDone ? 'Reels listo' : workflowRunning ? 'Reels generando' : 'Reels pendiente'}
+			                                                {reelDone ? 'Vídeo listo' : workflowRunning ? 'Vídeo generando' : 'Vídeo pendiente'}
 		                                              </span>
 		                                            </>
 		                                          )}
@@ -6671,7 +6683,7 @@ export default function EditorialPage() {
 		                                          {generatedPostHref || generatedReelHref ? (
 		                                            <a href={generatedPostHref || generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
 		                                              <i className="ri-external-link-line" />
-		                                              {generatedReelHref && !generatedPostHref ? 'Ver reel' : item.generatedPostStatus === 'published' ? 'Ver noticia' : 'Ver preview'}
+		                                              {generatedReelHref && !generatedPostHref ? 'Ver vídeo' : item.generatedPostStatus === 'published' ? 'Ver noticia' : 'Ver preview'}
 		                                            </a>
 		                                          ) : (
 	                                            <button type="button" onClick={() => void generatePostFromSuggestion(item)} disabled={isGenerating || isDraftReady} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
@@ -6712,7 +6724,7 @@ export default function EditorialPage() {
 	                                  <div key={item.id} className="flex flex-col gap-3">
 	                                    <article className="ml-auto max-w-[82%] rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
 	                                      <span className="mb-2 inline-flex rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white">
-	                                        {item.contentKind === 'reels' ? 'Reels' : item.contentKind === 'article_reels' ? 'Materia + reels' : 'Materia'}
+	                                        {item.contentKind === 'reels' ? 'Vídeo' : item.contentKind === 'article_reels' ? 'Materia + vídeo' : 'Materia'}
 	                                      </span>
 	                                      <p className="whitespace-pre-wrap text-sm leading-relaxed">{promptText}</p>
 	                                      {(item.attachmentUrls.length ? item.attachmentUrls : item.sourceUrl ? [item.sourceUrl] : []).map((url, index) => (
@@ -6729,7 +6741,7 @@ export default function EditorialPage() {
 		                                            {articleDone ? 'Materia lista' : isGenerating ? 'Materia generando' : 'Materia pendiente'}
 		                                          </span>
 			                                          <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : workflowRunning ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
-			                                            {reelDone ? 'Reels listo' : workflowRunning ? 'Reels generando' : 'Reels pendiente'}
+			                                            {reelDone ? 'Vídeo listo' : workflowRunning ? 'Vídeo generando' : 'Vídeo pendiente'}
 		                                          </span>
 		                                        </div>
 		                                      )}
@@ -6747,7 +6759,7 @@ export default function EditorialPage() {
 		                                      ) : generatedPostHref || generatedReelHref ? (
 		                                        <div className="flex flex-col gap-3">
 		                                          <div>
-		                                            <p className="text-sm font-bold text-emerald-700">{generatedReelHref && !generatedPostHref ? 'Reel publicado' : generatedPostHref && generatedReelHref ? 'Materia y reel publicados' : 'Noticia publicada'}</p>
+		                                            <p className="text-sm font-bold text-emerald-700">{generatedReelHref && !generatedPostHref ? 'Vídeo publicado' : generatedPostHref && generatedReelHref ? 'Materia y vídeo publicados' : 'Noticia publicada'}</p>
 		                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generatedPostTitle || item.title}</p>
 		                                          </div>
 		                                          <div className="flex flex-wrap gap-2">
@@ -6760,7 +6772,7 @@ export default function EditorialPage() {
 		                                            {generatedReelHref && (
 		                                              <a href={generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c]">
 		                                                <i className="ri-instagram-line" />
-		                                                Ver reel
+		                                                Ver vídeo
 		                                              </a>
 		                                            )}
 		                                          </div>
@@ -6829,8 +6841,8 @@ export default function EditorialPage() {
 	                            <div className="mx-auto flex max-w-4xl items-end gap-2 rounded-xl border border-background-200 bg-background-50 p-2 shadow-sm">
 	                              <select value={manualSuggestionForm.contentKind} onChange={(event) => setManualSuggestionForm((current) => ({ ...current, contentKind: event.target.value as ManualSuggestionFormState['contentKind'] }))} disabled={manualSuggestionBusy} className="h-10 shrink-0 rounded-md border border-background-200 bg-white px-2 text-sm font-semibold text-foreground-700 outline-none transition focus:border-accent-500 disabled:opacity-60">
 	                                <option value="article">Materia</option>
-	                                <option value="reels">Reels</option>
-	                                <option value="article_reels">Materia + reels</option>
+	                                <option value="reels">Vídeos</option>
+	                                <option value="article_reels">Materia + vídeo</option>
 	                              </select>
 	                              <input ref={manualSuggestionFileRef} type="file" multiple accept="image/*,.heic,.heif,video/*,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; files.forEach((file) => void uploadManualSuggestionAttachment(file)); }} />
 	                              <button type="button" onClick={() => manualSuggestionFileRef.current?.click()} disabled={manualSuggestionBusy} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground-500 transition hover:bg-background-100 hover:text-accent-700 disabled:opacity-60" aria-label="Adjuntar archivo">
@@ -6941,20 +6953,25 @@ export default function EditorialPage() {
 	                      ) : (
 	                        <div className="min-h-0 flex-1 overflow-auto bg-background-50 p-5">
 	                          {generatedReelSuggestions.length ? (
-	                            <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+	                            <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-7">
 	                              {generatedReelSuggestions.map((item) => {
 	                                const reelHref = suggestionReelHref(item);
+	                                const publishedLinks = suggestionPublishedReelLinks(item);
 	                                const published = Boolean(item.generatedReelProviderUrl || item.generatedReelProviderId);
 	                                return (
 	                                  <article key={item.id} className="overflow-hidden rounded-lg border border-background-200 bg-white shadow-sm">
-	                                    <div className="aspect-[9/16] bg-foreground-950">
+	                                    <a href={reelHref || item.generatedReelUrl || '#'} target={reelHref ? '_blank' : undefined} rel="noreferrer" className="group relative block aspect-[9/16] bg-foreground-950" aria-label="Previsualizar vídeo">
 	                                      {item.generatedReelUrl ? (
-	                                        <video src={item.generatedReelUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+	                                        <video src={`${item.generatedReelUrl}#t=1`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
 	                                      ) : (
-	                                        <div className="flex h-full items-center justify-center text-sm font-semibold text-white/70">Reel</div>
+	                                        <div className="flex h-full items-center justify-center text-sm font-semibold text-white/70">Vídeo</div>
 	                                      )}
-	                                    </div>
-	                                    <div className="p-4">
+	                                      <span className="absolute inset-0 bg-gradient-to-t from-foreground-950/45 via-transparent to-transparent opacity-90" />
+	                                      <span className="absolute left-1/2 top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/92 text-foreground-950 shadow-lg transition group-hover:scale-105">
+	                                        <i className="ri-play-fill text-xl" />
+	                                      </span>
+	                                    </a>
+	                                    <div className="p-3">
 	                                      <div className="mb-2 flex items-center justify-between gap-3">
 	                                        <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${published ? 'bg-emerald-50 text-emerald-700' : 'bg-background-100 text-foreground-500'}`}>
 	                                          {published ? 'Publicado' : 'Generado'}
@@ -6963,13 +6980,16 @@ export default function EditorialPage() {
 	                                          <i className="ri-more-2-fill" />
 	                                        </button>
 	                                      </div>
-	                                      <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-foreground-950">{item.generatedPostTitle || item.title}</h3>
+	                                      <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-foreground-950">{item.generatedPostTitle || item.title}</h3>
 	                                      <p className="mt-2 text-xs text-foreground-500">{formatSocialPublicationDate(item.generationFinishedAt || item.discoveredAt)}</p>
-	                                      {reelHref && (
-	                                        <a href={reelHref} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-accent-700 hover:underline">
-	                                          Ver reel
-	                                          <i className="ri-external-link-line" />
-	                                        </a>
+	                                      {publishedLinks.length > 0 && (
+	                                        <div className="mt-3 flex items-center gap-2">
+	                                          {publishedLinks.map((link) => (
+	                                            <a key={link.platform} href={link.url} target="_blank" rel="noreferrer" className={`flex h-8 w-8 items-center justify-center rounded-full ${link.colorClass}`} aria-label={link.label}>
+	                                              <i className={`${link.icon} text-base`} />
+	                                            </a>
+	                                          ))}
+	                                        </div>
 	                                      )}
 	                                    </div>
 	                                  </article>
@@ -6980,7 +7000,7 @@ export default function EditorialPage() {
 	                            <div className="flex min-h-[420px] items-center justify-center rounded-xl border border-dashed border-background-300 bg-white text-center">
 	                              <div>
 	                                <i className="ri-instagram-line text-3xl text-accent-700" />
-	                                <p className="mt-3 text-sm font-semibold text-foreground-800">Todavía no hay reels generados.</p>
+	                                <p className="mt-3 text-sm font-semibold text-foreground-800">Todavía no hay vídeos generados.</p>
 	                              </div>
 	                            </div>
 	                          )}

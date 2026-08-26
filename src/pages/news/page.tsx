@@ -236,6 +236,7 @@ function isAllowedImageUrl(value: string) {
 }
 
 function getVideoEmbedUrl(value: string) {
+  if (/^https:\/\/.+\.(?:mp4|mov|m4v|webm)(?:[?#].*)?$/i.test(value)) return value;
   const youtube = value.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{6,})/);
   if (youtube?.[1]) return `https://www.youtube.com/embed/${youtube[1]}`;
   const vimeo = value.match(/vimeo\.com\/(\d+)/);
@@ -618,6 +619,77 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
   );
 }
 
+function ArticleVideoPreview({ url }: { url: string }) {
+  const [open, setOpen] = useState(false);
+  const embedUrl = getVideoEmbedUrl(url);
+  const isDirectVideo = /\.(?:mp4|mov|m4v|webm)(?:[?#].*)?$/i.test(url);
+
+  useEffect(() => {
+    if (!open || !embedUrl) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, embedUrl]);
+
+  if (!embedUrl) return null;
+
+  return (
+    <div className="my-10">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="group relative block aspect-video w-full overflow-hidden rounded-xl bg-foreground-950 text-left"
+        aria-label="Reproducir vídeo"
+      >
+        {isDirectVideo ? (
+          <video src={`${url}#t=1`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+        ) : (
+          <iframe src={embedUrl} title="Vídeo incorporado" className="pointer-events-none h-full w-full" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" />
+        )}
+        <span className="absolute inset-0 bg-foreground-950/20 transition group-hover:bg-foreground-950/30" />
+        <span className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/92 text-foreground-950 shadow-xl transition group-hover:scale-105">
+          <i className="ri-play-fill text-3xl" />
+        </span>
+      </button>
+
+      {open && createPortal(
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center px-4 py-6"
+          style={{ backgroundColor: 'rgba(3, 7, 18, 0.88)' }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Vídeo de la noticia"
+          onClick={() => setOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="absolute right-4 top-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/45 text-2xl text-white backdrop-blur transition hover:bg-black/65"
+            aria-label="Cerrar vídeo"
+          >
+            <i className="ri-close-line" aria-hidden="true" />
+          </button>
+          <div className="relative z-10 aspect-video w-full max-w-5xl overflow-hidden rounded-xl bg-black shadow-[0_30px_90px_rgba(0,0,0,0.55)]" onClick={(event) => event.stopPropagation()}>
+            {isDirectVideo ? (
+              <video src={url} controls autoPlay playsInline className="h-full w-full object-contain" />
+            ) : (
+              <iframe src={embedUrl} title="Vídeo incorporado" className="h-full w-full" loading="eager" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen />
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}
+
 function extractStandaloneQuote(value: string) {
   const normalized = stripRawHtml(value)
     .replace(/^>\s?/gm, '')
@@ -704,11 +776,7 @@ function MarkdownBlock({ block, news }: { block: string; news?: NewsItem }) {
   if (video) {
     const embedUrl = getVideoEmbedUrl(video[1].trim());
     if (!embedUrl) return null;
-    return (
-      <div className="my-10 aspect-video overflow-hidden rounded-xl bg-foreground-950">
-        <iframe src={embedUrl} title="Vídeo incorporado" className="w-full h-full" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen />
-      </div>
-    );
+    return <ArticleVideoPreview url={video[1].trim()} />;
   }
 
   if (value.startsWith('### ')) {
