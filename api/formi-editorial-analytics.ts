@@ -124,7 +124,6 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
       ,generated_reel_provider_url
       ,generated_reel_provider_id
     `)
-    .not('source_published_at', 'is', null)
     .neq('territory', 'Sin territorio')
     .order('discovered_at', { ascending: false })
     .limit(options.includeHistory ? 2000 : 1000);
@@ -169,10 +168,12 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
     })
     .filter((suggestion) => {
       const territory = String(suggestion.territory || '').trim();
-      if (!territory || territory === 'Sin territorio') return false;
+      const hasGeneratedReel = Boolean(String(suggestion.generated_reel_url || '').trim());
+      if ((!territory || territory === 'Sin territorio') && !hasGeneratedReel) return false;
       if (options.includeHistory) {
         return String(suggestion.status || '').toLowerCase() !== 'archived';
       }
+      if (hasGeneratedReel) return String(suggestion.status || '').toLowerCase() !== 'archived';
 
       const sourceDateMatches = madridDateKeyFromIso(suggestion.source_published_at) === radarDate;
       if (suggestion.status === 'new' && sourceDateMatches) return true;

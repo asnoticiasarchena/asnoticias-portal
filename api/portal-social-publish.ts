@@ -93,6 +93,7 @@ function canAccessPromotionKit(value: unknown) {
 }
 
 const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'youtube_video']);
+const allowedReelSocialPlatforms = new Set(['instagram_story', 'instagram_reel', 'youtube_video']);
 
 function parseLimit(value: unknown) {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -1077,7 +1078,7 @@ function getPostVideoUrl(post: any) {
 
 async function publishYouTubeVideo(item: any) {
   const mediaUrl = getPostVideoUrl(item.post);
-  if (!mediaUrl) throw new PermanentSocialPublishError('Este post todavía no tiene vídeo público para publicar en YouTube.');
+  if (!mediaUrl) throw new PermanentSocialPublishError('Este post todavía no tiene reel público para publicar en YouTube.');
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -1100,7 +1101,7 @@ async function publishYouTubeVideo(item: any) {
     providerId: String(data?.videoId || data?.postId || data?.id || data?.scheduleUid || ''),
     providerUrl: String(data?.url || data?.postUrl || data?.videoUrl || ''),
     assetUrl: mediaUrl,
-    message: 'Vídeo publicado en YouTube.',
+    message: 'Reel publicado en YouTube.',
   };
 }
 
@@ -1111,9 +1112,14 @@ function buildReelCaptionFromSuggestion(suggestion: any) {
   return `${base}\n\nPara más noticias como esta, sigue nuestro perfil.\n\n#asnoticias #archenaseguranoticias #archena #murcia #reels`;
 }
 
-async function publishGeneratedReelToInstagram(suggestion: any) {
+function buildSuggestionPostUrl(suggestion: any) {
+  const slug = compactText(suggestion?.generated_post_slug);
+  return slug ? `${siteUrl.replace(/\/+$/, '')}/noticia/${encodeURIComponent(slug)}` : siteUrl.replace(/\/+$/, '');
+}
+
+async function publishGeneratedReelToInstagramApi(suggestion: any, contentType: 'reels' | 'story') {
   const mediaUrl = compactText(suggestion?.generated_reel_url);
-  if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para republicar.');
+  if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar.');
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (instagramPublishToken) headers.Authorization = `Bearer ${instagramPublishToken}`;
   const response = await fetch(instagramPublishUrl, {
@@ -1122,18 +1128,87 @@ async function publishGeneratedReelToInstagram(suggestion: any) {
     body: JSON.stringify({
       description: buildReelCaptionFromSuggestion(suggestion),
       media: mediaUrl,
-      contentType: 'reels',
+      contentType,
     }),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.success === false || data?.ok === false) {
-    throw new Error(data?.error || data?.message || `Instagram reels ${response.status}`);
+    throw new Error(data?.error || data?.message || `Instagram ${contentType} ${response.status}`);
   }
   return {
     providerId: String(data?.postId || data?.scheduleUid || data?.id || ''),
     providerUrl: String(data?.postUrl || data?.url || ''),
     assetUrl: mediaUrl,
   };
+}
+
+async function publishGeneratedReelStoryWithStorrito(suggestion: any, retryIndex = 0) {
+  const mediaUrl = compactText(suggestion?.generated_reel_url);
+  if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en Stories.');
+  const storyPostUuid = deterministicUuid(`asnoticias-storrito-reel-story:${suggestion.id}:${retryIndex}:${Date.now()}`);
+  const html = `<insta-story>
+    <video src="${escapeHtmlAttribute(mediaUrl)}" autoplay muted loop playsinline style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover"></video>
+    <insta-link url="${escapeHtmlAttribute(buildSuggestionPostUrl(suggestion))}" text="Saber más" design="black" style="position:absolute;left:76px;top:1518px;transform:scale(0.44) rotate(0deg);transform-origin:top left;text-transform:none"></insta-link>
+  </insta-story>`;
+  await storritoRpc('schedule-instagram-story', {
+    html,
+    instagramUsername: storritoInstagramUsername,
+    storyPostUuid,
+  });
+  const data = await waitForStorritoStoryExecution(storyPostUuid);
+  return {
+    providerId: String(data?.storyPostUuid || storyPostUuid),
+    providerUrl: '',
+    assetUrl: mediaUrl,
+  };
+}
+
+async function publishGeneratedReelStory(suggestion: any) {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await publishGeneratedReelStoryWithStorrito(suggestion, attempt);
+    } catch (error) {
+      lastError = error;
+      console.warn(`Storrito falhou na tentativa ${attempt + 1}/2 para reel stories: ${error instanceof Error ? error.message : String(error)}`);
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 2500));
+    }
+  }
+  console.warn(`Storrito falhou duas vezes no reel stories; usando fallback: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
+  return publishGeneratedReelToInstagramApi(suggestion, 'story');
+}
+
+async function publishGeneratedReelToYouTube(suggestion: any) {
+  const mediaUrl = compactText(suggestion?.generated_reel_url);
+  if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en YouTube.');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (youtubePublishToken) headers.Authorization = `Bearer ${youtubePublishToken}`;
+  const response = await fetch(youtubePublishUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      description: buildReelCaptionFromSuggestion(suggestion),
+      media: mediaUrl,
+      title: truncateText(suggestion?.generated_post_title || suggestion?.title || 'AS Noticias', 95),
+      visibility: 'public',
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false || data?.ok === false) {
+    throw new Error(data?.error || data?.message || `YouTube reels ${response.status}`);
+  }
+  return {
+    providerId: String(data?.videoId || data?.postId || data?.id || data?.scheduleUid || ''),
+    providerUrl: String(data?.url || data?.postUrl || data?.videoUrl || ''),
+    assetUrl: mediaUrl,
+  };
+}
+
+async function publishGeneratedReelToPlatform(suggestion: any, platform: string) {
+  if (platform === 'instagram_story') return publishGeneratedReelStory(suggestion);
+  if (platform === 'instagram_reel') return publishGeneratedReelToInstagramApi(suggestion, 'reels');
+  if (platform === 'youtube_video') return publishGeneratedReelToYouTube(suggestion);
+  throw new PermanentSocialPublishError(`Plataforma de reel desconhecida: ${platform}`);
 }
 
 async function handleRepublishReel(request, response) {
@@ -1159,12 +1234,28 @@ async function handleRepublishReel(request, response) {
     response.status(404).json({ success: false, error: 'Reel no encontrado.' });
     return;
   }
-  const result = await publishGeneratedReelToInstagram(suggestion);
+  const platform = String(request.body?.platform || 'instagram_reel').trim();
+  if (!allowedReelSocialPlatforms.has(platform)) {
+    response.status(400).json({ success: false, error: 'Canal de reels ausente.' });
+    return;
+  }
+  const result = await publishGeneratedReelToPlatform(suggestion, platform);
+  const generationOptions = parseJsonObject(suggestion.generation_options);
+  const reelSocial = parseJsonObject(generationOptions.reelSocial);
+  reelSocial[platform] = {
+    status: 'published',
+    publishedAt: new Date().toISOString(),
+    providerUrl: result.providerUrl || '',
+    providerId: result.providerId || '',
+    assetUrl: result.assetUrl || '',
+  };
+  generationOptions.reelSocial = reelSocial;
   const { data: updated, error: updateError } = await supabase
     .from('editorial_suggestions')
     .update({
-      generated_reel_provider_url: result.providerUrl || suggestion.generated_reel_provider_url || null,
-      generated_reel_provider_id: result.providerId || suggestion.generated_reel_provider_id || null,
+      generated_reel_provider_url: platform === 'instagram_reel' ? result.providerUrl || suggestion.generated_reel_provider_url || null : suggestion.generated_reel_provider_url || null,
+      generated_reel_provider_id: platform === 'instagram_reel' ? result.providerId || suggestion.generated_reel_provider_id || null : suggestion.generated_reel_provider_id || null,
+      generation_options: generationOptions,
       generation_finished_at: new Date().toISOString(),
     })
     .eq('id', suggestionId)
