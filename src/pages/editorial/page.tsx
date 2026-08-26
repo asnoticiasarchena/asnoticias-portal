@@ -6223,7 +6223,7 @@ export default function EditorialPage() {
 	                      </button>
 	                    )}
 	                  </section>
-	                  <section className="space-y-3 border-b border-background-200 px-4 py-5 md:px-6">
+                  <section className="space-y-3 px-4 py-5 md:px-6">
 	                    <ToggleSwitch
                       checked={editing.isBreaking}
                       onChange={(isBreaking) => setEditing({ ...editing, isBreaking })}
