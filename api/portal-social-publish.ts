@@ -892,19 +892,52 @@ async function storritoRpc(procedure: string, params: Record<string, unknown>) {
   throw new Error(`Storrito ${procedure} falhou apos ${maxAttempts} tentativas.`);
 }
 
+function getStorritoStoryStatus(value: unknown) {
+  const data = parseJsonObject(value);
+  return compactText(
+    data.status
+      || data.state
+      || data.storyStatus
+      || data.postStatus
+      || data.result?.status
+      || data.result?.state
+      || data.data?.status
+      || data.data?.state
+  ).toLowerCase();
+}
+
+async function waitForStorritoStoryExecution(storyPostUuid: string) {
+  let lastStatus = '';
+  let lastPayload: any = null;
+  const terminalFailures = new Set(['failed', 'failure', 'error', 'canceled', 'cancelled', 'rejected']);
+
+  for (let attempt = 1; attempt <= 18; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, attempt === 1 ? 2500 : 5000));
+    lastPayload = await storritoRpc('status-instagram-story', { storyPostUuid });
+    lastStatus = getStorritoStoryStatus(lastPayload);
+    if (lastStatus === 'executed' || lastStatus === 'published') return lastPayload;
+    if (terminalFailures.has(lastStatus)) {
+      throw new Error(lastPayload?.errorMessage || lastPayload?.message || `Storrito story ${lastStatus}`);
+    }
+  }
+
+  throw new Error(`Storrito story pendente apos aguardar execucao: ${storyPostUuid}${lastStatus ? ` (${lastStatus})` : ''}`);
+}
+
 async function publishInstagramStoryWithStorrito(item: any) {
   const mediaUrl = await uploadInstagramCreative(item.post, 'instagram_story', { includeCta: false, suffix: 'link-sticker' });
   const postUrl = buildPostUrl(item.post);
-  const storyPostUuid = deterministicUuid(`asnoticias-storrito-story:${item.id}:${item.post_id}`);
+  const storyPostUuid = deterministicUuid(`asnoticias-storrito-story:${item.id}:${item.post_id}:${item.attempts || 0}:${item.updated_at || Date.now()}`);
   const html = `<insta-story>
     <img src="${escapeHtmlAttribute(mediaUrl)}" style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover" />
     <insta-link url="${escapeHtmlAttribute(postUrl)}" text="Saber más" design="black" style="position:absolute;left:76px;top:1518px;transform:scale(0.44) rotate(0deg);transform-origin:top left;text-transform:none"></insta-link>
   </insta-story>`;
-  const data = await storritoRpc('schedule-instagram-story', {
+  await storritoRpc('schedule-instagram-story', {
     html,
     instagramUsername: storritoInstagramUsername,
     storyPostUuid,
   });
+  const data = await waitForStorritoStoryExecution(storyPostUuid);
   return {
     providerId: String(data?.storyPostUuid || storyPostUuid),
     providerUrl: '',
