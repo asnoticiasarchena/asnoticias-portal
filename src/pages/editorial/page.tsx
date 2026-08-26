@@ -2354,6 +2354,13 @@ function MarkdownVisualEditor({
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
   const lastEmittedValueRef = useRef(value);
+  const [instagramDialog, setInstagramDialog] = useState<{
+    open: boolean;
+    url: string;
+    caption: string;
+    error: string;
+    targetFigure: HTMLElement | null;
+  }>({ open: false, url: '', caption: '', error: '', targetFigure: null });
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -2480,13 +2487,7 @@ function MarkdownVisualEditor({
     `, { block: true });
   };
 
-  const insertInstagram = () => {
-    saveSelection();
-    const rawUrl = window.prompt('Cole o link da publicação ou reel do Instagram');
-    const permalink = getInstagramPermalink(rawUrl || '');
-    if (!permalink) return;
-    const caption = window.prompt('Legenda contextual dessa incorporação')?.trim() || '';
-    insertHtmlAtCursor(`
+  const buildInstagramFigureHtml = (permalink: string, caption: string) => `
       <figure data-vm-kind="instagram" data-url="${escapeEditorHtml(permalink)}" data-caption="${escapeEditorHtml(caption)}" contenteditable="false">
         <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Remover mídia">Remover</button>
         <button type="button" class="vm-media-edit" data-vm-edit-instagram="true" aria-label="Editar Instagram">Editar</button>
@@ -2496,8 +2497,58 @@ function MarkdownVisualEditor({
         </div>
         <figcaption>${escapeEditorHtml(caption || 'Añade una leyenda clara para esta incorporación.')}</figcaption>
       </figure>
+    `;
+
+  const openInstagramDialog = (targetFigure: HTMLElement | null = null) => {
+    saveSelection();
+    const currentUrl = targetFigure?.dataset.url || '';
+    const currentCaption = targetFigure?.dataset.caption || targetFigure?.querySelector('figcaption')?.textContent?.trim() || '';
+    setInstagramDialog({
+      open: true,
+      url: currentUrl,
+      caption: currentCaption === 'Añade una leyenda clara para esta incorporación.' ? '' : currentCaption,
+      error: '',
+      targetFigure,
+    });
+  };
+
+  const closeInstagramDialog = () => {
+    setInstagramDialog({ open: false, url: '', caption: '', error: '', targetFigure: null });
+  };
+
+  const saveInstagramDialog = () => {
+    const permalink = getInstagramPermalink(instagramDialog.url);
+    if (!permalink) {
+      setInstagramDialog((current) => ({ ...current, error: 'Pega un enlace válido de publicación o reel de Instagram.' }));
+      return;
+    }
+
+    const captionText = instagramDialog.caption.trim();
+    const figure = instagramDialog.targetFigure;
+    if (figure) {
+      figure.dataset.url = permalink;
+      figure.dataset.caption = captionText;
+      const link = figure.querySelector<HTMLAnchorElement>('.vm-editor-instagram-card a');
+      if (link) {
+        link.href = permalink;
+        link.textContent = permalink;
+      }
+      const caption = figure.querySelector('figcaption');
+      if (caption) caption.textContent = captionText || 'Añade una leyenda clara para esta incorporación.';
+      emitChange();
+      closeInstagramDialog();
+      return;
+    }
+
+    insertHtmlAtCursor(`
+      ${buildInstagramFigureHtml(permalink, captionText)}
       <p><br></p>
     `, { block: true });
+    closeInstagramDialog();
+  };
+
+  const insertInstagram = () => {
+    openInstagramDialog();
   };
 
   const handleInlineImage = async (file: File) => {
@@ -2531,22 +2582,7 @@ function MarkdownVisualEditor({
       event.preventDefault();
       const figure = editInstagramButton.closest('figure') as HTMLElement | null;
       if (!figure) return;
-      const currentUrl = figure.dataset.url || '';
-      const currentCaption = figure.dataset.caption || figure.querySelector('figcaption')?.textContent?.trim() || '';
-      const rawUrl = window.prompt('Link da publicação ou reel do Instagram', currentUrl);
-      const permalink = getInstagramPermalink(rawUrl || '');
-      if (!permalink) return;
-      const captionText = window.prompt('Legenda contextual dessa incorporação', currentCaption)?.trim() || '';
-      figure.dataset.url = permalink;
-      figure.dataset.caption = captionText;
-      const link = figure.querySelector<HTMLAnchorElement>('.vm-editor-instagram-card a');
-      if (link) {
-        link.href = permalink;
-        link.textContent = permalink;
-      }
-      const caption = figure.querySelector('figcaption');
-      if (caption) caption.textContent = captionText || 'Añade una leyenda clara para esta incorporación.';
-      emitChange();
+      openInstagramDialog(figure);
       return;
     }
     saveSelection();
@@ -2572,6 +2608,7 @@ function MarkdownVisualEditor({
   };
 
   return (
+    <>
     <div className="overflow-hidden rounded-md border border-background-200 bg-white">
       <div className="flex flex-wrap items-center gap-1 border-b border-background-200 bg-white px-3 py-2">
         <EditorIconButton label="Texto" icon="ri-text" onClick={() => runCommand('formatBlock', 'p')} />
@@ -2634,6 +2671,70 @@ function MarkdownVisualEditor({
         className="vm-article-editor min-h-[720px] bg-white px-5 py-5 outline-none md:px-7"
       />
     </div>
+    {instagramDialog.open && (
+      <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">
+        <section className="w-full max-w-lg rounded-xl border border-background-200 bg-background-50 p-5 shadow-2xl">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold text-accent-700">Instagram</p>
+              <h3 className="mt-1 text-xl font-semibold text-foreground-950">
+                {instagramDialog.targetFigure ? 'Editar incorporación' : 'Añadir incorporación'}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={closeInstagramDialog}
+              className="flex h-9 w-9 items-center justify-center rounded-full text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
+              aria-label="Cerrar"
+            >
+              <i className="ri-close-line text-lg" />
+            </button>
+          </div>
+          <div className="mt-5 space-y-4">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Enlace de Instagram</span>
+              <input
+                value={instagramDialog.url}
+                onChange={(event) => setInstagramDialog((current) => ({ ...current, url: event.target.value, error: '' }))}
+                placeholder="https://www.instagram.com/p/..."
+                className="h-11 w-full rounded-lg border border-background-200 bg-white px-3 text-sm outline-none transition focus:border-accent-500"
+                autoFocus
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Leyenda de la incorporación</span>
+              <textarea
+                value={instagramDialog.caption}
+                onChange={(event) => setInstagramDialog((current) => ({ ...current, caption: event.target.value }))}
+                rows={4}
+                placeholder="Contexto breve sobre lo que muestra la publicación incorporada."
+                className="min-h-[104px] w-full resize-y rounded-lg border border-background-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-accent-500"
+              />
+            </label>
+            {instagramDialog.error && (
+              <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{instagramDialog.error}</p>
+            )}
+          </div>
+          <div className="mt-5 flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={closeInstagramDialog}
+              className="rounded-md border border-background-200 px-4 py-2 text-sm font-medium text-foreground-700 hover:border-foreground-400"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={saveInstagramDialog}
+              className="rounded-md bg-foreground-950 px-4 py-2 text-sm font-semibold text-white hover:bg-foreground-800"
+            >
+              Guardar
+            </button>
+          </div>
+        </section>
+      </div>
+    )}
+    </>
   );
 }
 
