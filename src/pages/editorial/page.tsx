@@ -93,6 +93,13 @@ interface FormState {
   sourceKind: 'manual' | 'automation' | 'import';
 }
 
+type FormSocialChannelKey = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'youtube';
+
+interface FormSocialPublishState {
+  enabled: boolean;
+  channels: FormSocialChannelKey[];
+}
+
 interface EditorialPostMetrics {
   views: number;
   likes: number;
@@ -340,6 +347,24 @@ const socialPublishChannels: Array<{
   { platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50' },
 ];
 
+const formSocialChannels: Array<{
+  key: FormSocialChannelKey;
+  platform?: SocialPublishPlatform;
+  label: string;
+  icon: string;
+  colorClass: string;
+}> = [
+  { key: 'instagram_story', platform: 'instagram_story', label: 'Stories', icon: 'ri-instagram-line', colorClass: 'text-pink-600 bg-pink-50 border-pink-200' },
+  { key: 'instagram_feed', platform: 'instagram_feed', label: 'Feed', icon: 'ri-image-line', colorClass: 'text-fuchsia-600 bg-fuchsia-50 border-fuchsia-200' },
+  { key: 'whatsapp_channel', platform: 'whatsapp_channel', label: 'WhatsApp', icon: 'ri-whatsapp-line', colorClass: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
+  { key: 'youtube', platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50 border-red-200' },
+];
+
+const defaultFormSocialPublish: FormSocialPublishState = {
+  enabled: true,
+  channels: ['instagram_story', 'instagram_feed', 'whatsapp_channel'],
+};
+
 const emptyForm: FormState = {
   title: '',
   subtitle: '',
@@ -534,6 +559,81 @@ function normalizeEditorialReferences(references: Array<{ title: string; url: st
       return true;
     })
     .slice(0, 12);
+}
+
+function normalizeEditableReferenceUrl(value: unknown) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    if (!['http:', 'https:'].includes(url.protocol)) return '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function isInternalEditableReferenceUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return /(?:^|\.)supabase\.co$/i.test(url.hostname)
+      && /\/storage\/v1\/object\/public\/(?:post-videos|studio-attachments|studio-attachments-raw|post-images\/manual-suggestions)\//i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function isEditableGoogleNewsUrl(value: string) {
+  try {
+    return /(?:^|\.)news\.google\.com$/i.test(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isEditableReferenceLabel(value: unknown) {
+  const label = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!label) return false;
+  if (/^material\s+(?:audiovisual|adjunto|remitido|enviado)|anexo|archivo|attachment/i.test(label)) return false;
+  if (/^b[uú]squeda\s+(?:secundaria|de contraste)/i.test(label)) return false;
+  return true;
+}
+
+function sourceTitleFromUrl(value: string) {
+  try {
+    return new URL(value).hostname.replace(/^www\./, '');
+  } catch {
+    return value;
+  }
+}
+
+function extractEditableReferences(meta: Record<string, unknown>) {
+  const references: Array<{ title: string; url: string }> = [];
+  const seen = new Set<string>();
+  const addReference = (title: unknown, url: unknown) => {
+    const normalizedUrl = normalizeEditableReferenceUrl(url);
+    const label = String(title || '').replace(/\s+/g, ' ').trim();
+    if (!normalizedUrl || seen.has(normalizedUrl)) return;
+    if (isInternalEditableReferenceUrl(normalizedUrl) || isEditableGoogleNewsUrl(normalizedUrl)) return;
+    if (!isEditableReferenceLabel(label)) return;
+    seen.add(normalizedUrl);
+    references.push({ title: label || sourceTitleFromUrl(normalizedUrl), url: normalizedUrl });
+  };
+
+  addReference(meta.primarySource, meta.primaryUrl);
+  addReference('Referencia original', meta.originalLink);
+  if (Array.isArray(meta.consultedSources)) {
+    meta.consultedSources.forEach((source) => {
+      if (typeof source === 'string') {
+        addReference(source, source);
+      } else if (source && typeof source === 'object') {
+        const record = source as Record<string, unknown>;
+        addReference(record.name || record.title || record.sourceName, record.url || record.link);
+      }
+    });
+  }
+
+  return references.slice(0, 12);
 }
 
 function isUuidLike(value: string) {
@@ -1494,6 +1594,23 @@ function formatSocialPublicationDate(value?: string | null) {
     timeStyle: 'short',
     timeZone: MADRID_TIME_ZONE,
   }).format(new Date(timestamp));
+}
+
+function buildPublicationChannelsPreference(state: FormSocialPublishState) {
+  const selected = new Set(state.enabled ? state.channels : []);
+  return {
+    instagram_story: selected.has('instagram_story'),
+    instagram_feed: selected.has('instagram_feed'),
+    whatsapp_channel: selected.has('whatsapp_channel'),
+    youtube: selected.has('youtube'),
+  };
+}
+
+function socialPlatformsFromFormState(state: FormSocialPublishState): SocialPublishPlatform[] {
+  if (!state.enabled) return [];
+  return formSocialChannels
+    .filter((channel) => channel.platform && state.channels.includes(channel.key))
+    .map((channel) => channel.platform as SocialPublishPlatform);
 }
 
 function getMadridDateKey(date = new Date()) {
@@ -2525,19 +2642,7 @@ function postToForm(post: DatabasePost): FormState {
   const meta = post.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta as Record<string, unknown> : {};
   const territory = String(meta.territory || '').trim();
   const tagTerritory = (post.tags || []).find((tag) => territoryOptions.includes(tag));
-  const references = Array.isArray(meta.consultedSources)
-    ? meta.consultedSources.map((source) => {
-        if (typeof source === 'string') return { title: '', url: source };
-        if (source && typeof source === 'object') {
-          const record = source as Record<string, unknown>;
-          return {
-            title: String(record.name || record.title || record.sourceName || ''),
-            url: String(record.url || record.link || ''),
-          };
-        }
-        return { title: '', url: '' };
-      }).filter((source) => source.url)
-    : [];
+  const references = extractEditableReferences(meta);
   return {
     id: post.id,
     title: post.title,
@@ -2597,6 +2702,7 @@ export default function EditorialPage() {
   const [sortKey, setSortKey] = useState<SortKey>('published_at');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [editing, setEditing] = useState<FormState | null>(null);
+  const [formSocialPublish, setFormSocialPublish] = useState<FormSocialPublishState>(defaultFormSocialPublish);
   const [lastSavedPost, setLastSavedPost] = useState<DatabasePost | null>(null);
   const [postMetrics, setPostMetrics] = useState<Record<string, EditorialPostMetrics>>({});
   const [overview, setOverview] = useState<EditorialOverview | null>(null);
@@ -3504,6 +3610,7 @@ export default function EditorialPage() {
         isBreaking: false,
         isFeatured: true,
       });
+      setFormSocialPublish(defaultFormSocialPublish);
       setLastSavedPost(null);
       setToast(null);
       setMessage('');
@@ -3515,6 +3622,7 @@ export default function EditorialPage() {
       const post = posts.find((item) => item.id === postId || item.slug === postId);
       if (post) {
         setEditing(postToForm(post));
+        setFormSocialPublish({ ...defaultFormSocialPublish, enabled: false });
         setLastSavedPost(null);
         setToast(null);
         setMessage('');
@@ -3533,6 +3641,7 @@ export default function EditorialPage() {
         if (cancelled) return;
         if (data) {
           setEditing(postToForm(data as DatabasePost));
+          setFormSocialPublish({ ...defaultFormSocialPublish, enabled: false });
           setLastSavedPost(null);
           setToast(null);
           setMessage('');
@@ -3547,6 +3656,7 @@ export default function EditorialPage() {
     }
 
     setEditing(null);
+    setFormSocialPublish(defaultFormSocialPublish);
     setLastSavedPost(null);
     setToast(null);
   }, [isCreatingPost, loading, otpVerified, postId, posts, profile, saving, showToast]);
@@ -3869,6 +3979,8 @@ export default function EditorialPage() {
         ? authorOptions.find((author) => author.id === editing.authorId)
         : null;
       const currentUserAuthorName = profile?.display_name || editing.authorName.trim() || 'Redacción';
+      const publicationChannelsPreference = buildPublicationChannelsPreference(formSocialPublish);
+      const normalizedReferences = normalizeEditorialReferences(editing.references);
       const resolvedAuthorName = editing.sourceKind === 'automation'
         ? 'Redacción'
         : isAdmin
@@ -3904,7 +4016,11 @@ export default function EditorialPage() {
         editorial_meta: {
           ...previousMeta,
           territory: editing.territory,
-          consultedSources: normalizeEditorialReferences(editing.references),
+          publicationChannels: publicationChannelsPreference,
+          primarySource: null,
+          primaryUrl: null,
+          originalLink: null,
+          consultedSources: normalizedReferences,
         },
         deleted_at: null,
       };
@@ -3977,6 +4093,10 @@ export default function EditorialPage() {
       }
 
       const savedPost = data as DatabasePost;
+      const selectedSocialPlatforms = socialPlatformsFromFormState(formSocialPublish);
+      if (payload.status === 'published' && selectedSocialPlatforms.length && (!editing.id || formSocialPublish.enabled)) {
+        await republishSocialChannels(savedPost, selectedSocialPlatforms);
+      }
       setLastSavedPost(savedPost);
       setPosts((current) => {
         const exists = current.some((post) => post.id === savedPost.id);
@@ -5113,6 +5233,54 @@ export default function EditorialPage() {
                         {territoryOptions.map((territory) => <option key={territory} value={territory}>{territory}</option>)}
                       </select>
                     </label>
+                    {canPublish && (
+                      <div className="mt-4 rounded-lg border border-background-200 bg-background-50 p-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-semibold text-foreground-950">{editing.id ? 'Republicar en redes' : 'Publicar en redes'}</p>
+                            <p className="mt-0.5 text-xs text-foreground-500">
+                              {editing.id ? 'Reenvía el post después de guardar.' : 'Se enviará al publicar la noticia.'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setFormSocialPublish((current) => ({ ...current, enabled: !current.enabled }))}
+                            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${formSocialPublish.enabled ? 'bg-accent-600' : 'bg-background-300'}`}
+                            role="switch"
+                            aria-checked={formSocialPublish.enabled}
+                            aria-label={formSocialPublish.enabled ? 'Desactivar redes' : 'Activar redes'}
+                          >
+                            <span className={`inline-block h-5 w-5 transform rounded-full bg-background-50 shadow transition-transform ${formSocialPublish.enabled ? 'translate-x-6' : 'translate-x-1'}`} />
+                          </button>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {formSocialChannels.map((channel) => {
+                            const active = formSocialPublish.enabled && formSocialPublish.channels.includes(channel.key);
+                            return (
+                              <button
+                                key={channel.key}
+                                type="button"
+                                onClick={() => setFormSocialPublish((current) => {
+                                  const exists = current.channels.includes(channel.key);
+                                  return {
+                                    ...current,
+                                    enabled: true,
+                                    channels: exists
+                                      ? current.channels.filter((item) => item !== channel.key)
+                                      : [...current.channels, channel.key],
+                                  };
+                                })}
+                                className={`flex h-10 w-10 items-center justify-center rounded-full border text-lg transition ${active ? channel.colorClass : 'border-background-200 bg-background-100 text-foreground-300 opacity-55'}`}
+                                aria-label={channel.label}
+                                title={channel.label}
+                              >
+                                <i className={channel.icon} />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     {isAdmin && editing.sourceKind !== 'automation' && (
                       <label className="mt-3 block">
                         <span className="mb-1 block text-xs font-semibold text-foreground-600">Autor</span>
