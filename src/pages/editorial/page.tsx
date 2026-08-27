@@ -1375,6 +1375,15 @@ function cleanEditorialFunctionMessage(value: unknown, fallback: string) {
   return technicalPattern.test(message) ? fallback : message;
 }
 
+function withAccountTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<T>((_, reject) => {
+      window.setTimeout(() => reject(new Error(label)), ms);
+    }),
+  ]);
+}
+
 async function invokeEditorialFunction<T>(name: string, body: Record<string, unknown>, fallbackMessage: string): Promise<T> {
   const { data: sessionData } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
@@ -1408,20 +1417,20 @@ async function invokeEditorialFunction<T>(name: string, body: Record<string, unk
 async function fetchFormiAccountProfile(user: User) {
   let readerCandidate: EditorialProfile | null = null;
 
-  const apiProfile = await fetchFormiAccountApiProfile(user);
+  const apiProfile = await withAccountTimeout(fetchFormiAccountApiProfile(user), 6500, 'formi_account_profile_timeout').catch(() => null);
   if (apiProfile) return apiProfile;
 
-  const sharedSessionProfile = await fetchFormiSharedSessionProfile(user);
+  const sharedSessionProfile = await withAccountTimeout(fetchFormiSharedSessionProfile(user), 3500, 'formi_shared_session_timeout').catch(() => null);
   if (sharedSessionProfile) {
     if (sharedSessionProfile.role !== 'reader') return sharedSessionProfile;
     readerCandidate = readerCandidate || sharedSessionProfile;
   }
 
-  const bySupabaseAuthId = await supabase
+  const bySupabaseAuthId = await withAccountTimeout(supabase
     .from('users')
     .select(formiAppUserFields)
     .eq('supabase_auth_id', user.id)
-    .maybeSingle();
+    .maybeSingle(), 6500, 'formi_user_auth_lookup_timeout').catch(() => ({ data: null, error: null } as const));
 
   const formiUserByAuthId = bySupabaseAuthId.data as Record<string, unknown> | null;
   if (formiUserByAuthId) {
@@ -1434,11 +1443,11 @@ async function fetchFormiAccountProfile(user: User) {
   }
 
   if (user.email) {
-    const byEmail = await supabase
+    const byEmail = await withAccountTimeout(supabase
       .from('users')
       .select(formiAppUserFields)
       .eq('email', user.email.toLowerCase())
-      .maybeSingle();
+      .maybeSingle(), 6500, 'formi_user_email_lookup_timeout').catch(() => ({ data: null, error: null } as const));
 
     const formiUserByEmail = byEmail.data as Record<string, unknown> | null;
     if (formiUserByEmail) {
@@ -4851,86 +4860,107 @@ export default function EditorialPage() {
 
   useEffect(() => {
     const init = async () => {
-      const { data } = await supabase.auth.getSession();
-      let sessionUser = data.session?.user || null;
-      const appSessionUser = await fetchFormiAppSessionUser();
-      const appSessionRole = normalizeFormiPortalRole(appSessionUser?.role);
+      try {
+        const { data } = await withAccountTimeout(supabase.auth.getSession(), 6500, 'account_session_timeout');
+        let sessionUser = data.session?.user || null;
+        const appSessionUser = await withAccountTimeout(fetchFormiAppSessionUser(), 3500, 'formi_app_session_timeout').catch(() => null);
+        const appSessionRole = normalizeFormiPortalRole(appSessionUser?.role);
 
-      if (appSessionUser && appSessionRole) {
-        const shouldRefreshPortalSession = !sessionUser || metadataFormiRole(sessionUser) !== appSessionRole;
-        const syncedUser = await ensurePortalSupabaseSessionFromFormiApp({ force: shouldRefreshPortalSession });
-        if (syncedUser) sessionUser = syncedUser;
-      } else if (!sessionUser) {
-        sessionUser = await ensurePortalSupabaseSessionFromFormiApp();
-      }
-
-      if (!sessionUser) {
         if (appSessionUser && appSessionRole) {
-          const appUser = userFromFormiAppSession(appSessionUser);
-          const sharedProfile = profileFromFormiRole(appUser, appSessionRole, appSessionUser);
+          const shouldRefreshPortalSession = !sessionUser || metadataFormiRole(sessionUser) !== appSessionRole;
+          const syncedUser = await withAccountTimeout(
+            ensurePortalSupabaseSessionFromFormiApp({ force: shouldRefreshPortalSession }),
+            6500,
+            'portal_session_sync_timeout',
+          ).catch(() => null);
+          if (syncedUser) sessionUser = syncedUser;
+        } else if (!sessionUser) {
+          sessionUser = await withAccountTimeout(
+            ensurePortalSupabaseSessionFromFormiApp(),
+            6500,
+            'portal_session_timeout',
+          ).catch(() => null);
+        }
 
-          setAuthenticated(true);
+        if (!sessionUser) {
+          if (appSessionUser && appSessionRole) {
+            const appUser = userFromFormiAppSession(appSessionUser);
+            const sharedProfile = profileFromFormiRole(appUser, appSessionRole, appSessionUser);
+
+            setAuthenticated(true);
+            setAuthUser(null);
+            setProfile(sharedProfile);
+            setProfileDraft(profileToDraft(sharedProfile));
+            setOtpVerified(true);
+            setSessionChecked(true);
+            setLoading(false);
+
+            try {
+              await withAccountTimeout(loadAccountInteractions(sharedProfile.id), 5000, 'account_interactions_timeout');
+            } catch {
+              setAccountInteractions([]);
+            }
+            if (sharedProfile.role !== 'reader') await loadPosts(sharedProfile);
+            return;
+          }
+
+          setAuthenticated(false);
           setAuthUser(null);
-          setProfile(sharedProfile);
-          setProfileDraft(profileToDraft(sharedProfile));
-          setOtpVerified(true);
           setSessionChecked(true);
           setLoading(false);
-
-          try {
-            await loadAccountInteractions(sharedProfile.id);
-          } catch {
-            setAccountInteractions([]);
-          }
-          if (sharedProfile.role !== 'reader') await loadPosts(sharedProfile);
           return;
         }
 
+        setAuthenticated(true);
+        setAuthUser(sessionUser);
+        const formiProfile = await fetchFormiAccountProfile(sessionUser);
+        const legacyProfile = formiProfile ? null : await withAccountTimeout(fetchEditorialProfile(sessionUser.id), 6500, 'editorial_profile_timeout').catch(() => null);
+        const profileData = formiProfile || legacyProfile;
+
+        if (!profileData?.active || profileData.role === 'reader') {
+          const readerProfile = await withAccountTimeout(fetchReaderAccountProfile(sessionUser), 6500, 'reader_profile_timeout');
+          setProfile(readerProfile);
+          setProfileDraft(profileToDraft(readerProfile));
+          setOtpVerified(!readerProfile.two_factor_enabled || Boolean(markEditorialOtpVerifiedLocally()));
+          const requestedTab = getAccountTabFromUrl(initialAccountUrlRef.current.pathname, initialAccountUrlRef.current.search);
+          setActiveTab(requestedTab && canAccessAccountTab(requestedTab, readerProfile) ? requestedTab : 'profile');
+          setSessionChecked(true);
+          setLoading(false);
+          await withAccountTimeout(loadAccountInteractions(readerProfile.id), 5000, 'account_interactions_timeout').catch(() => setAccountInteractions([]));
+          return;
+        }
+
+        let resolvedProfile = profileData as EditorialProfile;
+        if (!resolvedProfile.invite_accepted_at) {
+          const acceptedAt = new Date().toISOString();
+          const { data: acceptedProfile } = await withAccountTimeout(supabase
+            .from('editorial_profiles')
+            .update({ invite_accepted_at: acceptedAt })
+            .eq('id', sessionUser.id)
+            .is('invite_accepted_at', null)
+            .select(editorialProfileFields)
+            .maybeSingle(), 6500, 'invite_accept_timeout').catch(() => ({ data: null } as const));
+          resolvedProfile = normalizeEditorialProfileRow(acceptedProfile) || { ...resolvedProfile, invite_accepted_at: acceptedAt };
+        }
+
+        setProfile(resolvedProfile);
+        setProfileDraft(profileToDraft(resolvedProfile));
+        const verifiedUntil = markEditorialOtpVerifiedLocally();
+        setOtpVerified(!resolvedProfile.two_factor_enabled || Boolean(verifiedUntil));
+        setSessionChecked(true);
+        setLoading(false);
+        await withAccountTimeout(loadAccountInteractions(resolvedProfile.id), 5000, 'account_interactions_timeout').catch(() => setAccountInteractions([]));
+        await loadPosts(resolvedProfile);
+      } catch (initError) {
+        console.error('account init failed', initError);
         setAuthenticated(false);
         setAuthUser(null);
+        setProfile(null);
+        setProfileDraft(profileToDraft(null));
+        setError('No se pudo cargar la cuenta ahora. Actualiza la página o vuelve a iniciar sesión.');
         setSessionChecked(true);
-        return;
-      }
-
-      setAuthenticated(true);
-      setAuthUser(sessionUser);
-      const formiProfile = await fetchFormiAccountProfile(sessionUser);
-      const legacyProfile = formiProfile ? null : await fetchEditorialProfile(sessionUser.id);
-      const profileData = formiProfile || legacyProfile;
-
-      if (!profileData?.active || profileData.role === 'reader') {
-	        const readerProfile = await fetchReaderAccountProfile(sessionUser);
-	        setProfile(readerProfile);
-	        setProfileDraft(profileToDraft(readerProfile));
-	        setOtpVerified(!readerProfile.two_factor_enabled || Boolean(markEditorialOtpVerifiedLocally()));
-	        const requestedTab = getAccountTabFromUrl(initialAccountUrlRef.current.pathname, initialAccountUrlRef.current.search);
-	        setActiveTab(requestedTab && canAccessAccountTab(requestedTab, readerProfile) ? requestedTab : 'profile');
-	        setSessionChecked(true);
         setLoading(false);
-        await loadAccountInteractions(readerProfile.id);
-        return;
       }
-
-      let resolvedProfile = profileData as EditorialProfile;
-      if (!resolvedProfile.invite_accepted_at) {
-        const acceptedAt = new Date().toISOString();
-        const { data: acceptedProfile } = await supabase
-          .from('editorial_profiles')
-          .update({ invite_accepted_at: acceptedAt })
-          .eq('id', sessionUser.id)
-          .is('invite_accepted_at', null)
-          .select(editorialProfileFields)
-          .maybeSingle();
-        resolvedProfile = normalizeEditorialProfileRow(acceptedProfile) || { ...resolvedProfile, invite_accepted_at: acceptedAt };
-      }
-
-	      setProfile(resolvedProfile);
-	      setProfileDraft(profileToDraft(resolvedProfile));
-	      const verifiedUntil = markEditorialOtpVerifiedLocally();
-	      setOtpVerified(!resolvedProfile.two_factor_enabled || Boolean(verifiedUntil));
-      setSessionChecked(true);
-      await loadAccountInteractions(resolvedProfile.id);
-      await loadPosts(resolvedProfile);
     };
 
     init();
