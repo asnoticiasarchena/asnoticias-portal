@@ -667,7 +667,7 @@ async function uploadXMediaFromUrl(mediaUrl, fallbackMimeType = 'video/mp4') {
 
 async function publishXTwitter(mediaUrl, brief, suggestion) {
   if (DRY_RUN) return { success: true, status: 'dry_run', mediaUrl };
-  const twitterMediaIds = [await uploadXMediaFromUrl(mediaUrl, 'video/mp4')];
+  const mediaIds = [await uploadXMediaFromUrl(mediaUrl, 'video/mp4')];
   const headers = { 'Content-Type': 'application/json' };
   if (X_TWITTER_PUBLISH_TOKEN) headers.Authorization = `Bearer ${X_TWITTER_PUBLISH_TOKEN}`;
   const response = await fetch(X_TWITTER_PUBLISH_URL, {
@@ -675,8 +675,7 @@ async function publishXTwitter(mediaUrl, brief, suggestion) {
     headers,
     body: JSON.stringify({
       description: composeXTwitterText(brief, suggestion),
-      twitterMediaIds,
-      mediaIds: twitterMediaIds,
+      mediaIds,
     }),
   });
   const data = await response.json().catch(() => ({}));

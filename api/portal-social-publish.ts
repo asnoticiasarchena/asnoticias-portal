@@ -1017,15 +1017,14 @@ async function publishWhatsAppChannel(item: any) {
 
 async function publishXTwitterArticle(item: any) {
   const media = xTwitterMediaForPost(item.post);
-  const twitterMediaIds = media?.url
+  const mediaIds = media?.url
     ? [await uploadXMediaFromUrl(media.url, media.mimeType)]
     : [];
   const payload: Record<string, unknown> = {
     description: xTwitterPostDescription(item.post),
   };
-  if (twitterMediaIds.length) {
-    payload.twitterMediaIds = twitterMediaIds;
-    payload.mediaIds = twitterMediaIds;
+  if (mediaIds.length) {
+    payload.mediaIds = mediaIds;
   }
   const data = await postToXTwitter(payload, 'X/Twitter');
   return {
@@ -1594,11 +1593,10 @@ async function publishGeneratedReelToYouTube(suggestion: any) {
 async function publishGeneratedReelToXTwitter(suggestion: any) {
   const mediaUrl = compactText(suggestion?.generated_reel_url);
   if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en X/Twitter.');
-  const twitterMediaIds = [await uploadXMediaFromUrl(mediaUrl, 'video/mp4')];
+  const mediaIds = [await uploadXMediaFromUrl(mediaUrl, 'video/mp4')];
   const payload: Record<string, unknown> = { description: xTwitterReelDescription(suggestion) };
-  if (twitterMediaIds.length) {
-    payload.twitterMediaIds = twitterMediaIds;
-    payload.mediaIds = twitterMediaIds;
+  if (mediaIds.length) {
+    payload.mediaIds = mediaIds;
   }
   const data = await postToXTwitter(payload, 'X/Twitter reels');
   return {
