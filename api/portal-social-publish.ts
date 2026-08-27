@@ -735,17 +735,33 @@ function compactXTwitterText(parts: string[], maxLength = 275) {
   return text.length <= maxLength ? text : truncateXText(text, maxLength);
 }
 
-function composeXTwitterPostText(post: any) {
-  const title = compactText(post?.title || 'AS Noticias');
-  const postUrl = buildPostUrl(post);
-  const availableTitleLength = Math.max(80, 280 - postUrl.length - 2);
-  if (post?.is_breaking) {
-    return compactXTwitterText([
-      `Última hora: ${truncateXText(title, Math.max(60, availableTitleLength - 13))}`,
-      postUrl,
-    ], 280);
+function xTwitterHashtags(post: any, maxLength: number) {
+  const tags = [
+    ...postTags(post).map(normalizeHashTag).filter(Boolean),
+    '#asnoticias',
+    '#archenaseguranoticias',
+  ].filter((tag, index, all) => all.indexOf(tag) === index);
+  const selected: string[] = [];
+  for (const tag of tags) {
+    const next = [...selected, tag].join(' ');
+    if (next.length > maxLength) break;
+    selected.push(tag);
+    if (selected.length >= 5) break;
   }
-  return compactXTwitterText([truncateXText(title, availableTitleLength), postUrl], 280);
+  return selected.join(' ');
+}
+
+function composeXTwitterPostText(post: any) {
+  const headline = compactText(post?.title || 'AS Noticias');
+  const intro = post?.is_breaking ? `Última hora: ${headline}` : headline;
+  const cta = 'Lee la noticia en asnoticias.es';
+  const hashtags = xTwitterHashtags(post, 72);
+  const reserved = [cta, hashtags].filter(Boolean).join('\n\n').length + 4;
+  return compactXTwitterText([
+    truncateXText(intro, Math.max(110, 280 - reserved)),
+    cta,
+    hashtags,
+  ], 280);
 }
 
 function xTwitterPostDescription(post: any) {
