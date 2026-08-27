@@ -56,10 +56,13 @@ const xTwitterPublishToken = readEnv(
 );
 const xTwitterConsumerKey = readEnv('ASNOTICIAS_X_CONSUMER_KEY', 'PORTAL_X_CONSUMER_KEY', 'TWITTER_CONSUMER_KEY');
 const xTwitterConsumerSecret = readEnv('ASNOTICIAS_X_CONSUMER_SECRET', 'PORTAL_X_CONSUMER_SECRET', 'TWITTER_CONSUMER_SECRET');
+const xTwitterClientId = readEnv('ASNOTICIAS_X_CLIENT_ID', 'PORTAL_X_CLIENT_ID', 'TWITTER_CLIENT_ID');
+const xTwitterClientSecret = readEnv('ASNOTICIAS_X_CLIENT_SECRET', 'PORTAL_X_CLIENT_SECRET', 'TWITTER_CLIENT_SECRET');
+const xTwitterOauth2AccessToken = readEnv('ASNOTICIAS_X_ACCESS_TOKEN', 'PORTAL_X_ACCESS_TOKEN', 'TWITTER_OAUTH2_ACCESS_TOKEN');
+const xTwitterOauth2RefreshToken = readEnv('ASNOTICIAS_X_REFRESH_TOKEN', 'PORTAL_X_REFRESH_TOKEN', 'TWITTER_REFRESH_TOKEN');
 const xTwitterOauth1AccessToken = readEnv(
   'ASNOTICIAS_X_OAUTH1_ACCESS_TOKEN',
   'PORTAL_X_OAUTH1_ACCESS_TOKEN',
-  'ASNOTICIAS_X_ACCESS_TOKEN',
   'TWITTER_ACCESS_TOKEN',
 );
 const xTwitterOauth1AccessSecret = readEnv(
@@ -905,26 +908,51 @@ async function uploadXMediaChunkedOAuth1(buffer: Buffer, mimeType: string) {
   return mediaId;
 }
 
-async function uploadXMediaSimpleV2(buffer: Buffer, mimeType: string) {
-  const uploadUrl = 'https://api.x.com/2/media/upload';
-  const authorization = buildXOAuth1Header('POST', uploadUrl, {});
-  if (!authorization) {
-    throw new PermanentSocialPublishError('Credenciais OAuth 1.0a do X para upload de mídia ausentes.');
+async function getXOAuth2BearerForMediaUpload() {
+  if (xTwitterOauth2AccessToken) return xTwitterOauth2AccessToken;
+  if (xTwitterOauth2RefreshToken && xTwitterClientId && xTwitterClientSecret) {
+    const response = await fetch('https://api.x.com/2/oauth2/token', {
+      method: 'POST',
+      headers: {
+        authorization: `Basic ${Buffer.from(`${xTwitterClientId}:${xTwitterClientSecret}`).toString('base64')}`,
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: xTwitterOauth2RefreshToken,
+      }).toString(),
+      signal: AbortSignal.timeout(Math.max(xTwitterRequestTimeoutMs, 30000)),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data?.error_description || data?.error || data?.message || `X OAuth2 refresh ${response.status}`);
+    }
+    const accessToken = String(data?.access_token || '').trim();
+    if (accessToken) return accessToken;
   }
+  return '';
+}
+
+async function uploadXMediaSimpleV2WithBearer(buffer: Buffer, mimeType: string) {
+  const bearer = await getXOAuth2BearerForMediaUpload();
+  if (!bearer) {
+    throw new PermanentSocialPublishError('Credenciais OAuth2 do X ausentes para upload de mídia.');
+  }
+  const uploadUrl = 'https://api.x.com/2/media/upload';
   const form = new FormData();
   form.set('media_category', mimeType.startsWith('video/') ? 'tweet_video' : 'tweet_image');
   form.set('media', new Blob([new Uint8Array(buffer)], { type: mimeType }), mimeType.startsWith('image/png') ? 'media.png' : 'media.jpg');
 
   const response = await fetch(uploadUrl, {
     method: 'POST',
-    headers: { Authorization: authorization },
+    headers: { Authorization: `Bearer ${bearer}` },
     body: form,
     signal: AbortSignal.timeout(Math.max(xTwitterRequestTimeoutMs, 30000)),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.errors?.length) {
     if (response.status === 403) {
-      throw new PermanentSocialPublishError('X/Twitter rechazó el upload OAuth 1.0a. Revisa Consumer Key/Secret, Access Token y Access Token Secret.');
+      throw new PermanentSocialPublishError('X/Twitter rechazó el upload OAuth2. La cuenta necesita el scope media.write o credenciales OAuth 1.0a completas para subir mídia.');
     }
     const message = data?.errors?.[0]?.detail || data?.errors?.[0]?.message || data?.error || data?.message || `X media upload ${response.status}`;
     throw new Error(message);
@@ -937,15 +965,17 @@ async function uploadXMediaSimpleV2(buffer: Buffer, mimeType: string) {
 async function uploadXMediaChunked(buffer: Buffer, mimeType: string) {
   if (mimeType.startsWith('image/')) {
     try {
-      return await uploadXMediaSimpleV2(buffer, mimeType);
+      return await uploadXMediaSimpleV2WithBearer(buffer, mimeType);
     } catch (error) {
-      if (!xTwitterOauth1AccessSecret) throw error;
+      if (!xTwitterOauth1AccessSecret) {
+        throw error;
+      }
     }
   }
   if (xTwitterConsumerKey && xTwitterConsumerSecret && xTwitterOauth1AccessToken && xTwitterOauth1AccessSecret) {
     return uploadXMediaChunkedOAuth1(buffer, mimeType);
   }
-  throw new PermanentSocialPublishError('Falta o Access Token Secret OAuth 1.0a do X para assinar o upload de mídia.');
+  throw new PermanentSocialPublishError('Falta media.write no OAuth2 ou Access Token Secret OAuth 1.0a do X para assinar o upload de mídia.');
 }
 
 async function uploadXMediaFromUrl(mediaUrl: string, fallbackMimeType: string) {
