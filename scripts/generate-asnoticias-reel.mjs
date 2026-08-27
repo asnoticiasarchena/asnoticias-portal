@@ -14,8 +14,12 @@ const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const OPENAI_API_KEY = readEnv('OPENAI_API_KEY');
 const ELEVENLABS_API_KEY = readEnv('ELEVENLABS_API_KEY', 'ASNOTICIAS_ELEVENLABS_API_KEY');
-const NEWS_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_NEWS_ELEVENLABS_VOICE_ID') || 'EXAVITQu4vr4xnSDxMaL';
-const CULTURE_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_CULTURE_ELEVENLABS_VOICE_ID', 'ELEVENLABS_VOICE_ID') || 'onwK4e9ZLuTAKqWW03F9';
+const NEWS_ELEVENLABS_VOICE_ID = readEnv(
+  'ASNOTICIAS_NEWS_ELEVENLABS_VOICE_ID',
+  'ELEVENLABS_VOICE_ID',
+  'ASNOTICIAS_ELEVENLABS_VOICE_ID',
+) || 'EXAVITQu4vr4xnSDxMaL';
+const CULTURE_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_CULTURE_ELEVENLABS_VOICE_ID') || 'TX3LPaxmHKxFdv7VOQHJ';
 const ELEVENLABS_MODEL_ID = readEnv('ELEVENLABS_MODEL_ID') || 'eleven_multilingual_v2';
 const OPENAI_TTS_MODEL = readEnv('OPENAI_TTS_MODEL') || 'gpt-4o-mini-tts';
 const OPENAI_TTS_VOICE = readEnv('OPENAI_TTS_VOICE') || 'alloy';
@@ -409,9 +413,10 @@ async function createMontage(items) {
 
 async function generateReelBrief(suggestion, prompt) {
   const fallbackHeadline = compactText(suggestion.title || prompt, 72) || 'Una tendencia que ya se mueve por España';
-  const narrationLengthRule = TARGET_SECONDS >= 55
+  const isCulture = reelTemplateKind(suggestion) === 'culture';
+  const narrationLengthRule = TARGET_SECONDS >= 55 || isCulture
     ? 'Narracion de 195 a 215 palabras, pensada para unos 52 a 55 segundos reales despues de acelerar y limpiar pausas.'
-    : 'Narracion maxima 95 palabras.';
+    : 'Narracion de 120 a 140 palabras, pensada para al menos 30 segundos reales despues de acelerar y limpiar pausas.';
   const fallback = {
     headline: fallbackHeadline,
     chips: [{ label: 'Tendencia', color: '#db2777' }, { label: 'España', color: '#2563eb' }],
@@ -548,6 +553,7 @@ async function renderTemplate(montage, narration, brief) {
   const output = path.join(OUTPUT_DIR, `${slugify(brief.headline)}.mp4`);
   process.env.ASNOTICIAS_REEL_HEADLINE = brief.headline;
   process.env.ASNOTICIAS_REEL_CHIPS_JSON = JSON.stringify(brief.chips);
+  process.env.ASNOTICIAS_REEL_NARRATION_TAIL_SECONDS = '2';
   run(process.execPath, [
     path.join(ROOT, 'scripts', 'render-asnoticias-video-template.mjs'),
     montage,
