@@ -279,12 +279,11 @@ function categoryChipFor(suggestion, brief, prompt) {
 }
 
 function sanitizeReelChips(brief, suggestion, prompt) {
-  const context = `${suggestion?.territory || ''} ${suggestion?.title || ''} ${suggestion?.summary || ''} ${brief?.headline || ''} ${prompt || ''}`;
-  const territory = normalizeTerritoryLabel(suggestion?.territory, context)
-    || normalizeTerritoryLabel('', context)
-    || 'España';
+  const territory = normalizeTerritoryLabel(suggestion?.territory || '', '') || '';
   const territoryKey = normalizeText(territory).replace(/[^a-z0-9]+/g, ' ').trim();
-  const territoryChip = { label: territory, color: TERRITORY_COLORS[territoryKey] || '#2563eb' };
+  const territoryChip = territory
+    ? { label: territory, color: TERRITORY_COLORS[territoryKey] || '#2563eb' }
+    : null;
   const categoryChip = categoryChipFor(suggestion, brief, prompt);
   const generatedCategory = (Array.isArray(brief?.chips) ? brief.chips : [])
     .map((chip) => ({
@@ -297,7 +296,7 @@ function sanitizeReelChips(brief, suggestion, prompt) {
   const chips = [];
   if (isBreaking) chips.push({ label: 'Última hora', color: '#e11d48' });
   chips.push(generatedCategory || categoryChip);
-  chips.push(territoryChip);
+  if (territoryChip) chips.push(territoryChip);
   const seen = new Set();
   return chips.filter((chip) => {
     const key = normalizeText(chip.label).replace(/[^a-z0-9]+/g, ' ').trim();
@@ -464,7 +463,7 @@ async function generateReelBrief(suggestion, prompt) {
         },
         {
           role: 'user',
-          content: `Pauta de reel:\nTitulo: ${suggestion.title}\nTerritorio: ${suggestion.territory || 'España'}\nCategoria: ${suggestion.category || 'tendencia'}\nPrompt: ${prompt}\n\nDevuelve JSON con headline, chips[{label,color}], narration, caption.`,
+          content: `Pauta de reel:\nTitulo: ${suggestion.title}\nTerritorio seleccionado: ${suggestion.territory || 'sin territorio seleccionado'}\nCategoria: ${suggestion.category || 'tendencia'}\nPrompt: ${prompt}\n\nDevuelve JSON con headline, chips[{label,color}], narration, caption.`,
         },
       ],
       response_format: { type: 'json_object' },

@@ -492,6 +492,29 @@ function getContentTokens(value) {
     .filter((word) => word.length > 4 && !STOP_WORDS.has(word));
 }
 
+const SOURCE_MATCH_GENERIC_TOKENS = new Set([
+  'actualidad',
+  'agenda',
+  'cultura',
+  'evento',
+  'eventos',
+  'festival',
+  'fiesta',
+  'fiestas',
+  'local',
+  'musica',
+  'musical',
+  'noticias',
+  'regional',
+  'servicio',
+  'servicios',
+]);
+
+function getSpecificContentTokens(value) {
+  return [...new Set(getContentTokens(value)
+    .filter((token) => (token.length >= 6 || /\d/.test(token)) && !SOURCE_MATCH_GENERIC_TOKENS.has(token)))];
+}
+
 function extractNamedSubjects(value) {
   const normalized = normalizeText(value);
   const subjects = KNOWN_SUBJECTS.filter((subject) => normalized.includes(subject));
@@ -668,11 +691,14 @@ function sourceDirectlyMatchesArticle(source, article) {
     source?.name,
     source?.sourceName,
     source?.description,
+    source?.sourceTitle,
+    source?.sourceDescription,
+    source?.sourceArticleText,
     sourceUrl,
   ].filter(Boolean).join(' ');
 
-  const articleTokens = new Set(getContentTokens(articleText));
-  const sourceTokens = new Set(getContentTokens(sourceText));
+  const articleTokens = new Set(getSpecificContentTokens(articleText));
+  const sourceTokens = new Set(getSpecificContentTokens(sourceText));
   if (articleTokens.size < 3 || sourceTokens.size < 3) return false;
 
   let overlap = 0;
@@ -693,9 +719,63 @@ function sourceDirectlyMatchesArticle(source, article) {
   for (const token of concreteArticleTokens) {
     if (sourceTokens.has(token)) concreteOverlap += 1;
   }
-  const requiredOverlap = Math.max(4, Math.min(8, Math.ceil(articleTokens.size * 0.36)));
+  const requiredOverlap = Math.max(3, Math.min(8, Math.ceil(articleTokens.size * 0.32)));
 
   return (overlap >= requiredOverlap && concreteOverlap >= 2) || (sharedSubject && overlap >= 3 && concreteOverlap >= 1);
+}
+
+function resolvedSourceMatchesOriginalItem(originalItem, resolvedItem) {
+  const originalText = [
+    originalItem?.sourceTitle,
+    originalItem?.title,
+    originalItem?.sourceDescription,
+    originalItem?.description,
+    originalItem?.territory,
+  ].filter(Boolean).join(' ');
+  const resolvedText = [
+    resolvedItem?.sourceTitle,
+    resolvedItem?.sourceDescription,
+    resolvedItem?.sourceArticleText,
+    resolvedItem?.sourceName,
+    resolvedItem?.link || resolvedItem?.sourceUrl,
+  ].filter(Boolean).join(' ');
+  if (!originalText.trim() || !resolvedText.trim()) return false;
+
+  const originalTerritory = normalizeTerritoryLabel(originalItem?.territory || inferItemTerritory(originalItem));
+  if (originalTerritory && !BROAD_TERRITORIES.has(originalTerritory) && !sourceMentionsTerritory(originalTerritory, [resolvedItem])) {
+    return false;
+  }
+
+  return sourceDirectlyMatchesArticle({
+    title: resolvedItem?.sourceTitle || '',
+    sourceName: resolvedItem?.sourceName || '',
+    description: [
+      resolvedItem?.sourceDescription,
+      resolvedItem?.sourceArticleText,
+    ].filter(Boolean).join(' '),
+    link: resolvedItem?.link || resolvedItem?.sourceUrl || '',
+  }, {
+    title: originalItem?.sourceTitle || originalItem?.title || '',
+    subtitle: '',
+    summary: originalItem?.sourceDescription || originalItem?.description || '',
+    categoryTopic: originalItem?.category || '',
+    tags: [originalItem?.territory].filter(Boolean),
+  });
+}
+
+function itemCanSupportAnchor(item, anchor) {
+  const anchorTerritory = normalizeTerritoryLabel(anchor?.territory || inferItemTerritory(anchor));
+  const itemTerritory = normalizeTerritoryLabel(item?.territory || inferItemTerritory(item));
+  if (anchorTerritory && itemTerritory && anchorTerritory !== itemTerritory && !BROAD_TERRITORIES.has(anchorTerritory)) {
+    return false;
+  }
+  return sourceDirectlyMatchesArticle(item, {
+    title: anchor?.sourceTitle || anchor?.title || '',
+    subtitle: '',
+    summary: anchor?.sourceDescription || anchor?.description || '',
+    categoryTopic: anchor?.category || '',
+    tags: [anchorTerritory].filter(Boolean),
+  });
 }
 
 function buildAttemptItems(anchor, rankedItems) {
@@ -708,6 +788,7 @@ function buildAttemptItems(anchor, rankedItems) {
   for (const item of rankedItems) {
     const url = normalizePublicUrl(item.link);
     if (!url || selectedUrls.has(url)) continue;
+    if (!itemCanSupportAnchor(item, anchor)) continue;
 
     selected.push(item);
     selectedUrls.add(url);
@@ -850,6 +931,18 @@ function isLikelyWeakCoverImageCandidate(candidateUrl = '', candidateCaption = '
   const text = normalizeText(`${candidateUrl} ${candidateCaption}`);
   return /(placeholder|default|favicon|avatar|icone|icon|perfil|profile|author|image not found|not found|generic|stock|template|newsletter|plantillas|plantilla|podcast|esquelas|hamburguesa|modulo_|m[oó]dulo_|educar en la verdad|qui[eé]n es qui[eé]n|talento femenino|screenshot|screen|captura|pantalla|whatsapp|telegram|tweet|post-card|card-noticia|text-heavy|texto sobreimpreso|infograf[ií]a|cartela|placa|frame|thumbnail)/i.test(text)
     || /\.svg(?:$|[?#])/i.test(String(candidateUrl || ''));
+}
+
+function isLikelyPosterOrBannerCoverCandidate(candidate = {}) {
+  const text = normalizeText([
+    candidate?.url,
+    candidate?.imageUrl,
+    candidate?.caption,
+    candidate?.source,
+    candidate?.sourceName,
+    candidate?.sourceUrl,
+  ].filter(Boolean).join(' '));
+  return /(cartel|poster|flyer|banner|convocatoria|programaci[oó]n|programacion|story|stories|arte\s+de\s+evento|imagen\s+con\s+texto|text-heavy|woutick|eventbrite|entradas|ticket)/i.test(text);
 }
 
 function isTransientDatabaseError(error) {
@@ -1060,39 +1153,13 @@ function inferBroadTerritoryFromText(value) {
 }
 
 function resolveArticleTerritory(article, researchItems = []) {
-  const sourceText = sourceTerritoryText(researchItems);
-  for (const [territory, pattern] of TERRITORY_RULES) {
-    if (pattern.test(sourceText)) return territory;
-  }
-
-  const articleText = [
-    article?.title,
-    article?.subtitle,
-    article?.summary,
-    Array.isArray(article?.content) ? article.content.join(' ') : '',
-  ].filter(Boolean).join(' ');
-  for (const [territory, pattern] of TERRITORY_RULES) {
-    if (isStrictLocalTerritory(territory) && !sourceMentionsTerritory(territory, researchItems)) continue;
-    if (pattern.test(articleText)) return territory;
-  }
-
-  const candidates = [
-    article.territory,
-    ...(Array.isArray(article.tags) ? article.tags : []),
-    researchItems[0]?.territory,
-    article.suggestionTerritory,
-  ];
+  const candidates = [researchItems[0]?.territory];
   for (const candidate of candidates) {
     const label = normalizeTerritoryLabel(candidate);
     if (!label || !TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(label))) continue;
-    if (isStrictLocalTerritory(label) && !sourceMentionsTerritory(label, researchItems)) continue;
     return label;
   }
-  const inferred = inferItemTerritory(researchItems[0] || article || {});
-  if (isStrictLocalTerritory(inferred) && !sourceMentionsTerritory(inferred, researchItems)) {
-    return inferBroadTerritoryFromText(`${articleText} ${sourceText}`);
-  }
-  return inferred === 'Interés general' ? inferBroadTerritoryFromText(`${articleText} ${sourceText}`) : inferred;
+  return '';
 }
 
 function sanitizeArticleTags(article, researchItems, resolvedTerritory) {
@@ -1152,7 +1219,7 @@ function dedupeAndRankResearchItems(items) {
   }).sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
 }
 
-function scoreResearchItem(item, recentTerritoryCounts = new Map()) {
+function scoreResearchItem(item) {
   const timestamp = parsePublishedAt(item?.publishedAt) || 0;
   const ageMinutes = timestamp ? Math.max(0, (Date.now() - timestamp) / 60000) : 9999;
   const rawText = [
@@ -1182,14 +1249,10 @@ function scoreResearchItem(item, recentTerritoryCounts = new Map()) {
   }
   if (/toros|taurin|corrida|puerta grande/i.test(text)) score += 16;
 
-  const territoryKey = normalizeTerritoryKey(inferItemTerritory(item));
   const territoryLabel = inferItemTerritory(item);
   if (territoryLabel === 'Archena') score += 44;
   else if (CORE_PUEBLOS.has(territoryLabel)) score += 30;
   else if (BROAD_TERRITORIES.has(territoryLabel)) score -= 12;
-  const recentTerritoryCount = Number(recentTerritoryCounts.get(territoryKey) || 0);
-  if (recentTerritoryCount > 0) score -= Math.min(36, recentTerritoryCount * 18);
-  if (territoryKey === 'cieza' && recentTerritoryCount > 0) score -= 12;
 
   if (AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text)) score -= 45;
   if (!hasStrategicPortalRelevance(rawText)) score -= 80;
@@ -1440,18 +1503,30 @@ async function enrichResearchItemFromSource(item) {
 async function enrichResearchItemsFromSources(items = []) {
   const enriched = [];
   for (let index = 0; index < items.length; index += 1) {
-    const item = items[index];
+    const originalItem = { ...(items[index] || {}) };
+    const item = { ...(items[index] || {}) };
+    const originalUrl = normalizePublicUrl(item?.link || item?.sourceUrl);
     const finalSourceUrl = await resolveFinalSourceUrl(item?.link || item?.sourceUrl);
+    const finalUrlChanged = Boolean(finalSourceUrl && finalSourceUrl !== originalUrl);
     if (finalSourceUrl && finalSourceUrl !== item?.link) {
       item.link = finalSourceUrl;
       item.sourceUrl = finalSourceUrl;
       item.sourceName = inferSourceNameFromUrl(finalSourceUrl, item.sourceName || item.title || 'Fuente consultada');
     }
-    if (index === 0 || !item?.description || !item?.imageUrl) {
-      enriched.push(await enrichResearchItemFromSource(item));
-    } else {
-      enriched.push(item);
+    const enrichedItem = (finalUrlChanged || index === 0 || !item?.description || !item?.imageUrl)
+      ? await enrichResearchItemFromSource(item)
+      : item;
+    if (finalUrlChanged && !resolvedSourceMatchesOriginalItem(originalItem, enrichedItem)) {
+      console.warn(`Fonte final rejeitada por não confirmar a pauta: ${originalItem.title || originalUrl} -> ${finalSourceUrl}`);
+      enriched.push({
+        ...enrichedItem,
+        sourceResolutionRejected: true,
+        sourceResolutionError: 'resolved_url_mismatch',
+        originalSourceUrl: originalUrl,
+      });
+      continue;
     }
+    enriched.push(enrichedItem);
   }
   return enriched;
 }
@@ -1752,29 +1827,6 @@ async function fetchRecentTopics(pool) {
   return rows.map((row) => row.title || '').filter(Boolean);
 }
 
-async function fetchRecentTerritoryCounts(pool) {
-  if (!pool) return new Map();
-  const { rows } = await queryWithRetry(pool,
-    `
-    select
-      coalesce(
-        nullif(editorial_meta->>'suggestionTerritory', ''),
-        nullif(editorial_meta->>'territory', ''),
-        'Interés general'
-      ) as territory,
-      count(*)::int as count
-    from public.posts
-    where deleted_at is null
-      and source_kind = 'automation'::public.post_source_kind
-      and coalesce(published_at, created_at) >= now() - interval '48 hours'
-    group by 1
-    `,
-    [],
-    'territórios recentes',
-  );
-  return new Map(rows.map((row) => [normalizeTerritoryKey(row.territory), Number(row.count || 0)]));
-}
-
 async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
   if (!pool) return [];
   const lookbackMinutes = Number.isFinite(RECENT_NEWS_FALLBACK_WINDOW_MINUTES) && RECENT_NEWS_FALLBACK_WINDOW_MINUTES > 0
@@ -1921,16 +1973,17 @@ Use as pautas abaixo apenas como referência jornalística. Não copie frases, n
 Evite temas nacionais, europeus, genéricos ou frios quando não houver impacto claro para Archena e arredores. Europa, España, Región de Murcia e Murcia só entram quando forem assuntos importantes, úteis, curiosos ou com impacto provável para habitantes de Archena e dos pueblos cobertos. Para Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas e Las Torres de Cotillas, cubra tudo que seja fato concreto, recente e verificável. Só retorne "skip": true quando a pauta não tiver fato concreto, data recente, fonte confiável ou utilidade real para leitores desses territórios.
 
 Território e foco factual:
-- O território explícito da pauta 1 é vinculante. Se a pauta 1 vier como "Región de Murcia", "Murcia", "España", "Europa" ou "Interés general", respeite esse território no título, subtítulo, resumo, tags/chips, abertura e SEO.
+- O território selecionado nos dados da pauta 1 é vinculante para tags/chips e metadados. Se não houver território selecionado nos dados da pauta, deixe o território vazio: não deduza, não invente e não use fallback textual.
+- Se a pauta 1 vier com território selecionado como "Región de Murcia", "Murcia", "España", "Europa" ou "Interés general", respeite esse território no título, subtítulo, resumo, tags/chips, abertura e SEO.
 - Não introduza Archena, Molina de Segura, Valle del Segura, Valle de Ricote ou qualquer pueblo coberto no título, subtítulo, resumo, tags ou primeiro parágrafo se esses lugares não aparecem de forma factual na fonte principal ou nas fontes secundárias consultadas.
 - Nunca use fórmulas como "con interés para Archena", "para el eje de Archena y el Segura", "para vecinos de Archena" ou variações em matérias regionais/amplas quando a fonte não mencionar esses lugares concretamente.
 - Quando a notícia for da Región de Murcia, Murcia, España ou Europa, escreva sobre o impacto real desse território sem fingir vínculo específico com Archena. O portal pode cobrir assuntos regionais sem forçar localismo artificial.
-- Se a pauta citar uma cidade da Región de Murcia que não está na lista de pueblos cobertos do portal, o território/chip correto é "Región de Murcia", não o nome dessa cidade.
+- Se a pauta vier com território selecionado e citar uma cidade da Región de Murcia que não está na lista de pueblos cobertos do portal, o território/chip correto é "Región de Murcia", não o nome dessa cidade.
 - Se a pauta for local/municipal de uma cidade da Región de Murcia fora da lista de cobertura, como obra em estrada local, programação municipal, piscina, bairro, pedania, pavimentação, drenagem, agenda comum ou aviso administrativo sem impacto regional claro, retorne "skip": true. Não publique apenas por estar dentro da Región de Murcia.
-- Se a pauta for de Espanha fora da Región de Murcia, o território/chip correto é "España"; se for europeia fora de Espanha, use "Europa".
+- Se a pauta vier com território selecionado e for de Espanha fora da Región de Murcia, o território/chip correto é "España"; se for europeia fora de Espanha, use "Europa".
 - Ceuta não é Ceutí. "Ceutí" só pode ser usado quando a fonte disser claramente o pueblo murciano, seu ayuntamiento, Murcia.com/Ceutí, ceuti.es, ceutimurcia ou contexto equivalente. Se o texto fala de Ceuta, ceutíes ou da cidade autônoma espanhola no norte da África, nunca use o chip "Ceutí".
 - Não publique conflito, protesto, crime ou tensão local de outro território espanhol/europeu só por ser chamativo. Fora da área coberta, precisa haver impacto direto, oficial, útil ou excepcional para leitores de Archena e do Valle del Segura; caso contrário, retorne "skip": true.
-- As tags devem representar o assunto e o território real da pauta. Não inclua território do portal apenas por branding.
+- As tags devem representar o assunto e o território selecionado da pauta quando existir. Não inclua território por leitura do texto, por branding ou por proximidade.
 - Busque contraste e contexto quando houver mais fontes disponíveis: priorize fonte oficial relacionada diretamente ao fato, publicação pública do órgão/entidade envolvida e uma segunda fonte jornalística quando existir. Fonte secundária precisa falar do mesmo assunto concreto, não apenas do mesmo território ou tema amplo. Use consultedSources apenas para fontes úteis realmente consultadas.
 - Não use portal estrangeiro como referência principal para uma notícia local espanhola quando houver fonte espanhola, oficial ou diretamente envolvida. Se só houver fonte estrangeira para um caso local sem impacto direto no portal, retorne "skip": true.
 - Capa: não use prints de tela, capturas com interface, imagens cheias de texto, posters recortados, frames de baixa resolução ou thumbnails ruins como capa final. Use foto real informativa quando existir; se não existir imagem válida, gere uma capa limpa sem inventar pessoas reais.
@@ -1940,8 +1993,13 @@ Regras obrigatórias do texto:
 - A headline precisa ser própria do AS Noticias: não copie a manchete da fonte, não traduza literalmente, não mantenha a mesma estrutura e não use a fonte como sujeito principal quando o fato puder ser contado pelo impacto local.
 - A escrita também precisa ser própria: jornalística, clara e verificável, com tom 50/50 entre formal e natural. Deve soar profissional, mas amigável para moradores e leitores locais.
 - A pauta 1 da lista é a pauta âncora desta tentativa. Use a pauta 1 como assunto principal da matéria. Se a pauta 1 não for publicável, retorne "skip": true. Nunca substitua a pauta 1 por outra pauta da lista.
+- A fonte principal final precisa confirmar a pauta âncora: mesmo fato, mesmo assunto central e dados essenciais compatíveis. Se a URL aberta/redirecionada falar de outro evento, outra cidade, outra pessoa ou apenas de um tema genérico parecido, não escreva usando essa fonte.
+- Quando a fonte principal não confirmar claramente a pauta, pesquise de novo pelo título, pessoas, local, entidade e termos específicos da pauta. Use outra fonte pública apenas se ela confirmar o mesmo fato central.
 - Antes de escrever, use todo o contexto da pauta âncora: título original, descrição, parágrafos extraídos, fotos/imagens detectadas, legenda de imagem, embeds e dados de fonte. Se a fonte traz história, discurso, frase direta, personagens, local exato ou contexto humano, esses elementos precisam aparecer na matéria com atribuição e naturalidade.
-- Quando a pauta âncora vier do radar/sugestões com título factual, URL pública, data recente, fonte identificável e território coberto, considere que existe pauta factual mínima mesmo se a página final vier pobre, bloqueada ou sem corpo completo. Nesse caso, não retorne "skip" por "sem pauta factual concreta"; escreva uma matéria cautelosa e bem contextualizada usando apenas os fatos confirmados no título, resumo, fonte, data, território e eventuais fontes secundárias encontradas.
+- Quando a pauta âncora vier do radar/sugestões com título factual, URL pública, data recente, fonte identificável e território coberto, considere que pode existir pauta factual mínima apenas se a fonte final e/ou fontes secundárias confirmarem o mesmo assunto central. Se essa confirmação não existir, retorne "skip": true para essa pauta e siga para as próximas pautas disponíveis; não publique só por semelhança de tema amplo.
+- Sempre tente encontrar uma segunda fonte útil: fonte oficial, publicação pública da entidade envolvida, medio local/regional ou fonte contextual diretamente relacionada. Se existir, registre em consultedSources.
+- Se, depois da busca, só houver uma fonte pública, publique apenas quando essa fonte confirmar claramente o fato. Nesse caso, use consultedSources com apenas ela, escreva de forma cautelosa e não acrescente dados não confirmados.
+- Retorne "skip": true somente quando nenhuma fonte pública confirmar a pauta ou quando a única fonte encontrada não for clara o suficiente para sustentar a matéria.
 - Se houver foto real/informativa detectada na fonte da pauta âncora, trate essa foto como referência visual preferencial. Não gere capa com pessoa aleatória, cena genérica ou “parecida”. Para pessoa pública identificável, só use foto real da fonte/referência pública ou uma reimaginação fiel baseada nela.
 - Se a fonte tiver vídeo, Instagram, X/Twitter, galeria ou embed relevante, indique em visualReferences ou inlineVisual quando isso ajudar o leitor a entender o fato. Não omita material visual relevante por comodidade.
 - Nunca escreva uma matéria rasa quando a pauta âncora traz contexto ampliado. Responda às perguntas invisíveis do leitor: quem é a pessoa, por que ela importa, onde ocorreu, o que foi dito, qual é o contexto local e por que isso interessa aos moradores.
@@ -2225,8 +2283,11 @@ function buildManualSecondarySearchQueries(visualDescription, researchItem) {
   if (territory && (title || corePhrases.length || importantPhrases.length)) {
     add([`"${territory}"`, title ? `"${title.slice(0, 70)}"` : corePhrases.slice(0, 3).map((phrase) => `"${phrase}"`).join(' ')].filter(Boolean).join(' '));
   }
+  const specificTokens = getSpecificContentTokens(`${title} ${text}`).slice(0, 7);
+  if (territory && specificTokens.length >= 3) add([`"${territory}"`, ...specificTokens.slice(0, 5)].join(' '));
+  if (specificTokens.length >= 4) add(specificTokens.slice(0, 6).join(' '));
 
-  return [...queries].slice(0, 4);
+  return [...queries].slice(0, 6);
 }
 
 function buildSecondarySearchQueriesForResearchItem(researchItem) {
@@ -2274,7 +2335,10 @@ function buildSecondarySearchQueriesForResearchItem(researchItem) {
   }
 
   if (territory && title) add(`${territory} ${title.slice(0, 70)}`);
-  return [...queries].slice(0, 4);
+  const specificTokens = getSpecificContentTokens(`${title} ${text}`).slice(0, 7);
+  if (territory && specificTokens.length >= 3) add([`"${territory}"`, ...specificTokens.slice(0, 5)].join(' '));
+  if (specificTokens.length >= 4) add(specificTokens.slice(0, 6).join(' '));
+  return [...queries].slice(0, 6);
 }
 
 async function discoverManualSecondarySources(visualDescription, researchItem) {
@@ -2285,13 +2349,14 @@ async function discoverManualSecondarySources(visualDescription, researchItem) {
     const sourceUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:30d`)}&hl=es&gl=ES&ceid=ES:es`;
     try {
       const items = await discoverItemsForSource([`Búsqueda secundaria`, sourceUrl, 'local_priority']);
-      for (const item of items) {
-        const finalUrl = await resolveFinalSourceUrl(item.link);
-        const normalizedFinalUrl = normalizePublicUrl(finalUrl || item.link);
+      for (const item of items.slice(0, 10)) {
+        const enrichedItem = (await enrichResearchItemsFromSources([item]))[0];
+        if (enrichedItem?.sourceResolutionRejected) continue;
+        const normalizedFinalUrl = normalizePublicUrl(enrichedItem?.link || item.link);
         if (!normalizedFinalUrl || normalizedFinalUrl === primaryUrl) continue;
         if (/news\.google\.com$/i.test(new URL(normalizedFinalUrl).hostname)) continue;
         if (!sourceDirectlyMatchesArticle({
-          ...item,
+          ...enrichedItem,
           url: normalizedFinalUrl,
           link: normalizedFinalUrl,
         }, {
@@ -2302,8 +2367,9 @@ async function discoverManualSecondarySources(visualDescription, researchItem) {
         })) continue;
         const sourceName = inferSourceNameFromUrl(normalizedFinalUrl, item.sourceName || item.title || 'Fuente consultada');
         results.push({
-          ...item,
+          ...enrichedItem,
           link: normalizedFinalUrl,
+          sourceUrl: normalizedFinalUrl,
           sourceName,
           sourceTier: 'local_priority',
           territory: researchItem?.territory || item.territory || '',
@@ -2324,12 +2390,13 @@ async function discoverSecondarySourcesForResearchItem(researchItem) {
     const sourceUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:7d`)}&hl=es&gl=ES&ceid=ES:es`;
     try {
       const items = await discoverItemsForSource([`Búsqueda de contraste: ${query}`, sourceUrl, 'regional_media']);
-      for (const item of items) {
-        const finalUrl = await resolveFinalSourceUrl(item.link);
-        const normalizedFinalUrl = normalizePublicUrl(finalUrl || item.link);
+      for (const item of items.slice(0, 10)) {
+        const enrichedItem = (await enrichResearchItemsFromSources([item]))[0];
+        if (enrichedItem?.sourceResolutionRejected) continue;
+        const normalizedFinalUrl = normalizePublicUrl(enrichedItem?.link || item.link);
         if (!normalizedFinalUrl || normalizedFinalUrl === primaryUrl) continue;
         if (!sourceDirectlyMatchesArticle({
-          ...item,
+          ...enrichedItem,
           url: normalizedFinalUrl,
           link: normalizedFinalUrl,
         }, {
@@ -2339,11 +2406,11 @@ async function discoverSecondarySourcesForResearchItem(researchItem) {
           tags: [researchItem?.territory, researchItem?.sourceName].filter(Boolean),
         })) continue;
         results.push({
-          ...item,
+          ...enrichedItem,
           link: normalizedFinalUrl,
           sourceUrl: normalizedFinalUrl,
-          sourceName: item.sourceName || `Búsqueda de contraste: ${query}`,
-          sourceTier: item.sourceTier || 'regional_media',
+          sourceName: enrichedItem.sourceName || item.sourceName || `Búsqueda de contraste: ${query}`,
+          sourceTier: enrichedItem.sourceTier || item.sourceTier || 'regional_media',
           territory: researchItem?.territory || item.territory || '',
         });
       }
@@ -2451,7 +2518,12 @@ async function buildReferenceImageInputs(referenceImages = []) {
   const seen = new Set();
   for (const reference of referenceImages) {
     const url = normalizePublicUrl(reference?.url || reference?.imageUrl || reference?.originalUrl);
-    if (!url || seen.has(url) || isLikelyWeakCoverImageCandidate(url, reference?.caption)) continue;
+    if (
+      !url
+      || seen.has(url)
+      || isLikelyWeakCoverImageCandidate(url, reference?.caption)
+      || isLikelyPosterOrBannerCoverCandidate(reference)
+    ) continue;
     seen.add(url);
     const prepared = await referenceImageToInputDataUrl(url, reference?.sourceUrl || reference?.sourceName || reference?.caption || 'referência visual');
     if (prepared) inputs.push(prepared);
@@ -2504,14 +2576,17 @@ ${subjectRule}
 Create a polished, premium editorial news cover in 16:9. The result must look like the approved AS Noticias standard: specific subject, brand/person/product visible, tasteful composition, realistic light, no generic stock look.
 
 Hard requirements:
+- The cover must be photorealistic editorial photography, edge-to-edge filled 16:9, with no borders, no padding, no blurred side extensions, no poster collage and no letterboxing.
 - Never create a generic scene.
 - Never create a conceptual cover when a concrete person, place, event, poster, official image or source visual exists.
-- For manual suggestions, treat attached posters/artwork as source material and editorial briefing. Do not use them raw as cover when they are vertical, text-heavy, cropped, converted poorly or visually unsuitable.
+- Never use a poster, flyer, banner, text-heavy card, screenshot, event artwork or graphic announcement as the cover image.
+- For manual suggestions, treat attached posters/artwork as factual source material and OCR briefing only. If the attachment is a poster/flyer/banner, create a real photographic scene that represents the event/place/fact instead of reproducing the artwork.
 - For cultural tribute stories, the cover must reflect the tribute subject named in the source; do not invent another performer or show an unrelated person with a microphone.
 - People stories must show/reimagine the actual people from the source reference.
 - Product stories must show/reimagine the actual product, packaging, label, logo or application from the source reference.
 - Brand/company stories must show the brand/logo/name applied in a plausible real place: wall sign, packaging, storefront, interface, campaign piece, office plaque or product use.
 - No unrelated people, no unrelated logos, no fake company names, no large title cards, no artificial news headline, no abstract gradients, no random charts, no generic office meeting, no generic phone-in-hand.
+- No readable text, no fake typography, no watermark and no made-up signage unless the visible logo/text is part of a real photographed public reference and is the subject of the story.
 - Before generating, answer the invisible reader questions implied by the article: who/what is the story about, why it matters, where it happens, and which concrete visual would make that immediately clear.
 - Compose for a 16:9 news cover crop with the essential subject centered and enough margin for responsive cropping.`;
 }
@@ -2734,7 +2809,7 @@ async function shouldUseManualCandidateAsCover(candidate) {
   const ratio = width / height;
   const text = normalizeText([candidate?.url, candidate?.caption, candidate?.source, candidate?.sourceName].join(' '));
   const looksLikePosterOrArtwork = /manual-suggestions|cartel|poster|arte|flyer|convocatoria|programacion|programación|texto|story|stories/i.test(text);
-  if (looksLikePosterOrArtwork && (ratio < 1.45 || ratio > 2.05)) return false;
+  if (looksLikePosterOrArtwork || isLikelyPosterOrBannerCoverCandidate(candidate)) return false;
   if (ratio < 1.45 || ratio > 2.05) return false;
   if (isLikelyWeakCoverImageCandidate(candidate?.url, candidate?.caption)) return false;
   return true;
@@ -2908,6 +2983,10 @@ function collectSourceLinks(article, researchItems) {
 }
 
 function pickPrimaryPublicSource(article, researchItems, consultedSources = []) {
+  const allowedUrls = new Set([
+    ...consultedSources.map((source) => normalizePublicUrl(source?.url)),
+    ...researchItems.map((item) => normalizePublicUrl(item?.link || item?.sourceUrl)),
+  ].filter(Boolean));
   const candidates = [
     { name: article.primarySourceName || '', url: article.primarySourceUrl || '' },
     ...consultedSources,
@@ -2915,6 +2994,7 @@ function pickPrimaryPublicSource(article, researchItems, consultedSources = []) 
   ];
   for (const candidate of candidates) {
     const url = normalizePublicUrl(candidate?.url);
+    if (allowedUrls.size && !allowedUrls.has(url)) continue;
     if (!isAllowedPublicEditorialUrl(url)) continue;
     if (!isPublicEditorialReference(candidate?.name, url)) continue;
     return {
@@ -3203,7 +3283,7 @@ function getArticleSubjects(article) {
 function candidateMatchesArticleSubject(candidate, article) {
   const subjects = getArticleSubjects(article);
   if (!subjects.length) return true;
-  const text = normalizeText([candidate.url, candidate.caption, candidate.source, candidate.sourceName].join(' '));
+  const text = normalizeText([candidate.url, candidate.caption, candidate.source, candidate.sourceName, candidate.sourceUrl].join(' '));
   return subjects.some((subject) => text.includes(subject));
 }
 
@@ -3260,7 +3340,15 @@ async function resolveVisualReferences(article, researchItems, slug) {
   }
 
   const articleSourceItems = toArticleSourceItems(article);
-  const sourcePool = [...articleSourceItems, ...researchItems];
+  const primaryUrl = resolveTrustedPrimarySourceUrl(article, researchItems);
+  const sourcePool = [...articleSourceItems, ...researchItems]
+    .filter((item) => {
+      if (item?.sourceResolutionRejected) return false;
+      const url = normalizePublicUrl(item?.link || item?.sourceUrl);
+      if (!url) return false;
+      if (primaryUrl && url === primaryUrl) return true;
+      return sourceDirectlyMatchesArticle(item, article);
+    });
   for (const item of sourcePool) {
     if (Array.isArray(item?.sourceImages)) {
       for (const sourceImage of item.sourceImages.slice(0, 5)) {
@@ -3275,7 +3363,7 @@ async function resolveVisualReferences(article, researchItems, slug) {
     }
   }
 
-  const primary = sourcePool.find((item) => item.link === article.primarySourceUrl) || sourcePool[0];
+  const primary = sourcePool.find((item) => normalizePublicUrl(item?.link || item?.sourceUrl) === primaryUrl) || sourcePool[0];
   if (primary) await addReference({}, primary);
   if (references.length) return references.slice(0, 2);
 
@@ -3303,6 +3391,13 @@ function shouldInsertInlineVisualReference(article, reference, coverImage = {}) 
     sourceName: reference.label || '',
   };
   return !candidateMissesArticleSubject(candidate, article);
+}
+
+function resolveTrustedPrimarySourceUrl(article, researchItems = []) {
+  const researchUrls = new Set(researchItems.map((item) => normalizePublicUrl(item?.link || item?.sourceUrl)).filter(Boolean));
+  const articlePrimaryUrl = normalizePublicUrl(article?.primarySourceUrl || '');
+  if (articlePrimaryUrl && researchUrls.has(articlePrimaryUrl)) return articlePrimaryUrl;
+  return normalizePublicUrl(researchItems[0]?.link || researchItems[0]?.sourceUrl || articlePrimaryUrl);
 }
 
 async function generateInlineVisual(article, visualReferences = []) {
@@ -3364,6 +3459,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     ...(Array.isArray(article.tags) ? article.tags : []),
   ].join(' ').toLowerCase();
   const hasConcreteVisualSubject = /(novo logo|novo logotipo|nova identidade|rebrand|redesign|campanha|campaign|embalagem|packaging|interface|produto|product|sede|escrit[oó]rio|loja|showroom|key visual|wordmark|sistema visual|brand refresh)/i.test(articleText);
+  const primaryUrl = resolveTrustedPrimarySourceUrl(article, researchItems);
   const addCandidate = (url, caption, source, baseUrl = '') => {
     const normalizedUrl = normalizePublicUrl(url, baseUrl);
     if (!normalizedUrl || seen.has(normalizedUrl)) return;
@@ -3411,8 +3507,15 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   }
 
   const articleSourceItems = toArticleSourceItems(article);
-  const sourcePool = [...articleSourceItems, ...researchItems];
-  const primary = sourcePool.find((item) => item.link === article.primarySourceUrl) || sourcePool[0];
+  const sourcePool = [...articleSourceItems, ...researchItems]
+    .filter((item) => {
+      if (item?.sourceResolutionRejected) return false;
+      const url = normalizePublicUrl(item?.link || item?.sourceUrl);
+      if (!url) return false;
+      if (primaryUrl && url === primaryUrl) return true;
+      return sourceDirectlyMatchesArticle(item, article);
+    });
+  const primary = sourcePool.find((item) => normalizePublicUrl(item?.link || item?.sourceUrl) === primaryUrl) || sourcePool[0];
   addSourceCandidate(primary, 'source_image');
   for (const item of sourcePool.slice(0, 6)) {
     if (!Array.isArray(item?.sourceImages)) continue;
@@ -3454,6 +3557,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     if (!candidateMatchesArticleSubject(candidate, article) && isLikelySourceBrandingImage(candidate)) score -= 18;
     if (!candidateMatchesArticleSubject(candidate, article) && /visual_reference/i.test(candidate.source)) score -= 10;
     if (isLikelyWeakCoverImageCandidate(candidate.url, candidate.caption)) score -= 18;
+    if (isLikelyPosterOrBannerCoverCandidate(candidate)) score -= 80;
     if (/(foto|photo|registro|event|evento|retrato|portrait|preg[oó]n|pregonera|alcalde|alcaldesa|acto|campanha|campaign|produto|product|embalagem|packaging|interface|aplica|application|uso|sede|escrit[oó]rio|office|loja|store|showroom|key visual|sistema visual|brand system)/i.test(text)) score += 6;
     if (/(oficial|official|p[uú]blica|public|source_image|source_og_image|visual_reference)/i.test(text)) score += 2;
     if (/(award|awards|premia[cç][aã]o|calendar|calend[aá]rio|agenda)/i.test(text) && !/(award|awards|premia[cç][aã]o)/i.test(articleText)) score -= 8;
@@ -3465,14 +3569,24 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const concreteReferenceCandidates = sortedCandidates
     .filter((candidate) => {
       if (!candidateMissesArticleSubject(candidate, article)) return true;
-      const isSourcePhoto = /source_image|source_og_image|source_page_image/i.test(candidate.source);
-      return isSourcePhoto && !isLikelyWeakCoverImageCandidate(candidate.url, candidate.caption) && !isLikelySourceBrandingImage(candidate);
+      const sourceUrl = normalizePublicUrl(candidate.sourceUrl);
+      const sourceItem = sourcePool.find((item) => normalizePublicUrl(item?.link || item?.sourceUrl) === sourceUrl);
+      const isPrimarySourcePhoto = primaryUrl && sourceUrl === primaryUrl && sourceItem;
+      return Boolean(isPrimarySourcePhoto)
+        && !isLikelyWeakCoverImageCandidate(candidate.url, candidate.caption)
+        && !isLikelyPosterOrBannerCoverCandidate(candidate)
+        && !isLikelySourceBrandingImage(candidate);
     })
+    .filter((candidate) => !isLikelyPosterOrBannerCoverCandidate(candidate))
     .filter((candidate) => scoreCoverCandidate(candidate) >= 0)
     .slice(0, 3);
 
   if (concreteReferenceCandidates.length) {
     for (const candidate of concreteReferenceCandidates) {
+      if (isLikelyPosterOrBannerCoverCandidate(candidate)) {
+        console.log(`Imagem com cara de cartaz/banner não será usada como capa crua: ${candidate.url}`);
+        continue;
+      }
       if (article.manualSuggestion === true && !(await shouldUseManualCandidateAsCover(candidate))) {
         console.log(`Pauta manual rejeitou imagem crua como capa e vai gerar 16:9 editorial: ${candidate.url}`);
         continue;
@@ -3529,6 +3643,10 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   }
 
   for (const candidate of sortedCandidates.filter((item) => !candidateMissesArticleSubject(item, article))) {
+    if (isLikelyPosterOrBannerCoverCandidate(candidate)) {
+      console.log(`Imagem com cara de cartaz/banner não será usada como capa crua: ${candidate.url}`);
+      continue;
+    }
     const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
     if (isSupabasePostImageUrl(mirroredUrl)) {
       return {
@@ -3559,7 +3677,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
 }
 
 function normalizeConsultedSources(article, researchItems) {
-  const primaryUrl = normalizePublicUrl(article.primarySourceUrl || researchItems[0]?.link || '');
+  const primaryUrl = resolveTrustedPrimarySourceUrl(article, researchItems);
   const primaryHost = getUrlHostname(primaryUrl);
   const allowedUrls = new Set(
     researchItems
@@ -3602,6 +3720,53 @@ function normalizeConsultedSources(article, researchItems) {
       return true;
     })
     .map(({ name, url }) => ({ name, url }));
+}
+
+function isAuthoritativeSingleSource(item, post) {
+  const sourceName = [item?.sourceName, post?.editorial_meta?.primarySource].filter(Boolean).join(' ');
+  const sourceTier = String(item?.sourceTier || '');
+  if (/official_government|official_social/i.test(sourceTier)) return true;
+  if (/\b(ayuntamiento|comunidad aut[oó]noma|carm|112 regi[oó]n|guardia civil|polic[ií]a|ministerio|boe|borm)\b/i.test(sourceName)) return true;
+  const substantiveText = [item?.sourceArticleText, item?.sourceDescription].filter(Boolean).join(' ');
+  return substantiveText.length >= 1200 && /local_priority|regional_media|regional_priority|national_priority/i.test(sourceTier);
+}
+
+function evaluateSourceSupport(post, researchItems = []) {
+  const sources = Array.isArray(post?.editorial_meta?.consultedSources)
+    ? post.editorial_meta.consultedSources
+    : [];
+  const uniqueHosts = new Set(sources.map((source) => getUrlHostname(source?.url)).filter(Boolean));
+  const publicSourceCount = uniqueHosts.size;
+  if (publicSourceCount >= 2) {
+    return {
+      ok: true,
+      level: 'multi_source',
+      publicSourceCount,
+      note: 'La pauta cuenta con fuente principal y apoyo público independiente.',
+    };
+  }
+  if (isAuthoritativeSingleSource(researchItems[0], post)) {
+    return {
+      ok: true,
+      level: 'single_authoritative_source',
+      publicSourceCount,
+      note: 'No se encontró una segunda fuente útil; se acepta por fuente primaria oficial o suficientemente sustantiva.',
+    };
+  }
+  if (publicSourceCount >= 1) {
+    return {
+      ok: true,
+      level: 'single_source_after_search',
+      publicSourceCount,
+      note: 'No se encontró una segunda fuente útil; la pauta se acepta con una fuente pública y redacción cautelosa.',
+    };
+  }
+  return {
+    ok: false,
+    level: 'insufficient_source_support',
+    publicSourceCount,
+    note: 'La pauta automática no alcanzó dos fuentes públicas útiles ni una fuente primaria oficial/sustantiva.',
+  };
 }
 
 async function normalizeArticle(article, researchItems, internalLinks = []) {
@@ -3859,14 +4024,21 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
 
   const researchItem = suggestionToResearchItem(suggestion);
 
-  const finalSourceUrl = researchItem.link ? await resolveFinalSourceUrl(researchItem.link) : '';
-  if (finalSourceUrl && finalSourceUrl !== researchItem.link) {
-    researchItem.link = finalSourceUrl;
-    researchItem.sourceUrl = finalSourceUrl;
-  }
   if (researchItem.link) {
-    const enrichedManualResearchItem = await enrichResearchItemFromSource(researchItem);
-    Object.assign(researchItem, enrichedManualResearchItem);
+    const enrichedManualResearchItem = (await enrichResearchItemsFromSources([researchItem]))[0];
+    if (enrichedManualResearchItem?.sourceResolutionRejected) {
+      console.log(`Fonte principal da pauta manual não confirmou o assunto; tentando buscar confirmação pública: ${researchItem.title}`);
+      const recoveredSources = await discoverManualSecondarySources(researchItem.description || researchItem.title, researchItem);
+      const recoveredPrimary = recoveredSources[0];
+      if (!recoveredPrimary) {
+        await writeSkippedManifest(enrichedManualResearchItem.sourceResolutionError || 'manual_source_mismatch');
+        await markManualSuggestionFailed(pool, suggestionId, enrichedManualResearchItem.sourceResolutionError || 'manual_source_mismatch');
+        return { status: 'skipped', reason: enrichedManualResearchItem.sourceResolutionError || 'manual_source_mismatch' };
+      }
+      Object.assign(researchItem, recoveredPrimary);
+    } else {
+      Object.assign(researchItem, enrichedManualResearchItem);
+    }
   }
   researchItem.imageUrl = researchItem.imageUrl || (researchItem.link ? await fetchVisualReferenceFromUrl(researchItem.link) : '');
   if (researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl)) {
@@ -3932,6 +4104,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     suggestionTerritory: suggestion.territory || '',
     suggestionScore: suggestion.score || null,
   };
+  post.editorial_meta.sourceSupport = evaluateSourceSupport(post, manualResearchItems);
 
   if (!post.image_url || ['missing'].includes(String(post.editorial_meta?.coverImageSource || ''))) {
     await writeSkippedManifest('manual_suggestion_missing_concrete_cover_image');
@@ -3967,7 +4140,7 @@ async function writeSkippedManifest(reason) {
   );
 }
 
-async function generatePostFromResearchItems(pool, researchItems, internalLinks, recentTopics, usedSourceUrls, excludedUrls = new Set(), recentTerritoryCounts = new Map()) {
+async function generatePostFromResearchItems(pool, researchItems, internalLinks, recentTopics, usedSourceUrls, excludedUrls = new Set()) {
   const concreteItems = [];
   const triageFallbackItems = [];
   for (const item of researchItems) {
@@ -3988,7 +4161,7 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
   }
 
   console.log(`Pautas novas para tentativa editorial: ${freshItems.length} (${concreteItems.length} concretas, ${triageFallbackItems.length} para triagem IA).`);
-  const rankedFreshItems = freshItems.sort((a, b) => scoreResearchItem(b, recentTerritoryCounts) - scoreResearchItem(a, recentTerritoryCounts));
+  const rankedFreshItems = freshItems.sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
   const attempts = Number.isFinite(EDITORIAL_MAX_ATTEMPTS) && EDITORIAL_MAX_ATTEMPTS > 0
     ? Math.min(EDITORIAL_MAX_ATTEMPTS, rankedFreshItems.length)
     : rankedFreshItems.length;
@@ -4004,6 +4177,18 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
 
     usedAnchorUrls.add(normalizePublicUrl(anchor.link));
     let selectedItems = await enrichResearchItemsFromSources(buildAttemptItems(anchor, rankedFreshItems));
+    if (selectedItems[0]?.sourceResolutionRejected) {
+      console.log(`Fonte final não confirmou a pauta; tentando recuperar por busca pública antes de pular: ${anchor.title}`);
+      const recoverySources = await discoverSecondarySourcesForResearchItem(anchor);
+      if (recoverySources.length) {
+        selectedItems = await enrichResearchItemsFromSources(recoverySources);
+      }
+      if (!recoverySources.length || selectedItems[0]?.sourceResolutionRejected) {
+        lastSkipReason = selectedItems[0]?.sourceResolutionError || 'resolved_source_mismatch';
+        console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada sem confirmação pública suficiente: ${anchor.title}`);
+        continue;
+      }
+    }
     const contrastSources = await discoverSecondarySourcesForResearchItem(selectedItems[0]);
     if (contrastSources.length) {
       console.log(`Busca de contraste encontrou ${contrastSources.length} fonte(s): ${contrastSources.map((item) => item.title).join(' | ').slice(0, 700)}`);
@@ -4064,6 +4249,16 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       console.log(`Tentativa ${attempt + 1}/${attempts} sem referência pública válida: ${post.title || 'sem titulo'}`);
       continue;
     }
+    const sourceSupport = evaluateSourceSupport(post, selectedItems);
+    post.editorial_meta = {
+      ...post.editorial_meta,
+      sourceSupport,
+    };
+    if (!sourceSupport.ok) {
+      lastSkipReason = sourceSupport.level;
+      console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada por suporte fraco de fontes (${sourceSupport.publicSourceCount}): ${post.title || 'sem titulo'}`);
+      continue;
+    }
 
     const inserted = await insertPost(pool, post);
     if (selectedSuggestion?.suggestionId) {
@@ -4097,7 +4292,6 @@ async function main() {
     const internalLinks = await fetchInternalLinkCandidates(pool);
     const recentTopics = await fetchRecentTopics(pool);
     const usedSourceUrls = await fetchUsedSourceUrls(pool);
-    const recentTerritoryCounts = await fetchRecentTerritoryCounts(pool);
     const radarSuggestions = await fetchTodayRadarSuggestions(pool, usedSourceUrls);
     if (radarSuggestions.length) {
       activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
@@ -4110,7 +4304,6 @@ async function main() {
         recentTopics,
         usedSourceUrls,
         new Set(),
-        recentTerritoryCounts,
       );
       if (radarResult.status === 'published') return;
       console.log(`Radar do dia nao gerou materia publicavel agora: ${radarResult.reason || 'sem motivo informado'}. Seguindo para pesquisa direta.`);
@@ -4156,7 +4349,6 @@ async function main() {
         recentTopics,
         usedSourceUrls,
         researchWindow.excludedUrls,
-        recentTerritoryCounts,
       );
       if (result.status === 'published') return;
       lastSkipReason = result.reason || lastSkipReason;

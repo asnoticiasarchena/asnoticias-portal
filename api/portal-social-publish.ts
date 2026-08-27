@@ -662,10 +662,7 @@ function postTags(post: any): string[] {
 }
 
 function regionLabel(post: any) {
-  const context = [post?.title, post?.summary, ...postTags(post)].join(' ');
-  const explicitTerritory = normalizeSocialTerritory(post?.editorial_meta?.territory || post?.editorialMeta?.territory, context);
-  if (explicitTerritory) return explicitTerritory;
-  return normalizeSocialTerritory('', context) || 'España';
+  return normalizeSocialTerritory(post?.editorial_meta?.territory || post?.editorialMeta?.territory || '', '') || '';
 }
 
 function chipMarkup(label: string, x: number, y: number, color: string) {
@@ -684,10 +681,10 @@ function chipMarkup(label: string, x: number, y: number, color: string) {
 
 function buildChips(post: any) {
   const region = regionLabel(post);
-  const chips: { label: string; color: string }[] = [
-    socialCategoryChip(post),
-    { label: region, color: REGION_CHIP_COLORS[region.toLowerCase()] || '#2563eb' },
-  ];
+  const chips: { label: string; color: string }[] = [socialCategoryChip(post)];
+  if (region) {
+    chips.push({ label: region, color: REGION_CHIP_COLORS[region.toLowerCase()] || '#2563eb' });
+  }
   if (post.is_breaking) chips.unshift({ label: 'Última hora', color: '#e11d48' });
   const seen = new Set<string>();
   return chips.filter((chip) => {
