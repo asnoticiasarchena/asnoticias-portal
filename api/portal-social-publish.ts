@@ -37,6 +37,11 @@ const whapiChannelId = readEnv('ASNOTICIAS_WHAPI_CHANNEL_ID', 'WHAPI_CHANNEL_ID'
 const youtubePublishUrl = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL')
   || 'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish';
 const youtubePublishToken = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN', 'YOUTUBE_PUBLISH_TOKEN');
+const zernioPublishUrl = readEnv('ASNOTICIAS_ZERNIO_PUBLISH_URL', 'ZERNIO_PUBLISH_URL')
+  || 'https://zernio.com/api/v1/posts';
+const zernioApiToken = readEnv('ASNOTICIAS_ZERNIO_API_KEY', 'ZERNIO_API_KEY');
+const zernioTikTokAccountId = readEnv('ASNOTICIAS_TIKTOK_ACCOUNT_ID', 'TIKTOK_ACCOUNT_ID')
+  || '6a8fa50c77555aae01e07bae';
 const xTwitterPublishUrl = readEnv(
   'ASNOTICIAS_X_PUBLISH_URL',
   'PORTAL_X_PUBLISH_URL',
@@ -105,8 +110,8 @@ function canAccessPromotionKit(value: unknown) {
   return ['admin', 'administrator', 'owner', 'super_admin', 'editor', 'creative_partner'].includes(role);
 }
 
-const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'x_twitter', 'youtube_video']);
-const allowedReelSocialPlatforms = new Set(['instagram_story', 'instagram_reel', 'x_twitter', 'youtube_video']);
+const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'x_twitter', 'youtube_video', 'tiktok_video']);
+const allowedReelSocialPlatforms = new Set(['instagram_story', 'instagram_reel', 'x_twitter', 'youtube_video', 'tiktok_video']);
 
 function parseLimit(value: unknown) {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -1254,6 +1259,67 @@ async function publishYouTubeVideo(item: any) {
   };
 }
 
+async function publishTikTokVideoFromZernio(mediaUrl: string, content: string, title: string) {
+  if (!zernioApiToken) throw new PermanentSocialPublishError('Token Zernio TikTok ausente.');
+  if (!zernioTikTokAccountId) throw new PermanentSocialPublishError('Conta TikTok Zernio ausente.');
+  if (!mediaUrl) throw new PermanentSocialPublishError('Vídeo público ausente para TikTok.');
+
+  const response = await fetch(zernioPublishUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${zernioApiToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      content: truncateText(content, 2200),
+      mediaItems: [{ type: 'video', url: mediaUrl }],
+      platforms: [{
+        platform: 'tiktok',
+        accountId: zernioTikTokAccountId,
+        platformSpecificData: {
+          privacyLevel: 'PUBLIC_TO_EVERYONE',
+          allowComment: true,
+          allowDuet: true,
+          allowStitch: true,
+          contentPreviewConfirmed: true,
+          expressConsentGiven: true,
+          mediaType: 'video',
+          videoCoverTimestampMs: 1000,
+        },
+      }],
+      publishNow: true,
+      title: truncateText(title || 'AS Noticias', 95),
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false || data?.ok === false || data?.error) {
+    const platformError = Array.isArray(data?.platformResults)
+      ? data.platformResults.map((item: any) => item?.error || item?.errorMessage).find(Boolean)
+      : '';
+    const targetError = Array.isArray(data?.post?.platforms)
+      ? data.post.platforms.map((item: any) => item?.errorMessage || item?.error).find(Boolean)
+      : '';
+    throw new Error(platformError || targetError || data?.error || data?.message || `TikTok Zernio ${response.status}`);
+  }
+  const post = data?.post || data?.data?.post || data?.data || data;
+  return {
+    providerId: String(post?._id || post?.id || post?.postId || post?.scheduleUid || ''),
+    providerUrl: String(post?.url || post?.postUrl || post?.providerUrl || ''),
+    assetUrl: mediaUrl,
+    message: 'Reel publicado en TikTok.',
+  };
+}
+
+async function publishTikTokVideo(item: any) {
+  const mediaUrl = getPostVideoUrl(item.post);
+  if (!mediaUrl) throw new PermanentSocialPublishError('Este post todavía no tiene reel público para publicar en TikTok.');
+  return publishTikTokVideoFromZernio(
+    mediaUrl,
+    socialDescription(item.post),
+    item.post?.title || 'AS Noticias',
+  );
+}
+
 function buildReelCaptionFromSuggestion(suggestion: any) {
   const summary = truncateText(suggestion?.summary || suggestion?.generated_post_title || suggestion?.title || '', 260);
   const title = truncateText(suggestion?.generated_post_title || suggestion?.title || 'AS Noticias', 120);
@@ -1367,11 +1433,22 @@ async function publishGeneratedReelToXTwitter(suggestion: any) {
   };
 }
 
+async function publishGeneratedReelToTikTok(suggestion: any) {
+  const mediaUrl = compactText(suggestion?.generated_reel_url);
+  if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en TikTok.');
+  return publishTikTokVideoFromZernio(
+    mediaUrl,
+    buildReelCaptionFromSuggestion(suggestion),
+    suggestion?.generated_post_title || suggestion?.title || 'AS Noticias',
+  );
+}
+
 async function publishGeneratedReelToPlatform(suggestion: any, platform: string) {
   if (platform === 'instagram_story') return publishGeneratedReelStory(suggestion);
   if (platform === 'instagram_reel') return publishGeneratedReelToInstagramApi(suggestion, 'reels');
   if (platform === 'x_twitter') return publishGeneratedReelToXTwitter(suggestion);
   if (platform === 'youtube_video') return publishGeneratedReelToYouTube(suggestion);
+  if (platform === 'tiktok_video') return publishGeneratedReelToTikTok(suggestion);
   throw new PermanentSocialPublishError(`Plataforma de reel desconhecida: ${platform}`);
 }
 
@@ -1919,6 +1996,11 @@ async function processItem(client: pg.PoolClient, claimedItem: any) {
     await markPublished(client, item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
   }
+  if (item.platform === 'tiktok_video') {
+    const result = await publishTikTokVideo(item);
+    await markPublished(client, item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
+  }
   if (item.platform === 'linkedin') {
     const result = await publishLinkedInCompany(item);
     await markPublished(client, item, result);
@@ -1953,6 +2035,11 @@ async function processItemSupabase(item: any) {
   }
   if (item.platform === 'youtube_video') {
     const result = await publishYouTubeVideo(item);
+    await markPublishedSupabase(item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
+  }
+  if (item.platform === 'tiktok_video') {
+    const result = await publishTikTokVideo(item);
     await markPublishedSupabase(item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
   }
@@ -2046,6 +2133,9 @@ export default async function handler(request, response) {
     });
   } catch (error) {
     console.error('portal-social-publish error', error);
-    response.status(500).json({ success: false, error: 'Falha ao publicar nas redes sociais.' });
+    const message = error instanceof Error && error.message
+      ? error.message
+      : 'Falha ao publicar nas redes sociais.';
+    response.status(500).json({ success: false, error: message });
   }
 }

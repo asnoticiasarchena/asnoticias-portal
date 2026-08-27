@@ -99,7 +99,7 @@ interface FormState {
   sourceKind: 'manual' | 'automation' | 'import';
 }
 
-type FormSocialChannelKey = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube';
+type FormSocialChannelKey = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube' | 'tiktok';
 
 interface FormSocialPublishState {
   enabled: boolean;
@@ -180,7 +180,7 @@ interface ManualSuggestionFormState {
 }
 
 type StudioPublicationMode = 'now' | 'scheduled' | 'review';
-type StudioChannelKey = 'push' | 'email' | 'whatsapp_channel' | 'instagram_story' | 'instagram_feed' | 'x_twitter' | 'youtube';
+type StudioChannelKey = 'push' | 'email' | 'whatsapp_channel' | 'instagram_story' | 'instagram_feed' | 'x_twitter' | 'youtube' | 'tiktok';
 
 interface StudioPublicationSettings {
   mode: StudioPublicationMode;
@@ -384,8 +384,8 @@ interface ConfirmDialogState {
   onConfirm: (currentPassword?: string) => void | boolean | Promise<void | boolean>;
 }
 
-type SocialPublishPlatform = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube_video';
-type ReelSocialPlatform = 'instagram_story' | 'instagram_reel' | 'x_twitter' | 'youtube_video';
+type SocialPublishPlatform = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube_video' | 'tiktok_video';
+type ReelSocialPlatform = 'instagram_story' | 'instagram_reel' | 'x_twitter' | 'youtube_video' | 'tiktok_video';
 
 interface SocialPublicationStatus {
   id: string;
@@ -422,6 +422,7 @@ const socialPublishChannels: Array<{
   { platform: 'whatsapp_channel', label: 'Canal WhatsApp', icon: 'ri-whatsapp-line', colorClass: 'text-emerald-600 bg-emerald-50' },
   { platform: 'x_twitter', label: 'X/Twitter', icon: 'ri-twitter-x-line', colorClass: 'text-foreground-950 bg-background-100' },
   { platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50' },
+  { platform: 'tiktok_video', label: 'TikTok', icon: 'ri-tiktok-line', colorClass: 'text-slate-950 bg-slate-100' },
 ];
 
 const formSocialChannels: Array<{
@@ -436,6 +437,7 @@ const formSocialChannels: Array<{
   { key: 'whatsapp_channel', platform: 'whatsapp_channel', label: 'Canal', icon: 'ri-whatsapp-line', colorClass: 'border-emerald-200 bg-emerald-50 text-emerald-600' },
   { key: 'x_twitter', platform: 'x_twitter', label: 'X', icon: 'ri-twitter-x-line', colorClass: 'border-foreground-200 bg-background-100 text-foreground-950' },
   { key: 'youtube', platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'border-red-200 bg-red-50 text-red-600' },
+  { key: 'tiktok', platform: 'tiktok_video', label: 'TikTok', icon: 'ri-tiktok-line', colorClass: 'border-slate-200 bg-slate-100 text-slate-950' },
 ];
 
 const reelSocialChannels: Array<{
@@ -448,6 +450,7 @@ const reelSocialChannels: Array<{
   { platform: 'instagram_reel', label: 'Reels', icon: 'ri-instagram-line', colorClass: 'text-fuchsia-600 bg-fuchsia-50' },
   { platform: 'x_twitter', label: 'X', icon: 'ri-twitter-x-line', colorClass: 'text-foreground-950 bg-background-100' },
   { platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50' },
+  { platform: 'tiktok_video', label: 'TikTok', icon: 'ri-tiktok-line', colorClass: 'text-slate-950 bg-slate-100' },
 ];
 
 const defaultFormSocialPublish: FormSocialPublishState = {
@@ -572,6 +575,7 @@ const defaultStudioPublicationChannels: Record<StudioChannelKey, boolean> = {
   instagram_feed: false,
   x_twitter: false,
   youtube: false,
+  tiktok: false,
 };
 
 const studioChannelOptions: Array<{ key: StudioChannelKey; label: string; icon: string; disabled?: boolean }> = [
@@ -582,6 +586,7 @@ const studioChannelOptions: Array<{ key: StudioChannelKey; label: string; icon: 
   { key: 'instagram_feed', label: 'Feed Instagram', icon: 'ri-image-line' },
   { key: 'x_twitter', label: 'X/Twitter', icon: 'ri-twitter-x-line' },
   { key: 'youtube', label: 'YouTube', icon: 'ri-youtube-line' },
+  { key: 'tiktok', label: 'TikTok', icon: 'ri-tiktok-line' },
 ];
 
 function getDefaultStudioScheduledAt() {
@@ -1859,6 +1864,7 @@ function buildPublicationChannelsPreference(state: FormSocialPublishState) {
     whatsapp_channel: selected.has('whatsapp_channel'),
     x_twitter: selected.has('x_twitter'),
     youtube: selected.has('youtube'),
+    tiktok: selected.has('tiktok'),
   };
 }
 
@@ -4621,7 +4627,7 @@ export default function EditorialPage() {
 
   const republishSocialChannels = useCallback(async (post: DatabasePost, platforms: SocialPublishPlatform[]) => {
     const availablePlatforms = socialPublishChannels
-      .filter((channel) => channel.platform !== 'youtube_video' || postHasPublicVideo(post))
+      .filter((channel) => !['youtube_video', 'tiktok_video'].includes(channel.platform) || postHasPublicVideo(post))
       .map((channel) => channel.platform);
     const uniquePlatforms = availablePlatforms.filter((platform) => platforms.includes(platform));
     if (!uniquePlatforms.length) {
@@ -6188,8 +6194,8 @@ export default function EditorialPage() {
   const currentEditingPost = editing?.id
     ? (lastSavedPost?.id === editing.id ? lastSavedPost : posts.find((post) => post.id === editing.id) || null)
     : lastSavedPost;
-  const availableFormSocialChannels = formSocialChannels.filter((channel) => channel.key !== 'youtube' || postHasPublicVideo(currentEditingPost));
-  const availableSocialPublishChannels = socialPublishChannels.filter((channel) => channel.platform !== 'youtube_video' || postHasPublicVideo(socialMediaPost));
+  const availableFormSocialChannels = formSocialChannels.filter((channel) => !['youtube', 'tiktok'].includes(channel.key) || postHasPublicVideo(currentEditingPost));
+  const availableSocialPublishChannels = socialPublishChannels.filter((channel) => !['youtube_video', 'tiktok_video'].includes(channel.platform) || postHasPublicVideo(socialMediaPost));
   const selectedArticleSocialHasPublished = selectedSocialPlatforms.some((platform) => socialStatusByPlatform[platform]?.status === 'published');
   const authorOptions = (() => {
     const profilesById = new Map<string, EditorialProfile>();
