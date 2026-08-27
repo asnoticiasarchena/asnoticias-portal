@@ -15,7 +15,7 @@ const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const OPENAI_API_KEY = readEnv('OPENAI_API_KEY');
 const ELEVENLABS_API_KEY = readEnv('ELEVENLABS_API_KEY', 'ASNOTICIAS_ELEVENLABS_API_KEY');
 const NEWS_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_NEWS_ELEVENLABS_VOICE_ID') || 'EXAVITQu4vr4xnSDxMaL';
-const CULTURE_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_CULTURE_ELEVENLABS_VOICE_ID', 'ELEVENLABS_VOICE_ID', 'ASNOTICIAS_ELEVENLABS_VOICE_ID');
+const CULTURE_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_CULTURE_ELEVENLABS_VOICE_ID', 'ELEVENLABS_VOICE_ID') || 'onwK4e9ZLuTAKqWW03F9';
 const ELEVENLABS_MODEL_ID = readEnv('ELEVENLABS_MODEL_ID') || 'eleven_multilingual_v2';
 const OPENAI_TTS_MODEL = readEnv('OPENAI_TTS_MODEL') || 'gpt-4o-mini-tts';
 const OPENAI_TTS_VOICE = readEnv('OPENAI_TTS_VOICE') || 'alloy';
@@ -112,6 +112,27 @@ function slugify(value) {
 
 function compactText(value, max = 5000) {
   return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function compactAtWord(value, max = 58) {
+  const text = compactText(value, max + 40);
+  if (text.length <= max) return text;
+  const sliced = text.slice(0, max).replace(/\s+\S*$/, '').replace(/[,:;.-]+$/, '').trim();
+  return sliced || text.slice(0, max).trim();
+}
+
+function shortReelHeadline(value, suggestion) {
+  const text = compactText(value || suggestion?.title || '', 140);
+  if (/archena/i.test(text) && /ceuta/i.test(text)) return 'Archena apoya a Ceuta y exige respuestas';
+  if (/rechaza/i.test(text) && /migr/i.test(text)) return 'Archena rechaza el traslado de migrantes';
+  return compactAtWord(text, 58);
+}
+
+function reelTemplateKind(suggestion) {
+  const template = normalizeText(suggestion?.generation_options?.reelTemplate || suggestion?.generation_options?.template || '');
+  const category = normalizeText(suggestion?.category || '');
+  if (template.includes('cultura') || template.includes('artista') || category === 'cultura') return 'culture';
+  return 'news';
 }
 
 function normalizeText(value) {
@@ -413,7 +434,7 @@ async function generateReelBrief(suggestion, prompt) {
       messages: [
         {
           role: 'system',
-          content: `Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. ${narrationLengthRule} Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.`,
+          content: `Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, directo, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. Headline: 6 a 9 palabras, maximo 58 caracteres, no copiar titulos largos, no cortar palabras ni fechas. ${narrationLengthRule} Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.`,
         },
         {
           role: 'user',
@@ -427,7 +448,7 @@ async function generateReelBrief(suggestion, prompt) {
   if (!response.ok) throw new Error(`OpenAI reel brief falhou (${response.status}). ${JSON.stringify(data).slice(0, 500)}`);
   const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
   const brief = {
-    headline: compactText(parsed.headline || fallback.headline, 110),
+    headline: shortReelHeadline(parsed.headline || fallback.headline, suggestion),
     chips: Array.isArray(parsed.chips) && parsed.chips.length ? parsed.chips.slice(0, 3).map((chip) => ({
       label: compactText(chip.label, 18),
       color: /^#[0-9a-f]{6}$/i.test(String(chip.color || '')) ? chip.color : '#087ea4',
@@ -457,18 +478,18 @@ function normalizeCaption(value) {
 }
 
 function narrationVoiceIdFor(suggestion) {
-  const template = normalizeText(suggestion?.generation_options?.reelTemplate || suggestion?.generation_options?.template || '');
-  const category = normalizeText(suggestion?.category || '');
-  if (template.includes('cultura') || template.includes('artista') || category === 'cultura') {
-    return CULTURE_ELEVENLABS_VOICE_ID || NEWS_ELEVENLABS_VOICE_ID;
-  }
+  if (reelTemplateKind(suggestion) === 'culture') return CULTURE_ELEVENLABS_VOICE_ID;
   return NEWS_ELEVENLABS_VOICE_ID;
 }
 
 async function generateNarration(text, suggestion) {
   if (!ELEVENLABS_API_KEY) throw new Error('ELEVENLABS_API_KEY ausente.');
   const voiceId = narrationVoiceIdFor(suggestion);
-  if (!voiceId) throw new Error('ELEVENLABS_VOICE_ID ausente.');
+  if (!voiceId) {
+    throw new Error(reelTemplateKind(suggestion) === 'culture'
+      ? 'ASNOTICIAS_CULTURE_ELEVENLABS_VOICE_ID ausente.'
+      : 'ASNOTICIAS_NEWS_ELEVENLABS_VOICE_ID ausente.');
+  }
   const output = path.join(OUTPUT_DIR, 'narration.mp3');
   const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
     method: 'POST',
