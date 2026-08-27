@@ -3806,6 +3806,7 @@ export default function EditorialPage() {
   const [socialMediaPost, setSocialMediaPost] = useState<DatabasePost | null>(null);
   const [socialPublicationRows, setSocialPublicationRows] = useState<SocialPublicationStatus[]>([]);
   const [socialMediaReel, setSocialMediaReel] = useState<EditorialSuggestion | null>(null);
+  const [reelPreview, setReelPreview] = useState<{ url: string; title: string } | null>(null);
   const [reelPublishingPlatforms, setReelPublishingPlatforms] = useState<ReelSocialPlatform[]>([]);
   const [selectedReelSocialPlatforms, setSelectedReelSocialPlatforms] = useState<ReelSocialPlatform[]>([]);
   const [socialStatusLoading, setSocialStatusLoading] = useState(false);
@@ -8200,9 +8201,8 @@ export default function EditorialPage() {
 	                        <div className="min-h-0 flex-1 overflow-auto bg-background-50 p-5">
 	                          {generatedReelSuggestions.length ? (
 	                            <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-7">
-	                              {generatedReelSuggestions.map((item) => {
-	                                const reelHref = suggestionReelHref(item);
-	                                const socialStates = reelSocialChannels.map((channel) => {
+                              {generatedReelSuggestions.map((item) => {
+                                const socialStates = reelSocialChannels.map((channel) => {
 	                                  const row = item.generatedReelSocial[channel.platform];
 	                                  const legacyReelPublished = channel.platform === 'instagram_reel' && Boolean(item.generatedReelProviderUrl || item.generatedReelProviderId);
 	                                  const providerUrl = row?.providerUrl || (channel.platform === 'instagram_reel' ? item.generatedReelProviderUrl : '');
@@ -8210,22 +8210,30 @@ export default function EditorialPage() {
 	                                  return { ...channel, providerUrl, published };
 	                                });
 	                                return (
-	                                  <article key={item.id} className="overflow-hidden rounded-lg border border-background-200 bg-white shadow-sm">
-	                                    <a href={reelHref || item.generatedReelUrl || '#'} target={reelHref ? '_blank' : undefined} rel="noreferrer" className="group relative block aspect-[9/16] bg-foreground-950" aria-label="Previsualizar vídeo">
-	                                      {item.generatedReelUrl ? (
-	                                        <video src={`${item.generatedReelUrl}#t=1`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
-	                                      ) : (
+                                  <article key={item.id} className="overflow-hidden rounded-lg border border-background-200 bg-white shadow-sm">
+                                    <div className="group relative aspect-[9/16] bg-foreground-950">
+                                      <button
+                                        type="button"
+                                        onClick={() => item.generatedReelUrl && setReelPreview({ url: item.generatedReelUrl, title: item.generatedPostTitle || item.title })}
+                                        disabled={!item.generatedReelUrl}
+                                        className="relative block h-full w-full disabled:cursor-default"
+                                        aria-label="Previsualizar vídeo"
+                                      >
+                                      {item.generatedReelUrl ? (
+                                        <video src={`${item.generatedReelUrl}#t=1`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                                      ) : (
 	                                        <div className="flex h-full items-center justify-center text-sm font-semibold text-white/70">Vídeo</div>
 	                                      )}
 	                                      <span className="absolute inset-0 bg-foreground-950/45 transition group-hover:bg-foreground-950/20" />
 	                                      <span className="absolute inset-0 bg-gradient-to-t from-foreground-950/50 via-transparent to-foreground-950/10 transition group-hover:from-foreground-950/35 group-hover:to-transparent" />
-	                                      <span className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-[#111111] shadow-[0_18px_40px_rgba(0,0,0,0.35)] transition group-hover:scale-110">
-	                                        <i className="ri-play-fill translate-x-0.5 text-3xl text-[#111111]" />
-	                                      </span>
-	                                      <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); openReelSocialPanel(item); }} className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-foreground-200/70 text-white shadow-md backdrop-blur-sm transition hover:bg-foreground-300/80" aria-label="Social media">
-	                                        <i className="ri-more-2-fill" />
-	                                      </button>
-	                                    </a>
+                                      <span className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-[#111111] shadow-[0_18px_40px_rgba(0,0,0,0.35)] transition group-hover:scale-110">
+                                        <i className="ri-play-fill translate-x-0.5 text-3xl text-[#111111]" />
+                                      </span>
+                                      </button>
+                                      <button type="button" onClick={() => openReelSocialPanel(item)} className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-foreground-200/70 text-white shadow-md backdrop-blur-sm transition hover:bg-foreground-300/80" aria-label="Social media">
+                                        <i className="ri-more-2-fill" />
+                                      </button>
+                                    </div>
 	                                    <div className="p-3">
 	                                      <div className="mb-2 flex items-center justify-between gap-3">
 	                                        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden" aria-label="Estado de publicación social">
@@ -8583,6 +8591,37 @@ export default function EditorialPage() {
               </div>
             </div>
           </section>
+        </div>
+      )}
+
+      {reelPreview && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-foreground-950/80 px-4 py-6 backdrop-blur-sm"
+          onClick={() => setReelPreview(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setReelPreview(null)}
+            className="absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-foreground-950 shadow-lg transition hover:bg-background-100"
+            aria-label="Cerrar previsualización"
+          >
+            <i className="ri-close-line text-xl" />
+          </button>
+          <figure
+            className="m-0 flex max-h-[88vh] w-full max-w-[520px] flex-col overflow-hidden rounded-xl bg-foreground-950 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <video
+              src={reelPreview.url}
+              controls
+              autoPlay
+              playsInline
+              className="max-h-[82vh] w-full bg-foreground-950 object-contain"
+            />
+            <figcaption className="border-t border-white/10 bg-foreground-950 px-4 py-3 text-sm font-medium text-white">
+              {reelPreview.title}
+            </figcaption>
+          </figure>
         </div>
       )}
 
