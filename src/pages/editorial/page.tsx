@@ -47,7 +47,7 @@ type SortDirection = 'asc' | 'desc';
 type SaveAction = 'primary' | 'draft';
 type PostTableColumnKey = 'news' | 'category' | 'status' | 'publication' | 'author' | 'metrics' | 'breaking' | 'featured' | 'actions';
 
-const SOCIAL_REPUBLISH_TIMEOUT_MS = 15000;
+const SOCIAL_REPUBLISH_TIMEOUT_MS = 70000;
 
 interface EditorialProfile {
   id: string;
@@ -4619,7 +4619,9 @@ export default function EditorialPage() {
 
   const openSocialMediaPanel = useCallback((post: DatabasePost) => {
     setSocialMediaPost(post);
+    setSocialPublicationRows([]);
     setSelectedSocialPlatforms([]);
+    setSocialPublishingPlatforms([]);
     void loadSocialPublicationStatus(post);
   }, [loadSocialPublicationStatus]);
 
@@ -4647,7 +4649,11 @@ export default function EditorialPage() {
       const accessToken = sessionData.session?.access_token;
       if (!accessToken) throw new Error('Sesión ausente.');
 
+      const failedChannels: string[] = [];
+      const publishedChannels: string[] = [];
+
       for (const platform of uniquePlatforms) {
+        const channelLabel = socialPublishChannels.find((channel) => channel.platform === platform)?.label || platform;
         setSocialPublishingPlatforms((current) => current.includes(platform) ? current : [...current, platform]);
         const controller = new AbortController();
         const timeout = window.setTimeout(() => controller.abort(), SOCIAL_REPUBLISH_TIMEOUT_MS);
@@ -4668,22 +4674,35 @@ export default function EditorialPage() {
           });
         } catch (error) {
           if (error instanceof Error && error.name === 'AbortError') {
-            throw new Error('La publicación no respondió a tiempo. Actualiza el estado antes de reintentar.');
+            failedChannels.push(`${channelLabel}: no respondió a tiempo.`);
+            setSocialPublishingPlatforms((current) => current.filter((item) => item !== platform));
+            await loadSocialPublicationStatus(post);
+            continue;
           }
-          throw error;
+          failedChannels.push(`${channelLabel}: ${error instanceof Error ? error.message : 'No se pudo publicar.'}`);
+          setSocialPublishingPlatforms((current) => current.filter((item) => item !== platform));
+          await loadSocialPublicationStatus(post);
+          continue;
         } finally {
           window.clearTimeout(timeout);
         }
         const payload = await response.json().catch(() => null) as { success?: boolean; error?: string; results?: Array<{ status?: string; error?: string }> } | null;
         const failed = payload?.results?.find((item) => item.status === 'failed' || item.status === 'skipped');
         if (!response.ok || payload?.success === false || failed) {
-          throw new Error(payload?.error || failed?.error || 'El canal devolvió un error.');
+          failedChannels.push(`${channelLabel}: ${payload?.error || failed?.error || 'El canal devolvió un error.'}`);
+        } else {
+          publishedChannels.push(channelLabel);
         }
         setSocialPublishingPlatforms((current) => current.filter((item) => item !== platform));
         await loadSocialPublicationStatus(post);
       }
 
-      showToast('Publicación social concluida.');
+      await loadSocialPublicationStatus(post);
+      if (failedChannels.length) {
+        showToast(`Publicación parcial. ${failedChannels.join(' ')}`, 'error');
+      } else {
+        showToast(publishedChannels.length > 1 ? 'Publicaciones sociales concluidas.' : `${publishedChannels[0] || 'Red social'}: publicación concluida.`);
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'No se pudo reenviar el contenido.', 'error');
       await loadSocialPublicationStatus(post);
@@ -4693,14 +4712,14 @@ export default function EditorialPage() {
   }, [loadSocialPublicationStatus, showToast]);
 
   const socialStatusByPlatform = useMemo(() => {
-    return socialPublicationRows.reduce<Record<string, SocialPublicationStatus>>((acc, item) => {
+    return socialPublicationRows.filter((item) => item.post_id === socialMediaPost?.id).reduce<Record<string, SocialPublicationStatus>>((acc, item) => {
       const current = acc[item.platform];
       const currentTime = current ? new Date(current.updated_at || current.created_at || 0).getTime() : 0;
       const itemTime = new Date(item.updated_at || item.created_at || 0).getTime();
       if (!current || itemTime >= currentTime) acc[item.platform] = item;
       return acc;
     }, {});
-  }, [socialPublicationRows]);
+  }, [socialMediaPost?.id, socialPublicationRows]);
 
   const openReelSocialPanel = useCallback((suggestion: EditorialSuggestion) => {
     setSocialMediaReel(suggestion);
