@@ -63,6 +63,7 @@ const OUTPUT_DIR = path.join(ROOT, '.asnoticias-portal', 'reels', SUGGESTION_ID 
 const MAX_SECONDS = Number.parseInt(process.env.ASNOTICIAS_REEL_MAX_SECONDS || '60', 10);
 const TARGET_SECONDS = Math.min(Math.max(20, Number.parseInt(process.env.ASNOTICIAS_REEL_TARGET_SECONDS || '44', 10)), MAX_SECONDS);
 const POST_VIDEOS_BUCKET = 'post-videos';
+const COMMAND_TIMEOUT_MS = Number.parseInt(process.env.ASNOTICIAS_REEL_COMMAND_TIMEOUT_MS || '720000', 10);
 
 function readEnv(...names) {
   for (const name of names) {
@@ -84,7 +85,14 @@ function normalizeConfiguredUrl(value, fallback = '') {
 }
 
 function run(command, args, label) {
-  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
+  const result = spawnSync(command, args, {
+    encoding: 'utf8',
+    maxBuffer: 20 * 1024 * 1024,
+    timeout: COMMAND_TIMEOUT_MS,
+  });
+  if (result.error) {
+    throw new Error(`${label} failed: ${result.error.message}\n${result.stdout || ''}\n${result.stderr || ''}`.slice(0, 4000));
+  }
   if (result.status !== 0) {
     throw new Error(`${label} failed\n${result.stdout || ''}\n${result.stderr || ''}`.slice(0, 4000));
   }
