@@ -14,7 +14,8 @@ const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const OPENAI_API_KEY = readEnv('OPENAI_API_KEY');
 const ELEVENLABS_API_KEY = readEnv('ELEVENLABS_API_KEY', 'ASNOTICIAS_ELEVENLABS_API_KEY');
-const ELEVENLABS_VOICE_ID = readEnv('ELEVENLABS_VOICE_ID', 'ASNOTICIAS_ELEVENLABS_VOICE_ID') || 'EXAVITQu4vr4xnSDxMaL';
+const NEWS_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_NEWS_ELEVENLABS_VOICE_ID') || 'EXAVITQu4vr4xnSDxMaL';
+const CULTURE_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_CULTURE_ELEVENLABS_VOICE_ID', 'ELEVENLABS_VOICE_ID', 'ASNOTICIAS_ELEVENLABS_VOICE_ID');
 const ELEVENLABS_MODEL_ID = readEnv('ELEVENLABS_MODEL_ID') || 'eleven_multilingual_v2';
 const OPENAI_TTS_MODEL = readEnv('OPENAI_TTS_MODEL') || 'gpt-4o-mini-tts';
 const OPENAI_TTS_VOICE = readEnv('OPENAI_TTS_VOICE') || 'alloy';
@@ -288,6 +289,36 @@ async function loadSuggestion(supabase) {
   return data;
 }
 
+async function loadGeneratedPost(supabase, suggestion) {
+  const postId = String(suggestion?.generated_post_id || '').trim();
+  if (!postId) return null;
+  const { data, error } = await supabase
+    .from('posts')
+    .select('id,title,summary,category,tags,is_breaking,is_featured,editorial_meta,slug,status')
+    .eq('id', postId)
+    .maybeSingle();
+  if (error) throw error;
+  return data || null;
+}
+
+function suggestionForReel(suggestion, generatedPost) {
+  if (!generatedPost) return suggestion;
+  const meta = generatedPost.editorial_meta && typeof generatedPost.editorial_meta === 'object' && !Array.isArray(generatedPost.editorial_meta)
+    ? generatedPost.editorial_meta
+    : {};
+  return {
+    ...suggestion,
+    title: generatedPost.title || suggestion.title,
+    summary: generatedPost.summary || suggestion.summary,
+    category: generatedPost.category || suggestion.category,
+    territory: meta.territory || suggestion.territory,
+    tags: generatedPost.tags || suggestion.tags,
+    is_breaking: Boolean(generatedPost.is_breaking),
+    is_featured: Boolean(generatedPost.is_featured),
+    generated_post_slug: generatedPost.slug || suggestion.generated_post_slug,
+  };
+}
+
 async function markSuggestion(supabase, patch) {
   if (!SUGGESTION_ID) return;
   const { error } = await supabase
@@ -425,10 +456,21 @@ function normalizeCaption(value) {
   return `${body}\n\n${cta}\n\n${hashtags.slice(0, 5).join(' ')}`;
 }
 
-async function generateNarration(text) {
+function narrationVoiceIdFor(suggestion) {
+  const template = normalizeText(suggestion?.generation_options?.reelTemplate || suggestion?.generation_options?.template || '');
+  const category = normalizeText(suggestion?.category || '');
+  if (template.includes('cultura') || template.includes('artista') || category === 'cultura') {
+    return CULTURE_ELEVENLABS_VOICE_ID || NEWS_ELEVENLABS_VOICE_ID;
+  }
+  return NEWS_ELEVENLABS_VOICE_ID;
+}
+
+async function generateNarration(text, suggestion) {
   if (!ELEVENLABS_API_KEY) throw new Error('ELEVENLABS_API_KEY ausente.');
+  const voiceId = narrationVoiceIdFor(suggestion);
+  if (!voiceId) throw new Error('ELEVENLABS_VOICE_ID ausente.');
   const output = path.join(OUTPUT_DIR, 'narration.mp3');
-  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}?output_format=mp3_44100_128`, {
+  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
     method: 'POST',
     headers: {
       'xi-api-key': ELEVENLABS_API_KEY,
@@ -783,6 +825,18 @@ function withReelSocialStatus(suggestion, statuses) {
   return generationOptions;
 }
 
+async function publishReelChannel(label, callback) {
+  try {
+    return await callback();
+  } catch (error) {
+    return {
+      success: false,
+      status: 'failed',
+      error: error instanceof Error ? error.message.slice(0, 500) : `${label}_failed`,
+    };
+  }
+}
+
 async function main() {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error('Supabase env ausente.');
   await fs.mkdir(OUTPUT_DIR, { recursive: true });
@@ -798,6 +852,8 @@ async function main() {
       generation_error: null,
     });
     suggestion = await loadSuggestion(supabase);
+    const generatedPost = await loadGeneratedPost(supabase, suggestion);
+    suggestion = suggestionForReel(suggestion, generatedPost);
     await markReelProgress(supabase, suggestion, 'preparing', 'Preparando vídeo', 5);
     const prompt = extractPrompt(suggestion.summary || suggestion.title);
     const mediaUrls = extractMediaUrls(suggestion).filter((url) => /\/post-videos\/|\/post-images\/|\/studio-attachments\/|\.(mp4|mov|m4v|webm|jpe?g|png|webp|avif)(\?|$)/i.test(url));
@@ -817,16 +873,37 @@ async function main() {
     await markReelProgress(supabase, suggestion, 'montage', 'Montando escenas', 42);
     const montage = await createMontage(mediaItems.slice(0, 8));
     await markReelProgress(supabase, suggestion, 'narration', 'Generando narración', 58);
-    const narration = await generateNarration(brief.narration);
+    const narration = await generateNarration(brief.narration, suggestion);
     await markReelProgress(supabase, suggestion, 'rendering', 'Renderizando vídeo', 74);
     const rendered = await renderTemplate(montage, narration, brief);
     await markReelProgress(supabase, suggestion, 'uploading', 'Subiendo vídeo', 88);
     const publicUrl = await uploadVideo(supabase, rendered, brief.headline);
-    await markReelProgress(supabase, suggestion, 'publishing', 'Publicando en canales', 94);
+    await markSuggestion(supabase, {
+      status: 'accepted',
+      generation_status: 'completed',
+      generation_finished_at: new Date().toISOString(),
+      generation_error: null,
+      generated_reel_url: String(publicUrl || ''),
+      generated_reel_provider_url: null,
+      generated_reel_provider_id: null,
+      generation_options: updateReelProgressOptions(suggestion, {
+        stage: DRY_RUN ? 'completed' : 'publishing',
+        label: DRY_RUN ? 'Vídeo listo para revisar' : 'Publicando en canales',
+        percent: DRY_RUN ? 100 : 94,
+        status: DRY_RUN ? 'completed' : 'running',
+      }),
+    });
+    if (!DRY_RUN) await markReelProgress(supabase, suggestion, 'publishing', 'Publicando en canales', 94);
     const channels = getSuggestionChannels(suggestion);
-    const publish = channels.instagram ? await publishInstagram(publicUrl, brief.caption) : { skipped: 'instagram_disabled' };
-    const youtube = channels.youtube ? await publishYouTube(publicUrl, brief) : { skipped: 'youtube_disabled' };
-    const xTwitter = channels.xTwitter ? await publishXTwitter(publicUrl, brief, suggestion) : { skipped: 'x_twitter_disabled' };
+    const publish = !DRY_RUN && channels.instagram
+      ? await publishReelChannel('instagram', () => publishInstagram(publicUrl, brief.caption))
+      : { skipped: DRY_RUN ? 'review_mode' : 'instagram_disabled' };
+    const youtube = !DRY_RUN && channels.youtube
+      ? await publishReelChannel('youtube', () => publishYouTube(publicUrl, brief))
+      : { skipped: DRY_RUN ? 'review_mode' : 'youtube_disabled' };
+    const xTwitter = !DRY_RUN && channels.xTwitter
+      ? await publishReelChannel('x_twitter', () => publishXTwitter(publicUrl, brief, suggestion))
+      : { skipped: DRY_RUN ? 'review_mode' : 'x_twitter_disabled' };
     const generationOptions = withReelSocialStatus(suggestion, {
       instagram_reel: publish?.skipped ? publish : { ...publish, mediaUrl: publicUrl },
       youtube_video: youtube?.skipped ? youtube : { ...youtube, mediaUrl: publicUrl },
@@ -837,7 +914,11 @@ async function main() {
       status: 'accepted',
       generation_status: 'completed',
       generation_finished_at: new Date().toISOString(),
-      generation_error: null,
+      generation_error: [publish, youtube, xTwitter]
+        .filter((item) => item?.status === 'failed')
+        .map((item) => item.error)
+        .filter(Boolean)
+        .join(' | ') || null,
       generated_reel_url: String(publicUrl || ''),
       generated_reel_provider_url: String(publish?.postUrl || publish?.url || ''),
       generated_reel_provider_id: String(publish?.postId || publish?.scheduleUid || publish?.id || ''),

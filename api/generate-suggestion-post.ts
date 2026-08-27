@@ -67,7 +67,7 @@ function normalizePublicationOptions(body: Record<string, unknown>) {
   };
 }
 
-async function dispatchSuggestionWorkflow(suggestionId: string, workflowId = githubWorkflowId) {
+async function dispatchSuggestionWorkflow(suggestionId: string, workflowId = githubWorkflowId, inputs: Record<string, string> = {}) {
   if (!githubToken) throw new Error('Token de GitHub ausente para activar el generador.');
 
   const dispatchResponse = await fetch(`https://api.github.com/repos/${githubOwner}/${githubRepo}/actions/workflows/${workflowId}/dispatches`, {
@@ -81,7 +81,7 @@ async function dispatchSuggestionWorkflow(suggestionId: string, workflowId = git
     },
     body: JSON.stringify({
       ref: githubRef.replace(/^refs\/heads\//, ''),
-      inputs: { suggestion_id: suggestionId },
+      inputs: { suggestion_id: suggestionId, ...inputs },
     }),
   });
 
@@ -197,9 +197,13 @@ export default async function handler(request, response) {
       : contentKind === 'article_reels'
         ? githubArticleReelsWorkflowId
         : githubWorkflowId;
+    const workflowInputs: Record<string, string> = {};
+    if (workflow === githubReelsWorkflowId || workflow === githubArticleReelsWorkflowId) {
+      workflowInputs.dry_run = publicationOptions.mode === 'review' ? 'true' : 'false';
+    }
 
     try {
-      await dispatchSuggestionWorkflow(suggestionId, workflow);
+      await dispatchSuggestionWorkflow(suggestionId, workflow, workflowInputs);
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 500) : 'No se pudo activar GitHub Actions.';
       await service

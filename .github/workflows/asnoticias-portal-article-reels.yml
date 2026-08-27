@@ -7,6 +7,11 @@ on:
         description: 'ID da pauta de Studio para gerar matéria e reels'
         required: true
         type: string
+      dry_run:
+        description: 'Gerar e subir o vídeo sem publicar em redes'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,6 +50,7 @@ jobs:
       ASNOTICIAS_YOUTUBE_PUBLISH_URL: ${{ secrets.ASNOTICIAS_YOUTUBE_PUBLISH_URL }}
       ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN: ${{ secrets.ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN }}
       MANUAL_SUGGESTION_ID: ${{ github.event.inputs.suggestion_id }}
+      ASNOTICIAS_REEL_DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '0' }}
       EDITORIAL_MAX_ATTEMPTS: 1
       OPENAI_TEXT_RETRY_ATTEMPTS: 1
       OPENAI_IMAGE_RETRY_ATTEMPTS: 2
