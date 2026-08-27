@@ -7897,7 +7897,7 @@ export default function EditorialPage() {
 	                        </>
 	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-5 pb-44">
+	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-5 pb-64">
 	                            <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-2">
 	                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 			                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
@@ -8045,29 +8045,31 @@ export default function EditorialPage() {
                                   WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 0.12) 22%, rgb(0 0 0 / 0.34) 45%, rgb(0 0 0 / 0.72) 74%, black 100%)',
                                 }}
                               />
-	                            {manualSuggestionForm.attachments.length > 0 && (
-	                              <div className="pointer-events-auto relative mx-auto mb-3 flex max-w-4xl flex-wrap gap-2 rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm shadow-sm">
-	                                {manualSuggestionForm.attachments.map((attachment, index) => (
-	                                  <span key={`${attachment.url}-${index}`} className="flex max-w-full items-center gap-2 rounded-full bg-white px-3 py-1.5 font-semibold text-foreground-700 shadow-sm">
-	                                    <i className={attachment.kind.startsWith('video/') ? 'ri-video-line text-accent-700' : 'ri-attachment-2 text-accent-700'} />
-	                                    <span className="max-w-[220px] truncate">{attachment.name}</span>
-	                                    <button type="button" onClick={() => setManualSuggestionForm((current) => {
-	                                      const attachments = current.attachments.filter((_, itemIndex) => itemIndex !== index);
-	                                      return {
-	                                        ...current,
-	                                        attachments,
-	                                        attachmentUrl: attachments[0]?.url || '',
-	                                        attachmentName: attachments[0]?.name || '',
-	                                        attachmentKind: attachments[0]?.kind || '',
-	                                      };
-	                                    })} disabled={manualSuggestionBusy} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-foreground-500 hover:bg-background-100 hover:text-red-600 disabled:opacity-50" aria-label="Quitar anexo">
-	                                      <i className="ri-close-line" />
-	                                    </button>
-	                                  </span>
-	                                ))}
-	                              </div>
-	                            )}
                             <div className="pointer-events-auto relative mx-auto max-w-4xl rounded-2xl border border-background-200 bg-white p-2 shadow-sm">
+	                              {manualSuggestionForm.attachments.length > 0 && (
+	                                <div className="-mx-2 mb-2 overflow-x-auto px-2 pb-1">
+	                                  <div className="flex w-max min-w-full gap-2">
+	                                    {manualSuggestionForm.attachments.map((attachment, index) => (
+	                                      <span key={`${attachment.url}-${index}`} className="flex max-w-[260px] shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 py-1.5 text-sm font-semibold text-foreground-700">
+	                                        <i className={attachment.kind.startsWith('video/') ? 'ri-video-line text-accent-700' : 'ri-attachment-2 text-accent-700'} />
+	                                        <span className="min-w-0 truncate">{attachment.name}</span>
+	                                        <button type="button" onClick={() => setManualSuggestionForm((current) => {
+	                                          const attachments = current.attachments.filter((_, itemIndex) => itemIndex !== index);
+	                                          return {
+	                                            ...current,
+	                                            attachments,
+	                                            attachmentUrl: attachments[0]?.url || '',
+	                                            attachmentName: attachments[0]?.name || '',
+	                                            attachmentKind: attachments[0]?.kind || '',
+	                                          };
+	                                        })} disabled={manualSuggestionBusy} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-foreground-500 hover:bg-white hover:text-red-600 disabled:opacity-50" aria-label="Quitar anexo">
+	                                          <i className="ri-close-line" />
+	                                        </button>
+	                                      </span>
+	                                    ))}
+	                                  </div>
+	                                </div>
+	                              )}
 	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[160px] min-h-8 w-full resize-none rounded-xl bg-white px-3 py-2 text-sm leading-5 outline-none disabled:cursor-not-allowed disabled:text-foreground-400" required />
 	                              <div className="mt-1 flex items-center justify-between gap-2">
 	                                <div className="flex min-w-0 flex-wrap items-center gap-2">
