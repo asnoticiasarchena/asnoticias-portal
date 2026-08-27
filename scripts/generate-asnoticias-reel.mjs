@@ -14,11 +14,7 @@ const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const OPENAI_API_KEY = readEnv('OPENAI_API_KEY');
 const ELEVENLABS_API_KEY = readEnv('ELEVENLABS_API_KEY', 'ASNOTICIAS_ELEVENLABS_API_KEY');
-const NEWS_ELEVENLABS_VOICE_ID = readEnv(
-  'ASNOTICIAS_NEWS_ELEVENLABS_VOICE_ID',
-  'ELEVENLABS_VOICE_ID',
-  'ASNOTICIAS_ELEVENLABS_VOICE_ID',
-) || 'EXAVITQu4vr4xnSDxMaL';
+const NEWS_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_NEWS_ELEVENLABS_VOICE_ID') || 'EXAVITQu4vr4xnSDxMaL';
 const CULTURE_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_CULTURE_ELEVENLABS_VOICE_ID') || 'TX3LPaxmHKxFdv7VOQHJ';
 const ELEVENLABS_MODEL_ID = readEnv('ELEVENLABS_MODEL_ID') || 'eleven_multilingual_v2';
 const OPENAI_TTS_MODEL = readEnv('OPENAI_TTS_MODEL') || 'gpt-4o-mini-tts';
@@ -490,6 +486,7 @@ function narrationVoiceIdFor(suggestion) {
 async function generateNarration(text, suggestion) {
   if (!ELEVENLABS_API_KEY) throw new Error('ELEVENLABS_API_KEY ausente.');
   const voiceId = narrationVoiceIdFor(suggestion);
+  console.log(`ElevenLabs voice preset: ${reelTemplateKind(suggestion)}:${voiceId}`);
   if (!voiceId) {
     throw new Error(reelTemplateKind(suggestion) === 'culture'
       ? 'ASNOTICIAS_CULTURE_ELEVENLABS_VOICE_ID ausente.'
