@@ -168,6 +168,7 @@ interface EditorialSuggestion {
   generatedReelProviderUrl?: string;
   generatedReelProviderId?: string;
   generatedReelSocial: Partial<Record<ReelSocialPlatform, ReelSocialPublicationStatus>>;
+  generationOptions: Record<string, unknown>;
   generationProgress?: {
     stage: string;
     label: string;
@@ -924,6 +925,7 @@ function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggest
     generatedReelProviderUrl: String(item.generated_reel_provider_url || ''),
     generatedReelProviderId: String(item.generated_reel_provider_id || ''),
     generatedReelSocial: reelSocial as Partial<Record<ReelSocialPlatform, ReelSocialPublicationStatus>>,
+    generationOptions,
     generationProgress: {
       stage: String(reelProgress.stage || ''),
       label: String(reelProgress.label || ''),
@@ -1896,6 +1898,34 @@ function formatSocialPublicationDate(value?: string | null) {
     timeStyle: 'short',
     timeZone: MADRID_TIME_ZONE,
   }).format(new Date(timestamp));
+}
+
+function formatSocialPublicationAge(value?: string | null) {
+  if (!value) return 'Sin envío';
+  return getRelativeTime(value);
+}
+
+function looksLikeRawStudioPrompt(value: unknown) {
+  const text = String(value || '');
+  return /https?:\/\//i.test(text)
+    || /\b(vamos|gerar|noticia|materia|mat[eé]ria|principalmente|prompt|instagram\.com|instagra)\b/i.test(text);
+}
+
+function cleanReelDisplayTitle(item: EditorialSuggestion) {
+  const candidates = [
+    item.generatedPostTitle,
+    item.generationOptions.reelTitle,
+    item.title,
+  ].map((value) => String(value || '').replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim());
+  return candidates.find((value) => value && !looksLikeRawStudioPrompt(value)) || 'Vídeo AS Noticias';
+}
+
+function defaultReelCaption(item: EditorialSuggestion) {
+  const savedCaption = String(item.generationOptions.reelCaption || '').trim();
+  if (savedCaption && !looksLikeRawStudioPrompt(savedCaption)) return savedCaption;
+  const title = cleanReelDisplayTitle(item);
+  const tags = ['#asnoticias', '#archenaseguranoticias', '#archena', '#murcia', '#reels'];
+  return `${title}\n\nPara más noticias como esta, sigue nuestro perfil.\n\n${tags.join(' ')}`;
 }
 
 function buildPublicationChannelsPreference(state: FormSocialPublishState) {
@@ -3829,6 +3859,7 @@ export default function EditorialPage() {
   const [reelPreview, setReelPreview] = useState<{ url: string; title: string } | null>(null);
   const [reelPublishingPlatforms, setReelPublishingPlatforms] = useState<ReelSocialPlatform[]>([]);
   const [selectedReelSocialPlatforms, setSelectedReelSocialPlatforms] = useState<ReelSocialPlatform[]>([]);
+  const [reelSocialCaption, setReelSocialCaption] = useState('');
   const [socialStatusLoading, setSocialStatusLoading] = useState(false);
   const [socialPublishingPlatforms, setSocialPublishingPlatforms] = useState<SocialPublishPlatform[]>([]);
   const [selectedSocialPlatforms, setSelectedSocialPlatforms] = useState<SocialPublishPlatform[]>([]);
@@ -4815,6 +4846,7 @@ export default function EditorialPage() {
   const openReelSocialPanel = useCallback((suggestion: EditorialSuggestion) => {
     setSocialMediaReel(suggestion);
     setSelectedReelSocialPlatforms([]);
+    setReelSocialCaption(defaultReelCaption(suggestion));
   }, []);
 
   const toggleSelectedReelSocialPlatform = useCallback((platform: ReelSocialPlatform) => {
@@ -4839,38 +4871,56 @@ export default function EditorialPage() {
       const accessToken = sessionData.session?.access_token;
       if (!accessToken) throw new Error('Sesión ausente.');
 
+      const failedChannels: string[] = [];
+      const publishedChannels: string[] = [];
+
       for (const platform of uniquePlatforms) {
+        const channelLabel = reelSocialChannels.find((channel) => channel.platform === platform)?.label || platform;
         setReelPublishingPlatforms((current) => current.includes(platform) ? current : [...current, platform]);
-        const response = await fetch('/api/portal-social-publish', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            action: 'republish-reel',
-            suggestion_id: suggestion.id,
-            platform,
-          }),
-        });
-        const payload = await response.json().catch(() => null) as { success?: boolean; error?: string; suggestion?: Record<string, unknown> } | null;
-        if (!response.ok || payload?.success === false) throw new Error(payload?.error || 'No se pudo publicar el reel.');
-        if (payload?.suggestion) {
-          const updated = mapEditorialSuggestion(payload.suggestion);
-          setEditorialSuggestions((current) => current.map((item) => item.id === updated.id ? updated : item));
-          setSocialMediaReel(updated);
+        try {
+          const response = await fetch('/api/portal-social-publish', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              action: 'republish-reel',
+              suggestion_id: suggestion.id,
+              platform,
+              caption: reelSocialCaption.trim() || defaultReelCaption(suggestion),
+            }),
+          });
+          const payload = await response.json().catch(() => null) as { success?: boolean; error?: string; suggestion?: Record<string, unknown> } | null;
+          if (payload?.suggestion) {
+            const updated = mapEditorialSuggestion(payload.suggestion);
+            setEditorialSuggestions((current) => current.map((item) => item.id === updated.id ? updated : item));
+            setSocialMediaReel(updated);
+          }
+          if (!response.ok || payload?.success === false) {
+            failedChannels.push(`${channelLabel}: ${payload?.error || 'El canal devolvió un error.'}`);
+          } else {
+            publishedChannels.push(channelLabel);
+          }
+        } catch (error) {
+          failedChannels.push(`${channelLabel}: ${error instanceof Error ? error.message : 'No se pudo publicar.'}`);
+        } finally {
+          setReelPublishingPlatforms((current) => current.filter((item) => item !== platform));
         }
-        setReelPublishingPlatforms((current) => current.filter((item) => item !== platform));
       }
 
-      showToast('Publicación social de vídeos concluida.');
+      if (failedChannels.length) {
+        showToast(`Publicación parcial. ${failedChannels.join(' ')}`, 'error');
+      } else {
+        showToast(publishedChannels.length > 1 ? 'Publicaciones sociales de vídeos concluidas.' : `${publishedChannels[0] || 'Red social'}: publicación concluida.`);
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'No se pudo publicar el reel.', 'error');
       await loadEditorialMetrics();
     } finally {
       setReelPublishingPlatforms([]);
     }
-  }, [loadEditorialMetrics, showToast]);
+  }, [loadEditorialMetrics, reelSocialCaption, showToast]);
 
   const loadAccountInteractions = useCallback(async (profileId: string) => {
     const { data } = await supabase.rpc('get_public_account_interactions', {
@@ -8275,7 +8325,7 @@ export default function EditorialPage() {
 	                                          })}
 	                                        </div>
 	                                      </div>
-	                                      <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-foreground-950">{item.generatedPostTitle || item.title}</h3>
+	                                      <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-foreground-950">{cleanReelDisplayTitle(item)}</h3>
 	                                      <p className="mt-2 text-xs text-foreground-500">{formatSocialPublicationDate(item.generationFinishedAt || item.discoveredAt)}</p>
 	                                    </div>
 	                                  </article>
@@ -8763,7 +8813,7 @@ export default function EditorialPage() {
             <header className="flex items-start justify-between gap-4 border-b border-background-200 px-5 py-4">
               <div>
                 <p className="text-xs font-semibold text-accent-700">Social media</p>
-                <h2 className="mt-1 text-lg font-semibold text-foreground-950">{socialMediaReel.generatedPostTitle || socialMediaReel.title}</h2>
+                <h2 className="mt-1 text-lg font-semibold text-foreground-950">{cleanReelDisplayTitle(socialMediaReel)}</h2>
               </div>
               <button
                 type="button"
@@ -8775,6 +8825,16 @@ export default function EditorialPage() {
               </button>
             </header>
             <div className="max-h-[72vh] overflow-y-auto p-5">
+              <label className="mb-4 block">
+                <span className="mb-2 block text-xs font-semibold uppercase tracking-[0.08em] text-foreground-500">Legenda</span>
+                <textarea
+                  value={reelSocialCaption}
+                  onChange={(event) => setReelSocialCaption(event.target.value)}
+                  rows={5}
+                  className="w-full resize-y rounded-lg border border-background-200 bg-white px-3 py-2 text-sm leading-6 text-foreground-850 outline-none transition focus:border-accent-400 focus:ring-2 focus:ring-accent-100"
+                  placeholder="Resumen, CTA y 5 hashtags..."
+                />
+              </label>
               <div className="grid gap-3 sm:grid-cols-3">
                 {reelSocialChannels.map((channel) => {
                   const row = socialMediaReel.generatedReelSocial[channel.platform];
@@ -8817,7 +8877,7 @@ export default function EditorialPage() {
                           <i className={publishing ? 'ri-loader-4-line animate-spin' : published ? 'ri-check-line' : failed ? 'ri-error-warning-line' : 'ri-time-line'} />
                           {publishing ? 'Procesando' : published ? 'Success' : failed ? 'Fail' : 'Sin envío'}
                         </span>
-                        <span className="text-right text-foreground-500">{dateValue ? formatSocialPublicationDate(dateValue) : 'Sin fecha'}</span>
+                        <span className="shrink-0 text-right text-foreground-500">{dateValue ? formatSocialPublicationAge(dateValue) : 'Sin envío'}</span>
                       </div>
                       {published && providerUrl && (
                         <a href={providerUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-accent-700 hover:underline">

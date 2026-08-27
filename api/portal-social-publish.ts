@@ -178,6 +178,16 @@ function compactText(value: unknown) {
   return String(value || '').replace(/\s+/g, ' ').trim();
 }
 
+function stripUrls(value: unknown) {
+  return compactText(value).replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim();
+}
+
+function looksLikeRawReelPrompt(value: unknown) {
+  const text = String(value || '');
+  return /https?:\/\//i.test(text)
+    || /\b(vamos|gerar|noticia|materia|mat[eé]ria|principalmente|prompt|instagram\.com|instagra)\b/i.test(text);
+}
+
 function truncateText(value: unknown, maxLength: number) {
   const text = compactText(value);
   if (text.length <= maxLength) return text;
@@ -1652,10 +1662,30 @@ async function publishTikTokVideo(item: any) {
 }
 
 function buildReelCaptionFromSuggestion(suggestion: any) {
-  const summary = truncateText(suggestion?.summary || suggestion?.generated_post_title || suggestion?.title || '', 260);
-  const title = truncateText(suggestion?.generated_post_title || suggestion?.title || 'AS Noticias', 120);
+  const generationOptions = parseJsonObject(suggestion?.generation_options);
+  const savedCaption = compactText(generationOptions.reelCaption);
+  if (savedCaption && !looksLikeRawReelPrompt(savedCaption)) return savedCaption;
+  const savedTitle = compactText(generationOptions.reelTitle);
+  const titleCandidate = [suggestion?.generated_post_title, savedTitle, suggestion?.title]
+    .map((value) => stripUrls(compactText(value)))
+    .find((value) => value && !looksLikeRawReelPrompt(value)) || 'AS Noticias';
+  const summaryCandidate = compactText(titleCandidate);
+  const summary = truncateText(summaryCandidate, 260);
+  const title = truncateText(titleCandidate, 120);
   const base = summary && summary !== title ? summary : title;
   return `${base}\n\nPara más noticias como esta, sigue nuestro perfil.\n\n#asnoticias #archenaseguranoticias #archena #murcia #reels`;
+}
+
+function resolveReelCaption(suggestion: any, override?: unknown) {
+  const custom = compactText(override);
+  return custom && !looksLikeRawReelPrompt(custom) ? custom : buildReelCaptionFromSuggestion(suggestion);
+}
+
+function resolveReelTitle(suggestion: any) {
+  const generationOptions = parseJsonObject(suggestion?.generation_options);
+  return [suggestion?.generated_post_title, generationOptions.reelTitle, suggestion?.title]
+    .map((value) => stripUrls(compactText(value)))
+    .find((value) => value && !looksLikeRawReelPrompt(value)) || 'AS Noticias';
 }
 
 function buildSuggestionPostUrl(suggestion: any) {
@@ -1663,7 +1693,7 @@ function buildSuggestionPostUrl(suggestion: any) {
   return slug ? `${siteUrl.replace(/\/+$/, '')}/noticia/${encodeURIComponent(slug)}` : siteUrl.replace(/\/+$/, '');
 }
 
-async function publishGeneratedReelToInstagramApi(suggestion: any, contentType: 'reels' | 'story') {
+async function publishGeneratedReelToInstagramApi(suggestion: any, contentType: 'reels' | 'story', captionOverride?: unknown) {
   const mediaUrl = compactText(suggestion?.generated_reel_url);
   if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar.');
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -1672,7 +1702,7 @@ async function publishGeneratedReelToInstagramApi(suggestion: any, contentType: 
     method: 'POST',
     headers,
     body: JSON.stringify({
-      description: buildReelCaptionFromSuggestion(suggestion),
+      description: resolveReelCaption(suggestion, captionOverride),
       media: mediaUrl,
       contentType,
     }),
@@ -1724,7 +1754,7 @@ async function publishGeneratedReelStory(suggestion: any) {
   return publishGeneratedReelToInstagramApi(suggestion, 'story');
 }
 
-async function publishGeneratedReelToYouTube(suggestion: any) {
+async function publishGeneratedReelToYouTube(suggestion: any, captionOverride?: unknown) {
   const mediaUrl = compactText(suggestion?.generated_reel_url);
   if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en YouTube.');
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -1733,9 +1763,9 @@ async function publishGeneratedReelToYouTube(suggestion: any) {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      description: buildReelCaptionFromSuggestion(suggestion),
+      description: resolveReelCaption(suggestion, captionOverride),
       media: mediaUrl,
-      title: truncateText(suggestion?.generated_post_title || suggestion?.title || 'AS Noticias', 95),
+      title: truncateText(resolveReelTitle(suggestion), 95),
       visibility: 'public',
     }),
   });
@@ -1750,11 +1780,11 @@ async function publishGeneratedReelToYouTube(suggestion: any) {
   };
 }
 
-async function publishGeneratedReelToXTwitter(suggestion: any) {
+async function publishGeneratedReelToXTwitter(suggestion: any, captionOverride?: unknown) {
   const mediaUrl = compactText(suggestion?.generated_reel_url);
   if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en X/Twitter.');
   const mediaIds = [await uploadXMediaFromUrl(mediaUrl, 'video/mp4')];
-  const payload: Record<string, unknown> = { description: xTwitterReelDescription(suggestion) };
+  const payload: Record<string, unknown> = { description: compactXTwitterText([resolveReelCaption(suggestion, captionOverride).replace(/\n+\s*#asnoticias[\s\S]*$/i, ''), 'Sigue AS Noticias para más vídeos y actualidad local.']) };
   if (mediaIds.length) {
     payload.mediaIds = mediaIds;
   }
@@ -1766,22 +1796,22 @@ async function publishGeneratedReelToXTwitter(suggestion: any) {
   };
 }
 
-async function publishGeneratedReelToTikTok(suggestion: any) {
+async function publishGeneratedReelToTikTok(suggestion: any, captionOverride?: unknown) {
   const mediaUrl = compactText(suggestion?.generated_reel_url);
   if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en TikTok.');
   return publishTikTokVideoFromZernio(
     mediaUrl,
-    buildReelCaptionFromSuggestion(suggestion),
-    suggestion?.generated_post_title || suggestion?.title || 'AS Noticias',
+    resolveReelCaption(suggestion, captionOverride),
+    resolveReelTitle(suggestion),
   );
 }
 
-async function publishGeneratedReelToPlatform(suggestion: any, platform: string) {
+async function publishGeneratedReelToPlatform(suggestion: any, platform: string, captionOverride?: unknown) {
   if (platform === 'instagram_story') return publishGeneratedReelStory(suggestion);
-  if (platform === 'instagram_reel') return publishGeneratedReelToInstagramApi(suggestion, 'reels');
-  if (platform === 'x_twitter') return publishGeneratedReelToXTwitter(suggestion);
-  if (platform === 'youtube_video') return publishGeneratedReelToYouTube(suggestion);
-  if (platform === 'tiktok_video') return publishGeneratedReelToTikTok(suggestion);
+  if (platform === 'instagram_reel') return publishGeneratedReelToInstagramApi(suggestion, 'reels', captionOverride);
+  if (platform === 'x_twitter') return publishGeneratedReelToXTwitter(suggestion, captionOverride);
+  if (platform === 'youtube_video') return publishGeneratedReelToYouTube(suggestion, captionOverride);
+  if (platform === 'tiktok_video') return publishGeneratedReelToTikTok(suggestion, captionOverride);
   throw new PermanentSocialPublishError(`Plataforma de reel desconhecida: ${platform}`);
 }
 
@@ -1813,9 +1843,42 @@ async function handleRepublishReel(request, response) {
     response.status(400).json({ success: false, error: 'Canal de reels ausente.' });
     return;
   }
-  const result = await publishGeneratedReelToPlatform(suggestion, platform);
+  const captionOverride = compactText(request.body?.caption, 2200);
   const generationOptions = parseJsonObject(suggestion.generation_options);
   const reelSocial = parseJsonObject(generationOptions.reelSocial);
+  if (captionOverride) generationOptions.reelCaption = captionOverride;
+  let result: any = null;
+  try {
+    result = await publishGeneratedReelToPlatform({ ...suggestion, generation_options: generationOptions }, platform, captionOverride);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'No se pudo publicar el reel.';
+    reelSocial[platform] = {
+      status: 'failed',
+      publishedAt: new Date().toISOString(),
+      providerUrl: '',
+      providerId: '',
+      assetUrl: suggestion.generated_reel_url || '',
+      lastError: message,
+    };
+    generationOptions.reelSocial = reelSocial;
+    const { data: failedUpdate } = await supabase
+      .from('editorial_suggestions')
+      .update({
+        generation_options: generationOptions,
+        generation_error: `${platform}: ${message}`,
+        generation_finished_at: new Date().toISOString(),
+      })
+      .eq('id', suggestionId)
+      .select('*')
+      .maybeSingle();
+    response.status(200).json({
+      success: false,
+      error: message,
+      platform,
+      suggestion: failedUpdate || suggestion,
+    });
+    return;
+  }
   reelSocial[platform] = {
     status: 'published',
     publishedAt: new Date().toISOString(),

@@ -44,6 +44,15 @@ const X_TWITTER_PUBLISH_TOKEN = readEnv(
   'ASNOTICIAS_TWITTER_PUBLISH_TOKEN',
   'PORTAL_TWITTER_PUBLISH_TOKEN',
 );
+const X_TWITTER_OAUTH1_CREDENTIALS_URL = normalizeConfiguredUrl(
+  readEnv('ASNOTICIAS_X_OAUTH1_CREDENTIALS_URL', 'PORTAL_X_OAUTH1_CREDENTIALS_URL'),
+  'https://app.oformi.com.br/api/external/as-noticias/x/oauth1-credentials',
+);
+const X_TWITTER_OAUTH1_CREDENTIALS_KEY = readEnv(
+  'ASNOTICIAS_X_OAUTH1_CREDENTIALS_KEY',
+  'PORTAL_X_OAUTH1_CREDENTIALS_KEY',
+  'FORMI_EXTERNAL_KEY',
+);
 const X_TWITTER_CONSUMER_KEY = readEnv('ASNOTICIAS_X_CONSUMER_KEY', 'PORTAL_X_CONSUMER_KEY', 'TWITTER_CONSUMER_KEY');
 const X_TWITTER_CONSUMER_SECRET = readEnv('ASNOTICIAS_X_CONSUMER_SECRET', 'PORTAL_X_CONSUMER_SECRET', 'TWITTER_CONSUMER_SECRET');
 const X_TWITTER_OAUTH1_ACCESS_TOKEN = readEnv(
@@ -65,6 +74,7 @@ const MAX_SECONDS = Number.parseInt(process.env.ASNOTICIAS_REEL_MAX_SECONDS || '
 const TARGET_SECONDS = Math.min(Math.max(20, Number.parseInt(process.env.ASNOTICIAS_REEL_TARGET_SECONDS || '44', 10)), MAX_SECONDS);
 const POST_VIDEOS_BUCKET = 'post-videos';
 const COMMAND_TIMEOUT_MS = Number.parseInt(process.env.ASNOTICIAS_REEL_COMMAND_TIMEOUT_MS || '720000', 10);
+let xOAuth1CredentialsCache = null;
 
 function readEnv(...names) {
   for (const name of names) {
@@ -114,6 +124,18 @@ function compactText(value, max = 5000) {
   return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+function stripUrls(value) {
+  return String(value || '').replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim();
+}
+
+function looksLikeRawPrompt(value) {
+  const text = String(value || '');
+  const normalized = normalizeText(text);
+  const urlCount = (text.match(/https?:\/\//gi) || []).length;
+  return urlCount > 0
+    || /\b(vamos|gerar|noticia|materia|mat[eé]ria|principalmente|prompt|instagram\.com|instagra)\b/i.test(normalized);
+}
+
 function compactAtWord(value, max = 58) {
   const text = compactText(value, max + 40);
   if (text.length <= max) return text;
@@ -123,6 +145,7 @@ function compactAtWord(value, max = 58) {
 
 function shortReelHeadline(value, suggestion) {
   const text = compactText(value || suggestion?.title || '', 140);
+  if (looksLikeRawPrompt(text)) return '';
   if (/archena/i.test(text) && /ceuta/i.test(text)) return 'Archena apoya a Ceuta y exige respuestas';
   if (/rechaza/i.test(text) && /migr/i.test(text)) return 'Archena rechaza el traslado de migrantes';
   return compactAtWord(text, 58);
@@ -411,7 +434,7 @@ async function createMontage(items) {
 }
 
 async function generateReelBrief(suggestion, prompt) {
-  const fallbackHeadline = compactText(suggestion.title || prompt, 72) || 'Una tendencia que ya se mueve por España';
+  const fallbackHeadline = compactText(stripUrls(suggestion.title), 72) || 'Una noticia con impacto local';
   const isCulture = reelTemplateKind(suggestion) === 'culture';
   const narrationLengthRule = TARGET_SECONDS >= 55 || isCulture
     ? 'Narracion de 195 a 215 palabras, pensada para unos 52 a 55 segundos reales despues de acelerar y limpiar pausas.'
@@ -419,12 +442,11 @@ async function generateReelBrief(suggestion, prompt) {
   const fallback = {
     headline: fallbackHeadline,
     chips: [{ label: 'Tendencia', color: '#db2777' }, { label: 'España', color: '#2563eb' }],
-    narration: `${fallbackHeadline}. ${compactText(prompt, 420)} Para más noticias como esta, sigue nuestro perfil.`,
-    caption: `${fallbackHeadline}: una tendencia que mezcla redes, calle y cultura joven en España.\n\nPara más noticias como esta, sigue nuestro perfil.\n\n#asnoticias #archenaseguranoticias #tendencia #genz #españa`,
+    narration: '',
+    caption: '',
   };
   if (!OPENAI_API_KEY) {
-    fallback.chips = sanitizeReelChips(fallback, suggestion, prompt);
-    return fallback;
+    throw new Error('reel_brief_missing_openai');
   }
 
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -451,14 +473,24 @@ async function generateReelBrief(suggestion, prompt) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`OpenAI reel brief falhou (${response.status}). ${JSON.stringify(data).slice(0, 500)}`);
   const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
+  const rawCaption = compactText(parsed.caption, 2200);
+  const narration = compactText(parsed.narration, 1800);
+  const caption = normalizeCaption(rawCaption);
+  const headline = shortReelHeadline(parsed.headline || '', suggestion);
+  if (!headline || looksLikeRawPrompt(headline)) {
+    throw new Error('reel_brief_invalid_headline');
+  }
+  if (!rawCaption || !narration || looksLikeRawPrompt(narration) || looksLikeRawPrompt(caption)) {
+    throw new Error('reel_brief_invalid_raw_prompt_leak');
+  }
   const brief = {
-    headline: shortReelHeadline(parsed.headline || fallback.headline, suggestion),
+    headline,
     chips: Array.isArray(parsed.chips) && parsed.chips.length ? parsed.chips.slice(0, 3).map((chip) => ({
       label: compactText(chip.label, 18),
       color: /^#[0-9a-f]{6}$/i.test(String(chip.color || '')) ? chip.color : '#087ea4',
     })) : fallback.chips,
-    narration: compactText(parsed.narration || fallback.narration, 1800),
-    caption: normalizeCaption(parsed.caption || fallback.caption),
+    narration,
+    caption,
   };
   brief.chips = sanitizeReelChips(brief, suggestion, prompt);
   return brief;
@@ -633,14 +665,44 @@ function oauthPercentEncode(value) {
     .replace(/[!*()']/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
-function buildXOAuth1Header(method, url, bodyParams = {}) {
-  if (!X_TWITTER_CONSUMER_KEY || !X_TWITTER_CONSUMER_SECRET || !X_TWITTER_OAUTH1_ACCESS_TOKEN || !X_TWITTER_OAUTH1_ACCESS_SECRET) return '';
+async function getXOAuth1Credentials() {
+  if (xOAuth1CredentialsCache) return xOAuth1CredentialsCache;
+  if (X_TWITTER_CONSUMER_KEY && X_TWITTER_CONSUMER_SECRET && X_TWITTER_OAUTH1_ACCESS_TOKEN && X_TWITTER_OAUTH1_ACCESS_SECRET) {
+    xOAuth1CredentialsCache = {
+      consumerKey: X_TWITTER_CONSUMER_KEY,
+      consumerSecret: X_TWITTER_CONSUMER_SECRET,
+      accessToken: X_TWITTER_OAUTH1_ACCESS_TOKEN,
+      accessTokenSecret: X_TWITTER_OAUTH1_ACCESS_SECRET,
+    };
+    return xOAuth1CredentialsCache;
+  }
+  if (!X_TWITTER_OAUTH1_CREDENTIALS_KEY) return null;
+  const response = await fetch(X_TWITTER_OAUTH1_CREDENTIALS_URL, {
+    headers: { 'x-formi-external-key': X_TWITTER_OAUTH1_CREDENTIALS_KEY },
+    signal: AbortSignal.timeout(Math.max(X_TWITTER_REQUEST_TIMEOUT_MS, 30000)),
+  });
+  const data = await response.json().catch(() => ({}));
+  const oauth1 = data?.oauth1 || {};
+  if (!response.ok || data?.success === false || !oauth1.consumerKey || !oauth1.consumerSecret || !oauth1.accessToken || !oauth1.accessTokenSecret) {
+    throw new Error(data?.error || data?.message || `X OAuth1 credentials ${response.status}`);
+  }
+  xOAuth1CredentialsCache = {
+    consumerKey: String(oauth1.consumerKey),
+    consumerSecret: String(oauth1.consumerSecret),
+    accessToken: String(oauth1.accessToken),
+    accessTokenSecret: String(oauth1.accessTokenSecret),
+  };
+  return xOAuth1CredentialsCache;
+}
+
+function buildXOAuth1Header(method, url, bodyParams = {}, credentials) {
+  if (!credentials?.consumerKey || !credentials?.consumerSecret || !credentials?.accessToken || !credentials?.accessTokenSecret) return '';
   const oauthParams = {
-    oauth_consumer_key: X_TWITTER_CONSUMER_KEY,
+    oauth_consumer_key: credentials.consumerKey,
     oauth_nonce: crypto.randomBytes(16).toString('hex'),
     oauth_signature_method: 'HMAC-SHA1',
     oauth_timestamp: String(Math.floor(Date.now() / 1000)),
-    oauth_token: X_TWITTER_OAUTH1_ACCESS_TOKEN,
+    oauth_token: credentials.accessToken,
     oauth_version: '1.0',
   };
   const parsedUrl = new URL(url);
@@ -653,7 +715,7 @@ function buildXOAuth1Header(method, url, bodyParams = {}) {
     .join('&');
   const baseUrl = `${parsedUrl.origin}${parsedUrl.pathname}`;
   const signatureBase = [method.toUpperCase(), oauthPercentEncode(baseUrl), oauthPercentEncode(normalizedParams)].join('&');
-  const signingKey = `${oauthPercentEncode(X_TWITTER_CONSUMER_SECRET)}&${oauthPercentEncode(X_TWITTER_OAUTH1_ACCESS_SECRET)}`;
+  const signingKey = `${oauthPercentEncode(credentials.consumerSecret)}&${oauthPercentEncode(credentials.accessTokenSecret)}`;
   oauthParams.oauth_signature = crypto.createHmac('sha1', signingKey).update(signatureBase).digest('base64');
   return `OAuth ${Object.entries(oauthParams)
     .sort(([a], [b]) => a.localeCompare(b))
@@ -665,7 +727,8 @@ async function requestXMediaUpload(method, bodyParams, { multipart, label }) {
   const baseUrl = 'https://upload.twitter.com/1.1/media/upload.json';
   const isGet = method === 'GET';
   const url = isGet ? `${baseUrl}?${new URLSearchParams(bodyParams).toString()}` : baseUrl;
-  const authorization = buildXOAuth1Header(method, url, multipart ? {} : bodyParams);
+  const credentials = await getXOAuth1Credentials();
+  const authorization = buildXOAuth1Header(method, url, multipart ? {} : bodyParams, credentials);
   if (!authorization) throw new Error('Falta o Access Token Secret OAuth 1.0a do X para assinar o upload de mídia.');
   const headers = { Authorization: authorization };
   let body;
@@ -837,12 +900,14 @@ function withReelSocialStatus(suggestion, statuses) {
   const publishedAt = new Date().toISOString();
   for (const [platform, result] of Object.entries(statuses)) {
     if (!result || result.skipped) continue;
+    const failed = result.status === 'failed' || result.success === false;
     reelSocial[platform] = {
-      status: 'published',
+      status: failed ? 'failed' : 'published',
       publishedAt,
       providerUrl: providerUrlFromSocialResult(result),
       providerId: providerIdFromSocialResult(result),
       assetUrl: String(result.mediaUrl || result.assetUrl || ''),
+      lastError: failed ? String(result.error || `${platform}_failed`).slice(0, 500) : '',
     };
   }
   generationOptions.reelSocial = reelSocial;
@@ -910,7 +975,15 @@ async function main() {
       generated_reel_url: String(publicUrl || ''),
       generated_reel_provider_url: null,
       generated_reel_provider_id: null,
-      generation_options: updateReelProgressOptions(suggestion, {
+      generation_options: updateReelProgressOptions({
+        generation_options: {
+          ...(suggestion.generation_options && typeof suggestion.generation_options === 'object' && !Array.isArray(suggestion.generation_options)
+            ? suggestion.generation_options
+            : {}),
+          reelTitle: brief.headline,
+          reelCaption: brief.caption,
+        },
+      }, {
         stage: DRY_RUN ? 'completed' : 'publishing',
         label: DRY_RUN ? 'Vídeo listo para revisar' : 'Publicando en canales',
         percent: DRY_RUN ? 100 : 94,
@@ -933,6 +1006,8 @@ async function main() {
       youtube_video: youtube?.skipped ? youtube : { ...youtube, mediaUrl: publicUrl },
       x_twitter: xTwitter?.skipped ? xTwitter : { ...xTwitter, mediaUrl: publicUrl },
     });
+    generationOptions.reelTitle = brief.headline;
+    generationOptions.reelCaption = brief.caption;
 
     await markSuggestion(supabase, {
       status: 'accepted',
