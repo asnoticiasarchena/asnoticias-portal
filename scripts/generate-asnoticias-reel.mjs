@@ -513,9 +513,6 @@ async function generateNarration(text, suggestion) {
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
-    if (OPENAI_API_KEY && /quota|credits|exceeds/i.test(detail)) {
-      return generateOpenAiNarration(text, output);
-    }
     throw new Error(`ElevenLabs falhou (${response.status}). ${detail.slice(0, 500)}`);
   }
   await fs.writeFile(output, Buffer.from(await response.arrayBuffer()));
