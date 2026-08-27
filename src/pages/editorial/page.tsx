@@ -168,6 +168,12 @@ interface EditorialSuggestion {
   generatedReelProviderUrl?: string;
   generatedReelProviderId?: string;
   generatedReelSocial: Partial<Record<ReelSocialPlatform, ReelSocialPublicationStatus>>;
+  generationProgress?: {
+    stage: string;
+    label: string;
+    percent: number;
+    status: string;
+  };
 }
 
 interface ManualSuggestionFormState {
@@ -866,6 +872,7 @@ function parseRecord(value: unknown): Record<string, unknown> {
 function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggestion {
   const generationOptions = parseRecord(item.generation_options);
   const reelSocial = parseRecord(generationOptions.reelSocial);
+  const reelProgress = parseRecord(generationOptions.reelProgress);
   return {
     id: String(item.id || ''),
     title: String(item.title || ''),
@@ -897,6 +904,12 @@ function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggest
     generatedReelProviderUrl: String(item.generated_reel_provider_url || ''),
     generatedReelProviderId: String(item.generated_reel_provider_id || ''),
     generatedReelSocial: reelSocial as Partial<Record<ReelSocialPlatform, ReelSocialPublicationStatus>>,
+    generationProgress: {
+      stage: String(reelProgress.stage || ''),
+      label: String(reelProgress.label || ''),
+      percent: Math.max(0, Math.min(100, Number(reelProgress.percent || 0))),
+      status: String(reelProgress.status || ''),
+    },
   };
 }
 
@@ -2032,6 +2045,48 @@ function contentBlockToMarkdown(value: unknown) {
     .trim();
 }
 
+function normalizeTextAfterInlineQuote(value: string) {
+  return String(value || '').replace(/([“"«][^”"»]{18,420}[”"»])\s*[,.;:!?\-]*\s+(\p{Ll})/gu, (_, quote, firstLetter) => (
+    `${quote}\n\n${String(firstLetter).toLocaleUpperCase('es-ES')}`
+  ));
+}
+
+function splitPackedArticleText(value: string) {
+  const rawText = normalizeTextAfterInlineQuote(String(value || '').replace(/\r\n?/g, '\n').trim());
+  if (!rawText) return [];
+  if (/\n{2,}|^#{2,3}\s+|^>\s+/m.test(rawText)) return [rawText.replace(/\n{3,}/g, '\n\n').trim()];
+
+  const text = rawText.replace(/\s+/g, ' ').trim();
+
+  const knownHeadings = [
+    'Un mensaje de solidaridad, seguridad y presión al Estado',
+    'Archena endurece el tono ante posibles traslados',
+    'Una convocatoria que se extiende por España',
+    'El 2 de septiembre, cita en el Andrés Abenza',
+  ];
+  let marked = text;
+  for (const heading of knownHeadings) {
+    marked = marked.replace(new RegExp(`\\s*${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*`, 'g'), `\n\n### ${heading}\n\n`);
+  }
+
+  if (!/\n{2,}/.test(marked)) {
+    marked = marked
+      .replace(/([.!?])\s+(?=[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[a-záéíóúñ]+){0,7}\s+[A-ZÁÉÍÓÚÑ])/g, '$1\n\n');
+  }
+
+  return marked
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter((block) => block.length > 1);
+}
+
+function normalizeEditorMarkdown(value: string) {
+  return splitPackedArticleText(String(value || ''))
+    .join('\n\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 async function imageToWebp(file: File): Promise<File> {
   const bitmap = await createImageBitmap(file);
   const canvas = document.createElement('canvas');
@@ -2720,15 +2775,16 @@ function serializeEditorElement(element: HTMLElement): string {
 }
 
 function serializeEditorMarkdown(root: HTMLElement) {
-  return Array.from(root.childNodes)
+  const markdown = Array.from(root.childNodes)
     .map((child) => child instanceof HTMLElement ? serializeEditorElement(child) : serializeInlineEditorNode(child))
     .map((block) => block.replace(/\n{3,}/g, '\n\n').trim())
     .filter(Boolean)
     .join('\n\n');
+  return normalizeEditorMarkdown(markdown);
 }
 
 function markdownToContentBlocks(value: string) {
-  const lines = String(value || '')
+  const lines = normalizeEditorMarkdown(value)
     .replace(/\r\n?/g, '\n')
     .split('\n');
   const blocks: string[] = [];
@@ -3685,7 +3741,7 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
 MarkdownVisualEditor.displayName = 'MarkdownVisualEditor';
 
 function postToForm(post: DatabasePost): FormState {
-  const content = Array.isArray(post.content) ? post.content.map(contentBlockToMarkdown).join('\n\n') : '';
+  const content = Array.isArray(post.content) ? normalizeEditorMarkdown(post.content.map(contentBlockToMarkdown).join('\n\n')) : '';
   const meta = post.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta as Record<string, unknown> : {};
   const territory = String(meta.territory || '').trim();
   const tagTerritory = (post.tags || []).find((tag) => territoryOptions.includes(tag));
@@ -5563,13 +5619,19 @@ export default function EditorialPage() {
         .select('*')
         .single();
       if (updateError) throw updateError;
+      const updatedPost = data as DatabasePost;
       if (nextStatus === 'published') {
-        await supabase.functions.invoke('notify-new-post', { body: { post_id: data.id } }).catch(() => null);
+        setPostProcessingIds((current) => current.includes(updatedPost.id) ? current : [...current, updatedPost.id]);
+      }
+      if (nextStatus === 'published') {
+        void supabase.functions.invoke('notify-new-post', { body: { post_id: updatedPost.id } })
+          .catch(() => null)
+          .finally(() => setPostProcessingIds((current) => current.filter((id) => id !== updatedPost.id)));
       }
       showToast(
         nextStatus === 'published' ? 'Conteúdo aprovado e publicado.' : nextStatus === 'scheduled' ? 'Conteúdo aprovado e agendado.' : 'Conteúdo atualizado.',
         'success',
-        data as DatabasePost,
+        updatedPost,
       );
       await loadPosts();
       await loadEditorialMetrics();
@@ -7759,6 +7821,8 @@ export default function EditorialPage() {
 		                                  const isArticleReels = item.contentKind === 'article_reels';
 		                                  const articleDone = Boolean(generatedPostHref);
 		                                  const reelDone = Boolean(generatedReelHref);
+		                                  const reelFailed = suggestionHasReel(item) && item.generationStatus === 'failed' && !reelDone;
+		                                  const reelProgress = item.generationProgress?.percent || 0;
 		                                  return (
 	                                    <article key={item.id} className="flex min-h-[260px] flex-col rounded-lg border border-background-200 bg-white p-4 shadow-sm">
 	                                      <div className="mb-3 flex items-start justify-between gap-3">
@@ -7776,8 +7840,8 @@ export default function EditorialPage() {
 		                                              <span className={`rounded-full px-2.5 py-1 ${articleDone ? 'bg-emerald-50 text-emerald-700' : isGenerating || isDraftReady ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
 		                                                {articleDone ? 'Artículo listo' : isGenerating || isDraftReady ? 'Artículo generando' : 'Artículo pendiente'}
 		                                              </span>
-			                                              <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : workflowRunning ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
-			                                                {reelDone ? 'Vídeo listo' : workflowRunning ? 'Vídeo generando' : 'Vídeo pendiente'}
+			                                              <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : reelFailed ? 'bg-red-50 text-red-700' : workflowRunning ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
+			                                                {reelDone ? 'Vídeo listo' : reelFailed ? 'Vídeo con error' : workflowRunning ? `Vídeo ${Math.max(1, reelProgress)}%` : 'Vídeo pendiente'}
 		                                              </span>
 		                                            </>
 		                                          )}
@@ -7839,6 +7903,9 @@ export default function EditorialPage() {
 		                                const isArticleReels = item.contentKind === 'article_reels';
 		                                const articleDone = Boolean(generatedPostHref);
 		                                const reelDone = Boolean(generatedReelHref);
+		                                const reelFailed = suggestionHasReel(item) && item.generationStatus === 'failed' && !reelDone;
+		                                const reelProgress = item.generationProgress?.percent || 0;
+		                                const reelProgressLabel = item.generationProgress?.label || 'Generando vídeo';
 		                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
 	                                return (
 	                                  <div key={item.id} className="flex flex-col gap-3">
@@ -7866,8 +7933,8 @@ export default function EditorialPage() {
 		                                          <span className={`rounded-full px-2.5 py-1 ${articleDone ? 'bg-emerald-50 text-emerald-700' : isGenerating ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
 		                                            {articleDone ? 'Artículo listo' : isGenerating ? 'Artículo generando' : 'Artículo pendiente'}
 		                                          </span>
-			                                          <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : workflowRunning ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
-			                                            {reelDone ? 'Vídeo listo' : workflowRunning ? 'Vídeo generando' : 'Vídeo pendiente'}
+			                                          <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : reelFailed ? 'bg-red-50 text-red-700' : workflowRunning ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
+			                                            {reelDone ? 'Vídeo listo' : reelFailed ? 'Vídeo con error' : workflowRunning ? `Vídeo ${Math.max(1, reelProgress)}%` : 'Vídeo pendiente'}
 		                                          </span>
 		                                        </div>
 		                                      )}
@@ -7877,9 +7944,14 @@ export default function EditorialPage() {
 	                                            <span className="absolute h-9 w-9 animate-ping rounded-full bg-accent-200 opacity-40" />
 	                                            <i className="ri-loader-4-line animate-spin" />
 	                                          </span>
-	                                          <div>
-	                                            <p className="text-sm font-bold text-foreground-950">Generando noticia</p>
-	                                            <p className="text-xs text-foreground-500">El enlace aparecerá aquí cuando termine.</p>
+	                                          <div className="min-w-0 flex-1">
+	                                            <p className="text-sm font-bold text-foreground-950">{suggestionHasReel(item) ? reelProgressLabel : 'Generando noticia'}</p>
+	                                            <p className="text-xs text-foreground-500">{suggestionHasReel(item) ? `Progreso del vídeo: ${Math.max(1, reelProgress)}%` : 'El enlace aparecerá aquí cuando termine.'}</p>
+	                                            {suggestionHasReel(item) && (
+	                                              <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-100">
+	                                                <div className="h-full rounded-full bg-[#087ea4] transition-all" style={{ width: `${Math.max(1, reelProgress)}%` }} />
+	                                              </div>
+	                                            )}
 	                                          </div>
 	                                        </div>
 		                                      ) : generatedPostHref || generatedReelHref ? (
@@ -7888,6 +7960,12 @@ export default function EditorialPage() {
 		                                            <p className="text-sm font-bold text-emerald-700">{generatedReelHref && !generatedPostHref ? 'Vídeo publicado' : generatedPostHref && generatedReelHref ? 'Artículo y vídeo publicados' : 'Noticia publicada'}</p>
 		                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generatedPostTitle || item.title}</p>
 		                                          </div>
+		                                          {reelFailed && (
+		                                            <div className="rounded-md bg-red-50 px-3 py-2 text-sm leading-relaxed text-red-700">
+		                                              <p className="font-bold">Vídeo con error</p>
+		                                              <p className="mt-1">{friendlyGenerationError(item.generationError || '')}</p>
+		                                            </div>
+		                                          )}
 		                                          <div className="flex flex-wrap gap-2">
 	                                            {generatedPostHref && (
 	                                              <a href={generatedPostHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">

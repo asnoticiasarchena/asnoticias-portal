@@ -2370,6 +2370,25 @@ function classifyCoverSubject(article) {
   return 'business';
 }
 
+function normalizeTextAfterInlineQuote(value) {
+  return String(value || '').replace(/([“"«][^”"»]{18,420}[”"»])\s*[,.;:!?\-]*\s+(\p{Ll})/gu, (_, quote, firstLetter) => (
+    `${quote}\n\n${String(firstLetter).toLocaleUpperCase('es-ES')}`
+  ));
+}
+
+function splitPackedArticleText(value) {
+  const rawText = normalizeTextAfterInlineQuote(String(value || '').replace(/\r\n?/g, '\n').trim());
+  if (!rawText) return [];
+  if (/\n{2,}|^#{2,3}\s+|^>\s+/m.test(rawText)) return [rawText.replace(/\n{3,}/g, '\n\n').trim()];
+
+  const text = rawText.replace(/\s+/g, ' ').trim();
+  return text
+    .replace(/([.!?])\s+(?=[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[a-záéíóúñ]+){0,7}\s+[A-ZÁÉÍÓÚÑ])/g, '$1\n\n')
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter((block) => block.length > 24);
+}
+
 async function referenceImageToInputDataUrl(imageUrl, source = 'referência') {
   const normalizedUrl = normalizePublicUrl(imageUrl);
   if (!normalizedUrl || /\.svg(?:$|[?#])/i.test(normalizedUrl)) return null;
@@ -3584,6 +3603,7 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
   const baseContent = Array.isArray(article.content)
     ? article.content
       .map((item) => String(item).trim())
+      .flatMap((item) => splitPackedArticleText(item))
       .filter((item) => item.length > 24)
       .filter((item) => shouldKeepContentImageBlock(item, article))
       .filter((item) => !/^image\s*prompt/i.test(item))

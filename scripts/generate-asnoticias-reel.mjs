@@ -257,10 +257,13 @@ function extractPrompt(summary) {
 }
 
 function extractMediaUrls(suggestion) {
+  const attachmentUrls = Array.isArray(suggestion.attachment_urls) ? suggestion.attachment_urls : [];
+  const directSourceUrls = [suggestion.source_url].filter((url) => (
+    /\/post-videos\/|\/post-images\/|\/studio-attachments\/|\.(mp4|mov|m4v|webm|jpe?g|png|webp|avif)(\?|$)/i.test(String(url || ''))
+  ));
   const urls = [
-    ...(Array.isArray(suggestion.attachment_urls) ? suggestion.attachment_urls : []),
-    suggestion.source_url,
-    ...(String(suggestion.summary || '').match(/https?:\/\/\S+/g) || []),
+    ...attachmentUrls,
+    ...directSourceUrls,
   ].map((url) => String(url || '').replace(/[),.;\]]+$/g, '').trim());
   return Array.from(new Set(urls)).filter((url) => /^https?:\/\//i.test(url));
 }
@@ -728,6 +731,28 @@ function providerIdFromSocialResult(result) {
   return String(result?.tweetId || result?.postId || result?.videoId || result?.scheduleUid || result?.id || result?.publicationId || '');
 }
 
+function updateReelProgressOptions(suggestion, progress) {
+  const generationOptions = suggestion?.generation_options && typeof suggestion.generation_options === 'object' && !Array.isArray(suggestion.generation_options)
+    ? { ...suggestion.generation_options }
+    : {};
+  generationOptions.reelProgress = {
+    stage: progress.stage,
+    label: progress.label,
+    percent: Math.max(0, Math.min(100, Number(progress.percent || 0))),
+    status: progress.status || 'running',
+    updatedAt: new Date().toISOString(),
+  };
+  if (suggestion) suggestion.generation_options = generationOptions;
+  return generationOptions;
+}
+
+async function markReelProgress(supabase, suggestion, stage, label, percent, status = 'running') {
+  if (!suggestion) return;
+  await markSuggestion(supabase, {
+    generation_options: updateReelProgressOptions(suggestion, { stage, label, percent, status }),
+  });
+}
+
 function withReelSocialStatus(suggestion, statuses) {
   const generationOptions = suggestion?.generation_options && typeof suggestion.generation_options === 'object' && !Array.isArray(suggestion.generation_options)
     ? { ...suggestion.generation_options }
@@ -756,6 +781,7 @@ async function main() {
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  let suggestion = null;
   try {
     await markSuggestion(supabase, {
       generation_status: 'running',
@@ -763,19 +789,32 @@ async function main() {
       generation_finished_at: null,
       generation_error: null,
     });
-    const suggestion = await loadSuggestion(supabase);
+    suggestion = await loadSuggestion(supabase);
+    await markReelProgress(supabase, suggestion, 'preparing', 'Preparando vídeo', 5);
     const prompt = extractPrompt(suggestion.summary || suggestion.title);
     const mediaUrls = extractMediaUrls(suggestion).filter((url) => /\/post-videos\/|\/post-images\/|\/studio-attachments\/|\.(mp4|mov|m4v|webm|jpe?g|png|webp|avif)(\?|$)/i.test(url));
     if (!mediaUrls.length) throw new Error('reel_missing_video_attachments');
+    await markReelProgress(supabase, suggestion, 'downloading_media', 'Descargando anexos', 12);
     const mediaItems = [];
     for (let index = 0; index < mediaUrls.length; index += 1) {
-      mediaItems.push(await downloadMedia(mediaUrls[index], index));
+      try {
+        mediaItems.push(await downloadMedia(mediaUrls[index], index));
+      } catch (error) {
+        console.warn(error instanceof Error ? error.message : String(error));
+      }
     }
+    if (!mediaItems.length) throw new Error('reel_missing_valid_video_attachments');
+    await markReelProgress(supabase, suggestion, 'brief', 'Escribiendo guion', 26);
     const brief = await generateReelBrief(suggestion, prompt);
+    await markReelProgress(supabase, suggestion, 'montage', 'Montando escenas', 42);
     const montage = await createMontage(mediaItems.slice(0, 8));
+    await markReelProgress(supabase, suggestion, 'narration', 'Generando narración', 58);
     const narration = await generateNarration(brief.narration);
+    await markReelProgress(supabase, suggestion, 'rendering', 'Renderizando vídeo', 74);
     const rendered = await renderTemplate(montage, narration, brief);
+    await markReelProgress(supabase, suggestion, 'uploading', 'Subiendo vídeo', 88);
     const publicUrl = await uploadVideo(supabase, rendered, brief.headline);
+    await markReelProgress(supabase, suggestion, 'publishing', 'Publicando en canales', 94);
     const channels = getSuggestionChannels(suggestion);
     const publish = channels.instagram ? await publishInstagram(publicUrl, brief.caption) : { skipped: 'instagram_disabled' };
     const youtube = channels.youtube ? await publishYouTube(publicUrl, brief) : { skipped: 'youtube_disabled' };
@@ -794,7 +833,12 @@ async function main() {
       generated_reel_url: String(publicUrl || ''),
       generated_reel_provider_url: String(publish?.postUrl || publish?.url || ''),
       generated_reel_provider_id: String(publish?.postId || publish?.scheduleUid || publish?.id || ''),
-      generation_options: generationOptions,
+      generation_options: updateReelProgressOptions({ generation_options: generationOptions }, {
+        stage: 'completed',
+        label: 'Vídeo listo',
+        percent: 100,
+        status: 'completed',
+      }),
     });
     console.log(JSON.stringify({
       ok: true,
@@ -806,10 +850,19 @@ async function main() {
     }, null, 2));
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 700) : 'reel_generation_failed';
+    const failedOptions = suggestion
+      ? updateReelProgressOptions(suggestion, {
+          stage: 'failed',
+          label: 'Vídeo con error',
+          percent: Number(suggestion?.generation_options?.reelProgress?.percent || 0),
+          status: 'failed',
+        })
+      : undefined;
     await markSuggestion(supabase, {
       generation_status: 'failed',
       generation_finished_at: new Date().toISOString(),
       generation_error: message,
+      ...(failedOptions ? { generation_options: failedOptions } : {}),
     }).catch(() => null);
     throw error;
   }
