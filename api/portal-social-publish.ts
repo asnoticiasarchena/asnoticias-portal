@@ -735,32 +735,14 @@ function compactXTwitterText(parts: string[], maxLength = 275) {
   return text.length <= maxLength ? text : truncateXText(text, maxLength);
 }
 
-function xTwitterHashtags(post: any, maxLength: number) {
-  const tags = [
-    ...postTags(post).map(normalizeHashTag).filter(Boolean),
-    '#asnoticias',
-    '#archenaseguranoticias',
-  ].filter((tag, index, all) => all.indexOf(tag) === index);
-  const selected: string[] = [];
-  for (const tag of tags) {
-    const next = [...selected, tag].join(' ');
-    if (next.length > maxLength) break;
-    selected.push(tag);
-    if (selected.length >= 5) break;
-  }
-  return selected.join(' ');
-}
-
 function composeXTwitterPostText(post: any) {
-  const headline = compactText(post?.title || 'AS Noticias');
-  const intro = post?.is_breaking ? `Última hora: ${headline}` : headline;
-  const cta = 'Lee la noticia en asnoticias.es';
-  const hashtags = xTwitterHashtags(post, 72);
-  const reserved = [cta, hashtags].filter(Boolean).join('\n\n').length + 4;
+  const summary = compactText(stripMarkdown(post?.summary || post?.title || 'AS Noticias'));
+  const includeLink = Boolean(post?.is_featured && post?.is_breaking);
+  const postUrl = includeLink ? buildPostUrl(post) : '';
+  const reserved = postUrl ? postUrl.length + 2 : 0;
   return compactXTwitterText([
-    truncateXText(intro, Math.max(110, 280 - reserved)),
-    cta,
-    hashtags,
+    truncateXText(summary, Math.max(110, 280 - reserved)),
+    postUrl,
   ], 280);
 }
 
@@ -776,7 +758,7 @@ function xTwitterReelDescription(suggestion: any) {
 }
 
 function xTwitterMediaForPost(post: any) {
-  if (!post?.is_breaking && !post?.is_featured) return null;
+  if (!post?.is_featured) return null;
   const videoUrl = getPostVideoUrl(post);
   if (videoUrl) return { url: videoUrl, mimeType: inferMediaMimeType(videoUrl, 'video/mp4') };
   const imageUrl = absolutePortalUrl(post.image_url);
