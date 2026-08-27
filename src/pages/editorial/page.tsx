@@ -4013,13 +4013,9 @@ export default function EditorialPage() {
     const { data } = await supabase.auth.getSession();
     const accessToken = data.session?.access_token;
     if (!accessToken) return;
-    await fetch('/api/publish-scheduled-posts', {
+    await fetch('/api/portal-social-publish', {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: '{}',
+      headers: { Authorization: `Bearer ${accessToken}` },
     }).catch(() => null);
   }, []);
 

@@ -9,31 +9,3 @@ begin
   end if;
 end;
 $$;
-
-select cron.schedule(
-  'publish-scheduled-posts',
-  '*/5 * * * *',
-  $$
-    select net.http_post(
-      url := 'https://asnoticias.es/api/publish-scheduled-posts',
-      headers := jsonb_build_object(
-        'Authorization',
-        'Bearer ' || coalesce(
-          (
-            select decrypted_secret
-            from vault.decrypted_secrets
-            where name = 'asnoticias_portal_supabase_service_role_key'
-            limit 1
-          ),
-          ''
-        ),
-        'Content-Type',
-        'application/json',
-        'User-Agent',
-        'AS-Noticias-Supabase-Cron'
-      ),
-      body := '{}'::jsonb,
-      timeout_milliseconds := 10000
-    );
-  $$
-);

@@ -94,11 +94,29 @@ function getBearerToken(request: { headers: Record<string, string | string[] | u
   return match?.[1] || '';
 }
 
-function isAuthorized(request: { headers: Record<string, string | string[] | undefined> }) {
+async function isAuthorized(request: { headers: Record<string, string | string[] | undefined> }) {
   const bearer = getBearerToken(request);
   if (supabaseServiceRoleKey && bearer === supabaseServiceRoleKey) return true;
   const receivedCronSecret = getHeader(request, 'x-cron-secret');
-  return Boolean(cronSecret && receivedCronSecret && receivedCronSecret === cronSecret);
+  if (cronSecret && receivedCronSecret && receivedCronSecret === cronSecret) return true;
+  if (!bearer || !supabaseUrl || !supabaseAnonKey || !supabaseServiceRoleKey) return false;
+
+  const callerClient = createClient(supabaseUrl, supabaseAnonKey, {
+    global: { headers: { Authorization: `Bearer ${bearer}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: userData } = await callerClient.auth.getUser();
+  if (!userData.user) return false;
+
+  const admin = getSupabaseAdmin();
+  if (!admin) return false;
+  const { data: profile } = await admin
+    .from('editorial_profiles')
+    .select('role, active')
+    .eq('id', userData.user.id)
+    .maybeSingle();
+  const role = normalizeRole(profile?.role);
+  return profile?.active === true && ['admin', 'administrator', 'owner', 'super_admin'].includes(role);
 }
 
 function normalizeRole(value: unknown) {
@@ -1967,6 +1985,44 @@ async function markFailedSupabase(item: any, error: unknown) {
   return { status: nextStatus, error: message };
 }
 
+async function publishDueScheduledPostsSupabase() {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { published: 0, notified: 0, failedNotifications: 0, postIds: [] as string[] };
+
+  const { data: publishedPosts, error } = await supabase.rpc('publish_due_scheduled_posts');
+  if (error) throw error;
+
+  const postIds = (publishedPosts || [])
+    .map((item: { id?: string } | string) => typeof item === 'string' ? item : item.id)
+    .filter(Boolean) as string[];
+  const failedNotifications: string[] = [];
+  const notified: string[] = [];
+
+  for (const postId of postIds) {
+    try {
+      const response = await fetch(`${supabaseUrl}/functions/v1/notify-new-post`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${supabaseServiceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ post_id: postId }),
+      });
+      if (response.ok) notified.push(postId);
+      else failedNotifications.push(postId);
+    } catch {
+      failedNotifications.push(postId);
+    }
+  }
+
+  return {
+    published: postIds.length,
+    notified: notified.length,
+    failedNotifications: failedNotifications.length,
+    postIds,
+  };
+}
+
 async function processItem(client: pg.PoolClient, claimedItem: any) {
   const item = await loadPublishContext(client, claimedItem);
   if (!item.post) throw new PermanentSocialPublishError('Post publicado nao encontrado.');
@@ -2112,10 +2168,11 @@ export default async function handler(request, response) {
       await handleRepublishReel(request, response);
       return;
     }
-    if (!isAuthorized(request)) {
+    if (!(await isAuthorized(request))) {
       response.status(401).json({ success: false, error: 'Nao autorizado.' });
       return;
     }
+    const scheduled = await publishDueScheduledPostsSupabase();
     const claimed = await claimDueItemsSupabase(limit, postId || undefined);
     const results: any[] = [];
     for (const item of claimed) {
@@ -2128,6 +2185,7 @@ export default async function handler(request, response) {
     }
     response.status(200).json({
       success: true,
+      scheduled,
       processed: results.length,
       results,
     });
