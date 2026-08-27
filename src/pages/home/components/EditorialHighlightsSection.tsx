@@ -38,17 +38,17 @@ export default function EditorialHighlightsSection() {
   if (!items.length) return null;
 
   return (
-    <section className="w-full bg-[#087ea4] bg-[linear-gradient(135deg,#087ea4_0%,#066b8f_48%,#044b63_100%)]" aria-label="Consejos y opinión">
+    <section className="w-full bg-[#087ea4] bg-[linear-gradient(135deg,#087ea4_0%,#066b8f_48%,#044b63_100%)]" aria-label="Actualidad destacada">
       <div className="mx-auto max-w-[1400px] px-4 py-14 md:px-6 md:py-16">
         <div className="mb-8 flex items-end justify-between gap-6">
           <div className="max-w-[720px]">
-            <h2 className="font-heading text-3xl font-bold leading-tight text-white md:text-4xl">Consejos y opinión</h2>
+            <h2 className="font-heading text-3xl font-bold leading-tight text-white md:text-4xl">Actualidad destacada</h2>
           </div>
           <Link
-            to="/categoria/opinion"
+            to="/noticias"
             className="hidden items-center gap-1.5 rounded-full border border-white/25 px-4 py-2 text-sm font-bold text-white transition-colors hover:border-white hover:bg-white hover:text-[#087ea4] md:inline-flex"
           >
-            Ver más
+            Ver noticias
             <i className="ri-arrow-right-line text-xs" aria-hidden="true" />
           </Link>
         </div>
@@ -82,10 +82,10 @@ export default function EditorialHighlightsSection() {
         </div>
 
         <Link
-          to="/categoria/opinion"
+          to="/noticias"
           className="mt-7 inline-flex items-center gap-1.5 rounded-full border border-white/25 px-5 py-3 text-sm font-bold text-white transition-colors hover:border-white hover:bg-white hover:text-[#087ea4] md:hidden"
         >
-          Ver más
+          Ver noticias
           <i className="ri-arrow-right-line text-xs" aria-hidden="true" />
         </Link>
       </div>

@@ -12,13 +12,14 @@ const githubWorkflowId = readEnv('GITHUB_EDITORIAL_WORKFLOW_ID') || 'asnoticias-
 const githubReelsWorkflowId = readEnv('GITHUB_REELS_WORKFLOW_ID') || 'asnoticias-portal-reels.yml';
 const githubArticleReelsWorkflowId = readEnv('GITHUB_ARTICLE_REELS_WORKFLOW_ID') || 'asnoticias-portal-article-reels.yml';
 const allowedPublicationModes = new Set(['now', 'scheduled', 'review']);
-const allowedChannels = new Set(['push', 'email', 'whatsapp_channel', 'instagram_story', 'instagram_feed', 'youtube']);
+const allowedChannels = new Set(['push', 'email', 'whatsapp_channel', 'instagram_story', 'instagram_feed', 'x_twitter', 'youtube']);
 const defaultChannels: Record<string, boolean> = {
   push: true,
   email: true,
   whatsapp_channel: true,
   instagram_story: true,
   instagram_feed: true,
+  x_twitter: false,
   youtube: false,
 };
 

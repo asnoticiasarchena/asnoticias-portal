@@ -3,7 +3,23 @@ export function getRelativeTime(publishedAt: string | Date): string {
   const published = typeof publishedAt === 'string' ? new Date(publishedAt) : publishedAt;
   if (Number.isNaN(published.getTime())) return 'Sin fecha';
   const diffMs = now.getTime() - published.getTime();
-  if (diffMs < 0) return 'Programada';
+  if (diffMs < 0) {
+    const futureSeconds = Math.floor(Math.abs(diffMs) / 1000);
+    const futureMinutes = Math.floor(futureSeconds / 60);
+    const futureHours = Math.floor(futureMinutes / 60);
+    const futureDays = Math.floor(futureHours / 24);
+    const futureWeeks = Math.floor(futureDays / 7);
+    const futureMonths = Math.floor(futureDays / 30);
+    const futureYears = Math.floor(futureDays / 365);
+
+    if (futureSeconds < 60) return 'En menos de 1 minuto';
+    if (futureMinutes < 60) return futureMinutes === 1 ? 'En 1 minuto' : `En ${futureMinutes} minutos`;
+    if (futureHours < 24) return futureHours === 1 ? 'En 1 hora' : `En ${futureHours} horas`;
+    if (futureDays < 7) return futureDays === 1 ? 'En 1 día' : `En ${futureDays} días`;
+    if (futureWeeks < 5) return futureWeeks === 1 ? 'En 1 semana' : `En ${futureWeeks} semanas`;
+    if (futureMonths < 12) return futureMonths === 1 ? 'En 1 mes' : `En ${futureMonths} meses`;
+    return futureYears === 1 ? 'En 1 año' : `En ${futureYears} años`;
+  }
   const diffSeconds = Math.floor(diffMs / 1000);
   const diffMinutes = Math.floor(diffSeconds / 60);
   const diffHours = Math.floor(diffMinutes / 60);

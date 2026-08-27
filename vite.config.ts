@@ -65,6 +65,7 @@ function formiLocalPostsApi(): Plugin {
             res.end(JSON.stringify({ error: 'DATABASE_URL ausente no servidor local' }));
             return;
           }
+          // @ts-expect-error pg does not ship bundled TypeScript declarations in this project.
           const { default: pg } = await import('pg');
           const requestUrl = new URL(req.url || '/', 'http://localhost');
           const limit = Math.min(Math.max(Number(requestUrl.searchParams.get('limit') || 80), 1), 200);
@@ -117,10 +118,73 @@ function mapLocalPortalRole(value: unknown) {
     .replace(/\s+/g, '_')
     .replace(/-/g, '_');
 
-  if (role === 'admin' || role === 'administrator' || role === 'owner') return 'admin';
-  if (role === 'creative_partner' || role === 'parceiro_criativo' || role === 'partner') return 'partner';
-  if (['collaborator', 'creative_director', 'editor', 'editor_convidado', 'guest_editor', 'redator', 'reader', 'user', 'cliente', 'client', 'ondemand', 'on_demand', 'customer'].includes(role)) return 'reader';
+  if (role === 'admin' || role === 'administrator' || role === 'owner' || role === 'super_admin') return 'admin';
+  if (['editor', 'editorial_editor', 'redactor', 'redator', 'periodista', 'jornalista', 'guest_editor', 'editor_convidado'].includes(role)) return 'editor';
+  if (['creative_partner', 'parceiro_criativo', 'parceiro', 'partner', 'partner_editorial', 'parceiro_editorial'].includes(role)) return 'partner';
+  if (['collaborator', 'creative_director', 'reader', 'user', 'cliente', 'client', 'ondemand', 'on_demand', 'on_demand_user', 'customer', 'consumer', 'investor'].includes(role)) return 'reader';
   return null;
+}
+
+function queryFromRequestUrl(rawUrl = '/') {
+  const requestUrl = new URL(rawUrl, 'http://localhost');
+  const query: Record<string, string | string[]> = {};
+  requestUrl.searchParams.forEach((value, key) => {
+    const current = query[key];
+    if (Array.isArray(current)) {
+      current.push(value);
+    } else if (current != null) {
+      query[key] = [current, value];
+    } else {
+      query[key] = value;
+    }
+  });
+  return query;
+}
+
+function createLocalApiResponse(res: any) {
+  const response = {
+    setHeader(name: string, value: string) {
+      res.setHeader(name, value);
+      return response;
+    },
+    status(code: number) {
+      res.statusCode = code;
+      return response;
+    },
+    json(payload: unknown) {
+      if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify(payload));
+      return response;
+    },
+    end(payload?: unknown) {
+      res.end(payload);
+      return response;
+    },
+  };
+  return response;
+}
+
+function formiLocalAnalyticsApi(): Plugin {
+  return {
+    name: 'formi-local-analytics-api',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/api/asnoticias-editorial-analytics', async (req, res) => {
+        try {
+          const module = await server.ssrLoadModule('/api/asnoticias-editorial-analytics.ts') as { default: (request: unknown, response: unknown) => Promise<void> };
+          const request = Object.assign(req, {
+            query: queryFromRequestUrl(req.url || '/'),
+            method: req.method || 'GET',
+          });
+          await module.default(request, createLocalApiResponse(res));
+        } catch (error) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ error: error instanceof Error ? error.message : 'Falha ao carregar analytics local' }));
+        }
+      });
+    },
+  };
 }
 
 function formiLocalAccountApi(): Plugin {
@@ -150,6 +214,7 @@ function formiLocalAccountApi(): Plugin {
 
           const [{ createClient }, { default: pg }] = await Promise.all([
             import('@supabase/supabase-js'),
+            // @ts-expect-error pg does not ship bundled TypeScript declarations in this project.
             import('pg'),
           ]);
           const supabase = createClient(supabaseUrl, supabaseKey, {
@@ -234,6 +299,7 @@ function formiLocalEditorialPostsApi(): Plugin {
 
           const [{ createClient }, { default: pg }] = await Promise.all([
             import('@supabase/supabase-js'),
+            // @ts-expect-error pg does not ship bundled TypeScript declarations in this project.
             import('pg'),
           ]);
           const supabase = createClient(supabaseUrl, supabaseKey, {
@@ -332,6 +398,7 @@ export default defineConfig({
     formiLocalPostsApi(),
     formiLocalAccountApi(),
     formiLocalEditorialPostsApi(),
+    formiLocalAnalyticsApi(),
     react(),
     AutoImport({
       imports: [

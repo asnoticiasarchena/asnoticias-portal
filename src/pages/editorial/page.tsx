@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Navigate, Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
@@ -45,6 +45,9 @@ type PostCategory =
 type SortKey = 'title' | 'category' | 'status' | 'published_at' | 'author_name';
 type SortDirection = 'asc' | 'desc';
 type SaveAction = 'primary' | 'draft';
+type PostTableColumnKey = 'news' | 'category' | 'status' | 'publication' | 'author' | 'metrics' | 'breaking' | 'featured' | 'actions';
+
+const SOCIAL_REPUBLISH_TIMEOUT_MS = 15000;
 
 interface EditorialProfile {
   id: string;
@@ -96,7 +99,7 @@ interface FormState {
   sourceKind: 'manual' | 'automation' | 'import';
 }
 
-type FormSocialChannelKey = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'youtube';
+type FormSocialChannelKey = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube';
 
 interface FormSocialPublishState {
   enabled: boolean;
@@ -177,13 +180,18 @@ interface ManualSuggestionFormState {
 }
 
 type StudioPublicationMode = 'now' | 'scheduled' | 'review';
-type StudioChannelKey = 'push' | 'email' | 'whatsapp_channel' | 'instagram_story' | 'instagram_feed' | 'youtube';
+type StudioChannelKey = 'push' | 'email' | 'whatsapp_channel' | 'instagram_story' | 'instagram_feed' | 'x_twitter' | 'youtube';
 
 interface StudioPublicationSettings {
   mode: StudioPublicationMode;
   scheduledAt: string;
   channels: Record<StudioChannelKey, boolean>;
 }
+
+type StudioScheduleDialogState =
+  | { kind: 'manual' }
+  | { kind: 'suggestion'; suggestion: EditorialSuggestion };
+type StudioSchedulePickerView = 'days' | 'months' | 'years';
 
 interface NotificationPreferences {
   newsEmail: boolean;
@@ -231,34 +239,40 @@ interface EditorialTabItem {
 }
 
 const accountTabUrlSlugs: Record<EditorialTab, string> = {
-  posts: 'conteudos',
+  posts: 'contenidos',
   studio: 'studio',
-  review: 'aprovacoes',
+  review: 'aprobaciones',
   analytics: 'analytics',
-  team: 'equipe',
+  team: 'equipo',
   profile: 'perfil',
-  subscriptions: 'assinaturas',
-  notifications: 'notificacoes',
-  security: 'seguranca',
+  subscriptions: 'suscripciones',
+  notifications: 'notificaciones',
+  security: 'seguridad',
 };
 
 const accountTabSlugMap: Record<string, EditorialTab> = {
+  contenidos: 'posts',
   conteudos: 'posts',
   posts: 'posts',
   studio: 'studio',
+  aprobaciones: 'review',
   aprovacoes: 'review',
   aprovações: 'review',
   review: 'review',
   analytics: 'analytics',
+  equipo: 'team',
   equipe: 'team',
   team: 'team',
   perfil: 'profile',
   profile: 'profile',
+  suscripciones: 'subscriptions',
   assinaturas: 'subscriptions',
   subscriptions: 'subscriptions',
+  notificaciones: 'notifications',
   notificacoes: 'notifications',
   notificações: 'notifications',
   notifications: 'notifications',
+  seguridad: 'security',
   seguranca: 'security',
   security: 'security',
 };
@@ -299,6 +313,54 @@ function canAccessAccountTab(tab: EditorialTab, profile: EditorialProfile | null
   return true;
 }
 
+const postTableColumnsWithMetrics: PostTableColumnKey[] = ['news', 'category', 'status', 'publication', 'author', 'metrics', 'breaking', 'featured', 'actions'];
+const postTableColumnsWithoutMetrics: PostTableColumnKey[] = ['news', 'category', 'status', 'publication', 'author', 'breaking', 'featured', 'actions'];
+
+const publisherPostTableColumnWidths: Record<PostTableColumnKey, number> = {
+  news: 25,
+  category: 10,
+  status: 10,
+  publication: 12,
+  author: 10,
+  metrics: 11,
+  breaking: 7,
+  featured: 8,
+  actions: 7,
+};
+
+const standardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
+  news: 31,
+  category: 11,
+  status: 11,
+  publication: 13,
+  author: 12,
+  metrics: 0,
+  breaking: 8,
+  featured: 8,
+  actions: 6,
+};
+
+const postTableColumnMinWidths: Record<PostTableColumnKey, number> = {
+  news: 18,
+  category: 7,
+  status: 8,
+  publication: 9,
+  author: 8,
+  metrics: 8,
+  breaking: 5,
+  featured: 6,
+  actions: 5,
+};
+
+interface PostTableColumnResizeState {
+  startX: number;
+  tableWidth: number;
+  currentColumnKey: PostTableColumnKey;
+  nextColumnKey: PostTableColumnKey;
+  initialCurrentWidth: number;
+  initialNextWidth: number;
+}
+
 interface AccountInteraction {
   interaction_type: 'comment' | 'like';
   post_slug: string;
@@ -322,8 +384,8 @@ interface ConfirmDialogState {
   onConfirm: (currentPassword?: string) => void | boolean | Promise<void | boolean>;
 }
 
-type SocialPublishPlatform = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'youtube_video';
-type ReelSocialPlatform = 'instagram_story' | 'instagram_reel' | 'youtube_video';
+type SocialPublishPlatform = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube_video';
+type ReelSocialPlatform = 'instagram_story' | 'instagram_reel' | 'x_twitter' | 'youtube_video';
 
 interface SocialPublicationStatus {
   id: string;
@@ -358,6 +420,7 @@ const socialPublishChannels: Array<{
   { platform: 'instagram_story', label: 'Stories Instagram', icon: 'ri-instagram-line', colorClass: 'text-pink-600 bg-pink-50' },
   { platform: 'instagram_feed', label: 'Feed Instagram', icon: 'ri-image-line', colorClass: 'text-fuchsia-600 bg-fuchsia-50' },
   { platform: 'whatsapp_channel', label: 'Canal WhatsApp', icon: 'ri-whatsapp-line', colorClass: 'text-emerald-600 bg-emerald-50' },
+  { platform: 'x_twitter', label: 'X/Twitter', icon: 'ri-twitter-x-line', colorClass: 'text-foreground-950 bg-background-100' },
   { platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50' },
 ];
 
@@ -371,6 +434,7 @@ const formSocialChannels: Array<{
   { key: 'instagram_story', platform: 'instagram_story', label: 'Stories', icon: 'ri-instagram-line', colorClass: 'border-pink-200 bg-pink-50 text-pink-600' },
   { key: 'instagram_feed', platform: 'instagram_feed', label: 'Feed', icon: 'ri-instagram-fill', colorClass: 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-600' },
   { key: 'whatsapp_channel', platform: 'whatsapp_channel', label: 'Canal', icon: 'ri-whatsapp-line', colorClass: 'border-emerald-200 bg-emerald-50 text-emerald-600' },
+  { key: 'x_twitter', platform: 'x_twitter', label: 'X', icon: 'ri-twitter-x-line', colorClass: 'border-foreground-200 bg-background-100 text-foreground-950' },
   { key: 'youtube', platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'border-red-200 bg-red-50 text-red-600' },
 ];
 
@@ -381,7 +445,8 @@ const reelSocialChannels: Array<{
   colorClass: string;
 }> = [
   { platform: 'instagram_story', label: 'Stories', icon: 'ri-instagram-line', colorClass: 'text-pink-600 bg-pink-50' },
-  { platform: 'instagram_reel', label: 'Reels', icon: 'ri-film-line', colorClass: 'text-fuchsia-600 bg-fuchsia-50' },
+  { platform: 'instagram_reel', label: 'Reels', icon: 'ri-instagram-line', colorClass: 'text-fuchsia-600 bg-fuchsia-50' },
+  { platform: 'x_twitter', label: 'X', icon: 'ri-twitter-x-line', colorClass: 'text-foreground-950 bg-background-100' },
   { platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50' },
 ];
 
@@ -389,6 +454,22 @@ const defaultFormSocialPublish: FormSocialPublishState = {
   enabled: false,
   channels: [],
 };
+
+function formSocialPublishFromPost(post?: DatabasePost | null): FormSocialPublishState {
+  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object'
+    ? post.editorial_meta as Record<string, unknown>
+    : {};
+  const channels = meta.publicationChannels && typeof meta.publicationChannels === 'object' && !Array.isArray(meta.publicationChannels)
+    ? meta.publicationChannels as Partial<Record<FormSocialChannelKey, unknown>>
+    : {};
+  const selected = formSocialChannels
+    .filter((channel) => channels[channel.key] === true)
+    .map((channel) => channel.key);
+  return {
+    enabled: selected.length > 0,
+    channels: selected,
+  };
+}
 
 const emptyForm: FormState = {
   title: '',
@@ -415,7 +496,7 @@ const emptyForm: FormState = {
 
 const SAO_PAULO_TIME_ZONE = 'America/Sao_Paulo';
 const MADRID_TIME_ZONE = 'Europe/Madrid';
-const WEEKDAY_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const WEEKDAY_LABELS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
 const categoryLabels: Record<PostCategory, string> = {
   noticias: getFormCategoryLabel('noticias'),
@@ -489,6 +570,7 @@ const defaultStudioPublicationChannels: Record<StudioChannelKey, boolean> = {
   whatsapp_channel: false,
   instagram_story: false,
   instagram_feed: false,
+  x_twitter: false,
   youtube: false,
 };
 
@@ -498,14 +580,18 @@ const studioChannelOptions: Array<{ key: StudioChannelKey; label: string; icon: 
   { key: 'whatsapp_channel', label: 'Canal WhatsApp', icon: 'ri-whatsapp-line' },
   { key: 'instagram_story', label: 'Stories Instagram', icon: 'ri-instagram-line' },
   { key: 'instagram_feed', label: 'Feed Instagram', icon: 'ri-image-line' },
+  { key: 'x_twitter', label: 'X/Twitter', icon: 'ri-twitter-x-line' },
   { key: 'youtube', label: 'YouTube', icon: 'ri-youtube-line' },
 ];
 
 function getDefaultStudioScheduledAt() {
-  const date = new Date();
-  date.setMinutes(date.getMinutes() + 65);
-  date.setMinutes(Math.ceil(date.getMinutes() / 10) * 10, 0, 0);
-  return date.toISOString();
+  const todayKey = toMadridDateKey(new Date().toISOString());
+  const todayTime = firstFutureStudioTimeForDate(todayKey);
+  if (isFutureStudioDateTime(todayKey, todayTime)) return buildMadridDateTimeIso(todayKey, todayTime);
+
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return buildMadridDateTimeIso(toMadridDateKey(tomorrow.toISOString()), '00:00');
 }
 
 const defaultStudioPublicationSettings: StudioPublicationSettings = {
@@ -580,6 +666,79 @@ function getStudioScheduleTimeOptions() {
     const minutes = index * 10;
     return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
   });
+}
+
+function getMadridPartsFromDate(date: Date) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: MADRID_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const pick = (type: string) => Number(parts.find((part) => part.type === type)?.value || 0);
+  const hour = pick('hour');
+  return {
+    year: pick('year'),
+    month: pick('month'),
+    day: pick('day'),
+    hour: hour === 24 ? 0 : hour,
+    minute: pick('minute'),
+  };
+}
+
+function getStudioScheduleParts(value: string) {
+  return getMadridPartsFromDate(new Date(normalizeFutureStudioScheduledAt(value)));
+}
+
+function isFutureStudioScheduledAt(value: string) {
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) && timestamp > Date.now() + 60_000;
+}
+
+function normalizeFutureStudioScheduledAt(value: string) {
+  return isFutureStudioScheduledAt(value) ? new Date(value).toISOString() : getDefaultStudioScheduledAt();
+}
+
+function getStudioScheduleMonthShortName(month: number) {
+  const monthLabel = new Intl.DateTimeFormat('es-ES', { month: 'short', timeZone: MADRID_TIME_ZONE })
+    .format(new Date(Date.UTC(2026, month - 1, 1)))
+    .replace('.', '');
+  return monthLabel ? `${monthLabel.charAt(0).toUpperCase()}${monthLabel.slice(1)}` : monthLabel;
+}
+
+function getStudioCalendarCells(year: number, month: number) {
+  const firstDay = new Date(Date.UTC(year, month - 1, 1));
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const startOffset = firstDay.getUTCDay();
+  const cells = Array.from({ length: startOffset + daysInMonth }, (_, index) => {
+    const day = index - startOffset + 1;
+    return day > 0 ? day : null;
+  });
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
+
+function buildStudioDateKey(year: number, month: number, day: number) {
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+function isStudioDateBeforeToday(year: number, month: number, day: number) {
+  return buildStudioDateKey(year, month, day) < getMadridDateKey(new Date());
+}
+
+function isFutureStudioDateTime(dateKey: string, timeKey: string) {
+  return isFutureStudioScheduledAt(buildMadridDateTimeIso(dateKey, timeKey));
+}
+
+function getAvailableStudioScheduleTimeOptions(dateKey: string) {
+  return getStudioScheduleTimeOptions().filter((time) => isFutureStudioDateTime(dateKey, time));
+}
+
+function firstFutureStudioTimeForDate(dateKey: string) {
+  return getAvailableStudioScheduleTimeOptions(dateKey)[0] || '23:50';
 }
 
 function getSuggestionGenerateLabel(item: EditorialSuggestion, settings: StudioPublicationSettings) {
@@ -744,6 +903,29 @@ function suggestionHasReel(item: EditorialSuggestion) {
   return item.contentKind === 'reels' || item.contentKind === 'article_reels';
 }
 
+function formContentKindHasArticle(kind: ManualSuggestionFormState['contentKind']) {
+  return kind === 'article' || kind === 'article_reels';
+}
+
+function formContentKindHasVideo(kind: ManualSuggestionFormState['contentKind']) {
+  return kind === 'reels' || kind === 'article_reels';
+}
+
+function contentKindFromToggles(article: boolean, video: boolean): ManualSuggestionFormState['contentKind'] {
+  if (article && video) return 'article_reels';
+  if (video) return 'reels';
+  return 'article';
+}
+
+function toggleManualSuggestionContentKind(current: ManualSuggestionFormState['contentKind'], target: 'article' | 'video') {
+  const article = formContentKindHasArticle(current);
+  const video = formContentKindHasVideo(current);
+  const nextArticle = target === 'article' ? !article : article;
+  const nextVideo = target === 'video' ? !video : video;
+  if (!nextArticle && !nextVideo) return current;
+  return contentKindFromToggles(nextArticle, nextVideo);
+}
+
 function suggestionArticleHref(item: EditorialSuggestion) {
   if (!item.generatedPostSlug) return '';
   return item.generatedPostStatus === 'published'
@@ -753,18 +935,6 @@ function suggestionArticleHref(item: EditorialSuggestion) {
 
 function suggestionReelHref(item: EditorialSuggestion) {
   return item.generatedReelProviderUrl || item.generatedReelUrl || '';
-}
-
-function suggestionPublishedReelLinks(item: EditorialSuggestion) {
-  return reelSocialChannels
-    .map((channel) => {
-      const row = item.generatedReelSocial[channel.platform];
-      const legacyUrl = channel.platform === 'instagram_reel' ? item.generatedReelProviderUrl : '';
-      const url = row?.providerUrl || legacyUrl;
-      const published = Boolean(url && (row?.status === 'published' || legacyUrl));
-      return published ? { ...channel, url } : null;
-    })
-    .filter(Boolean) as Array<(typeof reelSocialChannels)[number] & { url: string }>;
 }
 
 function suggestionIsFullyGenerated(item: EditorialSuggestion) {
@@ -799,12 +969,12 @@ function isHeicAttachment(file: File) {
 }
 
 const statusLabels: Record<PostStatus, string> = {
-  draft: 'Rascunho',
-  pending_review: 'Em aprovação',
+  draft: 'Borrador',
+  pending_review: 'En aprobación',
   published: 'Publicado',
-  scheduled: 'Agendado',
-  rejected: 'Rejeitado',
-  archived: 'Arquivado',
+  scheduled: 'Programado',
+  rejected: 'Rechazado',
+  archived: 'Archivado',
   cancelled: 'Cancelado',
 };
 
@@ -821,15 +991,15 @@ const statusStyles: Record<PostStatus, string> = {
 const roleLabels: Record<EditorialRole, string> = {
   admin: 'Administrador',
   editor: 'Editor',
-  partner: 'Parceiro',
-  reader: 'Leitor',
+  partner: 'Colaborador',
+  reader: 'Lector',
 };
 
 const formiAccessLabels: Record<FormiAccessRole, string> = {
   admin: 'Administrador',
   editor: 'Editor',
-  creative_partner: 'Parceiro',
-  user: 'Leitor',
+  creative_partner: 'Colaborador',
+  user: 'Lector',
 };
 
 const formiAccessOptions: Array<{ value: FormiAccessRole; label: string }> = [
@@ -1275,7 +1445,7 @@ async function fetchFormiAccountProfile(user: User) {
       const profilePayload = await invokeEditorialFunction<Record<string, unknown>>(
         'resolve-formi-account-role',
         {},
-        'Não foi possível carregar a conta AS Noticias.',
+        'No se pudo cargar la cuenta AS Noticias.',
       );
       const functionProfile = normalizeFormiAccountPayload(profilePayload, user);
       if (functionProfile) {
@@ -1321,10 +1491,10 @@ async function updateFormiAccountProfile(user: User, currentProfile: EditorialPr
   });
   const profilePayload = await response.json().catch(() => null) as Record<string, unknown> | null;
   if (!response.ok) {
-    throw new Error(String(profilePayload?.error || 'Não foi possível salvar o perfil AS Noticias.'));
+    throw new Error(String(profilePayload?.error || 'No se pudo guardar el perfil AS Noticias.'));
   }
   const updatedProfile = normalizeFormiAccountPayload(profilePayload, user);
-  if (!updatedProfile) throw new Error('Não foi possível salvar o perfil AS Noticias.');
+  if (!updatedProfile) throw new Error('No se pudo guardar el perfil AS Noticias.');
   return updatedProfile;
 }
 
@@ -1687,6 +1857,7 @@ function buildPublicationChannelsPreference(state: FormSocialPublishState) {
     instagram_story: selected.has('instagram_story'),
     instagram_feed: selected.has('instagram_feed'),
     whatsapp_channel: selected.has('whatsapp_channel'),
+    x_twitter: selected.has('x_twitter'),
     youtube: selected.has('youtube'),
   };
 }
@@ -1826,7 +1997,7 @@ function buildSaveErrorMessage(error: unknown) {
   if (text.includes('violates row-level security')) {
     return 'Sua sessão editorial não tem permissão para salvar este post. Faça login novamente.';
   }
-  return candidate?.message ? `Falha ao salvar: ${candidate.message}` : 'Falha ao salvar. Verifique campos obrigatórios e tente novamente.';
+  return candidate?.message ? `Error al guardar: ${candidate.message}` : 'Error al guardar. Revisa los campos obligatorios e inténtalo de nuevo.';
 }
 
 function contentBlockToMarkdown(value: unknown) {
@@ -1879,7 +2050,7 @@ async function imageToWebp(file: File): Promise<File> {
   bitmap.close();
 
   const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((result) => result ? resolve(result) : reject(new Error('Falha ao converter imagem')), 'image/webp', 0.9);
+    canvas.toBlob((result) => result ? resolve(result) : reject(new Error('Error al convertir imagen')), 'image/webp', 0.9);
   });
   return new File([blob], file.name.replace(/\.[^.]+$/, '.webp'), { type: 'image/webp' });
 }
@@ -2102,7 +2273,7 @@ function SchedulePicker({
       {open && (
         <div className="absolute right-0 top-[calc(100%+8px)] z-40 w-[min(360px,calc(100vw-32px))] rounded-xl border border-background-200 bg-background-50 p-3 shadow-xl">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <button type="button" onClick={() => moveMonth(-1)} disabled={disabled || (visibleMonth.year === currentParts.year && visibleMonth.month === currentParts.month)} className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-background-100 disabled:opacity-30" aria-label="Mês anterior">
+        <button type="button" onClick={() => moveMonth(-1)} disabled={disabled || (visibleMonth.year === currentParts.year && visibleMonth.month === currentParts.month)} className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-background-100 disabled:opacity-30" aria-label="Mes anterior">
           <i className="ri-arrow-left-s-line" />
         </button>
         <p className="text-sm font-bold capitalize text-foreground-900">{getMonthLabel(visibleMonth.year, visibleMonth.month)}</p>
@@ -2350,7 +2521,7 @@ function markdownToEditorHtml(value: string, sourceGalleryImages: string[] = [])
 
     const image = block.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (image) {
-      const alt = image[1] || 'Imagem da notícia';
+      const alt = image[1] || 'Imagen de la noticia';
       const src = image[2];
       return `
         <figure data-vm-kind="image" data-url="${escapeEditorHtml(src)}" data-caption="${escapeEditorHtml(alt)}" contenteditable="false">
@@ -2459,7 +2630,7 @@ function serializeEditorMediaElement(element: HTMLElement): string {
   const image = element.tagName.toLowerCase() === 'img' ? element as HTMLImageElement : element.querySelector('img');
   if (kind === 'image' || image) {
     if (!image?.src) return '';
-    const caption = element.querySelector('figcaption')?.textContent?.trim() || image.alt || 'Imagem da notícia';
+    const caption = element.querySelector('figcaption')?.textContent?.trim() || image.alt || 'Imagen de la noticia';
     const url = element.dataset.url || image.getAttribute('src') || image.src;
     return `![${escapeMarkdownLabel(caption)}](${url})`;
   }
@@ -3078,7 +3249,7 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
   const handleInlineImage = async (file: File) => {
     try {
       const url = await onUploadImage(file);
-      const alt = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Imagem da notícia';
+      const alt = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Imagen de la noticia';
       insertHtmlAtCursor(`
         <figure data-vm-kind="image" data-url="${escapeEditorHtml(url)}" data-caption="${escapeEditorHtml(alt)}" contenteditable="false">
           <button type="button" class="vm-media-remove" data-vm-remove-media="true" aria-label="Quitar medio">Quitar</button>
@@ -3578,11 +3749,14 @@ export default function EditorialPage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('published_at');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
+  const [postTableColumnWidths, setPostTableColumnWidths] = useState<Record<PostTableColumnKey, number>>(publisherPostTableColumnWidths);
   const [editing, setEditing] = useState<FormState | null>(null);
   const contentEditorRef = useRef<MarkdownVisualEditorHandle | null>(null);
   const accountMainRef = useRef<HTMLElement | null>(null);
   const accountHeaderRef = useRef<HTMLElement | null>(null);
   const accountFormMastheadRef = useRef<HTMLDivElement | null>(null);
+  const postTableRef = useRef<HTMLTableElement | null>(null);
+  const postTableResizeRef = useRef<PostTableColumnResizeState | null>(null);
   const [formSocialPublish, setFormSocialPublish] = useState<FormSocialPublishState>(defaultFormSocialPublish);
   const [lastSavedPost, setLastSavedPost] = useState<DatabasePost | null>(null);
   const [postMetrics, setPostMetrics] = useState<Record<string, EditorialPostMetrics>>({});
@@ -3600,7 +3774,13 @@ export default function EditorialPage() {
   const [radarPanelTab, setRadarPanelTab] = useState<'suggestions' | 'manual' | 'reels'>('suggestions');
   const [studioPublicationSettings, setStudioPublicationSettings] = useState<StudioPublicationSettings>(defaultStudioPublicationSettings);
   const [studioPublishMenuOpen, setStudioPublishMenuOpen] = useState(false);
-  const [studioSchedulePickerOpen, setStudioSchedulePickerOpen] = useState(false);
+  const [studioScheduleDialog, setStudioScheduleDialog] = useState<StudioScheduleDialogState | null>(null);
+  const [studioScheduleDraftAt, setStudioScheduleDraftAt] = useState(() => normalizeFutureStudioScheduledAt(defaultStudioPublicationSettings.scheduledAt));
+  const [studioScheduleVisibleMonth, setStudioScheduleVisibleMonth] = useState(() => {
+    const parts = getStudioScheduleParts(defaultStudioPublicationSettings.scheduledAt);
+    return { year: parts.year, month: parts.month };
+  });
+  const [studioSchedulePickerView, setStudioSchedulePickerView] = useState<StudioSchedulePickerView>('days');
   const [manualSuggestionSaving, setManualSuggestionSaving] = useState(false);
   const [manualSuggestionForm, setManualSuggestionForm] = useState<ManualSuggestionFormState>(emptyManualSuggestionForm);
   const [pushPermission, setPushPermission] = useState<string>(() => (
@@ -3655,8 +3835,13 @@ export default function EditorialPage() {
   const isReader = profile?.role === 'reader';
   const hasEditorialAccess = Boolean(profile && profile.role !== 'reader');
   const canPublish = Boolean(profile && (profile.role === 'admin' || profile.role === 'editor'));
+  const visiblePostTableColumns = useMemo(() => (canPublish ? postTableColumnsWithMetrics : postTableColumnsWithoutMetrics), [canPublish]);
   const isPartner = profile?.role === 'partner';
   const pendingReviewPosts = posts.filter((post) => post.status === 'pending_review');
+
+  useEffect(() => {
+    setPostTableColumnWidths(canPublish ? publisherPostTableColumnWidths : standardPostTableColumnWidths);
+  }, [canPublish]);
 
   const filteredPosts = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -3751,6 +3936,60 @@ export default function EditorialPage() {
     if (sortKey !== key) return 'ri-expand-up-down-line';
     return sortDirection === 'asc' ? 'ri-arrow-up-line' : 'ri-arrow-down-line';
   };
+
+  const handlePostTableColumnResizeStart = useCallback((event: ReactPointerEvent<HTMLButtonElement>, columnKey: PostTableColumnKey) => {
+    const columnIndex = visiblePostTableColumns.indexOf(columnKey);
+    const nextColumnKey = visiblePostTableColumns[columnIndex + 1];
+    const tableWidth = postTableRef.current?.getBoundingClientRect().width || 0;
+    if (!nextColumnKey || tableWidth <= 0) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    postTableResizeRef.current = {
+      startX: event.clientX,
+      tableWidth,
+      currentColumnKey: columnKey,
+      nextColumnKey,
+      initialCurrentWidth: postTableColumnWidths[columnKey],
+      initialNextWidth: postTableColumnWidths[nextColumnKey],
+    };
+
+    const originalCursor = document.body.style.cursor;
+    const originalUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      const resizeState = postTableResizeRef.current;
+      if (!resizeState) return;
+
+      moveEvent.preventDefault();
+      const rawDelta = ((moveEvent.clientX - resizeState.startX) / resizeState.tableWidth) * 100;
+      const minDelta = postTableColumnMinWidths[resizeState.currentColumnKey] - resizeState.initialCurrentWidth;
+      const maxDelta = resizeState.initialNextWidth - postTableColumnMinWidths[resizeState.nextColumnKey];
+      const limitedDelta = Math.min(Math.max(rawDelta, minDelta), maxDelta);
+
+      setPostTableColumnWidths((currentWidths) => ({
+        ...currentWidths,
+        [resizeState.currentColumnKey]: Number((resizeState.initialCurrentWidth + limitedDelta).toFixed(2)),
+        [resizeState.nextColumnKey]: Number((resizeState.initialNextWidth - limitedDelta).toFixed(2)),
+      }));
+    };
+
+    const finishResize = () => {
+      postTableResizeRef.current = null;
+      document.body.style.cursor = originalCursor;
+      document.body.style.userSelect = originalUserSelect;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', finishResize);
+      window.removeEventListener('pointercancel', finishResize);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', finishResize);
+    window.addEventListener('pointercancel', finishResize);
+  }, [postTableColumnWidths, visiblePostTableColumns]);
 
   const getPostPath = useCallback((post: Pick<DatabasePost, 'slug' | 'title'>) => `/noticia/${post.slug || slugifyNewsTitle(post.title)}`, []);
   const showToast = useCallback((text: string, variant: ToastVariant = 'success', post?: DatabasePost | null) => {
@@ -4038,21 +4277,35 @@ export default function EditorialPage() {
       }
 
       if (loadError && loadedPosts.length === 0) {
-        setPostsLoadError('Não foi possível carregar os conteúdos agora.');
-        showToast('Falha ao carregar posts. Mantive a lista anterior.', 'error');
+        setPostsLoadError('No se pudieron cargar los contenidos ahora.');
+        showToast('No se pudieron cargar las noticias. Se mantiene la lista anterior.', 'error');
         return;
       }
 
       if (loadedPosts.length || !postsRef.current.length) setPosts(loadedPosts);
     } catch {
-      setPostsLoadError('Não foi possível carregar os conteúdos agora.');
-      showToast('Falha ao carregar posts. Mantive a lista anterior.', 'error');
+      setPostsLoadError('No se pudieron cargar los contenidos ahora.');
+      showToast('No se pudieron cargar las noticias. Se mantiene la lista anterior.', 'error');
     } finally {
       setLoading(false);
     }
   }, [publishDueScheduledPosts, showToast]);
 
-  const generatePostFromSuggestion = useCallback(async (suggestion: EditorialSuggestion) => {
+  const openStudioScheduleDialog = useCallback((dialogState: StudioScheduleDialogState) => {
+    const normalizedScheduledAt = normalizeFutureStudioScheduledAt(studioPublicationSettings.scheduledAt);
+    const parts = getStudioScheduleParts(normalizedScheduledAt);
+    const dateKey = buildStudioDateKey(parts.year, parts.month, parts.day);
+    const nextScheduledAt = buildMadridDateTimeIso(dateKey, firstFutureStudioTimeForDate(dateKey));
+    const nextParts = getStudioScheduleParts(nextScheduledAt);
+    setStudioScheduleDraftAt(nextScheduledAt);
+    setStudioScheduleVisibleMonth({ year: nextParts.year, month: nextParts.month });
+    setStudioSchedulePickerView('days');
+    setStudioPublicationSettings((current) => ({ ...current, mode: 'scheduled', scheduledAt: nextScheduledAt }));
+    setStudioPublishMenuOpen(false);
+    setStudioScheduleDialog(dialogState);
+  }, [studioPublicationSettings.scheduledAt]);
+
+  const dispatchGeneratePostFromSuggestion = useCallback(async (suggestion: EditorialSuggestion, publicationSettings: StudioPublicationSettings) => {
     if (!suggestion.id || generatingSuggestionIds.includes(suggestion.id)) return;
     setGeneratingSuggestionIds((current) => [...new Set([...current, suggestion.id])]);
     setEditorialSuggestions((current) => current.map((item) => (
@@ -4074,9 +4327,9 @@ export default function EditorialPage() {
         body: JSON.stringify({
           suggestion_id: suggestion.id,
           mode: 'dispatch',
-          publicationMode: studioPublicationSettings.mode,
-          scheduledAt: studioPublicationSettings.scheduledAt,
-          channels: studioPublicationSettings.channels,
+          publicationMode: publicationSettings.mode,
+          scheduledAt: publicationSettings.scheduledAt,
+          channels: publicationSettings.channels,
         }),
       });
       const payload = await response.json().catch(() => null) as { ok?: boolean; post?: DatabasePost; error?: string } | null;
@@ -4093,10 +4346,17 @@ export default function EditorialPage() {
     } finally {
       setGeneratingSuggestionIds((current) => current.filter((id) => id !== suggestion.id));
     }
-  }, [generatingSuggestionIds, loadEditorialMetrics, showToast, studioPublicationSettings]);
+  }, [generatingSuggestionIds, loadEditorialMetrics, showToast]);
 
-  const submitManualSuggestion = useCallback(async (event: React.FormEvent) => {
-    event.preventDefault();
+  const requestGeneratePostFromSuggestion = useCallback((suggestion: EditorialSuggestion) => {
+    if (studioPublicationSettings.mode === 'scheduled') {
+      openStudioScheduleDialog({ kind: 'suggestion', suggestion });
+      return;
+    }
+    void dispatchGeneratePostFromSuggestion(suggestion, studioPublicationSettings);
+  }, [dispatchGeneratePostFromSuggestion, openStudioScheduleDialog, studioPublicationSettings]);
+
+  const createManualSuggestion = useCallback(async (publicationSettings: StudioPublicationSettings) => {
     if (!isAdmin) {
       showToast('Solo un administrador puede usar Studio.', 'error');
       return;
@@ -4146,14 +4406,49 @@ export default function EditorialPage() {
       setManualSuggestionForm(emptyManualSuggestionForm);
       setRadarGenerationFilter('active');
       showToast(manualSuggestionForm.contentKind === 'reels' ? 'Pauta de vídeo creada. Enviando al generador.' : 'Pauta manual creada. Enviando al generador.', 'success');
-      void generatePostFromSuggestion(nextSuggestion);
+      void dispatchGeneratePostFromSuggestion(nextSuggestion, publicationSettings);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No se pudo crear la pauta manual.';
       showToast(message, 'error');
     } finally {
       setManualSuggestionSaving(false);
     }
-  }, [generatePostFromSuggestion, isAdmin, manualSuggestionBusy, manualSuggestionForm, showToast]);
+  }, [dispatchGeneratePostFromSuggestion, isAdmin, manualSuggestionBusy, manualSuggestionForm, showToast]);
+
+  const submitManualSuggestion = useCallback((event: React.FormEvent) => {
+    event.preventDefault();
+    if (!isAdmin) {
+      showToast('Solo un administrador puede usar Studio.', 'error');
+      return;
+    }
+    if (manualSuggestionBusy) {
+      showToast('Espera a que termine la pauta anterior.', 'error');
+      return;
+    }
+    const prompt = manualSuggestionForm.prompt.trim();
+    if (prompt.length < 12) {
+      showToast('Describe la pauta con un poco más de detalle.', 'error');
+      return;
+    }
+    if (studioPublicationSettings.mode === 'scheduled') {
+      openStudioScheduleDialog({ kind: 'manual' });
+      return;
+    }
+    void createManualSuggestion(studioPublicationSettings);
+  }, [createManualSuggestion, isAdmin, manualSuggestionBusy, manualSuggestionForm.prompt, openStudioScheduleDialog, showToast, studioPublicationSettings]);
+
+  const confirmStudioSchedule = useCallback((scheduledAtOverride?: string) => {
+    if (!studioScheduleDialog) return;
+    const scheduledAt = normalizeFutureStudioScheduledAt(scheduledAtOverride || studioScheduleDraftAt);
+    const publicationSettings = { ...studioPublicationSettings, mode: 'scheduled' as const, scheduledAt };
+    setStudioPublicationSettings(publicationSettings);
+    setStudioScheduleDialog(null);
+    if (studioScheduleDialog.kind === 'manual') {
+      void createManualSuggestion(publicationSettings);
+      return;
+    }
+    void dispatchGeneratePostFromSuggestion(studioScheduleDialog.suggestion, publicationSettings);
+  }, [createManualSuggestion, dispatchGeneratePostFromSuggestion, studioPublicationSettings, studioScheduleDialog, studioScheduleDraftAt]);
 
   useEffect(() => {
     if (activeTab !== 'studio') return undefined;
@@ -4342,18 +4637,31 @@ export default function EditorialPage() {
 
       for (const platform of uniquePlatforms) {
         setSocialPublishingPlatforms((current) => current.includes(platform) ? current : [...current, platform]);
-        const response = await fetch('/api/portal-social-publish', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            action: 'republish',
-            post_id: post.id,
-            platform,
-          }),
-        });
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), SOCIAL_REPUBLISH_TIMEOUT_MS);
+        let response: Response;
+        try {
+          response = await fetch('/api/portal-social-publish', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              action: 'republish',
+              post_id: post.id,
+              platform,
+            }),
+            signal: controller.signal,
+          });
+        } catch (error) {
+          if (error instanceof Error && error.name === 'AbortError') {
+            throw new Error('La publicación no respondió a tiempo. Actualiza el estado antes de reintentar.');
+          }
+          throw error;
+        } finally {
+          window.clearTimeout(timeout);
+        }
         const payload = await response.json().catch(() => null) as { success?: boolean; error?: string; results?: Array<{ status?: string; error?: string }> } | null;
         const failed = payload?.results?.find((item) => item.status === 'failed' || item.status === 'skipped');
         if (!response.ok || payload?.success === false || failed) {
@@ -4582,7 +4890,7 @@ export default function EditorialPage() {
       const post = posts.find((item) => item.id === postId || item.slug === postId);
       if (post) {
         setEditing(postToForm(post));
-        setFormSocialPublish({ ...defaultFormSocialPublish, enabled: false });
+        setFormSocialPublish(formSocialPublishFromPost(post));
         setLastSavedPost(null);
         setToast(null);
         setMessage('');
@@ -4600,8 +4908,9 @@ export default function EditorialPage() {
           .maybeSingle();
         if (cancelled) return;
         if (data) {
-          setEditing(postToForm(data as DatabasePost));
-          setFormSocialPublish({ ...defaultFormSocialPublish, enabled: false });
+          const loadedPost = data as DatabasePost;
+          setEditing(postToForm(loadedPost));
+          setFormSocialPublish(formSocialPublishFromPost(loadedPost));
           setLastSavedPost(null);
           setToast(null);
           setMessage('');
@@ -4632,11 +4941,11 @@ export default function EditorialPage() {
 	    setError('');
 	    setMessage('');
 	    try {
-		      await invokeEditorialFunction('send-editorial-login-code', { purpose: 'login' }, 'Não foi possível enviar o código agora. Tente reenviar em instantes.');
+		      await invokeEditorialFunction('send-editorial-login-code', { purpose: 'login' }, 'No se pudo enviar el código ahora. Intenta reenviarlo en unos instantes.');
 	      setMessage('Código enviado para o email da conta.');
 	      setOtpCooldown(60);
 	    } catch {
-	      setError('Não foi possível enviar o código agora. Tente reenviar em instantes.');
+	      setError('No se pudo enviar el código ahora. Intenta reenviarlo en unos instantes.');
 	    } finally {
 	      setOtpLoading(false);
 	    }
@@ -4703,8 +5012,8 @@ export default function EditorialPage() {
       const { data } = supabase.storage.from('post-images').getPublicUrl(path);
       return data.publicUrl;
     } catch {
-      showToast('Não foi possível enviar a imagem.', 'error');
-      throw new Error('Falha no upload da imagem');
+      showToast('No se pudo subir la imagen.', 'error');
+      throw new Error('Error al subir la imagen');
     } finally {
       setUploading(false);
     }
@@ -4839,32 +5148,32 @@ export default function EditorialPage() {
 
     const selectedPublishedAt = fromInputDate(editing.publishedAt);
     const selectedIsFuture = Boolean(selectedPublishedAt && new Date(selectedPublishedAt).getTime() > Date.now());
-    let nextLabel = 'Salvar alterações';
-    let description = 'As alterações serão gravadas no painel editorial.';
+    let nextLabel = 'Guardar cambios';
+    let description = 'Los cambios se guardarán en el panel editorial.';
     let tone: ConfirmDialogState['tone'] = 'primary';
 
     if (action === 'draft') {
-      nextLabel = 'Salvar rascunho';
-      description = 'O conteúdo será salvo como rascunho e não aparecerá no portal.';
+      nextLabel = 'Guardar borrador';
+      description = 'El contenido se guardará como borrador y no aparecerá en el portal.';
     } else if (isPartner) {
-      nextLabel = 'Enviar para aprovação';
-      description = 'O conteúdo ficará na fila para um administrador revisar antes de publicar.';
+      nextLabel = 'Enviar a aprobación';
+      description = 'El contenido quedará en cola para que un administrador lo revise antes de publicar.';
       tone = 'warning';
     } else if (!editing.id && selectedIsFuture) {
-      nextLabel = 'Agendar publicação';
-      description = `A notícia será publicada automaticamente em ${formatScheduleValue(editing.publishedAt)}.`;
+      nextLabel = 'Programar publicación';
+      description = `La noticia se publicará automáticamente el ${formatScheduleValue(editing.publishedAt)}.`;
       tone = 'warning';
     } else if (!editing.id) {
       nextLabel = 'Publicar';
-      description = 'A notícia será publicada no portal agora e poderá disparar os envios automáticos.';
+      description = 'La noticia se publicará ahora en el portal y podrá activar los envíos automáticos.';
       tone = 'warning';
     } else if (editing.status === 'published') {
-      nextLabel = 'Atualizar publicação';
-      description = 'A notícia publicada será atualizada no portal.';
+      nextLabel = 'Actualizar publicación';
+      description = 'La noticia publicada se actualizará en el portal.';
       tone = 'warning';
     } else if (editing.status === 'scheduled') {
       nextLabel = 'Atualizar agendamento';
-      description = 'O agendamento e o conteúdo da notícia serão atualizados.';
+      description = 'Se actualizarán la programación y el contenido de la noticia.';
       tone = 'warning';
     }
 
@@ -4921,7 +5230,7 @@ export default function EditorialPage() {
 
       if (resolvedStatus === 'scheduled') {
         if (!selectedPublishedAt) {
-          showToast('Informe data e hora para agendar a publicação.', 'error');
+          showToast('Indica fecha y hora para programar la publicación.', 'error');
           setSaving(false);
           return;
         }
@@ -5025,13 +5334,13 @@ export default function EditorialPage() {
           && normalizeImageIdentity(post.image_url) === imageIdentity
         ));
         if (duplicatedImagePost) {
-          showToast(`Essa imagem já está em outra notícia: ${duplicatedImagePost.title}. Envie uma imagem exclusiva.`, 'error');
+          showToast(`Esta imagen ya está en otra noticia: ${duplicatedImagePost.title}. Sube una imagen exclusiva.`, 'error');
           setSaving(false);
           return;
         }
         const imageIsVisible = await verifyImageLoads(payload.image_url);
         if (!imageIsVisible) {
-          showToast('A imagem precisa estar publicada e visível antes de publicar, agendar ou enviar para aprovação.', 'error');
+          showToast('La imagen debe estar publicada y visible antes de publicar, programar o enviar a aprobación.', 'error');
           setSaving(false);
           return;
         }
@@ -5074,12 +5383,12 @@ export default function EditorialPage() {
       }
       showToast(
         payload.status === 'published'
-          ? 'Post publicado com sucesso.'
+          ? 'Noticia publicada correctamente.'
           : payload.status === 'scheduled'
-            ? 'Post agendado com sucesso.'
+            ? 'Noticia programada correctamente.'
             : payload.status === 'pending_review'
-              ? 'Conteúdo enviado para aprovação.'
-              : 'Post salvo com sucesso.',
+              ? 'Contenido enviado a aprobación.'
+              : 'Noticia guardada correctamente.',
         'success',
         savedPost,
       );
@@ -5121,7 +5430,7 @@ export default function EditorialPage() {
       showToast('Post arquivado com sucesso.');
       await loadPosts();
     } catch {
-      showToast('Falha ao apagar post.', 'error');
+      showToast('Error al eliminar la noticia.', 'error');
     } finally {
       setSaving(false);
     }
@@ -5178,21 +5487,21 @@ export default function EditorialPage() {
       .eq('id', post.id);
     if (updateError) {
       setPosts((current) => current.map((item) => item.id === post.id ? { ...item, is_featured: post.is_featured } : item));
-      showToast('Não foi possível alterar o destaque.', 'error');
+      showToast('No se pudo cambiar el destacado.', 'error');
       return;
     }
-    showToast(nextValue ? 'Destaque ativado.' : 'Destaque removido.');
+    showToast(nextValue ? 'Destacado activado.' : 'Destacado quitado.');
   };
 
   const confirmFeaturedToggle = (post: DatabasePost) => {
     const nextValue = !post.is_featured;
     openConfirmDialog({
-      title: nextValue ? 'Ativar destaque?' : 'Remover destaque?',
+      title: nextValue ? 'Activar destacado?' : 'Quitar destacado?',
       description: nextValue
-        ? 'A notícia passa a ficar elegível para áreas de destaque do portal.'
-        : 'A notícia deixa de ser usada nas áreas de destaque do portal.',
+        ? 'La noticia pasa a ser elegible para las áreas destacadas del portal.'
+        : 'La noticia deja de aparecer en las áreas destacadas del portal.',
       detail: post.title,
-      confirmLabel: nextValue ? 'Ativar' : 'Remover',
+      confirmLabel: nextValue ? 'Activar' : 'Quitar',
       tone: nextValue ? 'primary' : 'warning',
       onConfirm: () => applyFeaturedToggle(post),
     });
@@ -5234,7 +5543,7 @@ export default function EditorialPage() {
       await loadPosts();
       await loadEditorialMetrics();
     } catch {
-      showToast('Não foi possível atualizar a avaliação do conteúdo.', 'error');
+      showToast('No se pudo actualizar la revisión del contenido.', 'error');
     } finally {
       setSaving(false);
     }
@@ -5243,23 +5552,23 @@ export default function EditorialPage() {
   const confirmModeration = (post: DatabasePost, decision: 'approve' | 'reject' | 'archive') => {
     const copy = {
       approve: {
-        title: 'Aprovar conteúdo?',
+        title: '¿Aprobar contenido?',
         description: post.published_at && new Date(post.published_at).getTime() > Date.now()
-          ? 'O conteúdo será aprovado e ficará agendado para a data definida.'
-          : 'O conteúdo será aprovado, publicado no portal e poderá disparar os envios automáticos.',
-        label: 'Aprovar',
+          ? 'El contenido se aprobará y quedará programado para la fecha definida.'
+          : 'El contenido se aprobará, se publicará en el portal y podrá activar los envíos automáticos.',
+        label: 'Aprobar',
         tone: 'warning' as const,
       },
       reject: {
-        title: 'Rejeitar conteúdo?',
-        description: 'O conteúdo volta como rejeitado e não aparece no portal.',
-        label: 'Rejeitar',
+        title: '¿Rechazar contenido?',
+        description: 'El contenido vuelve como rechazado y no aparece en el portal.',
+        label: 'Rechazar',
         tone: 'danger' as const,
       },
       archive: {
-        title: 'Arquivar conteúdo?',
-        description: 'O conteúdo será removido da fila e arquivado.',
-        label: 'Arquivar',
+        title: '¿Archivar contenido?',
+        description: 'El contenido se retirará de la cola y quedará archivado.',
+        label: 'Archivar',
         tone: 'danger' as const,
       },
     }[decision];
@@ -5365,7 +5674,7 @@ export default function EditorialPage() {
         }),
       });
       const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
-      if (!response.ok) throw new Error(String(payload?.error || 'Não foi possível atualizar este acesso agora.'));
+      if (!response.ok) throw new Error(String(payload?.error || 'No se pudo actualizar este acceso ahora.'));
       const successCopy: Record<EditorialUserAction, string> = {
         update_role: 'Tipo de acesso atualizado.',
         revoke_access: 'Acesso editorial removido.',
@@ -5376,8 +5685,8 @@ export default function EditorialPage() {
       await loadTeamMembers();
     } catch (teamError) {
       const safeMessage = teamError instanceof Error
-        ? cleanEditorialFunctionMessage(teamError.message, 'Não foi possível atualizar este acesso agora.')
-        : 'Não foi possível atualizar este acesso agora.';
+        ? cleanEditorialFunctionMessage(teamError.message, 'No se pudo actualizar este acceso ahora.')
+        : 'No se pudo actualizar este acceso ahora.';
       showToast(safeMessage, 'error');
     } finally {
       setTeamActionId(null);
@@ -5415,7 +5724,7 @@ export default function EditorialPage() {
       title: member.formi_user_uid ? 'Remover acesso editorial?' : 'Excluir convite?',
       description: member.formi_user_uid
         ? 'A conta AS Noticias não será excluída. O usuário ficará como leitor/cliente, sem acesso administrativo ou editorial.'
-        : 'Isso remove o convite pendente. Conteúdos já publicados continuam no portal com o nome salvo na notícia.',
+        : 'Esto elimina la invitación pendiente. Los contenidos ya publicados continúan en el portal con el nombre guardado en la noticia.',
       detail: `${member.display_name} · ${member.email}`,
       confirmLabel: member.formi_user_uid ? 'Remover acesso' : 'Excluir convite',
       tone: 'danger',
@@ -5447,10 +5756,10 @@ export default function EditorialPage() {
         }),
       });
       const data = await response.json().catch(() => null) as { avatar_url?: string; error?: string } | null;
-      if (!response.ok || !data?.avatar_url) throw new Error(data?.error || 'Falha no upload');
+      if (!response.ok || !data?.avatar_url) throw new Error(data?.error || 'Error al subir');
       setProfileDraft((current) => ({ ...current, avatar_url: data.avatar_url || '' }));
     } catch {
-      showToast('Não foi possível enviar a foto profissional.', 'error');
+      showToast('No se pudo subir la foto profesional.', 'error');
     } finally {
       setProfileUploading(false);
       if (profileAvatarInputRef.current) profileAvatarInputRef.current.value = '';
@@ -5536,7 +5845,7 @@ export default function EditorialPage() {
           }
         }
 
-        if (!data) throw lastError || new Error('Não foi possível gerar um user disponível.');
+        if (!data) throw lastError || new Error('No se pudo generar un usuario disponible.');
         setProfile(data);
         setProfileDraft(profileToDraft(data));
         setProfileEditing(false);
@@ -5599,14 +5908,14 @@ export default function EditorialPage() {
         }
       }
 
-      if (!data) throw lastError || new Error('Não foi possível gerar um user disponível.');
+      if (!data) throw lastError || new Error('No se pudo generar un usuario disponible.');
       setProfile(data as EditorialProfile);
       setProfileDraft(profileToDraft(data as EditorialProfile));
       setProfileEditing(false);
       showToast(resolvedSlug === nextSlug ? 'Perfil atualizado.' : `Perfil atualizado. User ajustado para @${resolvedSlug}.`);
       await loadTeamMembers();
     } catch {
-      showToast('Não foi possível salvar o perfil.', 'error');
+      showToast('No se pudo guardar el perfil.', 'error');
     } finally {
       setProfileSaving(false);
     }
@@ -5614,9 +5923,9 @@ export default function EditorialPage() {
 
 	  const confirmSaveEditorialProfile = () => {
 	    openConfirmDialog({
-	      title: 'Salvar perfil?',
+	      title: '¿Guardar perfil?',
 	      description: hasEditorialAccess
-	        ? 'Esses dados aparecem publicamente no perfil do autor e nas notícias assinadas por esta conta.'
+	        ? 'Estos datos aparecen públicamente en el perfil del autor y en las noticias firmadas por esta cuenta.'
 	        : 'Esses dados aparecem publicamente no seu perfil AS Noticias.',
 	      detail: `@${normalizePublicSlug(profileDraft.slug || profileDraft.display_name || profile?.display_name || 'perfil')}`,
 	      confirmLabel: 'Guardar perfil',
@@ -5684,12 +5993,12 @@ export default function EditorialPage() {
     setSecurityOtpLoading(true);
     setSecurityCode('');
     try {
-      await invokeEditorialFunction('send-editorial-login-code', { purpose: 'two_factor_setup' }, 'Não foi possível enviar o código agora. Tente reenviar em instantes.');
+      await invokeEditorialFunction('send-editorial-login-code', { purpose: 'two_factor_setup' }, 'No se pudo enviar el código ahora. Intenta reenviarlo en unos instantes.');
       setSecurityOtpSent(true);
       setSecurityOtpCooldown(60);
       showToast('Código enviado para o email da conta.');
     } catch {
-      showToast('Não foi possível enviar o código agora. Tente reenviar em instantes.', 'error');
+      showToast('No se pudo enviar el código ahora. Intenta reenviarlo en unos instantes.', 'error');
     } finally {
       setSecurityOtpLoading(false);
     }
@@ -5739,7 +6048,7 @@ export default function EditorialPage() {
     }
 
 	    if (result.error) {
-	      showToast(enabled ? 'Não foi possível ativar a verificação em duas etapas.' : 'Não foi possível desativar a verificação em duas etapas.', 'error');
+	      showToast(enabled ? 'No se pudo activar la verificación en dos pasos.' : 'No se pudo desactivar la verificación en dos pasos.', 'error');
 	      return false;
 	    }
 
@@ -5903,18 +6212,18 @@ export default function EditorialPage() {
   })();
   const editingHasFutureDate = Boolean(editing?.publishedAt && isFutureScheduleValue(editing.publishedAt));
   const primarySaveLabel = saving
-    ? 'Salvando...'
+    ? 'Guardando...'
     : isPartner
-      ? editing?.status === 'pending_review' ? 'Atualizar envio' : 'Enviar para aprovação'
+      ? editing?.status === 'pending_review' ? 'Actualizar envío' : 'Enviar a aprobación'
       : !editing?.id
-        ? editingHasFutureDate ? 'Agendar publicação' : 'Publicar'
+        ? editingHasFutureDate ? 'Programar publicación' : 'Publicar'
         : editing.status === 'published'
-          ? 'Atualizar publicação'
+          ? 'Actualizar publicación'
           : editing.status === 'scheduled'
-            ? 'Atualizar agendamento'
+            ? 'Actualizar programación'
             : editing.status === 'pending_review'
-              ? 'Salvar avaliação'
-            : 'Salvar alterações';
+              ? 'Guardar revisión'
+            : 'Guardar cambios';
   const dailyViewsByDate = new Map(dailyViews.map((point) => [point.viewedOn, point.views]));
   const todayParts = getSaoPauloParts(new Date());
   const todayUtc = new Date(Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day));
@@ -5940,13 +6249,27 @@ export default function EditorialPage() {
 	    { id: 'profile', label: 'Perfil', icon: 'ri-user-settings-line', visible: true },
 	    { id: 'subscriptions', label: 'Suscripciones', icon: 'ri-bank-card-line', visible: true },
 	    { id: 'notifications', label: 'Notificaciones', icon: 'ri-notification-3-line', visible: true },
-	    { id: 'security', label: 'Segurança', icon: 'ri-shield-keyhole-line', visible: true },
+	    { id: 'security', label: 'Seguridad', icon: 'ri-shield-keyhole-line', visible: true },
 	  ] satisfies EditorialTabItem[]).filter((tab) => tab.visible);
 	  const handleAccountTabChange = (tab: EditorialTab) => {
 	    setActiveTab(tab);
 	    navigate(getAccountTabUrl(tab));
 	  };
 	  const tablePosts = activeTab === 'review' ? pendingReviewPosts : filteredPosts;
+	  const renderPostTableResizeHandle = (columnKey: PostTableColumnKey) => {
+	    const columnIndex = visiblePostTableColumns.indexOf(columnKey);
+	    if (columnIndex < 0 || columnIndex >= visiblePostTableColumns.length - 1) return null;
+
+	    return (
+	      <button
+	        type="button"
+	        onPointerDown={(event) => handlePostTableColumnResizeStart(event, columnKey)}
+	        className="absolute right-0 top-0 z-40 h-full w-2 translate-x-1/2 cursor-col-resize touch-none bg-transparent after:absolute after:right-1/2 after:top-0 after:h-full after:w-px after:translate-x-1/2 after:bg-background-300 after:transition hover:after:w-0.5 hover:after:bg-accent-500 focus-visible:outline-none focus-visible:after:w-0.5 focus-visible:after:bg-accent-600"
+	        aria-label="Ajustar ancho de columna"
+	        title="Arrastrar para ajustar columna"
+	      />
+	    );
+	  };
 	  const profileAvatarUrl = getProfileAvatarUrl(profile, profileDraft);
 	  const profilePublicSlug = normalizePublicSlug(profileDraft.slug || profile?.slug || profileDraft.display_name || profile?.display_name || 'perfil');
 	  const topMetricPosts = posts
@@ -5954,7 +6277,7 @@ export default function EditorialPage() {
 	    .sort((a, b) => (b.metrics.views + b.metrics.likes + b.metrics.comments) - (a.metrics.views + a.metrics.likes + a.metrics.comments))
 	    .slice(0, 8);
   const totalEngagement = (overview?.totalLikes || 0) + (overview?.totalComments || 0);
-  const statusFilterLabel = statusFilter === 'all' ? 'Todos os status' : statusLabels[statusFilter];
+  const statusFilterLabel = statusFilter === 'all' ? 'Todos los estados' : statusLabels[statusFilter];
   const averageViewsPerPost = overview?.publishedPosts ? Math.round((overview.totalViews || 0) / overview.publishedPosts) : 0;
   const engagementRate = overview?.totalViews ? (totalEngagement / overview.totalViews) * 100 : 0;
   const maxAdClickSource = Math.max(1, ...adClickSources.map((item) => item.clicks));
@@ -6029,6 +6352,26 @@ export default function EditorialPage() {
       post: accountNewsBySlug.get(interaction.post_slug),
     })),
   ] satisfies ProfileFeedItem[]).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 50);
+  const studioScheduleDraftParts = getStudioScheduleParts(studioScheduleDraftAt);
+  const studioScheduleDraftDateKey = buildStudioDateKey(studioScheduleDraftParts.year, studioScheduleDraftParts.month, studioScheduleDraftParts.day);
+  const studioScheduleCalendarCells = getStudioCalendarCells(studioScheduleVisibleMonth.year, studioScheduleVisibleMonth.month);
+  const studioScheduleCalendarRows = Math.max(1, studioScheduleCalendarCells.length / 7);
+  const studioScheduleCurrentParts = getMadridPartsFromDate(new Date());
+  const studioScheduleYearOptions = Array.from({ length: 12 }, (_, index) => studioScheduleCurrentParts.year + index);
+  const studioScheduleMonthOptions = Array.from({ length: 12 }, (_, index) => index + 1);
+  const studioScheduleAvailableTimeOptions = getAvailableStudioScheduleTimeOptions(studioScheduleDraftDateKey);
+  const selectStudioScheduleDate = (year: number, month: number, day: number) => {
+    if (isStudioDateBeforeToday(year, month, day)) return;
+    const dateKey = buildStudioDateKey(year, month, day);
+    const timeKey = firstFutureStudioTimeForDate(dateKey);
+    setStudioScheduleDraftAt(buildMadridDateTimeIso(dateKey, timeKey));
+  };
+  const selectStudioScheduleTime = (timeKey: string) => {
+    if (!isFutureStudioDateTime(studioScheduleDraftDateKey, timeKey)) return;
+    const nextScheduledAt = buildMadridDateTimeIso(studioScheduleDraftDateKey, timeKey);
+    setStudioScheduleDraftAt(nextScheduledAt);
+    confirmStudioSchedule(nextScheduledAt);
+  };
   const usesLockedPanelScroll = activeTab === 'posts'
     || activeTab === 'studio'
     || activeTab === 'review'
@@ -6180,7 +6523,7 @@ export default function EditorialPage() {
                   <div>
 	                    <div className="mb-2 flex items-end justify-between gap-3">
 	                      <div>
-	                        <span className="block text-xs font-semibold text-foreground-600">Corpo da notícia</span>
+	                        <span className="block text-xs font-semibold text-foreground-600">Cuerpo de la noticia</span>
 	                      </div>
                       <span className="rounded-full bg-background-100 px-3 py-1 text-[11px] font-bold text-foreground-500">
                         {editing.contentText.split(/\s+/).filter(Boolean).length} palavras
@@ -6202,11 +6545,11 @@ export default function EditorialPage() {
 	                  <section className="border-b border-background-200 px-4 py-5 md:px-6">
 	                    <div className="mb-4 flex items-center gap-2">
                       <i className="ri-settings-3-line text-accent-600" />
-                      <h3 className="text-sm font-bold text-foreground-950">Publicação</h3>
+                      <h3 className="text-sm font-bold text-foreground-950">Publicación</h3>
                     </div>
                     <div className={`grid gap-3 ${editing.id && canPublish ? 'grid-cols-2' : 'grid-cols-1'}`}>
                     <label className="block">
-                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Categoria</span>
+                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Categoría</span>
                       <select value={editing.category} onChange={(event) => setEditing({ ...editing, category: event.target.value as PostCategory })} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm">
                         {editableCategoryOptions.map((value) => <option key={value} value={value}>{categoryLabels[value]}</option>)}
                       </select>
@@ -6215,12 +6558,12 @@ export default function EditorialPage() {
                       <label className="block">
                         <span className="mb-1 block text-xs font-semibold text-foreground-600">Status</span>
                         <select value={editing.status} onChange={(event) => setEditing({ ...editing, status: event.target.value as PostStatus })} className="w-full rounded-lg border border-background-200 px-3 py-2 text-sm">
-                          <option value="draft">Rascunho</option>
-                          <option value="pending_review">Em aprovação</option>
+                          <option value="draft">Borrador</option>
+                          <option value="pending_review">En aprobación</option>
                           <option value="published">Publicado</option>
-                          <option value="scheduled">Agendado</option>
-                          <option value="rejected">Rejeitado</option>
-                          <option value="archived">Arquivado</option>
+                          <option value="scheduled">Programado</option>
+                          <option value="rejected">Rechazado</option>
+                          <option value="archived">Archivado</option>
                           <option value="cancelled">Cancelado</option>
                         </select>
                       </label>
@@ -6316,14 +6659,14 @@ export default function EditorialPage() {
 	                  <section className="space-y-5 border-b border-background-200 px-4 py-5 md:px-6">
 	                    <TagChipInput value={editing.tagsText} onChange={(tagsText) => setEditing({ ...editing, tagsText })} />
 		                    <div className="block">
-	                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Data e horário</span>
+	                      <span className="mb-1 block text-xs font-semibold text-foreground-600">Fecha y hora</span>
 	                      <SchedulePicker value={editing.publishedAt} onChange={(publishedAt) => setEditing({ ...editing, publishedAt })} />
 	                      <span className="mt-2 block text-[11px] text-foreground-400">Referencia: horario de Madrid.</span>
 	                    </div>
 	                  </section>
 	                  <section className="space-y-4 border-b border-background-200 px-4 py-5 md:px-6">
 	                    <div className="space-y-2">
-	                    <span className="mb-1 block text-xs font-semibold text-foreground-600">Imagem do post</span>
+	                    <span className="mb-1 block text-xs font-semibold text-foreground-600">Imagen de la noticia</span>
                     {editing.imageUrl ? (
                       <div className="relative overflow-hidden rounded-lg border border-background-200 bg-background-100">
                         <img src={editing.imageUrl} alt="" className="w-full h-48 object-cover" />
@@ -6430,7 +6773,7 @@ export default function EditorialPage() {
 	                    <ToggleSwitch
                       checked={editing.isFeatured}
                       onChange={(isFeatured) => setEditing({ ...editing, isFeatured })}
-                      label="Destaque editorial"
+                      label="Destacado editorial"
                       description="Permite aparecer en áreas destacadas del portal."
                     />
                   </section>
@@ -6443,13 +6786,13 @@ export default function EditorialPage() {
 	                      </span>
 	                    </button>
 	                    <button type="button" onClick={() => confirmSavePost(undefined, 'draft')} disabled={saving || uploading} className="w-full rounded-md border border-background-200 px-4 py-3 text-sm font-bold text-foreground-700 hover:border-foreground-400 disabled:opacity-60">
-	                      Salvar rascunho
+	                      Guardar borrador
 	                    </button>
 	                  </section>
 	                </aside>
               </form>
             ) : (
-              <div className="p-10 text-center text-sm text-foreground-500">Carregando post...</div>
+              <div className="p-10 text-center text-sm text-foreground-500">Cargando noticia...</div>
             )}
           </section>
 			        ) : (
@@ -6490,13 +6833,13 @@ export default function EditorialPage() {
 	                        {filterOpen && (
 	                          <div className="absolute right-0 top-12 z-40 w-56 overflow-hidden rounded-lg border border-background-200 bg-background-50 py-1 shadow-xl">
 	                            {[
-	                              ['all', 'Todos os status'],
+	                              ['all', 'Todos los estados'],
 	                              ['published', 'Publicados'],
-	                              ['scheduled', 'Agendados'],
-	                              ['pending_review', 'Em aprovação'],
-	                              ['draft', 'Rascunhos'],
-	                              ['rejected', 'Rejeitados'],
-	                              ['archived', 'Arquivados'],
+	                              ['scheduled', 'Programados'],
+	                              ['pending_review', 'En aprobación'],
+	                              ['draft', 'Borradores'],
+	                              ['rejected', 'Rechazados'],
+	                              ['archived', 'Archivados'],
 	                              ['cancelled', 'Cancelados'],
 	                            ].map(([value, label]) => (
 	                              <button
@@ -6527,23 +6870,23 @@ export default function EditorialPage() {
 		                      <section className="overflow-x-auto border-b border-background-200 bg-background-50 scrollbar-hide">
 			                        <div className="flex min-w-max divide-x divide-background-200">
 			                          {[
-			                            ['Hoje', overview?.todayViews, 'ri-sun-line', 'views'],
-			                            ['7 dias', overview?.weekViews, 'ri-calendar-week-line', 'views'],
-			                            ['Mês', overview?.monthViews, 'ri-calendar-2-line', 'views'],
+			                            ['Hoy', overview?.todayViews, 'ri-sun-line', 'views'],
+			                            ['7 días', overview?.weekViews, 'ri-calendar-week-line', 'views'],
+			                            ['Mes', overview?.monthViews, 'ri-calendar-2-line', 'views'],
 			                            ['Total', overview?.totalViews, 'ri-eye-line', 'views'],
-			                            ['Cliques de anúncios', overview?.monthAdClicks, 'ri-cursor-line', `${formatNumber(overview?.todayAdClicks || 0)} hoje · ${formatNumber(overview?.weekAdClicks || 0)} 7d`],
-			                            ['Engajamento', totalEngagement, 'ri-pulse-line', `${engagementRate.toFixed(1)}% por view`],
-			                            ['Média/post', averageViewsPerPost, 'ri-news-line', 'views por post'],
-			                            ['Tendência', previousSevenViews ? weeklyTrend : null, 'ri-line-chart-line', 'últimos 7 dias'],
+			                            ['Clics en anuncios', overview?.monthAdClicks, 'ri-cursor-line', `${formatNumber(overview?.todayAdClicks || 0)} hoy · ${formatNumber(overview?.weekAdClicks || 0)} 7d`],
+			                            ['Interacción', totalEngagement, 'ri-pulse-line', `${engagementRate.toFixed(1)}% por view`],
+			                            ['Media/post', averageViewsPerPost, 'ri-news-line', 'views por post'],
+			                            ['Tendencia', previousSevenViews ? weeklyTrend : null, 'ri-line-chart-line', 'últimos 7 días'],
 				                          ].map(([label, value, icon, helper]) => (
 			                            <div key={label as string} className="w-[168px] shrink-0 px-5 py-4">
 			                              <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-foreground-400">
 			                                <i className={icon as string} />
 		                                {label}
 		                              </p>
-		                              <p className={`mt-2 font-heading text-2xl font-bold ${label === 'Tendência' && Number(value || 0) < 0 ? 'text-red-700' : label === 'Tendência' && value !== null ? 'text-emerald-700' : 'text-foreground-950'}`}>
-		                                {label === 'Tendência'
-		                                  ? value === null ? 'Sem base' : `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(1)}%`
+		                              <p className={`mt-2 font-heading text-2xl font-bold ${label === 'Tendencia' && Number(value || 0) < 0 ? 'text-red-700' : label === 'Tendencia' && value !== null ? 'text-emerald-700' : 'text-foreground-950'}`}>
+		                                {label === 'Tendencia'
+		                                  ? value === null ? 'Sin base' : `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(1)}%`
 		                                  : formatNumber(Number(value || 0))}
 		                              </p>
 		                              <p className="mt-1 text-xs text-foreground-500">{helper as string}</p>
@@ -6585,7 +6928,7 @@ export default function EditorialPage() {
 		                                  </div>
 		                                  {!hasDailyViews && (
 		                                    <div className="absolute inset-x-11 inset-y-0 flex items-center justify-center text-sm font-semibold text-foreground-400">
-		                                      Sem visitas registradas no período.
+		                                      Sin visitas registradas en el periodo.
 		                                    </div>
 		                                  )}
 		                                  <div className="relative z-10 flex h-full items-end gap-1 pl-3">
@@ -6608,7 +6951,7 @@ export default function EditorialPage() {
 		                                </div>
 		                                <div className="mt-3 grid grid-cols-3 text-[11px] font-semibold text-foreground-400">
 		                                  <span>{new Date(`${dailyViewSeries[0]?.viewedOn}T00:00:00`).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })}</span>
-		                                  <span className="text-center">{formatNumber(dailyViewTotal)} views no período</span>
+		                                  <span className="text-center">{formatNumber(dailyViewTotal)} views en el periodo</span>
 		                                  <span className="text-right">{new Date(`${dailyViewSeries[dailyViewSeries.length - 1]?.viewedOn}T00:00:00`).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })}</span>
 		                                </div>
 		                              </div>
@@ -6616,7 +6959,7 @@ export default function EditorialPage() {
 
 		                            <div className="border-b border-background-200 xl:border-b-0">
 		                              <div className="px-5 py-5">
-		                                <h3 className="font-heading text-xl font-bold">Desempenho por categoria</h3>
+		                                <h3 className="font-heading text-xl font-bold">Rendimiento por categoría</h3>
 		                              </div>
 		                              <div className="divide-y divide-background-200">
 		                                {categoryPerformance.length ? categoryPerformance.map((item) => {
@@ -6631,7 +6974,7 @@ export default function EditorialPage() {
 		                                    </div>
 		                                  );
 		                                }) : (
-		                                  <p className="px-5 py-6 text-sm text-foreground-500">Sem categorias com dados ainda.</p>
+		                                  <p className="px-5 py-6 text-sm text-foreground-500">Sin categorías con datos todavía.</p>
 		                                )}
 		                              </div>
 		                            </div>
@@ -6640,7 +6983,7 @@ export default function EditorialPage() {
 		                          <div>
 		                            <div className="border-b border-background-200">
 		                              <div className="px-5 py-5">
-		                                <h3 className="font-heading text-xl font-bold">Top notícias</h3>
+		                                <h3 className="font-heading text-xl font-bold">Noticias destacadas</h3>
 		                              </div>
 		                              <div className="divide-y divide-background-200">
 		                                {topMetricPosts.length ? topMetricPosts.map(({ post, metrics }, index) => (
@@ -6656,20 +6999,20 @@ export default function EditorialPage() {
 		                                    </span>
 		                                  </Link>
 		                                )) : (
-		                                  <p className="px-5 py-6 text-sm text-foreground-500">Sem notícias para ranquear ainda.</p>
+		                                  <p className="px-5 py-6 text-sm text-foreground-500">Sin noticias para clasificar todavía.</p>
 		                                )}
 		                              </div>
 			                            </div>
 			                            <div className="border-b border-background-200">
 			                              <div className="px-5 py-5">
-			                                <h3 className="font-heading text-xl font-bold">Cliques nos anúncios</h3>
-			                                <p className="mt-1 text-sm text-foreground-500">Eventos reais dos banners internos do portal.</p>
+			                                <h3 className="font-heading text-xl font-bold">Clics en anuncios</h3>
+			                                <p className="mt-1 text-sm text-foreground-500">Eventos reales de los banners internos del portal.</p>
 			                              </div>
 			                              <div className="grid grid-cols-2 border-y border-background-200">
 			                                {[
-			                                  ['Hoje', overview?.todayAdClicks],
-			                                  ['7 dias', overview?.weekAdClicks],
-			                                  ['Mês', overview?.monthAdClicks],
+			                                  ['Hoy', overview?.todayAdClicks],
+			                                  ['7 días', overview?.weekAdClicks],
+			                                  ['Mes', overview?.monthAdClicks],
 			                                  ['Total', overview?.totalAdClicks],
 			                                ].map(([label, value], index) => (
 			                                  <div key={label as string} className={`px-5 py-4 ${index % 2 === 0 ? 'border-r border-background-200' : ''} ${index < 2 ? 'border-b border-background-200' : ''}`}>
@@ -6693,7 +7036,7 @@ export default function EditorialPage() {
 			                                    </div>
 			                                  );
 			                                }) : (
-			                                  <p className="px-5 py-6 text-sm text-foreground-500">Sem cliques registrados no período.</p>
+			                                  <p className="px-5 py-6 text-sm text-foreground-500">Sin clics registrados en el periodo.</p>
 			                                )}
 			                              </div>
 			                            </div>
@@ -6766,7 +7109,7 @@ export default function EditorialPage() {
 	                        </div>
                         <div className="min-h-0 flex-1 overflow-auto">
                           {teamLoading ? (
-                            <div className="flex min-h-[260px] items-center justify-center px-5 py-12" aria-label="Carregando equipe">
+                            <div className="flex min-h-[260px] items-center justify-center px-5 py-12" aria-label="Cargando equipo">
                               <span className="h-9 w-9 animate-spin rounded-full border-2 border-background-200 border-t-accent-600" />
                             </div>
                           ) : teamMembers.length ? teamMembers.map((member) => (
@@ -6858,9 +7201,9 @@ export default function EditorialPage() {
                               {teamLoadError ? (
                                 <p className="max-w-md text-sm font-semibold leading-relaxed text-red-700">{teamLoadError}</p>
                               ) : teamLoaded ? (
-                                <p className="text-sm font-semibold text-foreground-500">Nenhum membro encontrado.</p>
+                                <p className="text-sm font-semibold text-foreground-500">No se encontró ningún miembro.</p>
                               ) : (
-                                <span className="h-9 w-9 animate-spin rounded-full border-2 border-background-200 border-t-accent-600" aria-label="Carregando equipe" />
+                                <span className="h-9 w-9 animate-spin rounded-full border-2 border-background-200 border-t-accent-600" aria-label="Cargando equipo" />
                               )}
                             </div>
                           )}
@@ -7072,7 +7415,7 @@ export default function EditorialPage() {
 		                              <>
 		                                {!securityOtpSent ? (
 		                                  <button type="button" onClick={sendSecurityOtp} disabled={securityOtpLoading} className="h-11 w-full rounded-md bg-foreground-950 px-4 text-sm font-bold text-background-50 hover:bg-foreground-800 disabled:opacity-60">
-		                                    {securityOtpLoading ? 'Enviando...' : 'Ativar duas etapas'}
+		                                    {securityOtpLoading ? 'Enviando...' : 'Activar dos pasos'}
 		                                  </button>
 		                                ) : (
 		                                  <form onSubmit={confirmEnableTwoFactor} className="space-y-3">
@@ -7214,7 +7557,7 @@ export default function EditorialPage() {
                               <input ref={profileAvatarInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/avif" className="hidden" onChange={(event) => event.target.files?.[0] && uploadEditorialAvatar(event.target.files[0])} />
                               <button type="button" onClick={() => profileAvatarInputRef.current?.click()} disabled={profileUploading} className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-md border border-background-200 text-sm font-bold text-foreground-700 hover:border-accent-500 hover:text-accent-700 disabled:opacity-60">
                                 <i className="ri-image-add-line" />
-                                {profileUploading ? 'Enviando...' : 'Trocar foto'}
+                                {profileUploading ? 'Subiendo...' : 'Cambiar foto'}
                               </button>
                               <p className="mt-3 text-center text-xs leading-relaxed text-foreground-500">Proporção 1:1.</p>
                             </div>
@@ -7278,7 +7621,7 @@ export default function EditorialPage() {
                               Cancelar
                             </button>
                             <button type="button" onClick={confirmSaveEditorialProfile} disabled={profileSaving || profileUploading} className="inline-flex h-11 items-center justify-center rounded-md bg-accent-500 px-5 text-sm font-bold text-background-50 hover:bg-accent-600 disabled:opacity-60">
-                              {profileSaving ? 'Salvando...' : 'Salvar perfil'}
+                              {profileSaving ? 'Guardando...' : 'Guardar perfil'}
                             </button>
                           </div>
                         </section>
@@ -7391,7 +7734,7 @@ export default function EditorialPage() {
 	                                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
 	                                          <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
 	                                          {item.territory && <span className="rounded-full bg-[#087ea4]/10 px-2.5 py-1 text-[#087ea4]">{item.territory}</span>}
-	                                          {item.contentKind !== 'article' && <span className="rounded-full bg-pink-50 px-2.5 py-1 text-pink-700">{item.contentKind === 'reels' ? 'Vídeo' : 'Materia + vídeo'}</span>}
+	                                          {item.contentKind !== 'article' && <span className="rounded-full bg-pink-50 px-2.5 py-1 text-pink-700">{item.contentKind === 'reels' ? 'Vídeo' : 'Artículo + vídeo'}</span>}
 	                                          <span className="rounded-full bg-background-100 px-2.5 py-1">{getFormCategoryLabel(item.category)}</span>
 	                                          <span className="rounded-full bg-background-100 px-2.5 py-1">{formatRadarDate(item.sourcePublishedAt)}</span>
 		                                          {isGenerating && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-sky-700">Generando</span>}
@@ -7400,7 +7743,7 @@ export default function EditorialPage() {
 		                                          {isArticleReels && (
 		                                            <>
 		                                              <span className={`rounded-full px-2.5 py-1 ${articleDone ? 'bg-emerald-50 text-emerald-700' : isGenerating || isDraftReady ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
-		                                                {articleDone ? 'Materia lista' : isGenerating || isDraftReady ? 'Materia generando' : 'Materia pendiente'}
+		                                                {articleDone ? 'Artículo listo' : isGenerating || isDraftReady ? 'Artículo generando' : 'Artículo pendiente'}
 		                                              </span>
 			                                              <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : workflowRunning ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
 			                                                {reelDone ? 'Vídeo listo' : workflowRunning ? 'Vídeo generando' : 'Vídeo pendiente'}
@@ -7432,7 +7775,7 @@ export default function EditorialPage() {
 		                                              {generatedReelHref && !generatedPostHref ? 'Ver vídeo' : item.generatedPostStatus === 'published' ? 'Ver noticia' : 'Ver preview'}
 		                                            </a>
 		                                          ) : (
-	                                            <button type="button" onClick={() => void generatePostFromSuggestion(item)} disabled={isGenerating || isDraftReady} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
+	                                            <button type="button" onClick={() => requestGeneratePostFromSuggestion(item)} disabled={isGenerating || isDraftReady} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
 	                                              <i className={isGenerating || isDraftReady ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
 	                                              {isGenerating ? 'Generando...' : isDraftReady ? 'Validando...' : getSuggestionGenerateLabel(item, studioPublicationSettings)}
 	                                            </button>
@@ -7453,8 +7796,8 @@ export default function EditorialPage() {
 	                          </div>
 	                        </>
 	                      ) : radarPanelTab === 'manual' ? (
-	                        <form onSubmit={submitManualSuggestion} className="flex min-h-0 flex-1 flex-col bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-5">
+	                        <form onSubmit={submitManualSuggestion} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
+	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-5 pb-44">
 	                            <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-2">
 	                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 			                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
@@ -7470,21 +7813,27 @@ export default function EditorialPage() {
 	                                  <div key={item.id} className="flex flex-col gap-3">
 	                                    <article className="ml-auto max-w-[82%] rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
 	                                      <span className="mb-2 inline-flex rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white">
-	                                        {item.contentKind === 'reels' ? 'Vídeo' : item.contentKind === 'article_reels' ? 'Materia + vídeo' : 'Materia'}
+	                                        {item.contentKind === 'reels' ? 'Vídeo' : item.contentKind === 'article_reels' ? 'Artículo + vídeo' : 'Artículo'}
 	                                      </span>
 	                                      <p className="whitespace-pre-wrap text-sm leading-relaxed">{promptText}</p>
-	                                      {(item.attachmentUrls.length ? item.attachmentUrls : item.sourceUrl ? [item.sourceUrl] : []).map((url, index) => (
+	                                      {item.attachmentUrls.map((url, index) => (
 	                                        <a key={`${item.id}-attachment-${url}`} href={url} target="_blank" rel="noreferrer" className="mt-3 mr-2 inline-flex max-w-full items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20">
 	                                          <i className="ri-attachment-2" />
 	                                          <span className="truncate">{item.attachmentNames[index] || `Anexo ${index + 1}`}</span>
 	                                        </a>
 	                                      ))}
+	                                      {!item.attachmentUrls.length && item.sourceUrl && (
+	                                        <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="mt-3 mr-2 inline-flex max-w-full items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20">
+	                                          <i className="ri-link" />
+	                                          <span className="truncate">{sourceTitleFromUrl(item.sourceUrl) || 'Referencia'}</span>
+	                                        </a>
+	                                      )}
 	                                    </article>
 		                                    <article className="mr-auto max-w-[82%] rounded-2xl border border-background-200 bg-white px-4 py-3 text-foreground-800 shadow-sm">
 		                                      {isArticleReels && (
 		                                        <div className="mb-3 flex flex-wrap gap-2 text-[11px] font-bold">
 		                                          <span className={`rounded-full px-2.5 py-1 ${articleDone ? 'bg-emerald-50 text-emerald-700' : isGenerating ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
-		                                            {articleDone ? 'Materia lista' : isGenerating ? 'Materia generando' : 'Materia pendiente'}
+		                                            {articleDone ? 'Artículo listo' : isGenerating ? 'Artículo generando' : 'Artículo pendiente'}
 		                                          </span>
 			                                          <span className={`rounded-full px-2.5 py-1 ${reelDone ? 'bg-emerald-50 text-emerald-700' : workflowRunning ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
 			                                            {reelDone ? 'Vídeo listo' : workflowRunning ? 'Vídeo generando' : 'Vídeo pendiente'}
@@ -7505,7 +7854,7 @@ export default function EditorialPage() {
 		                                      ) : generatedPostHref || generatedReelHref ? (
 		                                        <div className="flex flex-col gap-3">
 		                                          <div>
-		                                            <p className="text-sm font-bold text-emerald-700">{generatedReelHref && !generatedPostHref ? 'Vídeo publicado' : generatedPostHref && generatedReelHref ? 'Materia y vídeo publicados' : 'Noticia publicada'}</p>
+		                                            <p className="text-sm font-bold text-emerald-700">{generatedReelHref && !generatedPostHref ? 'Vídeo publicado' : generatedPostHref && generatedReelHref ? 'Artículo y vídeo publicados' : 'Noticia publicada'}</p>
 		                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generatedPostTitle || item.title}</p>
 		                                          </div>
 		                                          <div className="flex flex-wrap gap-2">
@@ -7533,7 +7882,7 @@ export default function EditorialPage() {
 	                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{friendlyGenerationError(item.generationError || '')}</p>
 	                                            <button
 	                                              type="button"
-	                                              onClick={() => void generatePostFromSuggestion(item)}
+	                                              onClick={() => requestGeneratePostFromSuggestion(item)}
 	                                              disabled={manualSuggestionSaving || generatingSuggestionIds.includes(item.id)}
 	                                              className="mt-3 inline-flex h-9 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-3 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60"
 	                                            >
@@ -7561,9 +7910,20 @@ export default function EditorialPage() {
 	                              )}
 	                            </div>
 	                          </div>
-	                          <footer className="shrink-0 border-t border-background-200 bg-white px-5 py-4">
+	                          <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-5 pb-4 pt-24">
+                              <div
+                                aria-hidden="true"
+                                className="absolute inset-x-0 bottom-0 h-80"
+                                style={{
+                                  backgroundImage: 'linear-gradient(to bottom, oklch(var(--background-50) / 0) 0%, oklch(var(--background-50) / 0.04) 18%, oklch(var(--background-50) / 0.12) 34%, oklch(var(--background-50) / 0.28) 50%, oklch(var(--background-50) / 0.58) 72%, oklch(var(--background-50) / 0.98) 100%)',
+                                  backdropFilter: 'blur(2.5px)',
+                                  WebkitBackdropFilter: 'blur(2.5px)',
+                                  maskImage: 'linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 0.12) 22%, rgb(0 0 0 / 0.34) 45%, rgb(0 0 0 / 0.72) 74%, black 100%)',
+                                  WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 0.12) 22%, rgb(0 0 0 / 0.34) 45%, rgb(0 0 0 / 0.72) 74%, black 100%)',
+                                }}
+                              />
 	                            {manualSuggestionForm.attachments.length > 0 && (
-	                              <div className="mx-auto mb-3 flex max-w-4xl flex-wrap gap-2 rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm">
+	                              <div className="pointer-events-auto relative mx-auto mb-3 flex max-w-4xl flex-wrap gap-2 rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm shadow-sm">
 	                                {manualSuggestionForm.attachments.map((attachment, index) => (
 	                                  <span key={`${attachment.url}-${index}`} className="flex max-w-full items-center gap-2 rounded-full bg-white px-3 py-1.5 font-semibold text-foreground-700 shadow-sm">
 	                                    <i className={attachment.kind.startsWith('video/') ? 'ri-video-line text-accent-700' : 'ri-attachment-2 text-accent-700'} />
@@ -7584,17 +7944,38 @@ export default function EditorialPage() {
 	                                ))}
 	                              </div>
 	                            )}
-	                            <div className="mx-auto flex max-w-4xl items-end gap-2 rounded-xl border border-background-200 bg-background-50 p-2 shadow-sm">
-	                              <select value={manualSuggestionForm.contentKind} onChange={(event) => setManualSuggestionForm((current) => ({ ...current, contentKind: event.target.value as ManualSuggestionFormState['contentKind'] }))} disabled={manualSuggestionBusy} className="h-10 shrink-0 rounded-md border border-background-200 bg-white px-2 text-sm font-semibold text-foreground-700 outline-none transition focus:border-accent-500 disabled:opacity-60">
-	                                <option value="article">Materia</option>
-	                                <option value="reels">Vídeos</option>
-	                                <option value="article_reels">Materia + vídeo</option>
-	                              </select>
-	                              <input ref={manualSuggestionFileRef} type="file" multiple accept="image/*,.heic,.heif,video/*,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; files.forEach((file) => void uploadManualSuggestionAttachment(file)); }} />
-	                              <button type="button" onClick={() => manualSuggestionFileRef.current?.click()} disabled={manualSuggestionBusy} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground-500 transition hover:bg-background-100 hover:text-accent-700 disabled:opacity-60" aria-label="Adjuntar archivo">
-	                                <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
-	                              </button>
-	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[200px] min-h-10 flex-1 resize-none overflow-y-auto bg-transparent px-1 py-2 text-sm leading-6 outline-none disabled:cursor-not-allowed disabled:text-foreground-400" required />
+                            <div className="pointer-events-auto relative mx-auto max-w-4xl rounded-2xl border border-background-200 bg-white p-2 shadow-sm">
+	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[160px] min-h-8 w-full resize-none rounded-xl bg-white px-3 py-2 text-sm leading-5 outline-none disabled:cursor-not-allowed disabled:text-foreground-400" required />
+	                              <div className="mt-1 flex items-center justify-between gap-2">
+	                                <div className="flex min-w-0 flex-wrap items-center gap-2">
+	                                  <input ref={manualSuggestionFileRef} type="file" multiple accept="image/*,.heic,.heif,video/*,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; files.forEach((file) => void uploadManualSuggestionAttachment(file)); }} />
+	                                  <button type="button" onClick={() => manualSuggestionFileRef.current?.click()} disabled={manualSuggestionBusy} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-background-200 bg-white text-foreground-600 transition hover:border-accent-300 hover:bg-accent-50 hover:text-accent-700 disabled:opacity-60" aria-label="Adjuntar archivo">
+	                                    <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
+	                                  </button>
+	                                  {[
+	                                    { key: 'article' as const, label: 'Artículo', icon: 'ri-article-line', active: formContentKindHasArticle(manualSuggestionForm.contentKind) },
+	                                    { key: 'video' as const, label: 'Vídeo', icon: 'ri-film-line', active: formContentKindHasVideo(manualSuggestionForm.contentKind) },
+	                                  ].map((option) => (
+	                                    <button
+	                                      key={option.key}
+	                                      type="button"
+	                                      onClick={() => setManualSuggestionForm((current) => ({ ...current, contentKind: toggleManualSuggestionContentKind(current.contentKind, option.key) }))}
+	                                      disabled={manualSuggestionBusy}
+	                                      className={`inline-flex h-9 items-center gap-2 rounded-full border px-3 text-xs font-semibold transition disabled:opacity-60 ${
+	                                        option.active ? 'border-[#087ea4] bg-[#087ea4]/10 text-[#087ea4]' : 'border-background-200 bg-white text-foreground-600 hover:border-accent-300 hover:bg-accent-50 hover:text-accent-700'
+	                                      }`}
+	                                      aria-pressed={option.active}
+	                                    >
+	                                      <span className={`flex h-4 w-4 items-center justify-center rounded-full border text-[10px] ${
+	                                        option.active ? 'border-[#087ea4] bg-[#087ea4] text-white' : 'border-background-300 bg-white text-transparent'
+	                                      }`}>
+	                                        <i className="ri-check-line" />
+	                                      </span>
+	                                      <i className={option.icon} />
+	                                      {option.label}
+	                                    </button>
+	                                  ))}
+	                                </div>
 	                              <div className="relative flex shrink-0">
 	                                <button type="submit" disabled={manualSuggestionBusy || !manualSuggestionForm.prompt.trim()} className="flex h-10 items-center justify-center gap-2 rounded-l-md bg-[#087ea4] px-3 text-sm font-semibold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
 	                                  <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-send-plane-2-line'} />
@@ -7616,7 +7997,6 @@ export default function EditorialPage() {
 	                                          type="button"
 	                                          onClick={() => {
 	                                            setStudioPublicationSettings((current) => ({ ...current, mode: mode as StudioPublicationMode }));
-	                                            setStudioSchedulePickerOpen(mode === 'scheduled');
 	                                          }}
 	                                          className={`h-9 rounded-md text-sm font-semibold transition ${studioPublicationSettings.mode === mode ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-800'}`}
 	                                        >
@@ -7624,46 +8004,10 @@ export default function EditorialPage() {
 	                                        </button>
 	                                      ))}
 	                                    </div>
-	                                    {studioPublicationSettings.mode === 'scheduled' && studioSchedulePickerOpen && (
-	                                      <div className="mt-4 grid max-h-[330px] grid-cols-[128px_minmax(0,1fr)] gap-3 rounded-lg border border-background-200 p-3">
-	                                        <div className="min-h-0 overflow-y-auto pr-1">
-	                                          {getStudioScheduleDateOptions().map((date) => {
-	                                            const active = date.key === toMadridDateKey(studioPublicationSettings.scheduledAt);
-	                                            return (
-	                                              <button
-	                                                key={date.key}
-	                                                type="button"
-	                                                onClick={() => setStudioPublicationSettings((current) => ({
-	                                                  ...current,
-	                                                  scheduledAt: buildMadridDateTimeIso(date.key, toMadridTimeKey(current.scheduledAt)),
-	                                                }))}
-	                                                className={`mb-1 flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs transition ${active ? 'bg-[#087ea4] text-white' : 'bg-background-50 text-foreground-700 hover:bg-background-100'}`}
-	                                              >
-	                                                <span className="font-semibold capitalize">{date.weekday}</span>
-	                                                <span>{date.day} {date.month}</span>
-	                                              </button>
-	                                            );
-	                                          })}
-	                                        </div>
-	                                        <div className="grid max-h-[304px] min-h-0 grid-cols-3 gap-1 overflow-y-auto">
-	                                          {getStudioScheduleTimeOptions().map((time) => {
-	                                            const active = time === toMadridTimeKey(studioPublicationSettings.scheduledAt);
-	                                            return (
-	                                              <button
-	                                                key={time}
-	                                                type="button"
-	                                                onClick={() => setStudioPublicationSettings((current) => ({
-	                                                  ...current,
-	                                                  scheduledAt: buildMadridDateTimeIso(toMadridDateKey(current.scheduledAt), time),
-	                                                }))}
-	                                                className={`h-9 rounded-md text-xs font-semibold transition ${active ? 'bg-[#087ea4] text-white' : 'bg-background-50 text-foreground-700 hover:bg-background-100'}`}
-	                                              >
-	                                                {time}
-	                                              </button>
-	                                            );
-	                                          })}
-	                                        </div>
-	                                      </div>
+	                                    {studioPublicationSettings.mode === 'scheduled' && (
+	                                      <p className="mt-3 rounded-md bg-accent-50 px-3 py-2 text-xs font-semibold text-accent-800">
+	                                        La fecha y la hora se eligen al pulsar Agendar.
+	                                      </p>
 	                                    )}
 	                                    <div className="mt-4">
 	                                      <p className="mb-2 text-xs font-semibold text-foreground-500">Canales al publicarse</p>
@@ -7693,7 +8037,8 @@ export default function EditorialPage() {
 	                                  </div>
 	                                )}
 	                              </div>
-	                            </div>
+	                              </div>
+                            </div>
 	                          </footer>
 	                        </form>
 	                      ) : (
@@ -7702,8 +8047,13 @@ export default function EditorialPage() {
 	                            <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-7">
 	                              {generatedReelSuggestions.map((item) => {
 	                                const reelHref = suggestionReelHref(item);
-	                                const publishedLinks = suggestionPublishedReelLinks(item);
-	                                const published = Boolean(item.generatedReelProviderUrl || item.generatedReelProviderId);
+	                                const socialStates = reelSocialChannels.map((channel) => {
+	                                  const row = item.generatedReelSocial[channel.platform];
+	                                  const legacyReelPublished = channel.platform === 'instagram_reel' && Boolean(item.generatedReelProviderUrl || item.generatedReelProviderId);
+	                                  const providerUrl = row?.providerUrl || (channel.platform === 'instagram_reel' ? item.generatedReelProviderUrl : '');
+	                                  const published = legacyReelPublished || row?.status === 'published';
+	                                  return { ...channel, providerUrl, published };
+	                                });
 	                                return (
 	                                  <article key={item.id} className="overflow-hidden rounded-lg border border-background-200 bg-white shadow-sm">
 	                                    <a href={reelHref || item.generatedReelUrl || '#'} target={reelHref ? '_blank' : undefined} rel="noreferrer" className="group relative block aspect-[9/16] bg-foreground-950" aria-label="Previsualizar vídeo">
@@ -7712,31 +8062,40 @@ export default function EditorialPage() {
 	                                      ) : (
 	                                        <div className="flex h-full items-center justify-center text-sm font-semibold text-white/70">Vídeo</div>
 	                                      )}
-	                                      <span className="absolute inset-0 bg-gradient-to-t from-foreground-950/45 via-transparent to-transparent opacity-90" />
-	                                      <span className="absolute left-1/2 top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/92 text-foreground-950 shadow-lg transition group-hover:scale-105">
-	                                        <i className="ri-play-fill text-xl" />
+	                                      <span className="absolute inset-0 bg-foreground-950/45 transition group-hover:bg-foreground-950/20" />
+	                                      <span className="absolute inset-0 bg-gradient-to-t from-foreground-950/50 via-transparent to-foreground-950/10 transition group-hover:from-foreground-950/35 group-hover:to-transparent" />
+	                                      <span className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-[#111111] shadow-[0_18px_40px_rgba(0,0,0,0.35)] transition group-hover:scale-110">
+	                                        <i className="ri-play-fill translate-x-0.5 text-3xl text-[#111111]" />
 	                                      </span>
+	                                      <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); openReelSocialPanel(item); }} className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-foreground-200/70 text-white shadow-md backdrop-blur-sm transition hover:bg-foreground-300/80" aria-label="Social media">
+	                                        <i className="ri-more-2-fill" />
+	                                      </button>
 	                                    </a>
 	                                    <div className="p-3">
 	                                      <div className="mb-2 flex items-center justify-between gap-3">
-	                                        <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${published ? 'bg-emerald-50 text-emerald-700' : 'bg-background-100 text-foreground-500'}`}>
-	                                          {published ? 'Publicado' : 'Generado'}
-	                                        </span>
-	                                        <button type="button" onClick={() => openReelSocialPanel(item)} className="flex h-8 w-8 items-center justify-center rounded-md text-foreground-500 transition hover:bg-background-100 hover:text-accent-700" aria-label="Social media">
-	                                          <i className="ri-more-2-fill" />
-	                                        </button>
+	                                        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden" aria-label="Estado de publicación social">
+	                                          {socialStates.map((channel) => {
+	                                            const colorClassName = channel.published
+	                                              ? channel.colorClass.split(' ').filter((className) => !className.startsWith('bg-')).join(' ')
+	                                              : 'text-foreground-900 opacity-50';
+	                                            const channelClassName = `inline-flex min-w-0 shrink items-center gap-0.5 text-[9px] font-semibold leading-none transition ${colorClassName}`;
+	                                            const label = `${channel.label}: ${channel.published ? 'Publicado' : 'No publicado'}`;
+	                                            return channel.published && channel.providerUrl ? (
+	                                              <a key={channel.platform} href={channel.providerUrl} target="_blank" rel="noreferrer" className={channelClassName} aria-label={label} title={label}>
+	                                                <i className={`${channel.icon} text-[10px]`} />
+	                                                <span className="truncate">{channel.label}</span>
+	                                              </a>
+	                                            ) : (
+	                                              <span key={channel.platform} className={channelClassName} aria-label={label} title={label}>
+	                                                <i className={`${channel.icon} text-[10px]`} />
+	                                                <span className="truncate">{channel.label}</span>
+	                                              </span>
+	                                            );
+	                                          })}
+	                                        </div>
 	                                      </div>
 	                                      <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-foreground-950">{item.generatedPostTitle || item.title}</h3>
 	                                      <p className="mt-2 text-xs text-foreground-500">{formatSocialPublicationDate(item.generationFinishedAt || item.discoveredAt)}</p>
-	                                      {publishedLinks.length > 0 && (
-	                                        <div className="mt-3 flex items-center gap-2">
-	                                          {publishedLinks.map((link) => (
-	                                            <a key={link.platform} href={link.url} target="_blank" rel="noreferrer" className={`flex h-8 w-8 items-center justify-center rounded-full ${link.colorClass}`} aria-label={link.label}>
-	                                              <i className={`${link.icon} text-base`} />
-	                                            </a>
-	                                          ))}
-	                                        </div>
-	                                      )}
 	                                    </div>
 	                                  </article>
 	                                );
@@ -7755,7 +8114,7 @@ export default function EditorialPage() {
 	                    </div>
 	                  ) : loading ? (
 	                    <div className="flex h-full items-center justify-center bg-background-50 px-6 text-sm font-semibold text-foreground-500">
-	                      Carregando conteúdos...
+	                      Cargando contenidos...
 	                    </div>
 	                  ) : postsLoadError && tablePosts.length === 0 ? (
 	                    <div className="flex h-full items-center justify-center bg-background-50 px-6">
@@ -7764,9 +8123,9 @@ export default function EditorialPage() {
 	                          <i className="ri-error-warning-line" />
 	                        </span>
 	                        <p className="mt-4 font-heading text-xl font-bold text-foreground-950">{postsLoadError}</p>
-	                        <p className="mt-2 text-sm text-foreground-500">A conexão oscilou. O conteúdo não foi apagado.</p>
+	                        <p className="mt-2 text-sm text-foreground-500">La conexión falló. El contenido no se eliminó.</p>
 	                        <button type="button" onClick={() => loadPosts()} className="mt-5 inline-flex h-10 items-center justify-center rounded-md bg-foreground-950 px-4 text-sm font-bold text-background-50 hover:bg-foreground-800">
-	                          Tentar novamente
+	                          Intentar de nuevo
 	                        </button>
 	                      </div>
 	                    </div>
@@ -7776,44 +8135,71 @@ export default function EditorialPage() {
 	                        <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-background-100 text-2xl text-foreground-400">
 	                          <i className="ri-inbox-2-line" />
 	                        </span>
-	                        <p className="mt-4 font-heading text-xl font-bold text-foreground-950">Nenhum conteúdo encontrado.</p>
-	                        <p className="mt-2 text-sm text-foreground-500">Ajuste a busca ou o filtro para ver outros registros.</p>
+	                        <p className="mt-4 font-heading text-xl font-bold text-foreground-950">No se encontró ningún contenido.</p>
+	                        <p className="mt-2 text-sm text-foreground-500">Ajusta la búsqueda o el filtro para ver otros registros.</p>
 	                      </div>
 	                    </div>
 	                  ) : (
-		                    <div className="h-[calc(100dvh-8.5rem)] overflow-auto bg-background-50 md:h-full">
-	                      <table className="min-w-[1320px] w-full border-separate border-spacing-0 text-sm">
+		                    <div className="h-[calc(100dvh-8.5rem)] overflow-y-auto overflow-x-hidden bg-background-50 md:h-full">
+	                      <table ref={postTableRef} className="w-full table-fixed border-separate border-spacing-0 text-sm">
+	                        <colgroup>
+	                          <col style={{ width: `${postTableColumnWidths.news}%` }} />
+	                          <col style={{ width: `${postTableColumnWidths.category}%` }} />
+	                          <col style={{ width: `${postTableColumnWidths.status}%` }} />
+	                          <col style={{ width: `${postTableColumnWidths.publication}%` }} />
+	                          <col style={{ width: `${postTableColumnWidths.author}%` }} />
+	                          {canPublish && <col style={{ width: `${postTableColumnWidths.metrics}%` }} />}
+	                          <col style={{ width: `${postTableColumnWidths.breaking}%` }} />
+	                          <col style={{ width: `${postTableColumnWidths.featured}%` }} />
+	                          <col style={{ width: `${postTableColumnWidths.actions}%` }} />
+	                        </colgroup>
                         <thead className="bg-background-100 text-foreground-500">
                           <tr>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">
-                              <button onClick={() => handleSort('title')} className="inline-flex items-center gap-1 hover:text-accent-700">
-                                Post <i className={sortIcon('title')} />
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+                              <button onClick={() => handleSort('title')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
+                                Noticia <i className={sortIcon('title')} />
                               </button>
+                              {renderPostTableResizeHandle('news')}
                             </th>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">
-                              <button onClick={() => handleSort('category')} className="inline-flex items-center gap-1 hover:text-accent-700">
-                                Categoria <i className={sortIcon('category')} />
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+                              <button onClick={() => handleSort('category')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
+                                Categoría <i className={sortIcon('category')} />
                               </button>
+                              {renderPostTableResizeHandle('category')}
                             </th>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">
-                              <button onClick={() => handleSort('status')} className="inline-flex items-center gap-1 hover:text-accent-700">
-                                Status <i className={sortIcon('status')} />
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+                              <button onClick={() => handleSort('status')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
+                                Estado <i className={sortIcon('status')} />
                               </button>
+                              {renderPostTableResizeHandle('status')}
                             </th>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">
-                              <button onClick={() => handleSort('published_at')} className="inline-flex items-center gap-1 hover:text-accent-700">
-                                Publicação <i className={sortIcon('published_at')} />
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+                              <button onClick={() => handleSort('published_at')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
+                                Publicación <i className={sortIcon('published_at')} />
                               </button>
+                              {renderPostTableResizeHandle('publication')}
                             </th>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">
-                              <button onClick={() => handleSort('author_name')} className="inline-flex items-center gap-1 hover:text-accent-700">
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+                              <button onClick={() => handleSort('author_name')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
                                 Autor <i className={sortIcon('author_name')} />
                               </button>
+                              {renderPostTableResizeHandle('author')}
                             </th>
-                            {canPublish && <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Métricas</th>}
-                            <th className="sticky top-0 z-20 whitespace-nowrap border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Última hora</th>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-5 py-3 text-left font-semibold">Destaque</th>
-                            <th className="sticky right-0 top-0 z-30 border-b border-background-200 bg-background-100 px-5 py-3 text-right font-semibold">Ações</th>
+                            {canPublish && (
+                              <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+                                Métricas
+                                {renderPostTableResizeHandle('metrics')}
+                              </th>
+                            )}
+                            <th className="sticky top-0 z-20 whitespace-nowrap border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+                              Breaking
+                              {renderPostTableResizeHandle('breaking')}
+                            </th>
+                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+                              Destacado
+                              {renderPostTableResizeHandle('featured')}
+                            </th>
+                            <th className="sticky right-0 top-0 z-30 border-b border-background-200 bg-background-100 px-2 py-3 text-center font-semibold">Acciones</th>
                           </tr>
                         </thead>
 	                        <tbody className="divide-y divide-background-200">
@@ -7823,10 +8209,10 @@ export default function EditorialPage() {
 	                            const isProcessingPost = postProcessingIds.includes(post.id);
 	                            return (
                               <tr key={post.id} className="align-middle">
-                                <td className="px-5 py-4">
-                                  <div className="flex items-center gap-3 min-w-[360px]">
+                                <td className="overflow-hidden px-3 py-4">
+                                  <div className="flex min-w-0 items-center gap-3">
                                     <PostListImagePreview post={post} />
-                                    <div>
+                                    <div className="min-w-0">
                                       <p className="flex items-center gap-2 font-semibold text-foreground-950 line-clamp-1">
                                         <span className="truncate">{post.title}</span>
                                         {isProcessingPost && (
@@ -7840,26 +8226,26 @@ export default function EditorialPage() {
                                     </div>
                                   </div>
                                 </td>
-                                <td className="px-5 py-4">{categoryLabels[post.category]}</td>
-                                <td className="px-5 py-4 whitespace-nowrap">
+                                <td className="overflow-hidden px-3 py-4 text-foreground-600">{categoryLabels[post.category]}</td>
+                                <td className="overflow-hidden px-3 py-4 whitespace-nowrap">
                                   <span className={`inline-flex whitespace-nowrap px-2 py-1 rounded-full text-xs font-semibold ${statusStyles[post.status]}`}>
                                     {statusLabels[post.status]}
                                   </span>
                                 </td>
-                                <td className="px-5 py-4 text-foreground-500 whitespace-nowrap">
+                                <td className="overflow-hidden px-3 py-4 text-foreground-500 whitespace-nowrap">
                                   {post.published_at ? getRelativeTime(post.published_at) : 'Sin publicación'}
                                 </td>
-                                <td className="px-5 py-4 text-foreground-500 whitespace-nowrap">{authorLabel}</td>
+                                <td className="overflow-hidden px-3 py-4 text-foreground-500 whitespace-nowrap">{authorLabel}</td>
                                 {canPublish && (
-                                  <td className="px-5 py-4">
-                                    <div className="flex items-center gap-3 text-xs text-foreground-500">
+                                  <td className="overflow-hidden px-3 py-4">
+                                    <div className="flex min-w-0 items-center gap-2 text-xs text-foreground-500">
                                       <span className="inline-flex items-center gap-1"><i className="ri-eye-line" />{formatNumber(metrics.views)}</span>
                                       <span className="inline-flex items-center gap-1"><i className="ri-heart-3-line" />{formatNumber(metrics.likes)}</span>
                                       <span className="inline-flex items-center gap-1"><i className="ri-chat-3-line" />{formatNumber(metrics.comments)}</span>
                                     </div>
                                   </td>
                                 )}
-                                <td className="px-5 py-4">
+                                <td className="overflow-hidden px-3 py-4">
                                   <button
                                     type="button"
                                     onClick={() => confirmBreakingToggle(post)}
@@ -7871,7 +8257,7 @@ export default function EditorialPage() {
                                     <span className={`inline-block h-5 w-5 transform rounded-full bg-background-50 shadow transition-transform ${post.is_breaking ? 'translate-x-6' : 'translate-x-1'}`} />
                                   </button>
                                 </td>
-                                <td className="px-5 py-4">
+                                <td className="overflow-hidden px-3 py-4">
                                   <button
                                     type="button"
                                     onClick={() => confirmFeaturedToggle(post)}
@@ -7879,12 +8265,12 @@ export default function EditorialPage() {
                                     className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors disabled:opacity-50 ${post.is_featured ? 'bg-accent-600' : 'bg-background-300'}`}
                                     role="switch"
                                     aria-checked={post.is_featured}
-                                    aria-label={post.is_featured ? 'Remover destaque' : 'Ativar destaque'}
+                                    aria-label={post.is_featured ? 'Quitar destacado' : 'Activar destacado'}
                                   >
                                     <span className={`inline-block h-5 w-5 transform rounded-full bg-background-50 shadow transition-transform ${post.is_featured ? 'translate-x-6' : 'translate-x-1'}`} />
                                   </button>
                                 </td>
-                                <td className="sticky right-0 z-10 bg-background-50 px-5 py-4 text-right">
+                                <td className="sticky right-0 z-10 bg-background-50 px-2 py-4 text-center">
                                   <PostActionsMenu
                                     post={post}
                                     canPublish={canPublish}
@@ -7909,6 +8295,141 @@ export default function EditorialPage() {
 	          </section>
         )}
       </div>
+
+      {studioScheduleDialog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setStudioScheduleDialog(null);
+          }}
+        >
+          <section className="relative h-[min(470px,calc(100vh-3rem))] w-full max-w-3xl overflow-hidden rounded-xl bg-background-50 shadow-2xl md:pr-[220px]" role="dialog" aria-label="Seleccionar fecha y hora">
+            <div className="flex h-full min-h-0 flex-col p-5">
+              <div className="flex items-center justify-center gap-2 text-sm font-bold tracking-[0.02em] text-foreground-950">
+                <button
+                  type="button"
+                  onClick={() => setStudioSchedulePickerView((current) => current === 'months' ? 'days' : 'months')}
+                  className={`rounded-md px-2 py-1 transition hover:bg-background-100 ${studioSchedulePickerView === 'months' ? 'bg-background-100 text-accent-700' : ''}`}
+                  aria-label="Seleccionar mes"
+                >
+                  {getStudioScheduleMonthShortName(studioScheduleVisibleMonth.month)}
+                </button>
+                <span className="text-foreground-300">-</span>
+                <button
+                  type="button"
+                  onClick={() => setStudioSchedulePickerView((current) => current === 'years' ? 'days' : 'years')}
+                  className={`rounded-md px-2 py-1 transition hover:bg-background-100 ${studioSchedulePickerView === 'years' ? 'bg-background-100 text-accent-700' : ''}`}
+                  aria-label="Seleccionar año"
+                >
+                  {studioScheduleVisibleMonth.year}
+                </button>
+              </div>
+
+              <div className="mt-5 min-h-0 flex-1">
+                {studioSchedulePickerView === 'months' ? (
+                  <div className="grid h-full grid-cols-4 grid-rows-3 gap-2">
+                    {studioScheduleMonthOptions.map((month) => {
+                      const active = month === studioScheduleVisibleMonth.month;
+                      const blocked = studioScheduleVisibleMonth.year === studioScheduleCurrentParts.year && month < studioScheduleCurrentParts.month;
+                      return (
+                        <button
+                          key={month}
+                          type="button"
+                          onClick={() => {
+                            if (blocked) return;
+                            setStudioScheduleVisibleMonth((current) => ({ ...current, month }));
+                            setStudioSchedulePickerView('days');
+                          }}
+                          disabled={blocked}
+                          className={`rounded-md text-sm font-bold transition ${
+                            active ? 'bg-[#087ea4] text-white' : blocked ? 'cursor-not-allowed text-foreground-300 line-through' : 'text-foreground-800 hover:bg-background-100'
+                          }`}
+                        >
+                          {getStudioScheduleMonthShortName(month)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : studioSchedulePickerView === 'years' ? (
+                  <div className="grid h-full grid-cols-4 grid-rows-3 gap-2">
+                    {studioScheduleYearOptions.map((year) => {
+                      const active = year === studioScheduleVisibleMonth.year;
+                      return (
+                        <button
+                          key={year}
+                          type="button"
+                          onClick={() => {
+                            setStudioScheduleVisibleMonth((current) => ({
+                              year,
+                              month: year === studioScheduleCurrentParts.year && current.month < studioScheduleCurrentParts.month ? studioScheduleCurrentParts.month : current.month,
+                            }));
+                            setStudioSchedulePickerView('days');
+                          }}
+                          className={`rounded-md text-sm font-bold transition ${
+                            active ? 'bg-[#087ea4] text-white' : 'text-foreground-800 hover:bg-background-100'
+                          }`}
+                        >
+                          {year}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex h-full min-h-0 flex-col">
+                    <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold text-foreground-400">
+                      {WEEKDAY_LABELS.map((label) => <span key={label}>{label}</span>)}
+                    </div>
+                    <div
+                      className="mt-2 grid min-h-0 flex-1 grid-cols-7 gap-1"
+                      style={{ gridTemplateRows: `repeat(${studioScheduleCalendarRows}, minmax(0, 1fr))` }}
+                    >
+                      {studioScheduleCalendarCells.map((day, index) => {
+                        const active = Boolean(day && studioScheduleDraftParts.year === studioScheduleVisibleMonth.year && studioScheduleDraftParts.month === studioScheduleVisibleMonth.month && studioScheduleDraftParts.day === day);
+                        const blocked = Boolean(day && isStudioDateBeforeToday(studioScheduleVisibleMonth.year, studioScheduleVisibleMonth.month, day));
+                        return day ? (
+                          <button
+                            key={`${studioScheduleVisibleMonth.year}-${studioScheduleVisibleMonth.month}-${day}`}
+                            type="button"
+                            onClick={() => selectStudioScheduleDate(studioScheduleVisibleMonth.year, studioScheduleVisibleMonth.month, day)}
+                            disabled={blocked}
+                            className={`rounded-md text-sm font-bold transition ${
+                              active ? 'bg-[#087ea4] text-white' : blocked ? 'cursor-not-allowed text-foreground-300 line-through' : 'text-foreground-800 hover:bg-background-100'
+                            }`}
+                          >
+                            {day}
+                          </button>
+                        ) : <span key={`empty-${index}`} />;
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="min-h-0 border-t border-background-200 md:absolute md:inset-y-0 md:right-0 md:w-[220px] md:border-l md:border-t-0">
+              <div className="h-full overflow-y-auto px-4 py-5">
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-1">
+                  {studioScheduleAvailableTimeOptions.map((time) => {
+                    return (
+                      <button
+                        key={time}
+                        type="button"
+                        onClick={() => selectStudioScheduleTime(time)}
+                        className="h-9 rounded-md text-sm font-bold text-foreground-800 transition hover:bg-background-100"
+                      >
+                        {time}
+                      </button>
+                    );
+                  })}
+                  {studioScheduleAvailableTimeOptions.length === 0 && (
+                    <p className="px-1 py-2 text-sm font-semibold text-foreground-400">Sin horarios disponibles.</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
 
       {socialMediaPost && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">

@@ -24,6 +24,18 @@ const INSTAGRAM_PUBLISH_TOKEN = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOT
 const YOUTUBE_PUBLISH_URL = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL')
   || 'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish';
 const YOUTUBE_PUBLISH_TOKEN = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN', 'YOUTUBE_PUBLISH_TOKEN');
+const X_TWITTER_PUBLISH_URL = readEnv(
+  'ASNOTICIAS_X_PUBLISH_URL',
+  'PORTAL_X_PUBLISH_URL',
+  'ASNOTICIAS_TWITTER_PUBLISH_URL',
+  'PORTAL_TWITTER_PUBLISH_URL',
+) || 'https://app.oformi.com.br/api/external/as-noticias/x/publish';
+const X_TWITTER_PUBLISH_TOKEN = readEnv(
+  'ASNOTICIAS_X_PUBLISH_TOKEN',
+  'PORTAL_X_PUBLISH_TOKEN',
+  'ASNOTICIAS_TWITTER_PUBLISH_TOKEN',
+  'PORTAL_TWITTER_PUBLISH_TOKEN',
+);
 const DRY_RUN = readEnv('ASNOTICIAS_REEL_DRY_RUN') === '1';
 const SUGGESTION_ID = readEnv('MANUAL_SUGGESTION_ID', 'SUGGESTION_ID');
 const OUTPUT_DIR = path.join(ROOT, '.asnoticias-portal', 'reels', SUGGESTION_ID || `manual-${Date.now()}`);
@@ -483,6 +495,34 @@ async function publishInstagram(mediaUrl, caption) {
   return data;
 }
 
+function composeXTwitterText(brief, suggestion) {
+  const slug = String(suggestion?.generated_post_slug || '').trim();
+  const url = slug ? `https://asnoticias.es/noticia/${encodeURIComponent(slug)}` : 'https://asnoticias.es';
+  const caption = String(brief?.caption || suggestion?.summary || suggestion?.title || 'AS Noticias').replace(/\s+/g, ' ').trim();
+  const fullText = [caption, url].filter(Boolean).join('\n\n');
+  if (fullText.length <= 275) return fullText;
+  return [`${caption.slice(0, Math.max(80, 272 - url.length)).trimEnd()}...`, url].filter(Boolean).join('\n\n');
+}
+
+async function publishXTwitter(mediaUrl, brief, suggestion) {
+  if (DRY_RUN) return { success: true, status: 'dry_run', mediaUrl };
+  const headers = { 'Content-Type': 'application/json' };
+  if (X_TWITTER_PUBLISH_TOKEN) headers.Authorization = `Bearer ${X_TWITTER_PUBLISH_TOKEN}`;
+  const response = await fetch(X_TWITTER_PUBLISH_URL, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      description: composeXTwitterText(brief, suggestion),
+      media: [{ url: mediaUrl, mimeType: 'video/mp4' }],
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false || data?.ok === false || String(data?.status || '').toLowerCase() === 'failed') {
+    throw new Error(data?.error || data?.message || `X/Twitter reels ${response.status}`);
+  }
+  return data;
+}
+
 function getSuggestionChannels(suggestion) {
   const options = suggestion?.generation_options && typeof suggestion.generation_options === 'object'
     ? suggestion.generation_options
@@ -492,6 +532,7 @@ function getSuggestionChannels(suggestion) {
     : {};
   return {
     instagram: channels.instagram_feed !== false,
+    xTwitter: channels.x_twitter === true,
     youtube: channels.youtube === true,
   };
 }
@@ -515,6 +556,36 @@ async function publishYouTube(mediaUrl, brief) {
     throw new Error(data?.error || data?.message || `YouTube reels ${response.status}`);
   }
   return data;
+}
+
+function providerUrlFromSocialResult(result) {
+  return String(result?.tweetUrl || result?.postUrl || result?.url || result?.videoUrl || result?.permalink || '');
+}
+
+function providerIdFromSocialResult(result) {
+  return String(result?.tweetId || result?.postId || result?.videoId || result?.scheduleUid || result?.id || result?.publicationId || '');
+}
+
+function withReelSocialStatus(suggestion, statuses) {
+  const generationOptions = suggestion?.generation_options && typeof suggestion.generation_options === 'object' && !Array.isArray(suggestion.generation_options)
+    ? { ...suggestion.generation_options }
+    : {};
+  const reelSocial = generationOptions.reelSocial && typeof generationOptions.reelSocial === 'object' && !Array.isArray(generationOptions.reelSocial)
+    ? { ...generationOptions.reelSocial }
+    : {};
+  const publishedAt = new Date().toISOString();
+  for (const [platform, result] of Object.entries(statuses)) {
+    if (!result || result.skipped) continue;
+    reelSocial[platform] = {
+      status: 'published',
+      publishedAt,
+      providerUrl: providerUrlFromSocialResult(result),
+      providerId: providerIdFromSocialResult(result),
+      assetUrl: String(result.mediaUrl || result.assetUrl || ''),
+    };
+  }
+  generationOptions.reelSocial = reelSocial;
+  return generationOptions;
 }
 
 async function main() {
@@ -546,6 +617,12 @@ async function main() {
     const channels = getSuggestionChannels(suggestion);
     const publish = channels.instagram ? await publishInstagram(publicUrl, brief.caption) : { skipped: 'instagram_disabled' };
     const youtube = channels.youtube ? await publishYouTube(publicUrl, brief) : { skipped: 'youtube_disabled' };
+    const xTwitter = channels.xTwitter ? await publishXTwitter(publicUrl, brief, suggestion) : { skipped: 'x_twitter_disabled' };
+    const generationOptions = withReelSocialStatus(suggestion, {
+      instagram_reel: publish?.skipped ? publish : { ...publish, mediaUrl: publicUrl },
+      youtube_video: youtube?.skipped ? youtube : { ...youtube, mediaUrl: publicUrl },
+      x_twitter: xTwitter?.skipped ? xTwitter : { ...xTwitter, mediaUrl: publicUrl },
+    });
 
     await markSuggestion(supabase, {
       status: 'accepted',
@@ -555,12 +632,14 @@ async function main() {
       generated_reel_url: String(publicUrl || ''),
       generated_reel_provider_url: String(publish?.postUrl || publish?.url || ''),
       generated_reel_provider_id: String(publish?.postId || publish?.scheduleUid || publish?.id || ''),
+      generation_options: generationOptions,
     });
     console.log(JSON.stringify({
       ok: true,
       reelUrl: publicUrl,
       postUrl: publish?.postUrl || '',
       youtubeUrl: youtube?.postUrl || youtube?.url || youtube?.videoUrl || '',
+      xTwitterUrl: xTwitter?.tweetUrl || xTwitter?.postUrl || xTwitter?.url || '',
       title: brief.headline,
     }, null, 2));
   } catch (error) {

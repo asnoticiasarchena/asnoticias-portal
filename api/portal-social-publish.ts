@@ -37,6 +37,19 @@ const whapiChannelId = readEnv('ASNOTICIAS_WHAPI_CHANNEL_ID', 'WHAPI_CHANNEL_ID'
 const youtubePublishUrl = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL')
   || 'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish';
 const youtubePublishToken = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN', 'YOUTUBE_PUBLISH_TOKEN');
+const xTwitterPublishUrl = readEnv(
+  'ASNOTICIAS_X_PUBLISH_URL',
+  'PORTAL_X_PUBLISH_URL',
+  'ASNOTICIAS_TWITTER_PUBLISH_URL',
+  'PORTAL_TWITTER_PUBLISH_URL',
+) || 'https://app.oformi.com.br/api/external/as-noticias/x/publish';
+const xTwitterPublishToken = readEnv(
+  'ASNOTICIAS_X_PUBLISH_TOKEN',
+  'PORTAL_X_PUBLISH_TOKEN',
+  'ASNOTICIAS_TWITTER_PUBLISH_TOKEN',
+  'PORTAL_TWITTER_PUBLISH_TOKEN',
+);
+const xTwitterRequestTimeoutMs = Number(readEnv('ASNOTICIAS_X_REQUEST_TIMEOUT_MS', 'PORTAL_X_REQUEST_TIMEOUT_MS')) || 7000;
 
 const SOCIAL_BUCKET = 'post-images';
 const FEED_WIDTH = 1080;
@@ -92,8 +105,8 @@ function canAccessPromotionKit(value: unknown) {
   return ['admin', 'administrator', 'owner', 'super_admin', 'editor', 'creative_partner'].includes(role);
 }
 
-const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'youtube_video']);
-const allowedReelSocialPlatforms = new Set(['instagram_story', 'instagram_reel', 'youtube_video']);
+const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'x_twitter', 'youtube_video']);
+const allowedReelSocialPlatforms = new Set(['instagram_story', 'instagram_reel', 'x_twitter', 'youtube_video']);
 
 function parseLimit(value: unknown) {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -133,6 +146,16 @@ function parseJsonObject(value: unknown): Record<string, any> {
     }
   }
   return {};
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<T>((_, reject) => {
+    timeout = setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timeout) clearTimeout(timeout);
+  });
 }
 
 function absolutePortalUrl(value: unknown) {
@@ -631,6 +654,104 @@ function socialDescription(post: any) {
   ].filter(Boolean).join('\n\n');
 }
 
+function inferMediaMimeType(url: string, fallback = 'image/jpeg') {
+  try {
+    const pathname = new URL(url).pathname.toLowerCase();
+    if (pathname.endsWith('.mp4') || pathname.endsWith('.m4v')) return 'video/mp4';
+    if (pathname.endsWith('.mov')) return 'video/quicktime';
+    if (pathname.endsWith('.webm')) return 'video/webm';
+    if (pathname.endsWith('.png')) return 'image/png';
+    if (pathname.endsWith('.webp')) return 'image/webp';
+    if (pathname.endsWith('.avif')) return 'image/avif';
+    if (pathname.endsWith('.jpg') || pathname.endsWith('.jpeg')) return 'image/jpeg';
+  } catch {
+    return fallback;
+  }
+  return fallback;
+}
+
+function splitSummarySentences(value: unknown) {
+  return stripMarkdown(value)
+    .split(/(?<=[.!?])\s+/)
+    .map((item) => compactText(item))
+    .filter(Boolean);
+}
+
+function compactXTwitterText(parts: string[], maxLength = 275) {
+  let text = parts.filter(Boolean).join('\n\n');
+  if (text.length <= maxLength) return text;
+
+  while (parts.length > 1 && text.length > maxLength) {
+    const lastContentIndex = parts.length - 2;
+    parts[lastContentIndex] = truncateText(parts[lastContentIndex], Math.max(70, parts[lastContentIndex].length - (text.length - maxLength) - 1));
+    text = parts.filter(Boolean).join('\n\n');
+    if (text.length <= maxLength || parts[lastContentIndex].length <= 72) break;
+  }
+  return text.length <= maxLength ? text : truncateText(text, maxLength);
+}
+
+function composeXTwitterPostText(post: any) {
+  const summary = stripMarkdown(post?.summary || post?.title);
+  if (post?.is_breaking) {
+    return compactXTwitterText([
+      `Breaking News: ${truncateText(summary, 180)}`,
+      buildPostUrl(post),
+    ]);
+  }
+
+  const sentences = splitSummarySentences(summary);
+  const paragraphs = [
+    sentences[0] || summary,
+    sentences.slice(1, 3).join(' '),
+    'Sigue AS Noticias y accede al portal para más actualidad local.',
+  ];
+  return compactXTwitterText(paragraphs);
+}
+
+function xTwitterPostDescription(post: any) {
+  return composeXTwitterPostText(post);
+}
+
+function xTwitterReelDescription(suggestion: any) {
+  return compactXTwitterText([
+    buildReelCaptionFromSuggestion(suggestion).replace(/\n+\s*#asnoticias[\s\S]*$/i, ''),
+    'Sigue AS Noticias para más vídeos y actualidad local.',
+  ]);
+}
+
+function xTwitterMediaForPost(post: any) {
+  if (!post?.is_breaking && !post?.is_featured) return null;
+  const videoUrl = getPostVideoUrl(post);
+  if (videoUrl) return { url: videoUrl, mimeType: inferMediaMimeType(videoUrl, 'video/mp4') };
+  const imageUrl = absolutePortalUrl(post.image_url);
+  if (imageUrl) return { url: imageUrl, mimeType: inferMediaMimeType(imageUrl, 'image/jpeg') };
+  return null;
+}
+
+async function postToXTwitter(payload: Record<string, unknown>, label: string) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (xTwitterPublishToken) headers.Authorization = `Bearer ${xTwitterPublishToken}`;
+  let response: Response;
+  try {
+    response = await fetch(xTwitterPublishUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(xTwitterRequestTimeoutMs),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      throw new Error(`${label} no respondió a tiempo.`);
+    }
+    throw error;
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false || data?.ok === false || String(data?.status || '').toLowerCase() === 'failed') {
+    throw new Error(data?.error || data?.message || `${label} ${response.status}`);
+  }
+  return data;
+}
+
 async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean } = {}) {
   const coverUrl = absolutePortalUrl(post.image_url);
   if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
@@ -720,6 +841,21 @@ async function publishWhatsAppChannel(item: any) {
     providerUrl: '',
     assetUrl: mediaUrl,
     message: 'Imagem enviada ao canal do WhatsApp.',
+  };
+}
+
+async function publishXTwitterArticle(item: any) {
+  const media = xTwitterMediaForPost(item.post);
+  const payload: Record<string, unknown> = {
+    description: xTwitterPostDescription(item.post),
+  };
+  if (media) payload.media = [media];
+  const data = await postToXTwitter(payload, 'X/Twitter');
+  return {
+    providerId: String(data?.tweetId || data?.postId || data?.id || data?.publicationId || ''),
+    providerUrl: String(data?.tweetUrl || data?.postUrl || data?.url || data?.permalink || ''),
+    assetUrl: media?.url || '',
+    message: 'Post publicado en X/Twitter.',
   };
 }
 
@@ -884,6 +1020,19 @@ async function handleSocialStatus(request, response) {
     response.status(400).json({ success: false, error: 'Post ausente.' });
     return;
   }
+
+  await service
+    .from('portal_social_publications')
+    .update({
+      status: 'failed',
+      last_error: 'La publicación anterior quedó sin respuesta. Reintenta manualmente.',
+      next_attempt_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('post_id', postId)
+    .in('platform', Array.from(allowedManualSocialPlatforms))
+    .eq('status', 'publishing')
+    .lt('updated_at', new Date(Date.now() - 90 * 1000).toISOString());
 
   const { data, error } = await service
     .from('portal_social_publications')
@@ -1204,9 +1353,24 @@ async function publishGeneratedReelToYouTube(suggestion: any) {
   };
 }
 
+async function publishGeneratedReelToXTwitter(suggestion: any) {
+  const mediaUrl = compactText(suggestion?.generated_reel_url);
+  if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en X/Twitter.');
+  const data = await postToXTwitter({
+    description: xTwitterReelDescription(suggestion),
+    media: [{ url: mediaUrl, mimeType: inferMediaMimeType(mediaUrl, 'video/mp4') }],
+  }, 'X/Twitter reels');
+  return {
+    providerId: String(data?.tweetId || data?.postId || data?.id || data?.publicationId || ''),
+    providerUrl: String(data?.tweetUrl || data?.postUrl || data?.url || data?.permalink || ''),
+    assetUrl: mediaUrl,
+  };
+}
+
 async function publishGeneratedReelToPlatform(suggestion: any, platform: string) {
   if (platform === 'instagram_story') return publishGeneratedReelStory(suggestion);
   if (platform === 'instagram_reel') return publishGeneratedReelToInstagramApi(suggestion, 'reels');
+  if (platform === 'x_twitter') return publishGeneratedReelToXTwitter(suggestion);
   if (platform === 'youtube_video') return publishGeneratedReelToYouTube(suggestion);
   throw new PermanentSocialPublishError(`Plataforma de reel desconhecida: ${platform}`);
 }
@@ -1745,6 +1909,11 @@ async function processItem(client: pg.PoolClient, claimedItem: any) {
     await markPublished(client, item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
   }
+  if (item.platform === 'x_twitter') {
+    const result = await publishXTwitterArticle(item);
+    await markPublished(client, item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl, assetUrl: result.assetUrl };
+  }
   if (item.platform === 'youtube_video') {
     const result = await publishYouTubeVideo(item);
     await markPublished(client, item, result);
@@ -1777,6 +1946,11 @@ async function processItemSupabase(item: any) {
     await markPublishedSupabase(item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, assetUrl: result.assetUrl };
   }
+  if (item.platform === 'x_twitter') {
+    const result = await publishXTwitterArticle(item);
+    await markPublishedSupabase(item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl, assetUrl: result.assetUrl };
+  }
   if (item.platform === 'youtube_video') {
     const result = await publishYouTubeVideo(item);
     await markPublishedSupabase(item, result);
@@ -1784,6 +1958,15 @@ async function processItemSupabase(item: any) {
   }
 
   throw new PermanentSocialPublishError(`Plataforma social desconhecida: ${item.platform}`);
+}
+
+function processItemSupabaseWithManualTimeout(item: any) {
+  if (item.platform !== 'x_twitter') return processItemSupabase(item);
+  return withTimeout(
+    processItemSupabase(item),
+    xTwitterRequestTimeoutMs + 2500,
+    'X/Twitter no respondió a tiempo.',
+  );
 }
 
 export default async function handler(request, response) {
@@ -1829,7 +2012,7 @@ export default async function handler(request, response) {
       const results: any[] = [];
       for (const item of claimed) {
         try {
-          results.push(await processItemSupabase(item));
+          results.push(await processItemSupabaseWithManualTimeout(item));
         } catch (error) {
           const failed = await markFailedSupabase(item, error);
           results.push({ id: item.id, platform: item.platform, ...failed });

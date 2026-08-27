@@ -580,10 +580,10 @@ function hasStrategicPortalRelevance(text) {
   if (isOutOfCoverageLocalTopic({ title: text })) return false;
   const territory = inferItemTerritory({ title: text, description: '', link: '', sourceName: '' });
   const localMatchCount = (normalized.match(/archena|cine de verano archena|cine aroca|cinearoca|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|las torres de cotillas|vega media|region de murcia|segura/g) || []).length;
-  const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|politica|gobierno|asamblea|alcalde|concejal|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|cultura|agenda|evento|turismo|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|toros|taurin|corrida|puerta grande|educacion|colegio|absentismo|tecnologia|juegos|policia|guardia civil|112/g) || []).length;
+  const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|politica|gobierno|asamblea|alcalde|concejal|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|festival|musica|musical|concierto|actuacion|actuaciones|cartel|programacion|cultura|agenda|evento|turismo|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|toros|taurin|corrida|puerta grande|educacion|colegio|absentismo|tecnologia|juegos|policia|guardia civil|112/g) || []).length;
   if (territory === 'Archena' || CORE_PUEBLOS.has(territory)) return topicMatchCount >= 1;
   if (BROAD_TERRITORIES.has(territory)) {
-    return topicMatchCount >= 1 && /\b(archena|valle de ricote|vega media|segura|transporte|carretera|sanidad|hospital|centro de salud|educacion|colegio|ayudas|empleo|turismo|comercio|112|meteorologia|alerta|dana|incendio|accidente|impuesto|vivienda|agua|sequia|agricultura|movilidad|tren|autobus)\b/i.test(normalized);
+    return topicMatchCount >= 1 && /\b(archena|valle de ricote|vega media|segura|transporte|carretera|sanidad|hospital|centro de salud|educacion|colegio|ayudas|empleo|turismo|comercio|fiesta|feria|festival|musica|musical|concierto|agenda|evento|cultura|112|meteorologia|alerta|dana|incendio|accidente|impuesto|vivienda|agua|sequia|agricultura|movilidad|tren|autobus)\b/i.test(normalized);
   }
   return localMatchCount >= 1 && topicMatchCount >= 1;
 }
@@ -1744,6 +1744,9 @@ async function fetchRecentTerritoryCounts(pool) {
 
 async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
   if (!pool) return [];
+  const lookbackMinutes = Number.isFinite(RECENT_NEWS_FALLBACK_WINDOW_MINUTES) && RECENT_NEWS_FALLBACK_WINDOW_MINUTES > 0
+    ? RECENT_NEWS_FALLBACK_WINDOW_MINUTES
+    : 1440;
   const { rows } = await queryWithRetry(pool,
     `
     select *
@@ -1752,7 +1755,7 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       and source_url is not null
       and source_url <> ''
       and source_published_at is not null
-      and source_published_at >= date_trunc('day', timezone('Europe/Madrid', now())) at time zone 'Europe/Madrid'
+      and source_published_at >= now() - ($1::text || ' minutes')::interval
       and score >= 55
     order by
       is_favorite desc,
@@ -1770,8 +1773,8 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       discovered_at desc
     limit 30
     `,
-    [],
-    'pautas do radar do dia',
+    [lookbackMinutes],
+    'pautas recentes do radar',
   );
   const seen = new Set();
   return rows.filter((suggestion) => {
@@ -1793,7 +1796,7 @@ function articleAlreadyCovered(article, recentTopics) {
   return recentTopics.some((topic) => isClearlyDuplicateTopic(articleText, topic));
 }
 
-const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|carretera|contrato|adjudica|conservaci[oó]n|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|cultura|agenda|evento|concierto|cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
+const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|carretera|contrato|adjudica|conservaci[oó]n|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|festival|cartel|programaci[oó]n|m[uú]sica|musical|grupo|banda|actuaci[oó]n|actuaciones|re[uú]ne|reune|cultura|agenda|evento|concierto|cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
 const AUTOMATION_ABSTRACT_TOPIC_PATTERN = /(reflexi[oó]n|opini[oó]n|ensayo|manual|gu[ií]a|consejos|tendencias|balance|resumen|historia de|efem[eé]ride|sin fecha|atemporal|rumor|trasciende sin confirmar)/i;
 
 function hasConcreteAutomationSubject(article) {
@@ -3742,6 +3745,7 @@ const DEFAULT_PUBLICATION_CHANNELS = {
   whatsapp_channel: true,
   instagram_story: true,
   instagram_feed: true,
+  x_twitter: false,
   youtube: false,
 };
 
