@@ -43,11 +43,18 @@ const X_TWITTER_PUBLISH_TOKEN = readEnv(
   'ASNOTICIAS_TWITTER_PUBLISH_TOKEN',
   'PORTAL_TWITTER_PUBLISH_TOKEN',
 );
-const X_TWITTER_MEDIA_ACCESS_TOKEN = readEnv(
+const X_TWITTER_CONSUMER_KEY = readEnv('ASNOTICIAS_X_CONSUMER_KEY', 'PORTAL_X_CONSUMER_KEY', 'TWITTER_CONSUMER_KEY');
+const X_TWITTER_CONSUMER_SECRET = readEnv('ASNOTICIAS_X_CONSUMER_SECRET', 'PORTAL_X_CONSUMER_SECRET', 'TWITTER_CONSUMER_SECRET');
+const X_TWITTER_OAUTH1_ACCESS_TOKEN = readEnv(
+  'ASNOTICIAS_X_OAUTH1_ACCESS_TOKEN',
+  'PORTAL_X_OAUTH1_ACCESS_TOKEN',
   'ASNOTICIAS_X_ACCESS_TOKEN',
-  'PORTAL_X_ACCESS_TOKEN',
-  'ASNOTICIAS_TWITTER_ACCESS_TOKEN',
   'TWITTER_ACCESS_TOKEN',
+);
+const X_TWITTER_OAUTH1_ACCESS_SECRET = readEnv(
+  'ASNOTICIAS_X_OAUTH1_ACCESS_SECRET',
+  'PORTAL_X_OAUTH1_ACCESS_SECRET',
+  'TWITTER_ACCESS_TOKEN_SECRET',
 );
 const X_TWITTER_REQUEST_TIMEOUT_MS = Number(readEnv('ASNOTICIAS_X_REQUEST_TIMEOUT_MS', 'PORTAL_X_REQUEST_TIMEOUT_MS')) || 7000;
 const DRY_RUN = readEnv('ASNOTICIAS_REEL_DRY_RUN') === '1';
@@ -544,38 +551,102 @@ function inferMediaMimeType(mediaUrl, fallback = 'video/mp4') {
   return header || 'video/mp4';
 }
 
-async function uploadXMediaChunked(buffer, mimeType) {
-  if (!X_TWITTER_MEDIA_ACCESS_TOKEN) throw new Error('Token OAuth2 do X para upload de mídia ausente.');
-  const headers = { Authorization: `Bearer ${X_TWITTER_MEDIA_ACCESS_TOKEN}` };
-  const mediaCategory = mimeType.startsWith('video/') ? 'tweet_video' : 'tweet_image';
-  const form = new FormData();
-  form.set('media_category', mediaCategory);
-  form.set('media', new Blob([new Uint8Array(buffer)], { type: mimeType }), `asnoticias-reel.${mimeType.startsWith('video/') ? 'mp4' : 'jpg'}`);
-  const uploadResponse = await fetch('https://api.x.com/2/media/upload', {
-    method: 'POST',
-    headers,
-    body: form,
-    signal: AbortSignal.timeout(Math.max(X_TWITTER_REQUEST_TIMEOUT_MS, 45000)),
-  });
-  const uploadData = await uploadResponse.json().catch(() => ({}));
-  if (!uploadResponse.ok || uploadData?.errors?.length) {
-    throw new Error(uploadData?.errors?.[0]?.detail || uploadData?.errors?.[0]?.message || uploadData?.message || `X media upload ${uploadResponse.status}`);
+function oauthPercentEncode(value) {
+  return encodeURIComponent(value)
+    .replace(/[!*()']/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+function buildXOAuth1Header(method, url, bodyParams = {}) {
+  if (!X_TWITTER_CONSUMER_KEY || !X_TWITTER_CONSUMER_SECRET || !X_TWITTER_OAUTH1_ACCESS_TOKEN || !X_TWITTER_OAUTH1_ACCESS_SECRET) return '';
+  const oauthParams = {
+    oauth_consumer_key: X_TWITTER_CONSUMER_KEY,
+    oauth_nonce: crypto.randomBytes(16).toString('hex'),
+    oauth_signature_method: 'HMAC-SHA1',
+    oauth_timestamp: String(Math.floor(Date.now() / 1000)),
+    oauth_token: X_TWITTER_OAUTH1_ACCESS_TOKEN,
+    oauth_version: '1.0',
+  };
+  const parsedUrl = new URL(url);
+  const signatureParams = new URLSearchParams(parsedUrl.search);
+  for (const [key, value] of Object.entries(bodyParams)) signatureParams.append(key, value);
+  for (const [key, value] of Object.entries(oauthParams)) signatureParams.append(key, value);
+  const normalizedParams = Array.from(signatureParams.entries())
+    .sort(([aKey, aValue], [bKey, bValue]) => aKey.localeCompare(bKey) || aValue.localeCompare(bValue))
+    .map(([key, value]) => `${oauthPercentEncode(key)}=${oauthPercentEncode(value)}`)
+    .join('&');
+  const baseUrl = `${parsedUrl.origin}${parsedUrl.pathname}`;
+  const signatureBase = [method.toUpperCase(), oauthPercentEncode(baseUrl), oauthPercentEncode(normalizedParams)].join('&');
+  const signingKey = `${oauthPercentEncode(X_TWITTER_CONSUMER_SECRET)}&${oauthPercentEncode(X_TWITTER_OAUTH1_ACCESS_SECRET)}`;
+  oauthParams.oauth_signature = crypto.createHmac('sha1', signingKey).update(signatureBase).digest('base64');
+  return `OAuth ${Object.entries(oauthParams)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${oauthPercentEncode(key)}="${oauthPercentEncode(value)}"`)
+    .join(', ')}`;
+}
+
+async function requestXMediaUpload(method, bodyParams, { multipart, label }) {
+  const baseUrl = 'https://upload.twitter.com/1.1/media/upload.json';
+  const isGet = method === 'GET';
+  const url = isGet ? `${baseUrl}?${new URLSearchParams(bodyParams).toString()}` : baseUrl;
+  const authorization = buildXOAuth1Header(method, url, multipart ? {} : bodyParams);
+  if (!authorization) throw new Error('Falta o Access Token Secret OAuth 1.0a do X para assinar o upload de mídia.');
+  const headers = { Authorization: authorization };
+  let body;
+  if (multipart) {
+    body = multipart;
+  } else if (!isGet) {
+    headers['content-type'] = 'application/x-www-form-urlencoded';
+    body = new URLSearchParams(bodyParams).toString();
   }
-  const mediaId = String(uploadData?.data?.id || uploadData?.media_id_string || uploadData?.media_id || '');
-  if (!mediaId) throw new Error('X media upload sem media_id.');
-  let processing = uploadData?.data?.processing_info || uploadData?.processing_info;
+  const response = await fetch(url, {
+    method,
+    headers,
+    body,
+    signal: AbortSignal.timeout(Math.max(X_TWITTER_REQUEST_TIMEOUT_MS, 30000)),
+  });
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : {};
+  if (!response.ok || data?.errors?.length) {
+    throw new Error(data?.errors?.[0]?.message || data?.error || data?.message || `X media ${label} ${response.status}`);
+  }
+  return data;
+}
+
+async function uploadXMediaChunked(buffer, mimeType) {
+  const mediaCategory = mimeType.startsWith('video/') ? 'tweet_video' : 'tweet_image';
+  const initData = await requestXMediaUpload('POST', {
+    command: 'INIT',
+    media_type: mimeType,
+    total_bytes: String(buffer.length),
+    media_category: mediaCategory,
+  }, { label: 'INIT' });
+  const mediaId = String(initData?.media_id_string || initData?.media_id || '');
+  if (!mediaId) throw new Error('X media INIT sem media_id.');
+
+  const chunkSize = 4 * 1024 * 1024;
+  for (let offset = 0, segment = 0; offset < buffer.length; offset += chunkSize, segment += 1) {
+    const chunk = buffer.subarray(offset, Math.min(offset + chunkSize, buffer.length));
+    const appendForm = new FormData();
+    appendForm.set('command', 'APPEND');
+    appendForm.set('media_id', mediaId);
+    appendForm.set('segment_index', String(segment));
+    appendForm.set('media', new Blob([new Uint8Array(chunk)], { type: mimeType }), `media-${segment}`);
+    await requestXMediaUpload('POST', {}, { multipart: appendForm, label: 'APPEND' });
+  }
+
+  const finalData = await requestXMediaUpload('POST', {
+    command: 'FINALIZE',
+    media_id: mediaId,
+  }, { label: 'FINALIZE' });
+  let processing = finalData?.processing_info;
   if (processing?.state && !['succeeded', 'success'].includes(String(processing.state).toLowerCase())) {
     for (let attempt = 0; attempt < 12; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, Math.max(1000, Number(processing.check_after_secs || 2) * 1000)));
-      const statusUrl = new URL('https://api.x.com/2/media/upload');
-      statusUrl.searchParams.set('command', 'STATUS');
-      statusUrl.searchParams.set('media_id', mediaId);
-      const statusResponse = await fetch(statusUrl, {
-        headers,
-        signal: AbortSignal.timeout(Math.max(X_TWITTER_REQUEST_TIMEOUT_MS, 15000)),
-      });
-      const statusData = await statusResponse.json().catch(() => ({}));
-      processing = statusData?.data?.processing_info || statusData?.processing_info || processing;
+      const statusData = await requestXMediaUpload('GET', {
+        command: 'STATUS',
+        media_id: mediaId,
+      }, { label: 'STATUS' });
+      processing = statusData?.processing_info || processing;
       const state = String(processing?.state || '').toLowerCase();
       if (state === 'succeeded' || state === 'success') break;
       if (state === 'failed') throw new Error(processing?.error?.message || 'X media processing failed.');
