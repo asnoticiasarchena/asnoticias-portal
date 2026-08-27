@@ -4373,7 +4373,7 @@ export default function EditorialPage() {
     setStudioScheduleDialog(dialogState);
   }, [studioPublicationSettings.scheduledAt]);
 
-  const dispatchGeneratePostFromSuggestion = useCallback(async (suggestion: EditorialSuggestion, publicationSettings: StudioPublicationSettings) => {
+  const dispatchGeneratePostFromSuggestion = useCallback(async (suggestion: EditorialSuggestion, publicationSettings: StudioPublicationSettings, options?: { reelOnly?: boolean }) => {
     if (!suggestion.id || generatingSuggestionIds.includes(suggestion.id)) return;
     setGeneratingSuggestionIds((current) => [...new Set([...current, suggestion.id])]);
     setEditorialSuggestions((current) => current.map((item) => (
@@ -4398,12 +4398,13 @@ export default function EditorialPage() {
           publicationMode: publicationSettings.mode,
           scheduledAt: publicationSettings.scheduledAt,
           channels: publicationSettings.channels,
+          reelOnly: options?.reelOnly === true,
         }),
       });
       const payload = await response.json().catch(() => null) as { ok?: boolean; post?: DatabasePost; error?: string } | null;
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'No se pudo enviar la pauta al generador.');
 
-      showToast('Pauta enviada al generador. El enlace aparecerá aquí al terminar.', 'success');
+      showToast(options?.reelOnly ? 'Vídeo enviado al generador. El enlace aparecerá aquí al terminar.' : 'Pauta enviada al generador. El enlace aparecerá aquí al terminar.', 'success');
       await loadEditorialMetrics();
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No se pudo enviar la pauta al generador.';
@@ -4423,6 +4424,10 @@ export default function EditorialPage() {
     }
     void dispatchGeneratePostFromSuggestion(suggestion, studioPublicationSettings);
   }, [dispatchGeneratePostFromSuggestion, openStudioScheduleDialog, studioPublicationSettings]);
+
+  const requestGenerateReelFromSuggestion = useCallback((suggestion: EditorialSuggestion) => {
+    void dispatchGeneratePostFromSuggestion(suggestion, studioPublicationSettings, { reelOnly: true });
+  }, [dispatchGeneratePostFromSuggestion, studioPublicationSettings]);
 
   const createManualSuggestion = useCallback(async (publicationSettings: StudioPublicationSettings) => {
     if (!isAdmin) {
@@ -7964,6 +7969,15 @@ export default function EditorialPage() {
 		                                            <div className="rounded-md bg-red-50 px-3 py-2 text-sm leading-relaxed text-red-700">
 		                                              <p className="font-bold">Vídeo con error</p>
 		                                              <p className="mt-1">{friendlyGenerationError(item.generationError || '')}</p>
+		                                              <button
+		                                                type="button"
+		                                                onClick={() => requestGenerateReelFromSuggestion(item)}
+		                                                disabled={manualSuggestionSaving || generatingSuggestionIds.includes(item.id)}
+		                                                className="mt-3 inline-flex h-9 items-center justify-center gap-2 rounded-md bg-red-600 px-3 text-sm font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+		                                              >
+		                                                <i className={generatingSuggestionIds.includes(item.id) ? 'ri-loader-4-line animate-spin' : 'ri-refresh-line'} />
+		                                                Reintentar vídeo
+		                                              </button>
 		                                            </div>
 		                                          )}
 		                                          <div className="flex flex-wrap gap-2">

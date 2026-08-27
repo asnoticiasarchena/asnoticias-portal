@@ -91,6 +91,12 @@ async function dispatchSuggestionWorkflow(suggestionId: string, workflowId = git
   }
 }
 
+function shouldGenerateReelOnly(body: Record<string, unknown>) {
+  return body.reelOnly === true
+    || body.reel_only === true
+    || String(body.action || '').trim().toLowerCase() === 'reel_only';
+}
+
 export default async function handler(request, response) {
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
   response.setHeader('Cache-Control', 'no-store');
@@ -159,7 +165,9 @@ export default async function handler(request, response) {
       return;
     }
 
-    const publicationOptions = normalizePublicationOptions(request.body || {});
+    const body = request.body || {};
+    const publicationOptions = normalizePublicationOptions(body);
+    const reelOnly = shouldGenerateReelOnly(body);
     const { error: markError } = await service
       .from('editorial_suggestions')
       .update({
@@ -169,6 +177,7 @@ export default async function handler(request, response) {
         generation_error: null,
         generation_options: {
           ...publicationOptions,
+          reelOnly,
           requestedBy: appUser.uid || appUser.email || authUser.id,
           requestedAt: new Date().toISOString(),
         },
@@ -181,7 +190,9 @@ export default async function handler(request, response) {
     }
 
     const contentKind = String(suggestion.content_kind || 'article').trim().toLowerCase();
-    const workflow = contentKind === 'reels'
+    const workflow = reelOnly
+      ? githubReelsWorkflowId
+      : contentKind === 'reels'
       ? githubReelsWorkflowId
       : contentKind === 'article_reels'
         ? githubArticleReelsWorkflowId
