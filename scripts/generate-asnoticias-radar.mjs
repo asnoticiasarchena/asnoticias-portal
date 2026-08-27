@@ -224,6 +224,7 @@ const CORE_PUEBLOS = new Set(['Abarán', 'Blanca', 'Cieza', 'Ricote', 'Ojós', '
 const BROAD_TERRITORIES = new Set(['Europa', 'España', 'Región de Murcia', 'Murcia', 'Interés general']);
 const BROAD_IMPORTANCE_PATTERN = /\b(terremoto|se[ií]smo|dana|inundaci[oó]n|incendio forestal|alerta roja|emergencia nacional|papa|vaticano|gobierno de espa[ñn]a|boe|estado de alarma|protecci[oó]n civil|sanidad alerta|crisis migratoria|guardia civil|seguridad|costa|temporal|ola de calor|aviso amarillo|aviso naranja)\b/i;
 const ARCHENA_AUDIENCE_INTEREST_PATTERN = /\b(archena|valle de ricote|vega media|segura|murcia|transporte|carretera|sanidad|hospital|centro de salud|educaci[oó]n|colegio|ayudas|empleo|turismo|comercio|112|meteorolog[ií]a|alerta|dana|incendio|accidente|impuesto|vivienda|agua|sequ[ií]a|agricultura|movilidad|tren|autob[uú]s)\b/i;
+const BROAD_TERRITORY_HARD_RELEVANCE_PATTERN = /\b(regi[oó]n de murcia|carm|asamblea regional|gobierno regional|112|guardia civil|polic[ií]a nacional|alerta|emergencia|incendio forestal|dana|terremoto|inundaci[oó]n|ola de calor|temporal|aviso amarillo|aviso naranja|aviso rojo|sanidad|hospital|educaci[oó]n|colegio|transporte|carretera|ayudas|subvenciones|empleo|turismo regional|migraci[oó]n|costa|litoral|seguridad|protecci[oó]n civil|boe|gobierno de espa[ñn]a|estado de alarma|impuesto|vivienda|agua|sequ[ií]a|agricultura|movilidad|tren|autob[uú]s)\b/i;
 const GENERIC_BULLETIN_PATTERN = /^(actualidad:?|la\s*7\s*noticias|regi[oó]n de murcia noticias|informativos?|bolet[ií]n|edici[oó]n\s+(matinal|tarde|mediod[ií]a)|noticias\s*\([^)]*\)|m[aá]s noticias(?:\s+de\s+.+)?|ayuntamiento\s+de\s+.+\s*-\s*ayuntamiento\s+de\s+.+|(?:todas?|[uú]ltimas?)\s+noticias(?:\s+de\s+.+)?|agenda(?:\s+municipal)?|programaci[oó]n(?:\s+municipal)?)\b/i;
 const NON_NEWS_FORMAT_PATTERN = /\b(t\d{2}c\d+|podcast|episodio|programa completo|tertulia|magazine)\b/i;
 const NON_NEWS_TITLE_PATTERN = /^\s*(?:\d{8,}|\d{1,2}[:/.-]\d{2}|\w+\s+\d{1,2}\s+\w+\s+20\d{2}(?:\s+\d{1,2}:\d{2}\s+horas?)?)\s*(?:\(\d+\))?\s*$/i;
@@ -473,7 +474,7 @@ function isCoveredOrHighlyRelevant(text, sourceName = '') {
   }
   if (territory === 'Región de Murcia' && OUT_OF_COVERAGE_LOCAL_PATTERN.test(text) && !REGIONAL_SCOPE_PATTERN.test(text) && !BROAD_IMPORTANCE_PATTERN.test(text)) return false;
   if (territory === 'España' || territory === 'Europa' || territory === 'Interés general') {
-    return BROAD_IMPORTANCE_PATTERN.test(text) && ARCHENA_AUDIENCE_INTEREST_PATTERN.test(text);
+    return BROAD_IMPORTANCE_PATTERN.test(text) && BROAD_TERRITORY_HARD_RELEVANCE_PATTERN.test(text);
   }
   return false;
 }

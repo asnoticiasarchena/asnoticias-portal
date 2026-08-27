@@ -95,6 +95,7 @@ const BROAD_TERRITORIES = new Set(['Europa', 'España', 'Región de Murcia', 'Mu
 const REGION_DE_MURCIA_NON_COVERED_PATTERN = /\b(?:cartagena|lorca|yecla|jumilla|aguilas|[aá]guilas|alcantarilla|mazarr[oó]n|san\s+javier|san\s+pedro\s+del\s+pinatar|los\s+alc[aá]zares|torre\s+pacheco|fuente\s+[aá]lamo|totana|alhama\s+de\s+murcia|caravaca\s+de\s+la\s+cruz|ceheg[ií]n|bullas|mula|pliego|albudeite|campos\s+del\s+r[ií]o|calasparra|moratalla|fortuna|abanilla|santomera|beniel|sanomera|ben[ií]zar|otos|[aá]guilas|puerto\s+lumbreras|la\s+uni[oó]n|cabo\s+de\s+palos|mar\s+menor|la\s+manga)\b/i;
 const OUT_OF_COVERAGE_LOCAL_LOW_IMPACT_PATTERN = /\b(?:obra|obras|carretera|drenaje|desbordamiento|cuneta|asfalto|piscina|pabell[oó]n|plaza|calle|acera|alumbrado|colegio|mercado|fiestas?|cartelera|programaci[oó]n|recinto|camino|pedan[ií]a|barrio|jard[ií]n|parque|apertura|reparaci[oó]n|mejora|mejoras|refuerza|renueva|acondiciona)\b/i;
 const BROAD_PUBLIC_INTEREST_PATTERN = /\b(?:regi[oó]n de murcia|carm|asamblea regional|gobierno regional|112|guardia civil|polic[ií]a nacional|alerta|emergencia|incendio forestal|dana|terremoto|inundaci[oó]n|ola de calor|temporal|sanidad regional|hospital regional|educaci[oó]n regional|transporte regional|ayudas regionales|subvenciones regionales|empleo regional|turismo regional|migraci[oó]n|costa|litoral|espa[ñn]a|europa)\b/i;
+const BROAD_TERRITORY_HARD_RELEVANCE_PATTERN = /\b(?:regi[oó]n de murcia|carm|asamblea regional|gobierno regional|112|guardia civil|polic[ií]a nacional|alerta|emergencia|incendio forestal|dana|terremoto|inundaci[oó]n|ola de calor|temporal|aviso amarillo|aviso naranja|aviso rojo|sanidad|hospital|educaci[oó]n|colegio|transporte|carretera|ayudas|subvenciones|empleo|turismo regional|migraci[oó]n|costa|litoral|seguridad|protecci[oó]n civil|boe|gobierno de espa[ñn]a|estado de alarma|impuesto|vivienda|agua|sequ[ií]a|agricultura|movilidad|tren|autob[uú]s)\b/i;
 
 function territoryPriority(territory) {
   if (territory === 'Archena') return 140;
@@ -583,7 +584,7 @@ function hasStrategicPortalRelevance(text) {
   const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|politica|gobierno|asamblea|alcalde|concejal|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|festival|musica|musical|concierto|actuacion|actuaciones|cartel|programacion|cultura|agenda|evento|turismo|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|toros|taurin|corrida|puerta grande|educacion|colegio|absentismo|tecnologia|juegos|policia|guardia civil|112/g) || []).length;
   if (territory === 'Archena' || CORE_PUEBLOS.has(territory)) return topicMatchCount >= 1;
   if (BROAD_TERRITORIES.has(territory)) {
-    return topicMatchCount >= 1 && /\b(archena|valle de ricote|vega media|segura|transporte|carretera|sanidad|hospital|centro de salud|educacion|colegio|ayudas|empleo|turismo|comercio|fiesta|feria|festival|musica|musical|concierto|agenda|evento|cultura|112|meteorologia|alerta|dana|incendio|accidente|impuesto|vivienda|agua|sequia|agricultura|movilidad|tren|autobus)\b/i.test(normalized);
+    return topicMatchCount >= 1 && BROAD_TERRITORY_HARD_RELEVANCE_PATTERN.test(normalized);
   }
   return localMatchCount >= 1 && topicMatchCount >= 1;
 }
@@ -1035,15 +1036,39 @@ function sourceMentionsTerritory(territory, researchItems = []) {
   return normalizeText(text).includes(normalizeTerritoryKey(label));
 }
 
+function isStrictLocalTerritory(territory) {
+  const label = normalizeTerritoryLabel(territory);
+  return label === 'Archena' || CORE_PUEBLOS.has(label) || label === 'Murcia' || label === 'Murcia ciudad';
+}
+
+function inferBroadTerritoryFromText(value) {
+  const text = normalizeText(value);
+  if (/\b(region de murcia|carm|asamblea regional|gobierno regional|litoral|costa de murcia|guardia civil.*murcia|murcia)\b/.test(text)) {
+    return 'Región de Murcia';
+  }
+  if (/\b(espana|espanol|espanola|madrid|barcelona|valencia|boe|gobierno de espana|moncloa)\b/.test(text)) {
+    return 'España';
+  }
+  if (/\b(europa|union europea|bruselas|comision europea|japon|tokio|china|eeuu|estados unidos|reino unido|francia|italia|alemania|portugal|internacional|mundo)\b/.test(text)) {
+    return 'Europa';
+  }
+  return 'Interés general';
+}
+
 function resolveArticleTerritory(article, researchItems = []) {
+  const sourceText = sourceTerritoryText(researchItems);
+  for (const [territory, pattern] of TERRITORY_RULES) {
+    if (pattern.test(sourceText)) return territory;
+  }
+
   const articleText = [
     article?.title,
     article?.subtitle,
     article?.summary,
     Array.isArray(article?.content) ? article.content.join(' ') : '',
-    sourceTerritoryText(researchItems),
   ].filter(Boolean).join(' ');
   for (const [territory, pattern] of TERRITORY_RULES) {
+    if (isStrictLocalTerritory(territory) && !sourceMentionsTerritory(territory, researchItems)) continue;
     if (pattern.test(articleText)) return territory;
   }
 
@@ -1056,10 +1081,14 @@ function resolveArticleTerritory(article, researchItems = []) {
   for (const candidate of candidates) {
     const label = normalizeTerritoryLabel(candidate);
     if (!label || !TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(label))) continue;
-    if (label === 'Archena' && !sourceMentionsTerritory('Archena', researchItems) && !/\barchena\b/i.test(articleText)) continue;
+    if (isStrictLocalTerritory(label) && !sourceMentionsTerritory(label, researchItems)) continue;
     return label;
   }
-  return inferItemTerritory(researchItems[0] || article || {});
+  const inferred = inferItemTerritory(researchItems[0] || article || {});
+  if (isStrictLocalTerritory(inferred) && !sourceMentionsTerritory(inferred, researchItems)) {
+    return inferBroadTerritoryFromText(`${articleText} ${sourceText}`);
+  }
+  return inferred === 'Interés general' ? inferBroadTerritoryFromText(`${articleText} ${sourceText}`) : inferred;
 }
 
 function sanitizeArticleTags(article, researchItems, resolvedTerritory) {

@@ -6,7 +6,7 @@ import pg from 'pg';
 import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
 import { pgPoolConfig } from './_database.js';
-import { readEnv } from './_env.js';
+import { readEnv, readUrlEnv } from './_env.js';
 
 const { Pool } = pg;
 const requireModule = createRequire(import.meta.url);
@@ -21,28 +21,28 @@ const jwtSecret = readEnv('JWT_SECRET');
 const portalCompanyUid = readEnv('PORTAL_SOCIAL_COMPANY_UID') || 'D_ABDETNpc';
 const linkedinOrganizationUrnEnv = readEnv('PORTAL_SOCIAL_LINKEDIN_ORGANIZATION_URN', 'LINKEDIN_ORGANIZATION_URN');
 const cronSecret = readEnv('PORTAL_SOCIAL_CRON_SECRET');
-const instagramPublishUrl = readEnv('PORTAL_INSTAGRAM_PUBLISH_URL')
+const instagramPublishUrl = readUrlEnv('PORTAL_INSTAGRAM_PUBLISH_URL')
   || 'https://app.oformi.com.br/api/external/as-noticias/instagram/publish';
 const instagramPublishToken = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN');
-const storritoApiBaseUrl = (readEnv('STORRITO_API_BASE_URL', 'ASNOTICIAS_STORRITO_API_BASE_URL')
+const storritoApiBaseUrl = (readUrlEnv('STORRITO_API_BASE_URL', 'ASNOTICIAS_STORRITO_API_BASE_URL')
   || 'https://bac86bf2-08d4-4749-9374-cfe6791156ae.storrito.com/api/v1').replace(/\/+$/, '');
 const storritoApiToken = readEnv('STORRITO_API_TOKEN', 'ASNOTICIAS_STORRITO_API_TOKEN');
 const storritoInstagramUsername = readEnv('STORRITO_INSTAGRAM_USERNAME', 'ASNOTICIAS_STORRITO_INSTAGRAM_USERNAME')
   || 'asnoticias.es';
-const whapiPublishUrl = readEnv('ASNOTICIAS_WHAPI_IMAGE_URL', 'WHAPI_IMAGE_URL')
+const whapiPublishUrl = readUrlEnv('ASNOTICIAS_WHAPI_IMAGE_URL', 'WHAPI_IMAGE_URL')
   || 'https://gate.whapi.cloud/messages/image';
 const whapiPublishToken = readEnv('ASNOTICIAS_WHAPI_TOKEN', 'WHAPI_TOKEN');
 const whapiChannelId = readEnv('ASNOTICIAS_WHAPI_CHANNEL_ID', 'WHAPI_CHANNEL_ID')
   || '120363430688931489@newsletter';
-const youtubePublishUrl = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL')
+const youtubePublishUrl = readUrlEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL')
   || 'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish';
 const youtubePublishToken = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN', 'YOUTUBE_PUBLISH_TOKEN');
-const zernioPublishUrl = readEnv('ASNOTICIAS_ZERNIO_PUBLISH_URL', 'ZERNIO_PUBLISH_URL')
+const zernioPublishUrl = readUrlEnv('ASNOTICIAS_ZERNIO_PUBLISH_URL', 'ZERNIO_PUBLISH_URL')
   || 'https://zernio.com/api/v1/posts';
 const zernioApiToken = readEnv('ASNOTICIAS_ZERNIO_API_KEY', 'ZERNIO_API_KEY');
 const zernioTikTokAccountId = readEnv('ASNOTICIAS_TIKTOK_ACCOUNT_ID', 'TIKTOK_ACCOUNT_ID')
   || '6a8fa50c77555aae01e07bae';
-const xTwitterPublishUrl = readEnv(
+const xTwitterPublishUrl = readUrlEnv(
   'ASNOTICIAS_X_PUBLISH_URL',
   'PORTAL_X_PUBLISH_URL',
   'ASNOTICIAS_TWITTER_PUBLISH_URL',

@@ -18,18 +18,25 @@ const ELEVENLABS_VOICE_ID = readEnv('ELEVENLABS_VOICE_ID', 'ASNOTICIAS_ELEVENLAB
 const ELEVENLABS_MODEL_ID = readEnv('ELEVENLABS_MODEL_ID') || 'eleven_multilingual_v2';
 const OPENAI_TTS_MODEL = readEnv('OPENAI_TTS_MODEL') || 'gpt-4o-mini-tts';
 const OPENAI_TTS_VOICE = readEnv('OPENAI_TTS_VOICE') || 'alloy';
-const INSTAGRAM_PUBLISH_URL = readEnv('PORTAL_INSTAGRAM_PUBLISH_URL')
-  || 'https://app.oformi.com.br/api/external/as-noticias/instagram/publish';
+const INSTAGRAM_PUBLISH_URL = normalizeConfiguredUrl(
+  readEnv('PORTAL_INSTAGRAM_PUBLISH_URL'),
+  'https://app.oformi.com.br/api/external/as-noticias/instagram/publish',
+);
 const INSTAGRAM_PUBLISH_TOKEN = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN');
-const YOUTUBE_PUBLISH_URL = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL')
-  || 'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish';
+const YOUTUBE_PUBLISH_URL = normalizeConfiguredUrl(
+  readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL'),
+  'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish',
+);
 const YOUTUBE_PUBLISH_TOKEN = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN', 'YOUTUBE_PUBLISH_TOKEN');
-const X_TWITTER_PUBLISH_URL = readEnv(
-  'ASNOTICIAS_X_PUBLISH_URL',
-  'PORTAL_X_PUBLISH_URL',
-  'ASNOTICIAS_TWITTER_PUBLISH_URL',
-  'PORTAL_TWITTER_PUBLISH_URL',
-) || 'https://app.oformi.com.br/api/external/as-noticias/x/publish';
+const X_TWITTER_PUBLISH_URL = normalizeConfiguredUrl(
+  readEnv(
+    'ASNOTICIAS_X_PUBLISH_URL',
+    'PORTAL_X_PUBLISH_URL',
+    'ASNOTICIAS_TWITTER_PUBLISH_URL',
+    'PORTAL_TWITTER_PUBLISH_URL',
+  ),
+  'https://app.oformi.com.br/api/external/as-noticias/x/publish',
+);
 const X_TWITTER_PUBLISH_TOKEN = readEnv(
   'ASNOTICIAS_X_PUBLISH_TOKEN',
   'PORTAL_X_PUBLISH_TOKEN',
@@ -49,6 +56,17 @@ function readEnv(...names) {
     if (value) return value;
   }
   return '';
+}
+
+function normalizeConfiguredUrl(value, fallback = '') {
+  const raw = String(value || '').trim();
+  if (!raw) return fallback;
+  const candidate = raw.match(/https?:\/\/[^\s\])"'<>]+/i)?.[0] || raw;
+  try {
+    return new URL(candidate).toString();
+  } catch {
+    return fallback;
+  }
 }
 
 function run(command, args, label) {

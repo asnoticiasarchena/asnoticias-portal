@@ -9,3 +9,14 @@ export function readEnv(...names: string[]) {
   }
   return '';
 }
+
+export function readUrlEnv(...names: string[]) {
+  const raw = readEnv(...names);
+  if (!raw) return '';
+  const candidate = raw.match(/https?:\/\/[^\s\])"'<>]+/i)?.[0] || raw;
+  try {
+    return new URL(candidate).toString();
+  } catch {
+    return '';
+  }
+}
