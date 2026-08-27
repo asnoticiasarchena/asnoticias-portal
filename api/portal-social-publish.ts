@@ -905,7 +905,38 @@ async function uploadXMediaChunkedOAuth1(buffer: Buffer, mimeType: string) {
   return mediaId;
 }
 
+async function uploadXMediaSimpleV2(buffer: Buffer, mimeType: string) {
+  if (!xTwitterOauth1AccessToken) {
+    throw new PermanentSocialPublishError('Token OAuth2 do X para upload de mídia ausente.');
+  }
+  const form = new FormData();
+  form.set('media_category', mimeType.startsWith('video/') ? 'tweet_video' : 'tweet_image');
+  form.set('media', new Blob([new Uint8Array(buffer)], { type: mimeType }), mimeType.startsWith('image/png') ? 'media.png' : 'media.jpg');
+
+  const response = await fetch('https://api.x.com/2/media/upload', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${xTwitterOauth1AccessToken}` },
+    body: form,
+    signal: AbortSignal.timeout(Math.max(xTwitterRequestTimeoutMs, 30000)),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.errors?.length) {
+    const message = data?.errors?.[0]?.detail || data?.errors?.[0]?.message || data?.error || data?.message || `X media upload ${response.status}`;
+    throw new Error(message);
+  }
+  const mediaId = String(data?.data?.id || data?.id || data?.media_id_string || data?.media_id || '');
+  if (!mediaId) throw new Error('X media upload sem media_id.');
+  return mediaId;
+}
+
 async function uploadXMediaChunked(buffer: Buffer, mimeType: string) {
+  if (mimeType.startsWith('image/')) {
+    try {
+      return await uploadXMediaSimpleV2(buffer, mimeType);
+    } catch (error) {
+      if (!xTwitterOauth1AccessSecret) throw error;
+    }
+  }
   if (xTwitterConsumerKey && xTwitterConsumerSecret && xTwitterOauth1AccessToken && xTwitterOauth1AccessSecret) {
     return uploadXMediaChunkedOAuth1(buffer, mimeType);
   }
