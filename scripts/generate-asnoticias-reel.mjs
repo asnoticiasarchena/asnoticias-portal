@@ -526,7 +526,9 @@ function composeXTwitterText(brief, suggestion) {
   const caption = String(brief?.caption || suggestion?.summary || suggestion?.title || 'AS Noticias').replace(/\s+/g, ' ').trim();
   const fullText = [caption, url].filter(Boolean).join('\n\n');
   if (fullText.length <= 275) return fullText;
-  return [`${caption.slice(0, Math.max(80, 272 - url.length)).trimEnd()}...`, url].filter(Boolean).join('\n\n');
+  const slice = caption.slice(0, Math.max(80, 277 - url.length)).trimEnd();
+  const wordCut = slice.replace(/\s+\S*$/, '').trimEnd();
+  return [`${(wordCut.length >= 40 ? wordCut : slice).replace(/[,:;.-]+$/, '')}…`, url].filter(Boolean).join('\n\n');
 }
 
 function inferMediaMimeType(mediaUrl, fallback = 'video/mp4') {
@@ -546,59 +548,22 @@ async function uploadXMediaChunked(buffer, mimeType) {
   if (!X_TWITTER_MEDIA_ACCESS_TOKEN) throw new Error('Token OAuth2 do X para upload de mídia ausente.');
   const headers = { Authorization: `Bearer ${X_TWITTER_MEDIA_ACCESS_TOKEN}` };
   const mediaCategory = mimeType.startsWith('video/') ? 'tweet_video' : 'tweet_image';
-  const initForm = new FormData();
-  initForm.set('command', 'INIT');
-  initForm.set('media_type', mimeType);
-  initForm.set('total_bytes', String(buffer.length));
-  initForm.set('media_category', mediaCategory);
-  const initResponse = await fetch('https://api.x.com/2/media/upload', {
+  const form = new FormData();
+  form.set('media_category', mediaCategory);
+  form.set('media', new Blob([new Uint8Array(buffer)], { type: mimeType }), `asnoticias-reel.${mimeType.startsWith('video/') ? 'mp4' : 'jpg'}`);
+  const uploadResponse = await fetch('https://api.x.com/2/media/upload', {
     method: 'POST',
     headers,
-    body: initForm,
-    signal: AbortSignal.timeout(Math.max(X_TWITTER_REQUEST_TIMEOUT_MS, 15000)),
+    body: form,
+    signal: AbortSignal.timeout(Math.max(X_TWITTER_REQUEST_TIMEOUT_MS, 45000)),
   });
-  const initData = await initResponse.json().catch(() => ({}));
-  if (!initResponse.ok || initData?.errors?.length) {
-    throw new Error(initData?.errors?.[0]?.detail || initData?.errors?.[0]?.message || initData?.message || `X media INIT ${initResponse.status}`);
+  const uploadData = await uploadResponse.json().catch(() => ({}));
+  if (!uploadResponse.ok || uploadData?.errors?.length) {
+    throw new Error(uploadData?.errors?.[0]?.detail || uploadData?.errors?.[0]?.message || uploadData?.message || `X media upload ${uploadResponse.status}`);
   }
-  const mediaId = String(initData?.data?.id || initData?.media_id_string || initData?.media_id || '');
-  if (!mediaId) throw new Error('X media INIT sem media_id.');
-
-  const chunkSize = 4 * 1024 * 1024;
-  for (let offset = 0, segment = 0; offset < buffer.length; offset += chunkSize, segment += 1) {
-    const chunk = buffer.subarray(offset, Math.min(offset + chunkSize, buffer.length));
-    const appendForm = new FormData();
-    appendForm.set('command', 'APPEND');
-    appendForm.set('media_id', mediaId);
-    appendForm.set('segment_index', String(segment));
-    appendForm.set('media', new Blob([new Uint8Array(chunk)], { type: mimeType }), `media-${segment}`);
-    const appendResponse = await fetch('https://api.x.com/2/media/upload', {
-      method: 'POST',
-      headers,
-      body: appendForm,
-      signal: AbortSignal.timeout(Math.max(X_TWITTER_REQUEST_TIMEOUT_MS, 30000)),
-    });
-    if (!appendResponse.ok) {
-      const appendData = await appendResponse.json().catch(() => ({}));
-      throw new Error(appendData?.errors?.[0]?.detail || appendData?.errors?.[0]?.message || appendData?.message || `X media APPEND ${appendResponse.status}`);
-    }
-  }
-
-  const finalForm = new FormData();
-  finalForm.set('command', 'FINALIZE');
-  finalForm.set('media_id', mediaId);
-  const finalResponse = await fetch('https://api.x.com/2/media/upload', {
-    method: 'POST',
-    headers,
-    body: finalForm,
-    signal: AbortSignal.timeout(Math.max(X_TWITTER_REQUEST_TIMEOUT_MS, 30000)),
-  });
-  const finalData = await finalResponse.json().catch(() => ({}));
-  if (!finalResponse.ok || finalData?.errors?.length) {
-    throw new Error(finalData?.errors?.[0]?.detail || finalData?.errors?.[0]?.message || finalData?.message || `X media FINALIZE ${finalResponse.status}`);
-  }
-
-  let processing = finalData?.data?.processing_info || finalData?.processing_info;
+  const mediaId = String(uploadData?.data?.id || uploadData?.media_id_string || uploadData?.media_id || '');
+  if (!mediaId) throw new Error('X media upload sem media_id.');
+  let processing = uploadData?.data?.processing_info || uploadData?.processing_info;
   if (processing?.state && !['succeeded', 'success'].includes(String(processing.state).toLowerCase())) {
     for (let attempt = 0; attempt < 12; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, Math.max(1000, Number(processing.check_after_secs || 2) * 1000)));
