@@ -54,7 +54,14 @@ const xTwitterPublishToken = readEnv(
   'ASNOTICIAS_TWITTER_PUBLISH_TOKEN',
   'PORTAL_TWITTER_PUBLISH_TOKEN',
 );
+const xTwitterMediaAccessToken = readEnv(
+  'ASNOTICIAS_X_ACCESS_TOKEN',
+  'PORTAL_X_ACCESS_TOKEN',
+  'ASNOTICIAS_TWITTER_ACCESS_TOKEN',
+  'TWITTER_ACCESS_TOKEN',
+);
 const xTwitterRequestTimeoutMs = Number(readEnv('ASNOTICIAS_X_REQUEST_TIMEOUT_MS', 'PORTAL_X_REQUEST_TIMEOUT_MS')) || 7000;
+const xTwitterPublishTimeoutMs = Number(readEnv('ASNOTICIAS_X_PUBLISH_TIMEOUT_MS', 'PORTAL_X_PUBLISH_TIMEOUT_MS')) || 55000;
 
 const SOCIAL_BUCKET = 'post-images';
 const FEED_WIDTH = 1080;
@@ -775,6 +782,94 @@ async function postToXTwitter(payload: Record<string, unknown>, label: string) {
   return data;
 }
 
+async function uploadXMediaChunked(buffer: Buffer, mimeType: string) {
+  if (!xTwitterMediaAccessToken) throw new PermanentSocialPublishError('Token OAuth2 do X para upload de mídia ausente.');
+  const headers = { Authorization: `Bearer ${xTwitterMediaAccessToken}` };
+  const category = mimeType.startsWith('video/') ? 'tweet_video' : 'tweet_image';
+  const initForm = new FormData();
+  initForm.set('command', 'INIT');
+  initForm.set('media_type', mimeType);
+  initForm.set('total_bytes', String(buffer.length));
+  initForm.set('media_category', category);
+
+  const initResponse = await fetch('https://api.x.com/2/media/upload', {
+    method: 'POST',
+    headers,
+    body: initForm,
+    signal: AbortSignal.timeout(Math.max(xTwitterRequestTimeoutMs, 15000)),
+  });
+  const initData = await initResponse.json().catch(() => ({}));
+  if (!initResponse.ok || initData?.errors?.length) {
+    throw new Error(initData?.errors?.[0]?.detail || initData?.errors?.[0]?.message || initData?.message || `X media INIT ${initResponse.status}`);
+  }
+  const mediaId = String(initData?.data?.id || initData?.media_id_string || initData?.media_id || '');
+  if (!mediaId) throw new Error('X media INIT sem media_id.');
+
+  const chunkSize = 4 * 1024 * 1024;
+  for (let offset = 0, segment = 0; offset < buffer.length; offset += chunkSize, segment += 1) {
+    const chunk = buffer.subarray(offset, Math.min(offset + chunkSize, buffer.length));
+    const appendForm = new FormData();
+    appendForm.set('command', 'APPEND');
+    appendForm.set('media_id', mediaId);
+    appendForm.set('segment_index', String(segment));
+    appendForm.set('media', new Blob([new Uint8Array(chunk)], { type: mimeType }), `media-${segment}`);
+    const appendResponse = await fetch('https://api.x.com/2/media/upload', {
+      method: 'POST',
+      headers,
+      body: appendForm,
+      signal: AbortSignal.timeout(Math.max(xTwitterRequestTimeoutMs, 30000)),
+    });
+    if (!appendResponse.ok) {
+      const appendData = await appendResponse.json().catch(() => ({}));
+      throw new Error(appendData?.errors?.[0]?.detail || appendData?.errors?.[0]?.message || appendData?.message || `X media APPEND ${appendResponse.status}`);
+    }
+  }
+
+  const finalForm = new FormData();
+  finalForm.set('command', 'FINALIZE');
+  finalForm.set('media_id', mediaId);
+  const finalResponse = await fetch('https://api.x.com/2/media/upload', {
+    method: 'POST',
+    headers,
+    body: finalForm,
+    signal: AbortSignal.timeout(Math.max(xTwitterRequestTimeoutMs, 30000)),
+  });
+  const finalData = await finalResponse.json().catch(() => ({}));
+  if (!finalResponse.ok || finalData?.errors?.length) {
+    throw new Error(finalData?.errors?.[0]?.detail || finalData?.errors?.[0]?.message || finalData?.message || `X media FINALIZE ${finalResponse.status}`);
+  }
+
+  let processing = finalData?.data?.processing_info || finalData?.processing_info;
+  if (processing?.state && !['succeeded', 'success'].includes(String(processing.state).toLowerCase())) {
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, Math.max(1000, Number(processing.check_after_secs || 2) * 1000)));
+      const statusUrl = new URL('https://api.x.com/2/media/upload');
+      statusUrl.searchParams.set('command', 'STATUS');
+      statusUrl.searchParams.set('media_id', mediaId);
+      const statusResponse = await fetch(statusUrl, {
+        headers,
+        signal: AbortSignal.timeout(Math.max(xTwitterRequestTimeoutMs, 15000)),
+      });
+      const statusData = await statusResponse.json().catch(() => ({}));
+      processing = statusData?.data?.processing_info || statusData?.processing_info || processing;
+      const state = String(processing?.state || '').toLowerCase();
+      if (state === 'succeeded' || state === 'success') break;
+      if (state === 'failed') throw new Error(processing?.error?.message || 'X media processing failed.');
+    }
+  }
+
+  return mediaId;
+}
+
+async function uploadXMediaFromUrl(mediaUrl: string, fallbackMimeType: string) {
+  const response = await fetch(mediaUrl, { signal: AbortSignal.timeout(Math.max(xTwitterRequestTimeoutMs, 30000)) });
+  if (!response.ok) throw new Error(`No se pudo descargar la media para X: ${response.status}`);
+  const mimeType = inferMediaMimeType(mediaUrl, response.headers.get('content-type') || fallbackMimeType);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (!buffer.length) throw new Error('Media vacía para X.');
+  return uploadXMediaChunked(buffer, mimeType);
+}
+
 async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean } = {}) {
   const coverUrl = absolutePortalUrl(post.image_url);
   if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
@@ -869,10 +964,16 @@ async function publishWhatsAppChannel(item: any) {
 
 async function publishXTwitterArticle(item: any) {
   const media = xTwitterMediaForPost(item.post);
+  const twitterMediaIds = media?.url
+    ? [await uploadXMediaFromUrl(media.url, media.mimeType)]
+    : [];
   const payload: Record<string, unknown> = {
     description: xTwitterPostDescription(item.post),
   };
-  if (media) payload.media = [media];
+  if (twitterMediaIds.length) {
+    payload.twitterMediaIds = twitterMediaIds;
+    payload.mediaIds = twitterMediaIds;
+  }
   const data = await postToXTwitter(payload, 'X/Twitter');
   return {
     providerId: String(data?.tweetId || data?.postId || data?.id || data?.publicationId || ''),
@@ -2107,7 +2208,7 @@ function processItemSupabaseWithManualTimeout(item: any) {
   if (item.platform !== 'x_twitter') return processItemSupabase(item);
   return withTimeout(
     processItemSupabase(item),
-    xTwitterRequestTimeoutMs + 2500,
+    xTwitterPublishTimeoutMs,
     'X/Twitter no respondió a tiempo.',
   );
 }
@@ -2177,7 +2278,7 @@ export default async function handler(request, response) {
     const results: any[] = [];
     for (const item of claimed) {
       try {
-        results.push(await processItemSupabase(item));
+        results.push(await processItemSupabaseWithManualTimeout(item));
       } catch (error) {
         const failed = await markFailedSupabase(item, error);
         results.push({ id: item.id, platform: item.platform, ...failed });
