@@ -54,6 +54,15 @@ const xTwitterPublishToken = readEnv(
   'ASNOTICIAS_TWITTER_PUBLISH_TOKEN',
   'PORTAL_TWITTER_PUBLISH_TOKEN',
 );
+const xTwitterOauth1CredentialsUrl = readUrlEnv(
+  'ASNOTICIAS_X_OAUTH1_CREDENTIALS_URL',
+  'PORTAL_X_OAUTH1_CREDENTIALS_URL',
+) || 'https://app.oformi.com.br/api/external/as-noticias/x/oauth1-credentials';
+const xTwitterOauth1CredentialsKey = readEnv(
+  'ASNOTICIAS_X_OAUTH1_CREDENTIALS_KEY',
+  'PORTAL_X_OAUTH1_CREDENTIALS_KEY',
+  'FORMI_EXTERNAL_KEY',
+);
 const xTwitterConsumerKey = readEnv('ASNOTICIAS_X_CONSUMER_KEY', 'PORTAL_X_CONSUMER_KEY', 'TWITTER_CONSUMER_KEY');
 const xTwitterConsumerSecret = readEnv('ASNOTICIAS_X_CONSUMER_SECRET', 'PORTAL_X_CONSUMER_SECRET', 'TWITTER_CONSUMER_SECRET');
 const xTwitterClientId = readEnv('ASNOTICIAS_X_CLIENT_ID', 'PORTAL_X_CLIENT_ID', 'TWITTER_CLIENT_ID');
@@ -93,6 +102,16 @@ const pool = databaseUrl
   : null;
 
 class PermanentSocialPublishError extends Error {}
+
+type XOAuth1Credentials = {
+  consumerKey: string;
+  consumerSecret: string;
+  accessToken: string;
+  accessTokenSecret: string;
+  uploadEndpoint?: string;
+};
+
+let cachedXOAuth1Credentials: XOAuth1Credentials | null = null;
 
 function getSupabaseAdmin() {
   if (!supabaseUrl || !supabaseServiceRoleKey) return null;
@@ -798,14 +817,18 @@ function oauthPercentEncode(value: string) {
     .replace(/[!*()']/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
-function buildXOAuth1Header(method: string, url: string, bodyParams: Record<string, string> = {}) {
-  if (!xTwitterConsumerKey || !xTwitterConsumerSecret || !xTwitterOauth1AccessToken || !xTwitterOauth1AccessSecret) return '';
+function buildXOAuth1Header(method: string, url: string, bodyParams: Record<string, string> = {}, credentials?: XOAuth1Credentials) {
+  const consumerKey = credentials?.consumerKey || xTwitterConsumerKey;
+  const consumerSecret = credentials?.consumerSecret || xTwitterConsumerSecret;
+  const accessToken = credentials?.accessToken || xTwitterOauth1AccessToken;
+  const accessTokenSecret = credentials?.accessTokenSecret || xTwitterOauth1AccessSecret;
+  if (!consumerKey || !consumerSecret || !accessToken || !accessTokenSecret) return '';
   const oauthParams: Record<string, string> = {
-    oauth_consumer_key: xTwitterConsumerKey,
+    oauth_consumer_key: consumerKey,
     oauth_nonce: crypto.randomBytes(16).toString('hex'),
     oauth_signature_method: 'HMAC-SHA1',
     oauth_timestamp: String(Math.floor(Date.now() / 1000)),
-    oauth_token: xTwitterOauth1AccessToken,
+    oauth_token: accessToken,
     oauth_version: '1.0',
   };
   const parsedUrl = new URL(url);
@@ -822,7 +845,7 @@ function buildXOAuth1Header(method: string, url: string, bodyParams: Record<stri
     oauthPercentEncode(baseUrl),
     oauthPercentEncode(normalizedParams),
   ].join('&');
-  const signingKey = `${oauthPercentEncode(xTwitterConsumerSecret)}&${oauthPercentEncode(xTwitterOauth1AccessSecret)}`;
+  const signingKey = `${oauthPercentEncode(consumerSecret)}&${oauthPercentEncode(accessTokenSecret)}`;
   oauthParams.oauth_signature = crypto.createHmac('sha1', signingKey).update(signatureBase).digest('base64');
   return `OAuth ${Object.entries(oauthParams)
     .sort(([a], [b]) => a.localeCompare(b))
@@ -830,16 +853,54 @@ function buildXOAuth1Header(method: string, url: string, bodyParams: Record<stri
     .join(', ')}`;
 }
 
+async function getXOAuth1Credentials(): Promise<XOAuth1Credentials | null> {
+  if (cachedXOAuth1Credentials) return cachedXOAuth1Credentials;
+  if (xTwitterConsumerKey && xTwitterConsumerSecret && xTwitterOauth1AccessToken && xTwitterOauth1AccessSecret) {
+    cachedXOAuth1Credentials = {
+      consumerKey: xTwitterConsumerKey,
+      consumerSecret: xTwitterConsumerSecret,
+      accessToken: xTwitterOauth1AccessToken,
+      accessTokenSecret: xTwitterOauth1AccessSecret,
+    };
+    return cachedXOAuth1Credentials;
+  }
+  if (!xTwitterOauth1CredentialsUrl || !xTwitterOauth1CredentialsKey) return null;
+
+  const response = await fetch(xTwitterOauth1CredentialsUrl, {
+    headers: {
+      accept: 'application/json',
+      'x-formi-external-key': xTwitterOauth1CredentialsKey,
+    },
+    signal: AbortSignal.timeout(Math.max(xTwitterRequestTimeoutMs, 30000)),
+  });
+  const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+  const data = contentType.includes('application/json') ? await response.json().catch(() => ({})) : {};
+  const oauth1 = data?.oauth1 || {};
+  const credentials = {
+    consumerKey: String(oauth1.consumerKey || '').trim(),
+    consumerSecret: String(oauth1.consumerSecret || '').trim(),
+    accessToken: String(oauth1.accessToken || '').trim(),
+    accessTokenSecret: String(oauth1.accessTokenSecret || '').trim(),
+    uploadEndpoint: String(data?.uploadEndpoint || '').trim(),
+  };
+  if (!response.ok || data?.success === false || !credentials.consumerKey || !credentials.consumerSecret || !credentials.accessToken || !credentials.accessTokenSecret) {
+    throw new Error(data?.error || data?.message || `X OAuth1 credentials ${response.status}`);
+  }
+  cachedXOAuth1Credentials = credentials;
+  return cachedXOAuth1Credentials;
+}
+
 async function requestXMediaV1(
   method: 'GET' | 'POST',
   bodyParams: Record<string, string>,
   options: { multipart?: FormData; label: string },
+  credentials?: XOAuth1Credentials,
 ) {
   const baseUrl = 'https://upload.twitter.com/1.1/media/upload.json';
   const isGet = method === 'GET';
   const url = isGet ? `${baseUrl}?${new URLSearchParams(bodyParams).toString()}` : baseUrl;
   const signedBodyParams = options.multipart ? {} : bodyParams;
-  const authorization = buildXOAuth1Header(method, url, signedBodyParams);
+  const authorization = buildXOAuth1Header(method, url, signedBodyParams, credentials);
   if (!authorization) throw new PermanentSocialPublishError('Credenciais OAuth 1.0a do X para upload de mídia ausentes.');
   const headers: Record<string, string> = { Authorization: authorization };
   let body: BodyInit | undefined;
@@ -864,13 +925,15 @@ async function requestXMediaV1(
 }
 
 async function uploadXMediaChunkedOAuth1(buffer: Buffer, mimeType: string) {
+  const credentials = await getXOAuth1Credentials();
+  if (!credentials) throw new PermanentSocialPublishError('Credenciais OAuth 1.0a do X para upload de mídia ausentes.');
   const category = mimeType.startsWith('video/') ? 'tweet_video' : 'tweet_image';
   const initData = await requestXMediaV1('POST', {
     command: 'INIT',
     media_type: mimeType,
     total_bytes: String(buffer.length),
     media_category: category,
-  }, { label: 'INIT' });
+  }, { label: 'INIT' }, credentials);
   const mediaId = String(initData?.media_id_string || initData?.media_id || '');
   if (!mediaId) throw new Error('X media INIT sem media_id.');
 
@@ -882,13 +945,13 @@ async function uploadXMediaChunkedOAuth1(buffer: Buffer, mimeType: string) {
     appendForm.set('media_id', mediaId);
     appendForm.set('segment_index', String(segment));
     appendForm.set('media', new Blob([new Uint8Array(chunk)], { type: mimeType }), `media-${segment}`);
-    await requestXMediaV1('POST', {}, { multipart: appendForm, label: 'APPEND' });
+    await requestXMediaV1('POST', {}, { multipart: appendForm, label: 'APPEND' }, credentials);
   }
 
   const finalData = await requestXMediaV1('POST', {
     command: 'FINALIZE',
     media_id: mediaId,
-  }, { label: 'FINALIZE' });
+  }, { label: 'FINALIZE' }, credentials);
 
   let processing = finalData?.processing_info;
   if (processing?.state && !['succeeded', 'success'].includes(String(processing.state).toLowerCase())) {
@@ -897,7 +960,7 @@ async function uploadXMediaChunkedOAuth1(buffer: Buffer, mimeType: string) {
       const statusData = await requestXMediaV1('GET', {
         command: 'STATUS',
         media_id: mediaId,
-      }, { label: 'STATUS' });
+      }, { label: 'STATUS' }, credentials);
       processing = statusData?.processing_info || processing;
       const state = String(processing?.state || '').toLowerCase();
       if (state === 'succeeded' || state === 'success') break;
@@ -962,20 +1025,51 @@ async function uploadXMediaSimpleV2WithBearer(buffer: Buffer, mimeType: string) 
   return mediaId;
 }
 
+async function uploadXMediaSimpleV2WithOAuth1(buffer: Buffer, mimeType: string) {
+  const credentials = await getXOAuth1Credentials();
+  if (!credentials) throw new PermanentSocialPublishError('Credenciais OAuth 1.0a do X para upload de mídia ausentes.');
+  const uploadUrl = credentials.uploadEndpoint || 'https://api.x.com/2/media/upload';
+  const authorization = buildXOAuth1Header('POST', uploadUrl, {}, credentials);
+  if (!authorization) {
+    throw new PermanentSocialPublishError('Credenciais OAuth 1.0a do X para upload de mídia ausentes.');
+  }
+  const form = new FormData();
+  form.set('media_category', mimeType.startsWith('video/') ? 'tweet_video' : 'tweet_image');
+  form.set('media', new Blob([new Uint8Array(buffer)], { type: mimeType }), mimeType.startsWith('image/png') ? 'media.png' : 'media.jpg');
+
+  const response = await fetch(uploadUrl, {
+    method: 'POST',
+    headers: { Authorization: authorization },
+    body: form,
+    signal: AbortSignal.timeout(Math.max(xTwitterRequestTimeoutMs, 30000)),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.errors?.length) {
+    const message = data?.errors?.[0]?.detail || data?.errors?.[0]?.message || data?.error || data?.message || `X media upload ${response.status}`;
+    throw new Error(message);
+  }
+  const mediaId = String(data?.data?.id || data?.id || data?.media_id_string || data?.media_id || '');
+  if (!mediaId) throw new Error('X media upload sem media_id.');
+  return mediaId;
+}
+
 async function uploadXMediaChunked(buffer: Buffer, mimeType: string) {
   if (mimeType.startsWith('image/')) {
     try {
-      return await uploadXMediaSimpleV2WithBearer(buffer, mimeType);
+      return await uploadXMediaSimpleV2WithOAuth1(buffer, mimeType);
     } catch (error) {
-      if (!xTwitterOauth1AccessSecret) {
+      if (!(error instanceof PermanentSocialPublishError)) {
         throw error;
       }
     }
+    return uploadXMediaSimpleV2WithBearer(buffer, mimeType);
   }
-  if (xTwitterConsumerKey && xTwitterConsumerSecret && xTwitterOauth1AccessToken && xTwitterOauth1AccessSecret) {
-    return uploadXMediaChunkedOAuth1(buffer, mimeType);
+  try {
+    return await uploadXMediaChunkedOAuth1(buffer, mimeType);
+  } catch (error) {
+    if (!(error instanceof PermanentSocialPublishError)) throw error;
   }
-  throw new PermanentSocialPublishError('Falta media.write no OAuth2 ou Access Token Secret OAuth 1.0a do X para assinar o upload de mídia.');
+  throw new PermanentSocialPublishError('Falta credencial OAuth 1.0a completa do X para subir vídeo.');
 }
 
 async function uploadXMediaFromUrl(mediaUrl: string, fallbackMimeType: string) {
