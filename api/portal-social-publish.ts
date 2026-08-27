@@ -906,21 +906,26 @@ async function uploadXMediaChunkedOAuth1(buffer: Buffer, mimeType: string) {
 }
 
 async function uploadXMediaSimpleV2(buffer: Buffer, mimeType: string) {
-  if (!xTwitterOauth1AccessToken) {
-    throw new PermanentSocialPublishError('Token OAuth2 do X para upload de mídia ausente.');
+  const uploadUrl = 'https://api.x.com/2/media/upload';
+  const authorization = buildXOAuth1Header('POST', uploadUrl, {});
+  if (!authorization) {
+    throw new PermanentSocialPublishError('Credenciais OAuth 1.0a do X para upload de mídia ausentes.');
   }
   const form = new FormData();
   form.set('media_category', mimeType.startsWith('video/') ? 'tweet_video' : 'tweet_image');
   form.set('media', new Blob([new Uint8Array(buffer)], { type: mimeType }), mimeType.startsWith('image/png') ? 'media.png' : 'media.jpg');
 
-  const response = await fetch('https://api.x.com/2/media/upload', {
+  const response = await fetch(uploadUrl, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${xTwitterOauth1AccessToken}` },
+    headers: { Authorization: authorization },
     body: form,
     signal: AbortSignal.timeout(Math.max(xTwitterRequestTimeoutMs, 30000)),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.errors?.length) {
+    if (response.status === 403) {
+      throw new PermanentSocialPublishError('X/Twitter rechazó el upload OAuth 1.0a. Revisa Consumer Key/Secret, Access Token y Access Token Secret.');
+    }
     const message = data?.errors?.[0]?.detail || data?.errors?.[0]?.message || data?.error || data?.message || `X media upload ${response.status}`;
     throw new Error(message);
   }
