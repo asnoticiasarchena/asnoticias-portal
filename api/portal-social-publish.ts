@@ -1840,7 +1840,7 @@ async function handleRepublishReel(request, response) {
     response.status(400).json({ success: false, error: 'Canal de reels ausente.' });
     return;
   }
-  const captionOverride = compactText(request.body?.caption, 2200);
+  const captionOverride = compactText(request.body?.caption).slice(0, 2200);
   const generationOptions = parseJsonObject(suggestion.generation_options);
   const reelSocial = parseJsonObject(generationOptions.reelSocial);
   if (captionOverride) generationOptions.reelCaption = captionOverride;
