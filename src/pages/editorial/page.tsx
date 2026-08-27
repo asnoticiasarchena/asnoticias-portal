@@ -450,14 +450,34 @@ const reelSocialChannels: Array<{
   platform: ReelSocialPlatform;
   label: string;
   icon: string;
+  customIcon?: 'story' | 'reel';
   colorClass: string;
 }> = [
-  { platform: 'instagram_story', label: 'Stories', icon: 'ri-instagram-line', colorClass: 'text-pink-600 bg-pink-50' },
-  { platform: 'instagram_reel', label: 'Reels', icon: 'ri-instagram-line', colorClass: 'text-fuchsia-600 bg-fuchsia-50' },
+  { platform: 'instagram_story', label: 'Stories', icon: 'ri-instagram-line', customIcon: 'story', colorClass: 'text-pink-600 bg-pink-50' },
+  { platform: 'instagram_reel', label: 'Reels', icon: 'ri-instagram-line', customIcon: 'reel', colorClass: 'text-fuchsia-600 bg-fuchsia-50' },
   { platform: 'x_twitter', label: 'X', icon: 'ri-twitter-x-line', colorClass: 'text-foreground-950 bg-background-100' },
   { platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50' },
   { platform: 'tiktok_video', label: 'TikTok', icon: 'ri-tiktok-line', colorClass: 'text-slate-950 bg-slate-100' },
 ];
+
+function ReelSocialIcon({ channel, className = '' }: { channel: { icon: string; customIcon?: 'story' | 'reel' }; className?: string }) {
+  if (channel.customIcon === 'story') {
+    return (
+      <span className={`relative inline-flex h-[1em] w-[1em] items-center justify-center rounded-full border-[0.12em] border-dashed border-current ${className}`}>
+        <span className="absolute h-[0.46em] w-[0.12em] rounded-full bg-current" />
+        <span className="absolute h-[0.12em] w-[0.46em] rounded-full bg-current" />
+      </span>
+    );
+  }
+  if (channel.customIcon === 'reel') {
+    return (
+      <span className={`inline-flex h-[1em] w-[1em] items-center justify-center rounded-[0.18em] border-[0.12em] border-current ${className}`}>
+        <i className="ri-play-fill translate-x-[0.04em] text-[0.78em] leading-none" />
+      </span>
+    );
+  }
+  return <i className={`${channel.icon} ${className}`} />;
+}
 
 const defaultFormSocialPublish: FormSocialPublishState = {
   enabled: false,
@@ -8241,17 +8261,15 @@ export default function EditorialPage() {
 	                                            const colorClassName = channel.published
 	                                              ? channel.colorClass.split(' ').filter((className) => !className.startsWith('bg-')).join(' ')
 	                                              : 'text-foreground-900 opacity-50';
-	                                            const channelClassName = `inline-flex min-w-0 shrink items-center gap-0.5 text-[9px] font-semibold leading-none transition ${colorClassName}`;
+	                                            const channelClassName = `inline-flex h-5 w-5 shrink-0 items-center justify-center text-[13px] leading-none transition ${colorClassName}`;
 	                                            const label = `${channel.label}: ${channel.published ? 'Publicado' : 'No publicado'}`;
 	                                            return channel.published && channel.providerUrl ? (
 	                                              <a key={channel.platform} href={channel.providerUrl} target="_blank" rel="noreferrer" className={channelClassName} aria-label={label} title={label}>
-	                                                <i className={`${channel.icon} text-[10px]`} />
-	                                                <span className="truncate">{channel.label}</span>
+	                                                <ReelSocialIcon channel={channel} />
 	                                              </a>
 	                                            ) : (
 	                                              <span key={channel.platform} className={channelClassName} aria-label={label} title={label}>
-	                                                <i className={`${channel.icon} text-[10px]`} />
-	                                                <span className="truncate">{channel.label}</span>
+	                                                <ReelSocialIcon channel={channel} />
 	                                              </span>
 	                                            );
 	                                          })}
@@ -8607,21 +8625,14 @@ export default function EditorialPage() {
           >
             <i className="ri-close-line text-xl" />
           </button>
-          <figure
-            className="m-0 flex max-h-[88vh] w-full max-w-[520px] flex-col overflow-hidden rounded-xl bg-foreground-950 shadow-2xl"
+          <video
+            src={reelPreview.url}
+            controls
+            autoPlay
+            playsInline
+            className="max-h-[88vh] w-auto max-w-[92vw] rounded-xl object-contain shadow-2xl outline-none"
             onClick={(event) => event.stopPropagation()}
-          >
-            <video
-              src={reelPreview.url}
-              controls
-              autoPlay
-              playsInline
-              className="max-h-[82vh] w-full bg-foreground-950 object-contain"
-            />
-            <figcaption className="border-t border-white/10 bg-foreground-950 px-4 py-3 text-sm font-medium text-white">
-              {reelPreview.title}
-            </figcaption>
-          </figure>
+          />
         </div>
       )}
 

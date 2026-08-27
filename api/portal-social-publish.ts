@@ -577,9 +577,11 @@ function normalizeSocialKey(value: unknown) {
 
 function normalizeSocialTerritory(value: unknown, context = '') {
   const key = normalizeSocialKey(value);
+  const haystack = `${String(value || '')} ${context}`;
+  const coveredCeutiPattern = /\b(?:ayuntamiento de ceut[ií]|ceut[ií]\s*,?\s*(?:murcia|regi[oó]n de murcia)|ceutimurcia|prensaytoceuti|ceuti\.es|murcia\.com\/ceuti)\b/i;
+  if (key === 'ceuti' && /\bceuta\b|\bceut[ií]es\b/i.test(haystack) && !coveredCeutiPattern.test(haystack)) return 'España';
   const exact = COVERED_SOCIAL_TERRITORIES.find((territory) => normalizeSocialKey(territory) === key);
   if (exact) return exact;
-  const haystack = `${String(value || '')} ${context}`;
   if (/\barchena\b/i.test(haystack)) return 'Archena';
   if (/\bvillanueva del r[ií]o segura\b|\bvillanueva del segura\b/i.test(haystack)) return 'Villanueva del Río Segura';
   if (/\bmolina de segura\b/i.test(haystack)) return 'Molina de Segura';
@@ -590,12 +592,12 @@ function normalizeSocialTerritory(value: unknown, context = '') {
   if (/\boj[oó]s\b/i.test(haystack)) return 'Ojós';
   if (/\bulea\b/i.test(haystack)) return 'Ulea';
   if (/\bricote\b/i.test(haystack)) return 'Ricote';
-  if (/\bceut[ií]\b/i.test(haystack)) return 'Ceutí';
+  if (coveredCeutiPattern.test(haystack)) return 'Ceutí';
   if (/\blorqu[ií]\b/i.test(haystack)) return 'Lorquí';
   if (/\balguazas\b/i.test(haystack)) return 'Alguazas';
   if (/\bmurcia ciudad\b|\bayuntamiento de murcia\b|\bmunicipio de murcia\b/i.test(haystack)) return 'Murcia';
   if (REGIONAL_NON_COVERED_CITY_PATTERN.test(haystack) || /\bregi[oó]n de murcia\b|\bcosta de murcia\b|\blitoral de la regi[oó]n\b/i.test(haystack)) return 'Región de Murcia';
-  if (/\bespa[ñn]a\b|\bgobierno de espa[ñn]a\b|\bmallorca\b|\bmadrid\b|\bbarcelona\b/i.test(haystack)) return 'España';
+  if (/\bespa[ñn]a\b|\bgobierno de espa[ñn]a\b|\bceuta\b|\bceut[ií]es\b|\bmallorca\b|\bmadrid\b|\bbarcelona\b/i.test(haystack)) return 'España';
   if (/\beuropa\b|\buni[oó]n europea\b|\bbruselas\b|\bcomisi[oó]n europea\b/i.test(haystack)) return 'Europa';
   return '';
 }

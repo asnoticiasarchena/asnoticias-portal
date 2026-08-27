@@ -205,7 +205,7 @@ const TERRITORY_RULES = [
   ['Ojós', /\boj[oó]s\b/i],
   ['Ulea', /\bulea\b/i],
   ['Ricote', /\bricote\b/i],
-  ['Ceutí', /\bceut[ií]\b/i],
+  ['Ceutí', /\b(?:ayuntamiento de ceut[ií]|ceut[ií]\s*,?\s*(?:murcia|regi[oó]n de murcia)|ceutimurcia|prensaytoceuti|ceuti\.es|murcia\.com\/ceuti)\b/i],
   ['Lorquí', /\blorqu[ií]\b/i],
   ['Alguazas', /\balguazas\b/i],
   ['Murcia', /\bmurcia ciudad\b|\bayuntamiento de murcia\b|\bmunicipio de murcia\b/i],
@@ -218,6 +218,9 @@ const TERRITORY_RULES = [
 function normalizeTerritoryLabel(value, context = '') {
   const raw = compactText(value, 80);
   const key = normalizeText(raw).replace(/[^a-z0-9]+/g, ' ').trim();
+  if (key === 'ceuti' && /\bceuta\b|\bceut[ií]es\b/i.test(context) && !/\b(?:ayuntamiento de ceut[ií]|ceut[ií]\s*,?\s*(?:murcia|regi[oó]n de murcia)|ceutimurcia|prensaytoceuti|ceuti\.es|murcia\.com\/ceuti)\b/i.test(context)) {
+    return 'España';
+  }
   const exact = CORE_TERRITORIES.find((territory) => (
     normalizeText(territory).replace(/[^a-z0-9]+/g, ' ').trim() === key
   ));

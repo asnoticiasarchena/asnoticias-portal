@@ -96,6 +96,9 @@ const REGION_DE_MURCIA_NON_COVERED_PATTERN = /\b(?:cartagena|lorca|yecla|jumilla
 const OUT_OF_COVERAGE_LOCAL_LOW_IMPACT_PATTERN = /\b(?:obra|obras|carretera|drenaje|desbordamiento|cuneta|asfalto|piscina|pabell[oó]n|plaza|calle|acera|alumbrado|colegio|mercado|fiestas?|cartelera|programaci[oó]n|recinto|camino|pedan[ií]a|barrio|jard[ií]n|parque|apertura|reparaci[oó]n|mejora|mejoras|refuerza|renueva|acondiciona)\b/i;
 const BROAD_PUBLIC_INTEREST_PATTERN = /\b(?:regi[oó]n de murcia|carm|asamblea regional|gobierno regional|112|guardia civil|polic[ií]a nacional|alerta|emergencia|incendio forestal|dana|terremoto|inundaci[oó]n|ola de calor|temporal|sanidad regional|hospital regional|educaci[oó]n regional|transporte regional|ayudas regionales|subvenciones regionales|empleo regional|turismo regional|migraci[oó]n|costa|litoral|espa[ñn]a|europa)\b/i;
 const BROAD_TERRITORY_HARD_RELEVANCE_PATTERN = /\b(?:regi[oó]n de murcia|carm|asamblea regional|gobierno regional|112|guardia civil|polic[ií]a nacional|alerta|emergencia|incendio forestal|dana|terremoto|inundaci[oó]n|ola de calor|temporal|aviso amarillo|aviso naranja|aviso rojo|sanidad|hospital|educaci[oó]n|colegio|transporte|carretera|ayudas|subvenciones|empleo|turismo regional|migraci[oó]n|costa|litoral|seguridad|protecci[oó]n civil|boe|gobierno de espa[ñn]a|estado de alarma|impuesto|vivienda|agua|sequ[ií]a|agricultura|movilidad|tren|autob[uú]s)\b/i;
+const CEUTA_PATTERN = /\bceuta\b|\bceut[ií]es\b/i;
+const COVERED_CEUTI_PATTERN = /\b(?:ayuntamiento de ceut[ií]|ceut[ií]\s*,?\s*(?:murcia|regi[oó]n de murcia)|ceutimurcia|prensaytoceuti|ceuti\.es|murcia\.com\/ceuti)\b/i;
+const COVERED_PORTAL_TERRITORY_PATTERN = /\b(?:archena|abar[aá]n|blanca\s+(?:murcia|regi[oó]n de murcia)|cieza|ricote|oj[oó]s|ulea|villanueva del r[ií]o segura|villanueva del segura|lorqu[ií]|molina de segura|alguazas|las torres de cotillas)\b/i;
 
 function territoryPriority(territory) {
   if (territory === 'Archena') return 140;
@@ -845,7 +848,7 @@ async function normalizeImageToSixteenByNine(inputBuffer, source = 'imagem') {
 
 function isLikelyWeakCoverImageCandidate(candidateUrl = '', candidateCaption = '') {
   const text = normalizeText(`${candidateUrl} ${candidateCaption}`);
-  return /(placeholder|default|favicon|avatar|icone|icon|perfil|profile|author|image not found|not found|generic|stock|template|newsletter|plantillas|plantilla|podcast|esquelas|hamburguesa|modulo_|m[oó]dulo_|educar en la verdad|qui[eé]n es qui[eé]n|talento femenino)/i.test(text)
+  return /(placeholder|default|favicon|avatar|icone|icon|perfil|profile|author|image not found|not found|generic|stock|template|newsletter|plantillas|plantilla|podcast|esquelas|hamburguesa|modulo_|m[oó]dulo_|educar en la verdad|qui[eé]n es qui[eé]n|talento femenino|screenshot|screen|captura|pantalla|whatsapp|telegram|tweet|post-card|card-noticia|text-heavy|texto sobreimpreso|infograf[ií]a|cartela|placa|frame|thumbnail)/i.test(text)
     || /\.svg(?:$|[?#])/i.test(String(candidateUrl || ''));
 }
 
@@ -933,7 +936,7 @@ const TERRITORY_RULES = [
   ['Ulea', /\bulea\b/i],
   ['Ricote', /\bricote\b/i],
   ['Villanueva del Río Segura', /\bvillanueva del rio segura\b|\bvillanueva del segura\b/i],
-  ['Ceutí', /\bceuti\b|\bceut[ií]\b/i],
+  ['Ceutí', COVERED_CEUTI_PATTERN],
   ['Lorquí', /\blorqui\b|\blorqu[ií]\b/i],
   ['Alguazas', /\balguazas\b/i],
   ['Región de Murcia', REGION_DE_MURCIA_NON_COVERED_PATTERN],
@@ -968,6 +971,7 @@ function isOutOfCoverageLocalTopic(itemOrArticle) {
     itemOrArticle?.sourceName,
     ...(Array.isArray(itemOrArticle?.tags) ? itemOrArticle.tags : []),
   ].join(' ');
+  if (CEUTA_PATTERN.test(text) && !COVERED_PORTAL_TERRITORY_PATTERN.test(text) && !COVERED_CEUTI_PATTERN.test(text)) return true;
   if (!REGION_DE_MURCIA_NON_COVERED_PATTERN.test(text)) return false;
   if (BROAD_PUBLIC_INTEREST_PATTERN.test(text) && !OUT_OF_COVERAGE_LOCAL_LOW_IMPACT_PATTERN.test(text)) return false;
   return OUT_OF_COVERAGE_LOCAL_LOW_IMPACT_PATTERN.test(text) || !BROAD_PUBLIC_INTEREST_PATTERN.test(text);
@@ -1046,7 +1050,7 @@ function inferBroadTerritoryFromText(value) {
   if (/\b(region de murcia|carm|asamblea regional|gobierno regional|litoral|costa de murcia|guardia civil.*murcia|murcia)\b/.test(text)) {
     return 'Región de Murcia';
   }
-  if (/\b(espana|espanol|espanola|madrid|barcelona|valencia|boe|gobierno de espana|moncloa)\b/.test(text)) {
+  if (/\b(espana|espanol|espanola|madrid|barcelona|valencia|ceuta|boe|gobierno de espana|moncloa)\b/.test(text)) {
     return 'España';
   }
   if (/\b(europa|union europea|bruselas|comision europea|japon|tokio|china|eeuu|estados unidos|reino unido|francia|italia|alemania|portugal|internacional|mundo)\b/.test(text)) {
@@ -1924,8 +1928,12 @@ Território e foco factual:
 - Se a pauta citar uma cidade da Región de Murcia que não está na lista de pueblos cobertos do portal, o território/chip correto é "Región de Murcia", não o nome dessa cidade.
 - Se a pauta for local/municipal de uma cidade da Región de Murcia fora da lista de cobertura, como obra em estrada local, programação municipal, piscina, bairro, pedania, pavimentação, drenagem, agenda comum ou aviso administrativo sem impacto regional claro, retorne "skip": true. Não publique apenas por estar dentro da Región de Murcia.
 - Se a pauta for de Espanha fora da Región de Murcia, o território/chip correto é "España"; se for europeia fora de Espanha, use "Europa".
+- Ceuta não é Ceutí. "Ceutí" só pode ser usado quando a fonte disser claramente o pueblo murciano, seu ayuntamiento, Murcia.com/Ceutí, ceuti.es, ceutimurcia ou contexto equivalente. Se o texto fala de Ceuta, ceutíes ou da cidade autônoma espanhola no norte da África, nunca use o chip "Ceutí".
+- Não publique conflito, protesto, crime ou tensão local de outro território espanhol/europeu só por ser chamativo. Fora da área coberta, precisa haver impacto direto, oficial, útil ou excepcional para leitores de Archena e do Valle del Segura; caso contrário, retorne "skip": true.
 - As tags devem representar o assunto e o território real da pauta. Não inclua território do portal apenas por branding.
-- Busque contraste e contexto quando houver mais fontes disponíveis: priorize fonte oficial relacionada ao fato, publicação pública do órgão/entidade envolvida e uma segunda fonte jornalística quando existir. Use consultedSources para registrar a fonte principal e as fontes secundárias úteis realmente consultadas.
+- Busque contraste e contexto quando houver mais fontes disponíveis: priorize fonte oficial relacionada diretamente ao fato, publicação pública do órgão/entidade envolvida e uma segunda fonte jornalística quando existir. Fonte secundária precisa falar do mesmo assunto concreto, não apenas do mesmo território ou tema amplo. Use consultedSources apenas para fontes úteis realmente consultadas.
+- Não use portal estrangeiro como referência principal para uma notícia local espanhola quando houver fonte espanhola, oficial ou diretamente envolvida. Se só houver fonte estrangeira para um caso local sem impacto direto no portal, retorne "skip": true.
+- Capa: não use prints de tela, capturas com interface, imagens cheias de texto, posters recortados, frames de baixa resolução ou thumbnails ruins como capa final. Use foto real informativa quando existir; se não existir imagem válida, gere uma capa limpa sem inventar pessoas reais.
 
 Regras obrigatórias do texto:
 - Escreva como portal de notícias. Não use fórmula de artigo de opinião, aula, consultoria ou "manual".
@@ -2722,6 +2730,7 @@ async function shouldUseManualCandidateAsCover(candidate) {
   const width = Number(metadata?.width || 0);
   const height = Number(metadata?.height || 0);
   if (!width || !height) return false;
+  if (width < 960 || height < 540) return false;
   const ratio = width / height;
   const text = normalizeText([candidate?.url, candidate?.caption, candidate?.source, candidate?.sourceName].join(' '));
   const looksLikePosterOrArtwork = /manual-suggestions|cartel|poster|arte|flyer|convocatoria|programacion|programación|texto|story|stories/i.test(text);
@@ -2758,8 +2767,11 @@ async function mirrorReferenceImageToSupabase(imageUrl, slug) {
 
     const buffer = Buffer.from(await response.arrayBuffer());
     if (!buffer.length) return imageUrl;
+    const metadata = await sharp(buffer).metadata().catch(() => ({}));
+    if ((metadata.width && metadata.width < 960) || (metadata.height && metadata.height < 540)) {
+      return '';
+    }
     if (imageUrl.startsWith(`${SUPABASE_URL}/storage/v1/object/public/post-images/`)) {
-      const metadata = await sharp(buffer).metadata().catch(() => ({}));
       const ratio = metadata.width && metadata.height ? metadata.width / metadata.height : 0;
       if (metadata.width >= COVER_TARGET_WIDTH && metadata.height >= COVER_TARGET_HEIGHT && Math.abs(ratio - COVER_TARGET_RATIO) <= 0.02) {
         return imageUrl;
