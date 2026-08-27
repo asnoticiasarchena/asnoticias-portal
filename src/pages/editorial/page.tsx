@@ -4010,7 +4010,17 @@ export default function EditorialPage() {
 	  }, []);
 
   const publishDueScheduledPosts = useCallback(async () => {
-    await supabase.functions.invoke('publish-scheduled-posts', { body: {} }).catch(() => null);
+    const { data } = await supabase.auth.getSession();
+    const accessToken = data.session?.access_token;
+    if (!accessToken) return;
+    await fetch('/api/publish-scheduled-posts', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    }).catch(() => null);
   }, []);
 
   const loadEditorialMetrics = useCallback(async () => {

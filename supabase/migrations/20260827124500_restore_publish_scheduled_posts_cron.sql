@@ -15,7 +15,7 @@ select cron.schedule(
   '*/5 * * * *',
   $$
     select net.http_post(
-      url := 'https://ftligozhjmexvifnrlan.supabase.co/functions/v1/publish-scheduled-posts',
+      url := 'https://asnoticias.es/api/publish-scheduled-posts',
       headers := jsonb_build_object(
         'Authorization',
         'Bearer ' || coalesce(
