@@ -5480,6 +5480,13 @@ export default function EditorialPage() {
           : isExistingPost
             ? previousPost?.author_id || profile?.id || null
             : profile?.id || null;
+      const resolvedImageAlt = editing.imageAlt.trim()
+        || (isExistingPost ? previousPost?.image_alt?.trim() : '')
+        || editing.title.trim();
+      const resolvedImageCaption = editing.imageCaption.trim()
+        || (isExistingPost ? previousPost?.image_caption?.trim() : '')
+        || null;
+      const primaryReference = normalizedReferences[0] || null;
       const payload = {
         slug,
         title: editing.title.trim(),
@@ -5489,8 +5496,8 @@ export default function EditorialPage() {
         category: editing.category,
         tags: tagsFromText(editing.tagsText),
         image_url: editing.imageUrl.trim(),
-        image_alt: editing.imageAlt.trim() || editing.title.trim(),
-        image_caption: editing.imageCaption.trim() || null,
+        image_alt: resolvedImageAlt,
+        image_caption: resolvedImageCaption,
         author_name: resolvedAuthorName,
         author_id: resolvedAuthorId,
         source_kind: editing.sourceKind,
@@ -5502,9 +5509,9 @@ export default function EditorialPage() {
           ...previousMeta,
           territory: editing.territory,
           publicationChannels: publicationChannelsPreference,
-          primarySource: null,
-          primaryUrl: null,
-          originalLink: null,
+          primarySource: primaryReference?.title || previousMeta.primarySource || null,
+          primaryUrl: primaryReference?.url || previousMeta.primaryUrl || null,
+          originalLink: previousMeta.originalLink || null,
           consultedSources: normalizedReferences,
         },
         deleted_at: null,

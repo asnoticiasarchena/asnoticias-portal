@@ -2078,6 +2078,8 @@ Retorne somente JSON válido, sem texto fora do JSON, neste formato:
   "consultedSources": [{"name":"...", "url":"..."}],
   "focusKeyword": "palavra-chave de foco em espanhol",
   "metaDescription": "meta description entre 135 e 158 caracteres",
+  "coverImageAlt": "alt SEO descritivo e factual da imagem de capa",
+  "coverImageCaption": "legenda factual da imagem de capa, sem ficar vazia",
   "visualReferences": [{"label":"referência visual citada", "sourceUrl":"url pública da referência", "imageUrl":"url pública da imagem quando houver", "caption":"legenda factual"}],
   "inlineVisual": {"needed": false, "reason": "decisão editorial interna, não publicar no texto", "caption": "legenda factual se needed=true", "placementAfterParagraph": 2, "generateIfMissing": false, "prompt": "prompt em inglês para imagem de apoio se uma imagem no corpo for necessária e nenhuma referência pública boa estiver disponível"},
   "content": ["parágrafo 1 com [hiperlink](https://...)", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
@@ -2183,9 +2185,11 @@ Retorne somente JSON válido:
   "isFeatured": true,
   "primarySourceName": "Anexo editorial AS Noticias",
   "primarySourceUrl": "${researchItem.link}",
-	  "consultedSources": [],
+  "consultedSources": [],
   "focusKeyword": "palabra clave de foco en español",
   "metaDescription": "meta description entre 135 e 158 caracteres",
+  "coverImageAlt": "alt SEO descritivo e factual da imagem de capa",
+  "coverImageCaption": "legenda factual da imagem de capa, sem ficar vazia",
   "visualReferences": [{"label":"Cartel oficial del evento", "sourceUrl":"${researchItem.link}", "imageUrl":"${researchItem.imageUrl || researchItem.link}", "caption":"Cartel del evento anunciado en Archena."}],
   "inlineVisual": {"needed": false, "reason": "no publicar", "caption": "", "placementAfterParagraph": 2, "generateIfMissing": false, "prompt": ""},
   "content": ["parágrafo 1", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
@@ -3237,6 +3241,34 @@ function sanitizeCoverImageCaption(value) {
   return caption;
 }
 
+function firstSentence(value) {
+  const clean = cleanMarkdownLabel(String(value || ''), '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return '';
+  const match = clean.match(/^(.{45,180}?[.!?])(?:\s|$)/);
+  return (match?.[1] || clean.slice(0, 180)).trim();
+}
+
+function buildFallbackCoverText(article, coverImage = {}, primaryPublicSource = {}) {
+  const articleTitle = cleanMarkdownLabel(article?.title || 'la noticia', 'la noticia');
+  const articleSummary = firstSentence(article?.summary || '');
+  const focus = articleSummary && articleSummary.length >= 45 ? articleSummary : articleTitle;
+  const sourceName = cleanMarkdownLabel(primaryPublicSource?.name || coverImage?.sourceName || '', '');
+  const captionFromAi = sanitizeCoverImageCaption(article?.coverImageCaption || '');
+  const captionFromImage = sanitizeCoverImageCaption(coverImage?.caption || '');
+  const caption = captionFromAi
+    || captionFromImage
+    || (sourceName
+      ? `Imagen difundida por ${sourceName} vinculada a ${articleTitle}.`
+      : `Imagen de la noticia vinculada a ${articleTitle}.`);
+  const altFromAi = cleanMarkdownLabel(article?.coverImageAlt || '', '');
+  const alt = altFromAi
+    || captionFromImage
+    || `Imagen sobre ${focus}`;
+  return { alt, caption };
+}
+
 function shouldKeepContentImageBlock(value, article) {
   if (!isMarkdownImageBlock(value)) return true;
   if (isGenericInlineImageBlock(value)) return false;
@@ -3818,6 +3850,7 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
   const contentWithReferences = await insertVisualReferenceBlocks(baseContent.length ? baseContent : [summary], visualReferences, article, coverImage);
   const contentWithSourceLinks = ensureHyperlinks(contentWithReferences, article, researchItems);
   const content = ensureInternalPortalLinks(contentWithSourceLinks, article, internalLinks);
+  const coverText = buildFallbackCoverText(article, coverImage, primaryPublicSource);
 
   return {
     legacy_id: `formi-auto-${crypto.randomUUID()}`,
@@ -3829,8 +3862,8 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
     category,
     tags,
     image_url: coverImage.url,
-    image_alt: title,
-    image_caption: sanitizeCoverImageCaption(coverImage.caption),
+    image_alt: coverText.alt,
+    image_caption: coverText.caption,
     author_name: 'Redacción',
     author_id: null,
     source_kind: 'automation',
