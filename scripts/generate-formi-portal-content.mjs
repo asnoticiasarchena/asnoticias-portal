@@ -1034,6 +1034,7 @@ const TERRITORY_RULES = [
   ['Alguazas', /\balguazas\b/i],
   ['Región de Murcia', REGION_DE_MURCIA_NON_COVERED_PATTERN],
   ['Región de Murcia', /\bcosta\s+(?:de\s+)?murcia\b|\blitoral\s+(?:de\s+la\s+)?regi[oó]n\s+de\s+murcia\b/i],
+  ['Región de Murcia', /\bservicio murciano de salud\b|\bsms\b(?=.*\b(?:salud|sanidad|em[eé]rito|m[eé]dico|hospital|trasplante|trasplantes))|\bsaludmurcia\b|\bconsejer[ií]a de salud\b/i],
   ['Región de Murcia', /\bregion de murcia\b|\bregi[oó]n de murcia\b|\bcarm\b|\basamblea regional\b|\bgobierno regional\b|\blopez miras\b|\bl[oó]pez miras\b/i],
 ];
 
@@ -1140,7 +1141,7 @@ function isStrictLocalTerritory(territory) {
 
 function inferBroadTerritoryFromText(value) {
   const text = normalizeText(value);
-  if (/\b(region de murcia|carm|asamblea regional|gobierno regional|litoral|costa de murcia|guardia civil.*murcia|murcia)\b/.test(text)) {
+  if (/\b(region de murcia|carm|asamblea regional|gobierno regional|servicio murciano de salud|sms|saludmurcia|litoral|costa de murcia|guardia civil.*murcia|murcia)\b/.test(text)) {
     return 'Región de Murcia';
   }
   if (/\b(espana|espanol|espanola|madrid|barcelona|valencia|ceuta|boe|gobierno de espana|moncloa)\b/.test(text)) {
@@ -1152,8 +1153,26 @@ function inferBroadTerritoryFromText(value) {
   return 'Interés general';
 }
 
+function resolveResearchItemTerritory(item) {
+  const explicit = normalizeTerritoryLabel(item?.territory);
+  if (explicit && explicit !== 'Interés general' && TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(explicit))) {
+    return explicit;
+  }
+  const inferred = normalizeTerritoryLabel(inferItemTerritory({ ...item, territory: '' }));
+  if (inferred && inferred !== 'Interés general' && TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(inferred))) {
+    return inferred;
+  }
+  const broad = normalizeTerritoryLabel(inferBroadTerritoryFromText([
+    item?.title,
+    item?.description,
+    item?.link,
+    item?.sourceName,
+  ].filter(Boolean).join(' ')));
+  return broad && broad !== 'Interés general' ? broad : '';
+}
+
 function resolveArticleTerritory(article, researchItems = []) {
-  const candidates = [researchItems[0]?.territory];
+  const candidates = [resolveResearchItemTerritory(researchItems[0])];
   for (const candidate of candidates) {
     const label = normalizeTerritoryLabel(candidate);
     if (!label || !TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(label))) continue;
@@ -1211,7 +1230,10 @@ function detectUnsupportedTerritoryDrift(article, researchItems, resolvedTerrito
 
 function dedupeAndRankResearchItems(items) {
   const seen = new Set();
-  return items.filter((item) => {
+  return items.map((item) => {
+    const territory = resolveResearchItemTerritory(item);
+    return territory && territory !== item?.territory ? { ...item, territory } : item;
+  }).filter((item) => {
     const key = slugify(`${item.sourceName}-${item.title}`);
     if (seen.has(key)) return false;
     seen.add(key);

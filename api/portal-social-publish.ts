@@ -2359,18 +2359,49 @@ async function enqueueManualSocialPublication(postId: string, platform: string) 
   if (postError) throw postError;
   if (!post || post.deleted_at || post.status !== 'published') throw new Error('Post publicado no encontrado.');
 
-  const { error } = await supabase
+  const { data: existing, error: existingError } = await supabase
     .from('portal_social_publications')
-    .upsert({
-      post_id: postId,
-      platform,
-      status: 'pending',
-      attempts: 0,
-      last_error: null,
-      next_attempt_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'post_id,platform' });
+    .select('id,platform,status,published_at,provider_id,provider_url,asset_url,updated_at')
+    .eq('post_id', postId)
+    .eq('platform', platform)
+    .maybeSingle();
+  if (existingError) throw existingError;
+  if (existing?.status === 'published' || existing?.status === 'publishing') {
+    return { item: existing, status: existing.status, alreadyHandled: true };
+  }
+
+  const payload = {
+    post_id: postId,
+    platform,
+    status: 'pending',
+    attempts: 0,
+    provider_id: null,
+    provider_url: null,
+    asset_url: null,
+    published_at: null,
+    last_error: null,
+    next_attempt_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  if (existing?.id) {
+    const { data, error } = await supabase
+      .from('portal_social_publications')
+      .update(payload)
+      .eq('id', existing.id)
+      .select('id,platform,status,published_at,provider_id,provider_url,asset_url,updated_at')
+      .maybeSingle();
+    if (error) throw error;
+    return { item: data, status: data?.status || 'pending', alreadyHandled: false };
+  }
+
+  const { data, error } = await supabase
+    .from('portal_social_publications')
+    .insert(payload)
+    .select('id,platform,status,published_at,provider_id,provider_url,asset_url,updated_at')
+    .maybeSingle();
   if (error) throw error;
+  return { item: data, status: data?.status || 'pending', alreadyHandled: false };
 }
 
 async function markPublishedSupabase(item: any, result: any) {
@@ -2595,7 +2626,20 @@ export default async function handler(request, response) {
         response.status(400).json({ success: false, error: 'Post o canal ausente.' });
         return;
       }
-      await enqueueManualSocialPublication(postId, platform);
+      const enqueued = await enqueueManualSocialPublication(postId, platform);
+      if (enqueued.alreadyHandled) {
+        response.status(200).json({
+          success: true,
+          processed: 0,
+          results: [{
+            id: enqueued.item?.id || null,
+            platform,
+            status: enqueued.status,
+            alreadyHandled: true,
+          }],
+        });
+        return;
+      }
       const claimed = await claimDueItemsSupabase(1, postId, platform);
       const results: any[] = [];
       for (const item of claimed) {
