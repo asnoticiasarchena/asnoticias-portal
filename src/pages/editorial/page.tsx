@@ -1013,7 +1013,19 @@ function suggestionIsFullyGenerated(item: EditorialSuggestion) {
 }
 
 function isManualEditorialSuggestion(item: EditorialSuggestion) {
-  return item.sourceName === 'Pauta manual' || item.tags.some((tag) => tag.toLowerCase() === 'manual');
+  const normalizedSourceName = item.sourceName.trim().toLowerCase();
+  const normalizedSourceUrl = item.sourceUrl.trim().toLowerCase();
+  const normalizedReason = item.reason.trim().toLowerCase();
+  const normalizedTags = item.tags.map((tag) => tag.trim().toLowerCase());
+  const normalizedAttachments = item.attachmentUrls.join(' ').toLowerCase();
+  const promptText = `${item.title} ${item.summary}`.toLowerCase();
+  return normalizedSourceName === 'pauta manual'
+    || normalizedTags.includes('manual')
+    || normalizedSourceUrl.includes('/editorial/studio/')
+    || normalizedSourceUrl.includes('/manual-suggestions/')
+    || normalizedAttachments.includes('/manual-suggestions/')
+    || normalizedReason.includes('pauta manual enviada')
+    || /\b(vamos|gerar|quero|publicar essa noticia|referencia do|referência do|prompt)\b/i.test(promptText);
 }
 
 function getManualSuggestionPrompt(summary: string) {
