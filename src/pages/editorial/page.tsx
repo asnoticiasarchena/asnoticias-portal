@@ -603,14 +603,14 @@ const emptyManualSuggestionForm: ManualSuggestionFormState = {
 const defaultStudioPublicationChannels: Record<StudioChannelKey, boolean> = {
   push: false,
   email: false,
-  whatsapp_channel: false,
-  instagram_story: false,
-  instagram_feed: false,
-  x_twitter: false,
+  whatsapp_channel: true,
+  instagram_story: true,
+  instagram_feed: true,
+  x_twitter: true,
   youtube: false,
   tiktok: false,
-  linkedin: false,
-  threads: false,
+  linkedin: true,
+  threads: true,
 };
 
 const studioChannelOptions: Array<{ key: StudioChannelKey; label: string; icon: string; disabled?: boolean }> = [

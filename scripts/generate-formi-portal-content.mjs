@@ -4026,8 +4026,11 @@ const DEFAULT_PUBLICATION_CHANNELS = {
   whatsapp_channel: true,
   instagram_story: true,
   instagram_feed: true,
-  x_twitter: false,
+  x_twitter: true,
   youtube: false,
+  tiktok: false,
+  linkedin: true,
+  threads: true,
 };
 
 function parseManualSuggestionGenerationOptions(suggestion) {

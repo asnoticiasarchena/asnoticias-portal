@@ -19,11 +19,11 @@ const defaultChannels: Record<string, boolean> = {
   whatsapp_channel: true,
   instagram_story: true,
   instagram_feed: true,
-  x_twitter: false,
+  x_twitter: true,
   youtube: false,
   tiktok: false,
-  linkedin: false,
-  threads: false,
+  linkedin: true,
+  threads: true,
 };
 
 function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
