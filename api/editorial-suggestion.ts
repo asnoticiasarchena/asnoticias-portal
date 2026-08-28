@@ -487,7 +487,7 @@ export default async function handler(request, response) {
           generation_error = coalesce(generation_error, 'Rechazada manualmente desde el panel editorial.'),
           updated_at = now()
         where id = $1
-          and status = 'new'
+          and status <> 'archived'
         returning id, status, generation_status
         `,
         [id],

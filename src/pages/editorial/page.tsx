@@ -953,6 +953,25 @@ function suggestionHasReel(item: EditorialSuggestion) {
   return item.contentKind === 'reels' || item.contentKind === 'article_reels';
 }
 
+function effectiveSuggestionContentKind(item: EditorialSuggestion): EditorialSuggestion['contentKind'] {
+  const hasArticleLink = Boolean(suggestionArticleHref(item));
+  const hasReelLink = Boolean(suggestionReelHref(item));
+  if (item.contentKind === 'article_reels' && item.generationStatus === 'completed' && hasReelLink && !hasArticleLink) {
+    return 'reels';
+  }
+  return item.contentKind;
+}
+
+function effectiveSuggestionHasArticle(item: EditorialSuggestion) {
+  const kind = effectiveSuggestionContentKind(item);
+  return kind === 'article' || kind === 'article_reels';
+}
+
+function effectiveSuggestionHasReel(item: EditorialSuggestion) {
+  const kind = effectiveSuggestionContentKind(item);
+  return kind === 'reels' || kind === 'article_reels';
+}
+
 function formContentKindHasArticle(kind: ManualSuggestionFormState['contentKind']) {
   return kind === 'article' || kind === 'article_reels';
 }
@@ -988,8 +1007,8 @@ function suggestionReelHref(item: EditorialSuggestion) {
 }
 
 function suggestionIsFullyGenerated(item: EditorialSuggestion) {
-  const articleReady = !suggestionHasArticle(item) || Boolean(suggestionArticleHref(item));
-  const reelReady = !suggestionHasReel(item) || Boolean(suggestionReelHref(item));
+  const articleReady = !effectiveSuggestionHasArticle(item) || Boolean(suggestionArticleHref(item));
+  const reelReady = !effectiveSuggestionHasReel(item) || Boolean(suggestionReelHref(item));
   return articleReady && reelReady;
 }
 
@@ -4684,16 +4703,7 @@ export default function EditorialPage() {
       const payload = await response.json().catch(() => null) as { error?: string } | null;
       if (!response.ok) throw new Error(payload?.error || 'No se pudo rechazar la pauta.');
 
-      setEditorialSuggestions((current) => current.map((item) => (
-        item.id === suggestion.id
-          ? {
-              ...item,
-              status: 'rejected',
-              generationStatus: item.generationStatus === 'completed' ? item.generationStatus : 'failed',
-              generationError: 'Rechazada manualmente.',
-            }
-          : item
-      )));
+      setEditorialSuggestions((current) => current.filter((item) => item.id !== suggestion.id));
       showToast('Pauta rechazada y retirada de pendientes.', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'No se pudo rechazar la pauta.', 'error');
@@ -7936,17 +7946,18 @@ export default function EditorialPage() {
 	                          <div className="min-h-0 flex-1 overflow-auto p-5">
 	                            {filteredEditorialSuggestions.length ? (
 	                              <div className="grid gap-3 xl:grid-cols-2">
-		                                {filteredEditorialSuggestions.map((item) => {
-			                                  const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
-			                                  const isGenerating = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
-		                                  const isDraftReady = item.generationStatus === 'draft_ready';
-		                                  const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
-		                                  const generatedPostHref = suggestionArticleHref(item);
-		                                  const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
-		                                  const isArticleReels = item.contentKind === 'article_reels';
-		                                  const articleDone = Boolean(generatedPostHref);
-		                                  const reelDone = Boolean(generatedReelHref);
-		                                  const reelFailed = suggestionHasReel(item) && item.generationStatus === 'failed' && !reelDone;
+			                                {filteredEditorialSuggestions.map((item) => {
+				                                  const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
+				                                  const isGenerating = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
+			                                  const isDraftReady = item.generationStatus === 'draft_ready';
+			                                  const isGenerated = suggestionIsFullyGenerated(item);
+			                                  const generatedPostHref = suggestionArticleHref(item);
+			                                  const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
+			                                  const effectiveContentKind = effectiveSuggestionContentKind(item);
+			                                  const isArticleReels = effectiveContentKind === 'article_reels';
+			                                  const articleDone = Boolean(generatedPostHref);
+			                                  const reelDone = Boolean(generatedReelHref);
+			                                  const reelFailed = effectiveSuggestionHasReel(item) && item.generationStatus === 'failed' && !reelDone;
 		                                  const reelProgress = item.generationProgress?.percent || 0;
 		                                  return (
 	                                    <article key={item.id} className="flex min-h-[260px] flex-col rounded-lg border border-background-200 bg-white p-4 shadow-sm">
@@ -7954,7 +7965,7 @@ export default function EditorialPage() {
 	                                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
 	                                          <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
 	                                          {item.territory && <span className="rounded-full bg-[#087ea4]/10 px-2.5 py-1 text-[#087ea4]">{item.territory}</span>}
-	                                          {item.contentKind !== 'article' && <span className="rounded-full bg-pink-50 px-2.5 py-1 text-pink-700">{item.contentKind === 'reels' ? 'Vídeo' : 'Artículo + vídeo'}</span>}
+		                                          {effectiveContentKind !== 'article' && <span className="rounded-full bg-pink-50 px-2.5 py-1 text-pink-700">{effectiveContentKind === 'reels' ? 'Vídeo' : 'Artículo + vídeo'}</span>}
 	                                          <span className="rounded-full bg-background-100 px-2.5 py-1">{getFormCategoryLabel(item.category)}</span>
 	                                          <span className="rounded-full bg-background-100 px-2.5 py-1">{formatRadarDate(item.sourcePublishedAt)}</span>
 		                                          {isGenerating && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-sky-700">Generando</span>}
@@ -8019,16 +8030,17 @@ export default function EditorialPage() {
 	                        <form onSubmit={submitManualSuggestion} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
 	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-5 pb-64">
 	                            <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-2">
-	                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
-			                                const isGenerated = (Boolean(item.generatedPostSlug) && item.generatedPostStatus === 'published') || item.generationStatus === 'completed';
-			                                const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
-			                                const isGenerating = !isGenerated && workflowRunning;
-		                                const generatedPostHref = suggestionArticleHref(item);
-		                                const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
-		                                const isArticleReels = item.contentKind === 'article_reels';
-		                                const articleDone = Boolean(generatedPostHref);
-		                                const reelDone = Boolean(generatedReelHref);
-		                                const reelFailed = suggestionHasReel(item) && item.generationStatus === 'failed' && !reelDone;
+		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
+				                                const isGenerated = suggestionIsFullyGenerated(item);
+				                                const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
+				                                const isGenerating = !isGenerated && workflowRunning;
+			                                const generatedPostHref = suggestionArticleHref(item);
+			                                const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
+			                                const effectiveContentKind = effectiveSuggestionContentKind(item);
+			                                const isArticleReels = effectiveContentKind === 'article_reels';
+			                                const articleDone = Boolean(generatedPostHref);
+			                                const reelDone = Boolean(generatedReelHref);
+			                                const reelFailed = effectiveSuggestionHasReel(item) && item.generationStatus === 'failed' && !reelDone;
 		                                const reelProgress = item.generationProgress?.percent || 0;
 		                                const reelProgressLabel = item.generationProgress?.label || 'Generando vídeo';
 		                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
@@ -8036,7 +8048,7 @@ export default function EditorialPage() {
 	                                  <div key={item.id} className="flex flex-col gap-3">
 	                                    <article className="ml-auto max-w-[82%] rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
 	                                      <span className="mb-2 inline-flex rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white">
-	                                        {item.contentKind === 'reels' ? 'Vídeo' : item.contentKind === 'article_reels' ? 'Artículo + vídeo' : 'Artículo'}
+		                                        {effectiveContentKind === 'reels' ? 'Vídeo' : effectiveContentKind === 'article_reels' ? 'Artículo + vídeo' : 'Artículo'}
 	                                      </span>
 	                                      <p className="whitespace-pre-wrap text-sm leading-relaxed">{promptText}</p>
 	                                      {item.attachmentUrls.map((url, index) => (
@@ -8070,9 +8082,9 @@ export default function EditorialPage() {
 	                                            <i className="ri-loader-4-line animate-spin" />
 	                                          </span>
 	                                          <div className="min-w-0 flex-1">
-	                                            <p className="text-sm font-bold text-foreground-950">{suggestionHasReel(item) ? reelProgressLabel : 'Generando noticia'}</p>
-	                                            <p className="text-xs text-foreground-500">{suggestionHasReel(item) ? `Progreso del vídeo: ${Math.max(1, reelProgress)}%` : 'El enlace aparecerá aquí cuando termine.'}</p>
-	                                            {suggestionHasReel(item) && (
+		                                            <p className="text-sm font-bold text-foreground-950">{effectiveSuggestionHasReel(item) ? reelProgressLabel : 'Generando noticia'}</p>
+		                                            <p className="text-xs text-foreground-500">{effectiveSuggestionHasReel(item) ? `Progreso del vídeo: ${Math.max(1, reelProgress)}%` : 'El enlace aparecerá aquí cuando termine.'}</p>
+		                                            {effectiveSuggestionHasReel(item) && (
 	                                              <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-100">
 	                                                <div className="h-full rounded-full bg-[#087ea4] transition-all" style={{ width: `${Math.max(1, reelProgress)}%` }} />
 	                                              </div>
