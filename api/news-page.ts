@@ -489,7 +489,7 @@ function buildFallbackArticle(post: SharePost | null, slug: string) {
 
 export default async function handler(request, response) {
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
-  response.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+  response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0, s-maxage=0');
 
   const slug = String(firstQueryValue(request.query?.slug) || '').trim();
 
