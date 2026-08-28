@@ -617,6 +617,14 @@ function normalizeSocialTerritory(value: unknown, context = '') {
 }
 
 function socialCategoryChip(post: any) {
+  const category = String(post.category || '').trim().toLowerCase();
+  if (category && category !== 'noticias' && CATEGORY_LABELS[category]) {
+    return {
+      label: CATEGORY_LABELS[category],
+      color: CATEGORY_CHIP_COLORS[category] || '#087ea4',
+    };
+  }
+
   const haystack = [
     compactText(post.title),
     compactText(post.summary),
@@ -625,7 +633,6 @@ function socialCategoryChip(post: any) {
   if (/cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno/.test(haystack)) {
     return { label: 'Entretenimiento', color: '#087ea4' };
   }
-  const category = String(post.category || '');
   return {
     label: CATEGORY_LABELS[category] || 'Noticias',
     color: CATEGORY_CHIP_COLORS[category] || '#087ea4',
