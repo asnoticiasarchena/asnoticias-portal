@@ -1598,8 +1598,9 @@ async function publishInstagramStoryWithLinkFallback(item: any) {
       if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 2500));
     }
   }
-  console.warn(`Storrito falhou duas vezes; usando fallback atual para stories: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
-  return publishInstagramExternal(item, 'instagram_story');
+  if (lastError instanceof PermanentSocialPublishError) throw lastError;
+  const detail = lastError instanceof Error ? lastError.message : String(lastError || 'falha desconhecida');
+  throw new Error(`Stories precisam sair com sticker de link via Storrito; fallback sem sticker bloqueado. Ultimo erro: ${detail}`);
 }
 
 function getPostVideoUrl(post: any) {
@@ -1792,8 +1793,9 @@ async function publishGeneratedReelStory(suggestion: any) {
       if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 2500));
     }
   }
-  console.warn(`Storrito falhou duas vezes no reel stories; usando fallback: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
-  return publishGeneratedReelToInstagramApi(suggestion, 'story');
+  if (lastError instanceof PermanentSocialPublishError) throw lastError;
+  const detail = lastError instanceof Error ? lastError.message : String(lastError || 'falha desconhecida');
+  throw new Error(`Stories de reel precisam sair com sticker de link via Storrito; fallback sem sticker bloqueado. Ultimo erro: ${detail}`);
 }
 
 async function publishGeneratedReelToYouTube(suggestion: any, captionOverride?: unknown) {
