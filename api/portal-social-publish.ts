@@ -37,6 +37,10 @@ const whapiChannelId = readEnv('ASNOTICIAS_WHAPI_CHANNEL_ID', 'WHAPI_CHANNEL_ID'
 const youtubePublishUrl = readUrlEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL')
   || 'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish';
 const youtubePublishToken = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN', 'YOUTUBE_PUBLISH_TOKEN');
+const linkedInExternalPublishUrl = readUrlEnv('ASNOTICIAS_LINKEDIN_PUBLISH_URL', 'LINKEDIN_PUBLISH_URL')
+  || 'https://app.oformi.com.br/api/external/as-noticias/linkedin/publish';
+const threadsExternalPublishUrl = readUrlEnv('ASNOTICIAS_THREADS_PUBLISH_URL', 'THREADS_PUBLISH_URL')
+  || 'https://app.oformi.com.br/api/external/as-noticias/threads/publish';
 const zernioPublishUrl = readUrlEnv('ASNOTICIAS_ZERNIO_PUBLISH_URL', 'ZERNIO_PUBLISH_URL')
   || 'https://zernio.com/api/v1/posts';
 const zernioApiToken = readEnv('ASNOTICIAS_ZERNIO_API_KEY', 'ZERNIO_API_KEY');
@@ -164,8 +168,8 @@ function canAccessPromotionKit(value: unknown) {
   return ['admin', 'administrator', 'owner', 'super_admin', 'editor', 'creative_partner'].includes(role);
 }
 
-const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'x_twitter', 'youtube_video', 'tiktok_video']);
-const allowedReelSocialPlatforms = new Set(['instagram_story', 'instagram_reel', 'x_twitter', 'youtube_video', 'tiktok_video']);
+const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'x_twitter', 'youtube_video', 'tiktok_video', 'linkedin', 'threads']);
+const allowedReelSocialPlatforms = new Set(['instagram_story', 'instagram_reel', 'x_twitter', 'youtube_video', 'tiktok_video', 'linkedin', 'threads']);
 
 function parseLimit(value: unknown) {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -720,6 +724,47 @@ function socialDescription(post: any) {
     'Noticia completa y más contenidos en el portal. Link en la BIO.',
     hashtags,
   ].filter(Boolean).join('\n\n');
+}
+
+function externalNetworkDescription(post: any) {
+  return [
+    compactText(post?.title),
+    truncateText(stripMarkdown(post?.summary), 320),
+    buildPostUrl(post),
+  ].filter(Boolean).join('\n\n');
+}
+
+async function publishFormiExternalNetwork(endpoint: string, description: string, media: string[], label: string) {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      description,
+      media: media.filter(Boolean),
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false || data?.ok === false || String(data?.status || '').toLowerCase() === 'failed') {
+    throw new Error(data?.error || data?.message || `${label} ${response.status}`);
+  }
+  return {
+    providerId: String(data?.postId || data?.publicationId || data?.id || data?.scheduleUid || data?.urn || ''),
+    providerUrl: String(data?.postUrl || data?.url || data?.providerUrl || data?.permalink || ''),
+    assetUrl: media.find(Boolean) || '',
+    message: `${label} publicado.`,
+  };
+}
+
+async function publishLinkedInExternal(item: any) {
+  const imageUrl = absolutePortalUrl(item.post?.image_url);
+  if (!imageUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para publicar no LinkedIn.');
+  return publishFormiExternalNetwork(linkedInExternalPublishUrl, externalNetworkDescription(item.post), [imageUrl], 'LinkedIn');
+}
+
+async function publishThreadsExternal(item: any) {
+  const imageUrl = absolutePortalUrl(item.post?.image_url);
+  if (!imageUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para publicar no Threads.');
+  return publishFormiExternalNetwork(threadsExternalPublishUrl, externalNetworkDescription(item.post), [imageUrl], 'Threads');
 }
 
 function inferMediaMimeType(url: string, fallback = 'image/jpeg') {
@@ -1803,12 +1848,20 @@ async function publishGeneratedReelToTikTok(suggestion: any, captionOverride?: u
   );
 }
 
+async function publishGeneratedReelToExternalNetwork(suggestion: any, endpoint: string, label: string, captionOverride?: unknown) {
+  const mediaUrl = compactText(suggestion?.generated_reel_url);
+  if (!mediaUrl) throw new PermanentSocialPublishError(`Este reel todavía no tiene archivo público para publicar en ${label}.`);
+  return publishFormiExternalNetwork(endpoint, resolveReelCaption(suggestion, captionOverride), [mediaUrl], label);
+}
+
 async function publishGeneratedReelToPlatform(suggestion: any, platform: string, captionOverride?: unknown) {
   if (platform === 'instagram_story') return publishGeneratedReelStory(suggestion);
   if (platform === 'instagram_reel') return publishGeneratedReelToInstagramApi(suggestion, 'reels', captionOverride);
   if (platform === 'x_twitter') return publishGeneratedReelToXTwitter(suggestion, captionOverride);
   if (platform === 'youtube_video') return publishGeneratedReelToYouTube(suggestion, captionOverride);
   if (platform === 'tiktok_video') return publishGeneratedReelToTikTok(suggestion, captionOverride);
+  if (platform === 'linkedin') return publishGeneratedReelToExternalNetwork(suggestion, linkedInExternalPublishUrl, 'LinkedIn', captionOverride);
+  if (platform === 'threads') return publishGeneratedReelToExternalNetwork(suggestion, threadsExternalPublishUrl, 'Threads', captionOverride);
   throw new PermanentSocialPublishError(`Plataforma de reel desconhecida: ${platform}`);
 }
 
@@ -2433,7 +2486,12 @@ async function processItem(client: pg.PoolClient, claimedItem: any) {
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
   }
   if (item.platform === 'linkedin') {
-    const result = await publishLinkedInCompany(item);
+    const result = await publishLinkedInExternal(item);
+    await markPublished(client, item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
+  }
+  if (item.platform === 'threads') {
+    const result = await publishThreadsExternal(item);
     await markPublished(client, item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
   }
@@ -2471,6 +2529,16 @@ async function processItemSupabase(item: any) {
   }
   if (item.platform === 'tiktok_video') {
     const result = await publishTikTokVideo(item);
+    await markPublishedSupabase(item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
+  }
+  if (item.platform === 'linkedin') {
+    const result = await publishLinkedInExternal(item);
+    await markPublishedSupabase(item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
+  }
+  if (item.platform === 'threads') {
+    const result = await publishThreadsExternal(item);
     await markPublishedSupabase(item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
   }

@@ -99,7 +99,7 @@ interface FormState {
   sourceKind: 'manual' | 'automation' | 'import';
 }
 
-type FormSocialChannelKey = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube' | 'tiktok';
+type FormSocialChannelKey = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube' | 'tiktok' | 'linkedin' | 'threads';
 
 interface FormSocialPublishState {
   enabled: boolean;
@@ -187,7 +187,7 @@ interface ManualSuggestionFormState {
 }
 
 type StudioPublicationMode = 'now' | 'scheduled' | 'review';
-type StudioChannelKey = 'push' | 'email' | 'whatsapp_channel' | 'instagram_story' | 'instagram_feed' | 'x_twitter' | 'youtube' | 'tiktok';
+type StudioChannelKey = 'push' | 'email' | 'whatsapp_channel' | 'instagram_story' | 'instagram_feed' | 'x_twitter' | 'youtube' | 'tiktok' | 'linkedin' | 'threads';
 
 interface StudioPublicationSettings {
   mode: StudioPublicationMode;
@@ -391,8 +391,8 @@ interface ConfirmDialogState {
   onConfirm: (currentPassword?: string) => void | boolean | Promise<void | boolean>;
 }
 
-type SocialPublishPlatform = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube_video' | 'tiktok_video';
-type ReelSocialPlatform = 'instagram_story' | 'instagram_reel' | 'x_twitter' | 'youtube_video' | 'tiktok_video';
+type SocialPublishPlatform = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube_video' | 'tiktok_video' | 'linkedin' | 'threads';
+type ReelSocialPlatform = 'instagram_story' | 'instagram_reel' | 'x_twitter' | 'youtube_video' | 'tiktok_video' | 'linkedin' | 'threads';
 
 interface SocialPublicationStatus {
   id: string;
@@ -430,6 +430,8 @@ const socialPublishChannels: Array<{
   { platform: 'x_twitter', label: 'X/Twitter', icon: 'ri-twitter-x-line', colorClass: 'text-foreground-950 bg-background-100' },
   { platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50' },
   { platform: 'tiktok_video', label: 'TikTok', icon: 'ri-tiktok-line', colorClass: 'text-slate-950 bg-slate-100' },
+  { platform: 'linkedin', label: 'LinkedIn', icon: 'ri-linkedin-box-fill', colorClass: 'text-[#0A66C2] bg-blue-50' },
+  { platform: 'threads', label: 'Threads', icon: 'ri-threads-line', colorClass: 'text-foreground-950 bg-background-100' },
 ];
 
 const formSocialChannels: Array<{
@@ -445,6 +447,8 @@ const formSocialChannels: Array<{
   { key: 'x_twitter', platform: 'x_twitter', label: 'X', icon: 'ri-twitter-x-line', colorClass: 'border-foreground-200 bg-background-100 text-foreground-950' },
   { key: 'youtube', platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'border-red-200 bg-red-50 text-red-600' },
   { key: 'tiktok', platform: 'tiktok_video', label: 'TikTok', icon: 'ri-tiktok-line', colorClass: 'border-slate-200 bg-slate-100 text-slate-950' },
+  { key: 'linkedin', platform: 'linkedin', label: 'LinkedIn', icon: 'ri-linkedin-box-fill', colorClass: 'border-blue-200 bg-blue-50 text-[#0A66C2]' },
+  { key: 'threads', platform: 'threads', label: 'Threads', icon: 'ri-threads-line', colorClass: 'border-foreground-200 bg-background-100 text-foreground-950' },
 ];
 
 const reelSocialChannels: Array<{
@@ -459,6 +463,8 @@ const reelSocialChannels: Array<{
   { platform: 'x_twitter', label: 'X', icon: 'ri-twitter-x-line', colorClass: 'text-foreground-950 bg-background-100' },
   { platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50' },
   { platform: 'tiktok_video', label: 'TikTok', icon: 'ri-tiktok-line', colorClass: 'text-slate-950 bg-slate-100' },
+  { platform: 'linkedin', label: 'LinkedIn', icon: 'ri-linkedin-box-fill', colorClass: 'text-[#0A66C2] bg-blue-50' },
+  { platform: 'threads', label: 'Threads', icon: 'ri-threads-line', colorClass: 'text-foreground-950 bg-background-100' },
 ];
 
 function ReelSocialIcon({ channel, className = '' }: { channel: { icon: string; customIcon?: 'story' | 'reel' }; className?: string }) {
@@ -603,6 +609,8 @@ const defaultStudioPublicationChannels: Record<StudioChannelKey, boolean> = {
   x_twitter: false,
   youtube: false,
   tiktok: false,
+  linkedin: false,
+  threads: false,
 };
 
 const studioChannelOptions: Array<{ key: StudioChannelKey; label: string; icon: string; disabled?: boolean }> = [
@@ -614,6 +622,8 @@ const studioChannelOptions: Array<{ key: StudioChannelKey; label: string; icon: 
   { key: 'x_twitter', label: 'X/Twitter', icon: 'ri-twitter-x-line' },
   { key: 'youtube', label: 'YouTube', icon: 'ri-youtube-line' },
   { key: 'tiktok', label: 'TikTok', icon: 'ri-tiktok-line' },
+  { key: 'linkedin', label: 'LinkedIn', icon: 'ri-linkedin-box-fill' },
+  { key: 'threads', label: 'Threads', icon: 'ri-threads-line' },
 ];
 
 function getDefaultStudioScheduledAt() {
@@ -1937,6 +1947,8 @@ function buildPublicationChannelsPreference(state: FormSocialPublishState) {
     x_twitter: selected.has('x_twitter'),
     youtube: selected.has('youtube'),
     tiktok: selected.has('tiktok'),
+    linkedin: selected.has('linkedin'),
+    threads: selected.has('threads'),
   };
 }
 

@@ -29,6 +29,14 @@ const YOUTUBE_PUBLISH_URL = normalizeConfiguredUrl(
   'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish',
 );
 const YOUTUBE_PUBLISH_TOKEN = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN', 'YOUTUBE_PUBLISH_TOKEN');
+const LINKEDIN_PUBLISH_URL = normalizeConfiguredUrl(
+  readEnv('ASNOTICIAS_LINKEDIN_PUBLISH_URL', 'LINKEDIN_PUBLISH_URL'),
+  'https://app.oformi.com.br/api/external/as-noticias/linkedin/publish',
+);
+const THREADS_PUBLISH_URL = normalizeConfiguredUrl(
+  readEnv('ASNOTICIAS_THREADS_PUBLISH_URL', 'THREADS_PUBLISH_URL'),
+  'https://app.oformi.com.br/api/external/as-noticias/threads/publish',
+);
 const X_TWITTER_PUBLISH_URL = normalizeConfiguredUrl(
   readEnv(
     'ASNOTICIAS_X_PUBLISH_URL',
@@ -835,6 +843,8 @@ function getSuggestionChannels(suggestion) {
     instagram: channels.instagram_feed !== false,
     xTwitter: channels.x_twitter === true,
     youtube: channels.youtube === true,
+    linkedin: channels.linkedin === true,
+    threads: channels.threads === true,
   };
 }
 
@@ -855,6 +865,23 @@ async function publishYouTube(mediaUrl, brief) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.success === false || data?.ok === false) {
     throw new Error(data?.error || data?.message || `YouTube reels ${response.status}`);
+  }
+  return data;
+}
+
+async function publishFormiExternalNetwork(endpoint, mediaUrl, brief, label) {
+  if (DRY_RUN) return { success: true, status: 'dry_run', mediaUrl };
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      description: brief.caption,
+      media: [mediaUrl].filter(Boolean),
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false || data?.ok === false || String(data?.status || '').toLowerCase() === 'failed') {
+    throw new Error(data?.error || data?.message || `${label} ${response.status}`);
   }
   return data;
 }
@@ -1000,10 +1027,18 @@ async function main() {
     const xTwitter = !DRY_RUN && channels.xTwitter
       ? await publishReelChannel('x_twitter', () => publishXTwitter(publicUrl, brief, suggestion))
       : { skipped: DRY_RUN ? 'review_mode' : 'x_twitter_disabled' };
+    const linkedIn = !DRY_RUN && channels.linkedin
+      ? await publishReelChannel('linkedin', () => publishFormiExternalNetwork(LINKEDIN_PUBLISH_URL, publicUrl, brief, 'LinkedIn'))
+      : { skipped: DRY_RUN ? 'review_mode' : 'linkedin_disabled' };
+    const threads = !DRY_RUN && channels.threads
+      ? await publishReelChannel('threads', () => publishFormiExternalNetwork(THREADS_PUBLISH_URL, publicUrl, brief, 'Threads'))
+      : { skipped: DRY_RUN ? 'review_mode' : 'threads_disabled' };
     const generationOptions = withReelSocialStatus(suggestion, {
       instagram_reel: publish?.skipped ? publish : { ...publish, mediaUrl: publicUrl },
       youtube_video: youtube?.skipped ? youtube : { ...youtube, mediaUrl: publicUrl },
       x_twitter: xTwitter?.skipped ? xTwitter : { ...xTwitter, mediaUrl: publicUrl },
+      linkedin: linkedIn?.skipped ? linkedIn : { ...linkedIn, mediaUrl: publicUrl },
+      threads: threads?.skipped ? threads : { ...threads, mediaUrl: publicUrl },
     });
     generationOptions.reelTitle = brief.headline;
     generationOptions.reelCaption = brief.caption;
@@ -1012,7 +1047,7 @@ async function main() {
       status: 'accepted',
       generation_status: 'completed',
       generation_finished_at: new Date().toISOString(),
-      generation_error: [publish, youtube, xTwitter]
+      generation_error: [publish, youtube, xTwitter, linkedIn, threads]
         .filter((item) => item?.status === 'failed')
         .map((item) => item.error)
         .filter(Boolean)
@@ -1033,6 +1068,8 @@ async function main() {
       postUrl: publish?.postUrl || '',
       youtubeUrl: youtube?.postUrl || youtube?.url || youtube?.videoUrl || '',
       xTwitterUrl: xTwitter?.tweetUrl || xTwitter?.postUrl || xTwitter?.url || '',
+      linkedInUrl: linkedIn?.postUrl || linkedIn?.url || linkedIn?.providerUrl || '',
+      threadsUrl: threads?.postUrl || threads?.url || threads?.providerUrl || '',
       title: brief.headline,
     }, null, 2));
   } catch (error) {

@@ -12,7 +12,7 @@ const githubWorkflowId = readEnv('GITHUB_EDITORIAL_WORKFLOW_ID') || 'asnoticias-
 const githubReelsWorkflowId = readEnv('GITHUB_REELS_WORKFLOW_ID') || 'asnoticias-portal-reels.yml';
 const githubArticleReelsWorkflowId = readEnv('GITHUB_ARTICLE_REELS_WORKFLOW_ID') || 'asnoticias-portal-article-reels.yml';
 const allowedPublicationModes = new Set(['now', 'scheduled', 'review']);
-const allowedChannels = new Set(['push', 'email', 'whatsapp_channel', 'instagram_story', 'instagram_feed', 'x_twitter', 'youtube']);
+const allowedChannels = new Set(['push', 'email', 'whatsapp_channel', 'instagram_story', 'instagram_feed', 'x_twitter', 'youtube', 'tiktok', 'linkedin', 'threads']);
 const defaultChannels: Record<string, boolean> = {
   push: true,
   email: true,
@@ -21,6 +21,9 @@ const defaultChannels: Record<string, boolean> = {
   instagram_feed: true,
   x_twitter: false,
   youtube: false,
+  tiktok: false,
+  linkedin: false,
+  threads: false,
 };
 
 function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
