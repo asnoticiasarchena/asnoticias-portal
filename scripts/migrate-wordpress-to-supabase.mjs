@@ -258,7 +258,7 @@ function toPortalPost(post, index) {
     image_url: imageUrl,
     image_alt: title,
     image_caption: imageUrl ? 'Imagen del contenido original.' : '',
-    author_name: 'Redacción AS Noticias',
+    author_name: 'Redacción',
     author_id: null,
     source_kind: 'import',
     status: 'published',

@@ -28,12 +28,6 @@ where role = 'admin'::public.editorial_role
   and active = true
   and invite_accepted_at is null;
 
-update public.posts
-set author_name = 'Redação'
-where source_kind = 'automation'::public.post_source_kind
-  and author_id is null
-  and author_name = 'Redacción AS Noticias';
-
 create or replace function public.prevent_duplicate_active_post_image()
 returns trigger
 language plpgsql

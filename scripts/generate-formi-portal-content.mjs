@@ -3831,7 +3831,7 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
     image_url: coverImage.url,
     image_alt: title,
     image_caption: sanitizeCoverImageCaption(coverImage.caption),
-    author_name: 'Redacción AS Noticias',
+    author_name: 'Redacción',
     author_id: null,
     source_kind: 'automation',
     status: 'draft',

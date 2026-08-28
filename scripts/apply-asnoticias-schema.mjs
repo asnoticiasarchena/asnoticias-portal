@@ -25,7 +25,7 @@ function normalizeSql(sql) {
   return sql
     .replace(/portal\.oformi\.com\.br/g, 'asnoticias.es')
     .replace(/Portal Formi/g, 'AS Noticias')
-    .replace(/Redação Formi/g, 'Redacción AS Noticias')
+    .replace(/Redação Formi/g, 'Redacción')
     .replace(/Formi/g, 'AS Noticias')
     .replace(/asnoticias_portal/g, 'asnoticias_portal')
     .replace(/portal-formi/g, 'asnoticias')

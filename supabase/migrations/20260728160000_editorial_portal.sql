@@ -43,7 +43,7 @@ create table if not exists public.posts (
   image_url text not null,
   image_alt text,
   image_caption text,
-  author_name text not null default 'Redação',
+  author_name text not null default 'Redacción',
   author_id uuid references auth.users(id) on delete set null,
   source_kind public.post_source_kind not null default 'manual',
   status public.post_status not null default 'draft',
