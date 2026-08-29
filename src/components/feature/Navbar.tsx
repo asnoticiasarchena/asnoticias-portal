@@ -42,6 +42,8 @@ const territoryLinks: HeaderLink[] = [
   { to: '/busca?q=Las%20Torres%20de%20Cotillas', label: 'Las Torres de Cotillas', icon: 'ri-map-pin-line' },
 ];
 
+const suggestionMailto = 'mailto:support@asnoticias.es?subject=Sugerencia%20de%20pauta%20para%20AS%20Noticias';
+
 export default function Navbar({ isHome = false }: NavbarProps) {
   const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
@@ -144,6 +146,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
       icon: 'ri-apps-2-line',
       links: [
         { to: BRAND.siteUrl, label: 'Portada', icon: 'ri-global-line', external: true },
+        { to: suggestionMailto, label: 'Sugerir pauta', icon: 'ri-lightbulb-flash-line', external: true },
         { to: '/conta', label: 'Mi cuenta', icon: 'ri-user-settings-line' },
       ],
     },

@@ -22,10 +22,31 @@ const socialLinks = [
   { name: '@asnoticias.es', url: 'https://x.com/asnoticias.es', icon: 'ri-twitter-x-line' },
 ];
 
+const suggestionMailto = 'mailto:support@asnoticias.es?subject=Sugerencia%20de%20pauta%20para%20AS%20Noticias';
+
 export default function Footer() {
   return (
-    <footer className="border-t border-white/5 bg-black" role="contentinfo" aria-label="Pie de página AS Noticias">
-      <div className="mx-auto max-w-[1400px] px-4 py-16 md:px-6">
+    <>
+      <section className="bg-background-50 px-4 py-10 md:px-6" aria-label="Enviar sugerencia de pauta">
+        <div className="mx-auto flex max-w-[1400px] flex-col gap-5 rounded-xl border border-background-200 bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between md:p-7">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-[#087ea4]">Participa en AS Noticias</p>
+            <h2 className="mt-1 font-heading text-2xl font-bold text-foreground-950">¿Tienes una pista o una historia local?</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-foreground-500">
+              Envíanos una sugerencia de pauta con los datos, enlaces o material de referencia y la revisamos en redacción.
+            </p>
+          </div>
+          <a
+            href={suggestionMailto}
+            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-5 text-sm font-bold text-white transition hover:bg-[#066a8c]"
+          >
+            <i className="ri-lightbulb-flash-line" />
+            Sugerir pauta
+          </a>
+        </div>
+      </section>
+      <footer className="border-t border-white/5 bg-black" role="contentinfo" aria-label="Pie de página AS Noticias">
+        <div className="mx-auto max-w-[1400px] px-4 py-16 md:px-6">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <img src={BRAND.logoWhite} alt="AS Noticias" className="h-14 w-auto" />
@@ -35,7 +56,7 @@ export default function Footer() {
             <div className="mt-6 flex items-center gap-3">
               {socialLinks.map((social) => (
                 <a
-                  key={social.name}
+                  key={social.url}
                   href={social.url}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -54,6 +75,7 @@ export default function Footer() {
               <li><Link to="/" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Inicio</Link></li>
               <li><Link to="/noticias" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Últimas noticias</Link></li>
               <li><Link to="/destaques" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Destacados</Link></li>
+              <li><a href={suggestionMailto} className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Sugerir pauta</a></li>
               <li><a href="mailto:support@asnoticias.es" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Contacto</a></li>
             </ul>
           </div>
@@ -105,7 +127,8 @@ export default function Footer() {
             </a>
           </p>
         </div>
-      </div>
-    </footer>
+        </div>
+      </footer>
+    </>
   );
 }

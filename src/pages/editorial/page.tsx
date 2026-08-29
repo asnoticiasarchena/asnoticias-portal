@@ -3951,6 +3951,8 @@ export default function EditorialPage() {
     return { year: parts.year, month: parts.month };
   });
   const [studioSchedulePickerView, setStudioSchedulePickerView] = useState<StudioSchedulePickerView>('days');
+  const [mobilePostFormTab, setMobilePostFormTab] = useState<'content' | 'settings'>('content');
+  const [mobileTeamTab, setMobileTeamTab] = useState<'members' | 'invite'>('members');
   const [manualSuggestionSaving, setManualSuggestionSaving] = useState(false);
   const [manualSuggestionRemovingUrls, setManualSuggestionRemovingUrls] = useState<string[]>([]);
   const [manualSuggestionForm, setManualSuggestionForm] = useState<ManualSuggestionFormState>(emptyManualSuggestionForm);
@@ -4861,6 +4863,35 @@ export default function EditorialPage() {
     }
   }, [loadSocialPublicationStatus, showToast]);
 
+  const enqueueSocialChannelsAfterSave = useCallback(async (post: DatabasePost, platforms: SocialPublishPlatform[]) => {
+    const availablePlatforms = socialPublishChannels
+      .filter((channel) => !['youtube_video', 'tiktok_video'].includes(channel.platform) || postHasPublicVideo(post))
+      .map((channel) => channel.platform);
+    const uniquePlatforms = availablePlatforms.filter((platform) => platforms.includes(platform));
+    if (!uniquePlatforms.length) return;
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (!accessToken) throw new Error('Sesión ausente.');
+
+    const response = await fetch('/api/portal-social-publish', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'enqueue-republish',
+        post_id: post.id,
+        platforms: uniquePlatforms,
+      }),
+    });
+    const payload = await response.json().catch(() => null) as { success?: boolean; error?: string } | null;
+    if (!response.ok || payload?.success === false) {
+      throw new Error(payload?.error || 'No se pudo poner las redes en cola.');
+    }
+  }, []);
+
   const socialStatusByPlatform = useMemo(() => {
     return socialPublicationRows.filter((item) => item.post_id === socialMediaPost?.id).reduce<Record<string, SocialPublicationStatus>>((acc, item) => {
       const current = acc[item.platform];
@@ -5730,7 +5761,7 @@ export default function EditorialPage() {
             await supabase.functions.invoke('notify-new-post', { body: { post_id: savedPost.id } }).catch(() => null);
           }
           if (shouldPublishSocial) {
-            await republishSocialChannels(savedPost, selectedSocialPlatforms);
+            await enqueueSocialChannelsAfterSave(savedPost, selectedSocialPlatforms);
           }
           await loadPosts();
           await loadEditorialMetrics();
@@ -5929,7 +5960,12 @@ export default function EditorialPage() {
       detail: post.title,
       confirmLabel: 'Publicar ahora',
       tone: 'warning',
-      onConfirm: () => publishScheduledPostNow(post),
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        setConfirmCurrentPassword('');
+        await publishScheduledPostNow(post);
+        return false;
+      },
     });
   };
 
@@ -6857,7 +6893,7 @@ export default function EditorialPage() {
       <div className={`${isFormRoute ? 'min-h-screen w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
         {isFormRoute ? (
           <section className="flex min-h-screen flex-col bg-background-50">
-            <div ref={accountFormMastheadRef} className="shrink-0 border-b border-background-200 bg-background-50">
+            <div ref={accountFormMastheadRef} className="hidden shrink-0 border-b border-background-200 bg-background-50 md:block">
               <div className="mx-auto flex max-w-[1500px] flex-col gap-3 px-4 py-5 md:flex-row md:items-center md:justify-between md:px-6">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wide text-foreground-400">{editing?.id ? 'Edição' : 'Criação'}</p>
@@ -6888,8 +6924,18 @@ export default function EditorialPage() {
             </div>
 
 	            {editing ? (
-              <form onSubmit={confirmSavePost} className="mx-auto grid h-screen min-h-0 w-full max-w-[1500px] grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_380px] lg:overflow-hidden">
-                <div className="min-h-0 px-4 pb-10 pt-0 md:px-6 lg:overflow-y-auto lg:pr-8">
+              <form onSubmit={confirmSavePost} className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-hidden lg:grid lg:h-screen lg:grid-cols-[minmax(0,1fr)_380px]">
+                <div className="sticky top-0 z-20 flex shrink-0 border-b border-background-200 bg-background-50 p-2 md:hidden">
+                  <div className="grid w-full grid-cols-2 rounded-lg border border-background-200 bg-background-100 p-1">
+                    <button type="button" onClick={() => setMobilePostFormTab('content')} className={`h-9 rounded-md text-sm font-semibold ${mobilePostFormTab === 'content' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500'}`}>
+                      Contenido
+                    </button>
+                    <button type="button" onClick={() => setMobilePostFormTab('settings')} className={`h-9 rounded-md text-sm font-semibold ${mobilePostFormTab === 'settings' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500'}`}>
+                      Ajustes
+                    </button>
+                  </div>
+                </div>
+                <div className={`min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-0 md:px-6 lg:block lg:overflow-y-auto lg:pr-8 ${mobilePostFormTab === 'content' ? 'block' : 'hidden'}`}>
                   <div className="space-y-4 pt-6">
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-foreground-600">Título</span>
@@ -6924,7 +6970,7 @@ export default function EditorialPage() {
                   </div>
                   </div>
                 </div>
-	                <aside className="min-h-0 border-t border-background-200 lg:flex lg:flex-col lg:overflow-hidden lg:border-l lg:border-t-0 lg:border-background-200">
+	                <aside className={`min-h-0 flex-1 border-t border-background-200 lg:flex lg:flex-col lg:overflow-hidden lg:border-l lg:border-t-0 lg:border-background-200 ${mobilePostFormTab === 'settings' ? 'flex flex-col overflow-hidden' : 'hidden'}`}>
 	                  <div className="min-h-0 flex-1 lg:overflow-y-auto">
 	                  <section className="border-b border-background-200 px-4 py-5 md:px-6">
 	                    <div className="mb-4 flex items-center gap-2">
@@ -7442,8 +7488,18 @@ export default function EditorialPage() {
 		                        </section>
 		                    </div>
                   ) : activeTab === 'team' && isAdmin ? (
-                    <div className="grid h-full min-h-0 grid-cols-1 bg-background-50 xl:grid-cols-[380px_minmax(0,1fr)]">
-                      <form onSubmit={confirmSendInvite} className="flex min-h-0 flex-col border-b border-background-200 xl:border-b-0 xl:border-r">
+                    <div className="flex h-full min-h-0 flex-col bg-background-50 xl:grid xl:grid-cols-[380px_minmax(0,1fr)]">
+                      <div className="shrink-0 border-b border-background-200 bg-white p-2 xl:hidden">
+                        <div className="grid grid-cols-2 rounded-lg border border-background-200 bg-background-100 p-1">
+                          <button type="button" onClick={() => setMobileTeamTab('members')} className={`h-9 rounded-md text-sm font-semibold ${mobileTeamTab === 'members' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500'}`}>
+                            Equipo
+                          </button>
+                          <button type="button" onClick={() => setMobileTeamTab('invite')} className={`h-9 rounded-md text-sm font-semibold ${mobileTeamTab === 'invite' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500'}`}>
+                            Invitar
+                          </button>
+                        </div>
+                      </div>
+                      <form onSubmit={confirmSendInvite} className={`min-h-0 flex-col border-b border-background-200 xl:flex xl:border-b-0 xl:border-r ${mobileTeamTab === 'invite' ? 'flex flex-1' : 'hidden'}`}>
 	                        <div className="px-5 py-5">
                           <h3 className="font-heading text-xl font-bold">Invitar</h3>
 	                          {message && (
@@ -7485,7 +7541,7 @@ export default function EditorialPage() {
                           </button>
                         </div>
                       </form>
-                      <section className="flex min-h-0 flex-col">
+                      <section className={`min-h-0 flex-1 flex-col xl:flex ${mobileTeamTab === 'members' ? 'flex' : 'hidden'}`}>
                         <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-5">
                           <div>
 	                            <h3 className="font-heading text-xl font-bold">Equipo</h3>
@@ -7497,7 +7553,7 @@ export default function EditorialPage() {
                               <span className="h-9 w-9 animate-spin rounded-full border-2 border-background-200 border-t-accent-600" />
                             </div>
                           ) : teamMembers.length ? teamMembers.map((member) => (
-                            <div key={member.id} className="flex items-center gap-4 border-b border-background-100 px-5 py-4 last:border-b-0">
+                            <div key={member.id} className="flex flex-col gap-3 border-b border-background-100 px-5 py-4 last:border-b-0 sm:flex-row sm:items-center sm:gap-4">
                               <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-background-100 text-xs font-bold text-foreground-600">
                                 {member.avatar_url ? <img src={member.avatar_url} alt="" className="h-full w-full object-cover" /> : initialsFromName(member.display_name)}
                               </span>
@@ -7528,12 +7584,12 @@ export default function EditorialPage() {
                                 <p className="mt-1 truncate text-xs text-foreground-500">{member.email}</p>
                                 <p className="mt-1 text-xs font-semibold text-foreground-700">{member.formi_role_label || formiAccessLabels[memberFormiAccessRole(member)]}</p>
                               </div>
-                              <div className="flex shrink-0 items-center justify-end gap-2">
+                              <div className="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto">
                                 <select
                                   value={memberFormiAccessRole(member)}
                                   disabled={member.id === profile?.id || !member.formi_user_uid || Boolean(teamActionId)}
                                   onChange={(event) => confirmChangeTeamRole(member, event.target.value as FormiAccessRole)}
-                                  className="h-9 min-w-[230px] rounded-md border border-background-200 bg-background-50 px-2 text-xs font-bold text-foreground-700 outline-none hover:border-accent-400 focus:border-accent-500 disabled:cursor-not-allowed disabled:opacity-60"
+                                  className="h-9 min-w-0 flex-1 rounded-md border border-background-200 bg-background-50 px-2 text-xs font-bold text-foreground-700 outline-none hover:border-accent-400 focus:border-accent-500 disabled:cursor-not-allowed disabled:opacity-60 sm:min-w-[230px] sm:flex-none"
                                   aria-label={`Tipo de acesso de ${member.display_name}`}
                                 >
 	                                  {formiAccessOptions.map((option) => (
@@ -8013,8 +8069,8 @@ export default function EditorialPage() {
                     </div>
 	                  ) : activeTab === 'studio' ? (
 	                    <div className="flex h-full min-h-0 flex-col bg-background-50">
-	                      <header className="flex shrink-0 flex-col gap-3 border-b border-background-200 bg-white px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
-	                        <div>
+	                      <header className="flex shrink-0 flex-col gap-2 border-b border-background-200 bg-white px-3 py-2 md:gap-3 md:px-5 md:py-4 lg:flex-row lg:items-center lg:justify-between">
+	                        <div className="hidden md:block">
 	                          <h2 className="font-heading text-xl font-bold text-foreground-950">Generador de contenido</h2>
 	                          {radarPanelTab === 'suggestions' && (
 	                            <p className="mt-1 text-sm text-foreground-500">
@@ -8027,15 +8083,15 @@ export default function EditorialPage() {
 	                            <p className="mt-1 text-sm text-foreground-500">{generatedReelSuggestions.length} vídeos generados</p>
 	                          )}
 	                        </div>
-	                        <div className="flex flex-wrap items-center gap-2">
-	                          <div className="inline-flex rounded-lg border border-background-200 bg-background-100 p-1">
-	                            <button type="button" onClick={() => setRadarPanelTab('suggestions')} className={`h-9 rounded-md px-3 text-sm font-medium transition ${radarPanelTab === 'suggestions' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                        <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
+	                          <div className="grid w-full grid-cols-3 rounded-lg border border-background-200 bg-background-100 p-1 md:inline-flex md:w-auto">
+	                            <button type="button" onClick={() => setRadarPanelTab('suggestions')} className={`h-8 rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'suggestions' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Sugerencias
 	                            </button>
-	                            <button type="button" onClick={() => setRadarPanelTab('manual')} className={`h-9 rounded-md px-3 text-sm font-medium transition ${radarPanelTab === 'manual' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                            <button type="button" onClick={() => setRadarPanelTab('manual')} className={`h-8 rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'manual' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Sugerir pauta
 	                            </button>
-	                            <button type="button" onClick={() => setRadarPanelTab('reels')} className={`h-9 rounded-md px-3 text-sm font-medium transition ${radarPanelTab === 'reels' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                            <button type="button" onClick={() => setRadarPanelTab('reels')} className={`h-8 rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'reels' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Vídeos
 	                            </button>
 	                          </div>
@@ -8044,19 +8100,19 @@ export default function EditorialPage() {
 
 	                      {radarPanelTab === 'suggestions' ? (
 	                        <>
-	                          <div className="shrink-0 border-b border-background-200 bg-white px-5 py-3">
-	                            <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+	                          <div className="shrink-0 border-b border-background-200 bg-white px-3 py-2 md:px-5 md:py-3">
+	                            <div className="flex gap-2 lg:items-center">
 	                              <label className="relative min-w-0 flex-1">
 	                                <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" />
-	                                <input type="search" value={radarQuery} onChange={(event) => setRadarQuery(event.target.value)} placeholder="Buscar pauta, fuente o territorio" className="h-10 w-full rounded-md border border-background-200 bg-background-50 pl-9 pr-3 text-sm outline-none transition focus:border-accent-500" />
+	                                <input type="search" value={radarQuery} onChange={(event) => setRadarQuery(event.target.value)} placeholder="Buscar pauta" className="h-9 w-full rounded-md border border-background-200 bg-background-50 pl-9 pr-3 text-sm outline-none transition focus:border-accent-500 md:h-10" />
 	                              </label>
 	                              <div className="relative flex items-center gap-2">
-	                                <button type="button" onClick={() => setRadarFavoritesOnly((current) => !current)} className={`flex h-10 w-10 items-center justify-center rounded-md border transition ${radarFavoritesOnly ? 'border-amber-300 bg-amber-50 text-amber-600' : 'border-background-200 bg-background-50 text-foreground-500 hover:border-foreground-300'}`} aria-label={radarFavoritesOnly ? 'Mostrar todas las pautas' : 'Mostrar solo favoritas'} title={radarFavoritesOnly ? 'Mostrar todas' : 'Solo favoritas'}>
+	                                <button type="button" onClick={() => setRadarFavoritesOnly((current) => !current)} className={`flex h-9 w-9 items-center justify-center rounded-md border transition md:h-10 md:w-10 ${radarFavoritesOnly ? 'border-amber-300 bg-amber-50 text-amber-600' : 'border-background-200 bg-background-50 text-foreground-500 hover:border-foreground-300'}`} aria-label={radarFavoritesOnly ? 'Mostrar todas las pautas' : 'Mostrar solo favoritas'} title={radarFavoritesOnly ? 'Mostrar todas' : 'Solo favoritas'}>
 	                                  <i className={radarFavoritesOnly ? 'ri-star-fill' : 'ri-star-line'} />
 	                                </button>
-	                                <button type="button" onClick={() => setRadarFilterOpen((current) => !current)} className="flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 bg-background-50 px-3 text-sm font-bold text-foreground-700 transition hover:border-foreground-300">
+	                                <button type="button" onClick={() => setRadarFilterOpen((current) => !current)} className="flex h-9 w-9 items-center justify-center gap-2 rounded-md border border-background-200 bg-background-50 text-sm font-bold text-foreground-700 transition hover:border-foreground-300 md:h-10 md:w-auto md:px-3">
 	                                  <i className="ri-filter-3-line" />
-	                                  Filtros
+	                                  <span className="hidden md:inline">Filtros</span>
 	                                </button>
 	                                {radarFilterOpen && (
 	                                  <div className="absolute right-0 top-12 z-40 w-[300px] rounded-lg border border-background-200 bg-white p-3 shadow-xl max-sm:right-auto max-sm:w-[calc(100vw-56px)]">
@@ -8184,7 +8240,7 @@ export default function EditorialPage() {
 	                        </>
 	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-5 pb-64">
+	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-3 pb-56 md:p-5 md:pb-64">
 	                            <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-2">
 		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 				                                const isGenerated = suggestionIsFullyGenerated(item);
@@ -8321,7 +8377,7 @@ export default function EditorialPage() {
 	                              )}
 	                            </div>
 	                          </div>
-	                          <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-5 pb-4 pt-24">
+	                          <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-20 md:absolute md:z-20 md:px-5 md:pb-4 md:pt-24">
                               <div
                                 aria-hidden="true"
                                 className="absolute inset-x-0 bottom-0 h-80"
@@ -8349,7 +8405,7 @@ export default function EditorialPage() {
 	                                  </div>
 	                                </div>
 	                              )}
-	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[160px] min-h-8 w-full resize-none rounded-xl bg-white px-3 py-2 text-sm leading-5 outline-none disabled:cursor-not-allowed disabled:text-foreground-400" required />
+	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[200px] min-h-8 w-full resize-none rounded-xl bg-white px-3 py-2 text-sm leading-5 outline-none disabled:cursor-not-allowed disabled:text-foreground-400" required />
 	                              <div className="mt-1 flex items-center justify-between gap-2">
 	                                <div className="flex min-w-0 flex-wrap items-center gap-2">
 	                                  <input ref={manualSuggestionFileRef} type="file" multiple accept="image/*,.heic,.heif,video/*,.mkv,.avi,.mpeg,.mpg,.3gp,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; files.forEach((file) => void uploadManualSuggestionAttachment(file)); }} />
@@ -8365,7 +8421,7 @@ export default function EditorialPage() {
 	                                      type="button"
 	                                      onClick={() => setManualSuggestionForm((current) => ({ ...current, contentKind: toggleManualSuggestionContentKind(current.contentKind, option.key) }))}
 	                                      disabled={manualSuggestionBusy}
-	                                      className={`inline-flex h-9 items-center gap-2 rounded-full border px-3 text-xs font-semibold transition disabled:opacity-60 ${
+	                                      className={`inline-flex h-8 items-center gap-1 rounded-full border px-2 text-[11px] font-semibold transition disabled:opacity-60 sm:h-9 sm:gap-2 sm:px-3 sm:text-xs ${
 	                                        option.active ? 'border-[#087ea4] bg-[#087ea4]/10 text-[#087ea4]' : 'border-background-200 bg-white text-foreground-600 hover:border-accent-300 hover:bg-accent-50 hover:text-accent-700'
 	                                      }`}
 	                                      aria-pressed={option.active}
@@ -8549,8 +8605,8 @@ export default function EditorialPage() {
 	                      </div>
 	                    </div>
 	                  ) : (
-		                    <div className="h-[calc(100dvh-8.5rem)] overflow-y-auto overflow-x-hidden bg-background-50 md:h-full">
-	                      <table ref={postTableRef} className="w-full table-fixed border-separate border-spacing-0 text-sm">
+		                    <div className="h-[calc(100dvh-8.5rem)] overflow-auto bg-background-50 md:h-full md:overflow-x-hidden md:overflow-y-auto">
+	                      <table ref={postTableRef} className="min-w-[980px] table-fixed border-separate border-spacing-0 text-sm md:w-full md:min-w-0">
 	                        <colgroup>
 	                          <col style={{ width: `${postTableColumnWidths.news}%` }} />
 	                          <col style={{ width: `${postTableColumnWidths.category}%` }} />

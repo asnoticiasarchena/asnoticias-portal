@@ -2660,6 +2660,33 @@ export default async function handler(request, response) {
       response.status(200).json({ success: true, processed: results.length, results });
       return;
     }
+    if (action === 'enqueue-republish') {
+      const user = await getPromotionKitUser(request);
+      if (!user) {
+        response.status(401).json({ success: false, error: 'Sin acceso para publicar contenido.' });
+        return;
+      }
+      const requestedPlatforms = Array.isArray(body.platforms)
+        ? body.platforms
+        : [body.platform];
+      const platforms = Array.from(new Set(requestedPlatforms.map((item) => String(item || '').trim()).filter(Boolean)));
+      if (!postId || !platforms.length || platforms.some((platform) => !allowedManualSocialPlatforms.has(platform))) {
+        response.status(400).json({ success: false, error: 'Post o canal ausente.' });
+        return;
+      }
+      const results = [];
+      for (const platform of platforms) {
+        const enqueued = await enqueueManualSocialPublication(postId, platform);
+        results.push({
+          id: enqueued.item?.id || null,
+          platform,
+          status: enqueued.status,
+          alreadyHandled: enqueued.alreadyHandled,
+        });
+      }
+      response.status(202).json({ success: true, enqueued: results.length, results });
+      return;
+    }
     if (action === 'republish-reel') {
       await handleRepublishReel(request, response);
       return;
