@@ -15,8 +15,7 @@ function json(body: unknown, status = 200) {
 Deno.serve((req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   return json({
-    google_client_id: Deno.env.get("GOOGLE_CLIENT_ID") || Deno.env.get("VITE_GOOGLE_CLIENT_ID") || "",
-    facebook_app_id: Deno.env.get("FACEBOOK_APP_ID") || Deno.env.get("VITE_FACEBOOK_APP_ID") || "",
+    google_client_id: "",
+    facebook_app_id: "",
   });
 });
-

@@ -2,22 +2,11 @@ import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { buildPortalUrl } from '@/lib/brand';
 
-export type PortalSocialProvider = 'google' | 'facebook';
-
 interface FormiAuthBasics {
   displayName: string;
   email: string;
   username: string;
   avatarUrl: string | null;
-}
-
-function currentPath() {
-  return `${window.location.pathname}${window.location.search}${window.location.hash}` || '/';
-}
-
-function currentAbsoluteUrl(next = currentPath()) {
-  if (/^https?:\/\//i.test(next)) return next;
-  return new URL(next || '/', window.location.origin).toString();
 }
 
 export async function signInWithFormiAppEmail(email: string, password: string) {
@@ -55,30 +44,10 @@ export async function createFormiPortalReaderWithEmail(input: {
   return { success: true, user: data.user };
 }
 
-export async function completeFormiAppGoogleOneTap(credential: string, next?: string) {
-  const { data, error } = await supabase.auth.signInWithIdToken({
-    provider: 'google',
-    token: credential,
-  });
-  if (error) throw new Error('No se pudo entrar con Google ahora.');
-  if (data.user) await ensureFormiReaderAccount(data.user);
-  if (next) window.location.href = currentAbsoluteUrl(next);
-  return { success: true, user: data.user };
-}
-
 export async function ensurePortalSupabaseSessionFromFormiApp(options: { force?: boolean } = {}) {
   const { data } = await supabase.auth.getSession();
   if (options.force && data.session?.user) await ensureFormiReaderAccount(data.session.user);
   return data.session?.user || null;
-}
-
-export async function startPortalSocialSignIn(provider: PortalSocialProvider, next?: string) {
-  const redirectTo = currentAbsoluteUrl(next || '/auth/callback');
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider,
-    options: { redirectTo },
-  });
-  if (error) throw error;
 }
 
 function metadataValue(metadata: User['user_metadata'], keys: string[]) {
@@ -183,28 +152,4 @@ async function syncFormiAccountProfile(user: User) {
       avatar_url: avatarUrl,
     },
   }).catch(() => null);
-}
-
-let cachedGoogleClientId: string | null | undefined;
-
-export async function getGoogleClientId() {
-  if (cachedGoogleClientId !== undefined) return cachedGoogleClientId;
-
-  const fromEnv = String(
-    import.meta.env.VITE_GOOGLE_CLIENT_ID
-    || import.meta.env.VITE_PUBLIC_GOOGLE_CLIENT_ID
-    || '',
-  ).trim();
-  if (fromEnv) {
-    cachedGoogleClientId = fromEnv;
-    return cachedGoogleClientId;
-  }
-
-  try {
-    cachedGoogleClientId = null;
-  } catch {
-    cachedGoogleClientId = null;
-  }
-
-  return cachedGoogleClientId;
 }

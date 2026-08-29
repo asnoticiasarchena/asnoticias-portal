@@ -14,7 +14,6 @@ import Footer from './components/Footer';
 import { SponsorsBand } from '@/components/feature/SponsorPlacements';
 import { useSEO } from '@/hooks/useSEO';
 import { JsonLd, buildOrganizationSchema, buildWebSiteSchema, buildItemListSchema } from '@/components/feature/JsonLd';
-import GoogleOneTap from '@/components/feature/GoogleOneTap';
 import { getNewsTimeScore } from '@/lib/timeUtils';
 import { getNewsUrl } from '@/lib/newsUrls';
 import { useNewsItems } from '@/hooks/useNewsItems';
@@ -130,7 +129,6 @@ export default function Home() {
       <JsonLd schema={buildOrganizationSchema()} />
       <JsonLd schema={buildWebSiteSchema()} />
       <JsonLd schema={buildItemListSchema(homeItemList)} />
-      <GoogleOneTap />
 
       <div className="min-h-screen bg-background-50">
         <header>
