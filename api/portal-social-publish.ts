@@ -2704,7 +2704,7 @@ export default async function handler(request, response) {
       const requestedPlatforms = Array.isArray(body.platforms)
         ? body.platforms
         : [body.platform];
-      const platforms = Array.from(new Set(requestedPlatforms.map((item) => String(item || '').trim()).filter(Boolean)));
+      const platforms: string[] = Array.from(new Set(requestedPlatforms.map((item) => String(item || '').trim()).filter(Boolean)));
       if (!postId || !platforms.length || platforms.some((platform) => !allowedManualSocialPlatforms.has(platform))) {
         response.status(400).json({ success: false, error: 'Post o canal ausente.' });
         return;
