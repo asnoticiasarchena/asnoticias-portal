@@ -530,8 +530,8 @@ const emptyForm: FormState = {
   sourceKind: 'manual',
 };
 
-const SAO_PAULO_TIME_ZONE = 'America/Sao_Paulo';
 const MADRID_TIME_ZONE = 'Europe/Madrid';
+const SAO_PAULO_TIME_ZONE = MADRID_TIME_ZONE;
 const WEEKDAY_LABELS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
 const categoryLabels: Record<PostCategory, string> = {
@@ -4169,16 +4169,6 @@ export default function EditorialPage() {
 	    setConfirmDialog(dialog);
 	  }, []);
 
-  const publishDueScheduledPosts = useCallback(async () => {
-    const { data } = await supabase.auth.getSession();
-    const accessToken = data.session?.access_token;
-    if (!accessToken) return;
-    await fetch('/api/portal-social-publish', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }).catch(() => null);
-  }, []);
-
   const loadEditorialMetrics = useCallback(async () => {
     if (!canPublish) {
       setPostMetrics({});
@@ -4428,7 +4418,6 @@ export default function EditorialPage() {
       return;
     }
     try {
-      await publishDueScheduledPosts();
       let postsQuery = supabase
         .from('posts')
         .select('*')
@@ -4461,7 +4450,7 @@ export default function EditorialPage() {
     } finally {
       setLoading(false);
     }
-  }, [publishDueScheduledPosts, showToast]);
+  }, [showToast]);
 
   const openStudioScheduleDialog = useCallback((dialogState: StudioScheduleDialogState) => {
     const normalizedScheduledAt = normalizeFutureStudioScheduledAt(studioPublicationSettings.scheduledAt);
@@ -5531,7 +5520,7 @@ export default function EditorialPage() {
           ...previousMeta,
           territory: editing.territory,
           publicationChannels: publicationChannelsPreference,
-          primarySource: primaryReference?.title || previousMeta.primarySource || null,
+          primarySource: primaryReference?.name || previousMeta.primarySource || null,
           primaryUrl: primaryReference?.url || previousMeta.primaryUrl || null,
           originalLink: previousMeta.originalLink || null,
           consultedSources: normalizedReferences,
@@ -5787,6 +5776,56 @@ export default function EditorialPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const publishScheduledPostNow = async (post: DatabasePost) => {
+    if (!canPublish || post.status !== 'scheduled') return;
+    setSaving(true);
+    setError('');
+    try {
+      const now = new Date().toISOString();
+      const { data, error: updateError } = await supabase
+        .from('posts')
+        .update({
+          status: 'published',
+          published_at: now,
+          deleted_at: null,
+        })
+        .eq('id', post.id)
+        .select('*')
+        .single();
+      if (updateError) throw updateError;
+
+      const updatedPost = data as DatabasePost;
+      setPosts((current) => current.map((item) => item.id === updatedPost.id ? updatedPost : item));
+      setPostProcessingIds((current) => current.includes(updatedPost.id) ? current : [...current, updatedPost.id]);
+      showToast('Noticia publicada ahora.', 'success', updatedPost);
+
+      void (async () => {
+        try {
+          await supabase.functions.invoke('notify-new-post', { body: { post_id: updatedPost.id } }).catch(() => null);
+          await loadPosts();
+          await loadEditorialMetrics();
+        } finally {
+          setPostProcessingIds((current) => current.filter((id) => id !== updatedPost.id));
+        }
+      })();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo publicar ahora.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmPublishScheduledPostNow = (post: DatabasePost) => {
+    openConfirmDialog({
+      title: '¿Publicar ahora?',
+      description: 'La noticia dejará de estar programada y se publicará inmediatamente en el portal.',
+      detail: post.title,
+      confirmLabel: 'Publicar ahora',
+      tone: 'warning',
+      onConfirm: () => publishScheduledPostNow(post),
+    });
   };
 
   const confirmModeration = (post: DatabasePost, decision: 'approve' | 'reject' | 'archive') => {
@@ -8552,6 +8591,7 @@ export default function EditorialPage() {
                                     getPostPath={getPostPath}
                                     onApprove={(targetPost) => confirmModeration(targetPost, 'approve')}
                                     onReject={(targetPost) => confirmModeration(targetPost, 'reject')}
+                                    onPublishNow={confirmPublishScheduledPostNow}
                                     onEdit={(targetPost) => navigate(`/conta/${targetPost.id}/editar`)}
                                     onDelete={confirmDeletePost}
                                     onDownloadPromotionKit={downloadPromotionKit}

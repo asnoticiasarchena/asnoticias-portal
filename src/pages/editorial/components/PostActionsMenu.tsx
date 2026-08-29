@@ -10,6 +10,7 @@ interface PostActionsMenuProps {
   getPostPath: (post: Pick<DatabasePost, 'slug' | 'title'>) => string;
   onApprove: (post: DatabasePost) => void;
   onReject: (post: DatabasePost) => void;
+  onPublishNow: (post: DatabasePost) => void;
   onEdit: (post: DatabasePost) => void;
   onDelete: (post: DatabasePost) => void;
   onDownloadPromotionKit: (post: DatabasePost) => void;
@@ -23,6 +24,7 @@ export default function PostActionsMenu({
   getPostPath,
   onApprove,
   onReject,
+  onPublishNow,
   onEdit,
   onDelete,
   onDownloadPromotionKit,
@@ -126,6 +128,12 @@ export default function PostActionsMenu({
               <i className="ri-eye-line" />
               Vista previa
             </Link>
+          )}
+          {post.status === 'scheduled' && canPublish && (
+            <button type="button" onClick={() => { close(); onPublishNow(post); }} className="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-semibold text-accent-700 hover:bg-accent-50">
+              <i className="ri-send-plane-fill" />
+              Publicar ahora
+            </button>
           )}
           <button type="button" onClick={() => { close(); onDownloadPromotionKit(post); }} className="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-medium text-foreground-700 hover:bg-background-100">
             <i className="ri-download-cloud-2-line" />
