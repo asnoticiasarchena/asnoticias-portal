@@ -39,7 +39,7 @@
     },
     {
       "source": "/news-sitemap.xml",
-      "destination": "/api/news-sitemap"
+      "destination": "/api/sitemap?type=news"
     },
     {
       "source": "/storage/:bucket/:path*",
