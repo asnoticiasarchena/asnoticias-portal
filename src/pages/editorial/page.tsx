@@ -4414,7 +4414,10 @@ export default function EditorialPage() {
     postsRef.current = posts;
   }, [posts]);
 
-  const loadPosts = useCallback(async (resolvedProfile: EditorialProfile | null = profileRef.current) => {
+  const loadPosts = useCallback(async (
+    resolvedProfile: EditorialProfile | null = profileRef.current,
+    options: { silent?: boolean } = {},
+  ) => {
     const hasRenderablePosts = postsRef.current.length > 0;
     if (!hasRenderablePosts) setLoading(true);
     setError('');
@@ -4446,14 +4449,14 @@ export default function EditorialPage() {
 
       if (loadError && loadedPosts.length === 0) {
         setPostsLoadError('No se pudieron cargar los contenidos ahora.');
-        showToast('No se pudieron cargar las noticias. Se mantiene la lista anterior.', 'error');
+        if (!options.silent) showToast('No se pudieron cargar las noticias. Se mantiene la lista anterior.', 'error');
         return;
       }
 
       if (loadedPosts.length || !postsRef.current.length) setPosts(loadedPosts);
     } catch {
       setPostsLoadError('No se pudieron cargar los contenidos ahora.');
-      showToast('No se pudieron cargar las noticias. Se mantiene la lista anterior.', 'error');
+      if (!options.silent) showToast('No se pudieron cargar las noticias. Se mantiene la lista anterior.', 'error');
     } finally {
       setLoading(false);
     }
@@ -4634,6 +4637,33 @@ export default function EditorialPage() {
     }, 10000);
     return () => window.clearInterval(interval);
   }, [activeTab, editorialSuggestions, generatingSuggestionIds.length, loadEditorialMetrics, loadPosts]);
+
+  useEffect(() => {
+    if (!otpVerified || !profile || profile.role === 'reader') return undefined;
+    const refreshAccountData = () => {
+      void loadPosts(profileRef.current, { silent: true });
+      if (canPublish) void loadEditorialMetrics();
+    };
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      refreshAccountData();
+    }, 30000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshAccountData();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const channel = supabase
+      .channel(`editorial-live-${profile.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, refreshAccountData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'editorial_suggestions' }, refreshAccountData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_social_publications' }, refreshAccountData)
+      .subscribe();
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      void supabase.removeChannel(channel);
+    };
+  }, [canPublish, loadEditorialMetrics, loadPosts, otpVerified, profile]);
 
   useEffect(() => {
     if (activeTab !== 'studio' || radarPanelTab !== 'manual') return;
