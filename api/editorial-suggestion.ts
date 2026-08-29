@@ -128,10 +128,16 @@ function isVideoFileName(value: unknown) {
 
 async function ensurePublicVideoBucket(storage: any) {
   const existing = await storage.storage.getBucket(PUBLIC_VIDEO_BUCKET);
-  if (!existing.error) return;
+  if (!existing.error) {
+    await storage.storage.updateBucket(PUBLIC_VIDEO_BUCKET, {
+      public: true,
+      fileSizeLimit: null,
+      allowedMimeTypes: ['video/mp4', 'video/quicktime', 'video/x-m4v'],
+    }).catch(() => null);
+    return;
+  }
   const created = await storage.storage.createBucket(PUBLIC_VIDEO_BUCKET, {
     public: true,
-    fileSizeLimit: 104857600,
     allowedMimeTypes: ['video/mp4', 'video/quicktime', 'video/x-m4v'],
   });
   if (created.error && !/already exists/i.test(created.error.message || '')) throw created.error;
@@ -184,6 +190,21 @@ function assertManualRawPath(value: unknown) {
     throw new Error('Ruta de anexo inválida.');
   }
   return path;
+}
+
+function resolveManualAttachmentObject(value: unknown) {
+  const raw = normalizeUrl(value);
+  if (!raw || !supabaseUrl) throw new Error('Anexo inválido.');
+  const url = new URL(raw);
+  const expected = new URL(supabaseUrl);
+  if (url.hostname !== expected.hostname) throw new Error('El anexo no pertenece al almacenamiento del portal.');
+  const match = url.pathname.match(/\/storage\/v1\/object\/public\/([^/]+)\/(.+)$/);
+  if (!match) throw new Error('Ruta de anexo inválida.');
+  const bucket = decodeURIComponent(match[1]);
+  const objectPath = decodeURIComponent(match[2]);
+  if (![PUBLIC_ATTACHMENT_BUCKET, PUBLIC_VIDEO_BUCKET].includes(bucket)) throw new Error('Bucket de anexo inválido.');
+  if (!/^manual-suggestions\/\d{4}-\d{2}-\d{2}\//i.test(objectPath)) throw new Error('Solo se pueden borrar anexos manuales.');
+  return { bucket, objectPath };
 }
 
 function runMediaCommand(command: string, args: string[], label: string) {
@@ -494,6 +515,22 @@ export default async function handler(request, response) {
           token: data.token,
           publicUrl: publicData.publicUrl,
         });
+        return;
+      }
+
+      if (action === 'delete_attachment') {
+        if (!supabaseUrl || !supabaseServiceKey) {
+          response.status(503).json({ error: 'Configuración de almacenamiento ausente.' });
+          return;
+        }
+
+        const attachment = resolveManualAttachmentObject(request.body?.url);
+        const storage = createClient(supabaseUrl, supabaseServiceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { error } = await storage.storage.from(attachment.bucket).remove([attachment.objectPath]);
+        if (error) throw error;
+        response.status(200).json({ ok: true });
         return;
       }
 

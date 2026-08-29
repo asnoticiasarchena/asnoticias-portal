@@ -3952,6 +3952,7 @@ export default function EditorialPage() {
   });
   const [studioSchedulePickerView, setStudioSchedulePickerView] = useState<StudioSchedulePickerView>('days');
   const [manualSuggestionSaving, setManualSuggestionSaving] = useState(false);
+  const [manualSuggestionRemovingUrls, setManualSuggestionRemovingUrls] = useState<string[]>([]);
   const [manualSuggestionForm, setManualSuggestionForm] = useState<ManualSuggestionFormState>(emptyManualSuggestionForm);
   const [pushPermission, setPushPermission] = useState<string>(() => (
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
@@ -5415,6 +5416,45 @@ export default function EditorialPage() {
       showToast(error instanceof Error ? error.message : 'No se pudo subir el anexo de la pauta.', 'error');
     } finally {
       setManualSuggestionSaving(false);
+    }
+  };
+
+  const removeManualSuggestionAttachment = async (index: number) => {
+    const attachment = manualSuggestionForm.attachments[index];
+    if (!attachment || manualSuggestionBusy) return;
+    setManualSuggestionRemovingUrls((current) => [...current, attachment.url]);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sesión ausente.');
+      const response = await fetch('/api/editorial-suggestion', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'delete_attachment',
+          url: attachment.url,
+        }),
+      });
+      const payload = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
+      if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'No se pudo eliminar el anexo.');
+      setManualSuggestionForm((current) => {
+        const attachments = current.attachments.filter((_, itemIndex) => itemIndex !== index);
+        return {
+          ...current,
+          attachments,
+          attachmentUrl: attachments[0]?.url || '',
+          attachmentName: attachments[0]?.name || '',
+          attachmentKind: attachments[0]?.kind || '',
+        };
+      });
+      showToast('Anexo eliminado.', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo eliminar el anexo.', 'error');
+    } finally {
+      setManualSuggestionRemovingUrls((current) => current.filter((url) => url !== attachment.url));
     }
   };
 
@@ -8301,17 +8341,8 @@ export default function EditorialPage() {
 	                                      <span key={`${attachment.url}-${index}`} className="flex max-w-[260px] shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 py-1.5 text-sm font-semibold text-foreground-700">
 	                                        <i className={attachment.kind.startsWith('video/') ? 'ri-video-line text-accent-700' : 'ri-attachment-2 text-accent-700'} />
 	                                        <span className="min-w-0 truncate">{attachment.name}</span>
-	                                        <button type="button" onClick={() => setManualSuggestionForm((current) => {
-	                                          const attachments = current.attachments.filter((_, itemIndex) => itemIndex !== index);
-	                                          return {
-	                                            ...current,
-	                                            attachments,
-	                                            attachmentUrl: attachments[0]?.url || '',
-	                                            attachmentName: attachments[0]?.name || '',
-	                                            attachmentKind: attachments[0]?.kind || '',
-	                                          };
-	                                        })} disabled={manualSuggestionBusy} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-foreground-500 hover:bg-white hover:text-red-600 disabled:opacity-50" aria-label="Quitar anexo">
-	                                          <i className="ri-close-line" />
+	                                        <button type="button" onClick={() => void removeManualSuggestionAttachment(index)} disabled={manualSuggestionBusy || manualSuggestionRemovingUrls.includes(attachment.url)} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-foreground-500 hover:bg-white hover:text-red-600 disabled:opacity-50" aria-label="Quitar anexo">
+	                                          <i className={manualSuggestionRemovingUrls.includes(attachment.url) ? 'ri-loader-4-line animate-spin' : 'ri-close-line'} />
 	                                        </button>
 	                                      </span>
 	                                    ))}

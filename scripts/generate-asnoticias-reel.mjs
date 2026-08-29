@@ -643,7 +643,6 @@ async function ensureVideoBucket(supabase) {
   if (buckets?.some((bucket) => bucket.name === POST_VIDEOS_BUCKET)) return;
   const created = await supabase.storage.createBucket(POST_VIDEOS_BUCKET, {
     public: true,
-    fileSizeLimit: 104857600,
     allowedMimeTypes: ['video/mp4'],
   });
   if (created.error && !/already exists/i.test(created.error.message || '')) throw created.error;
