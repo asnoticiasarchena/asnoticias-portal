@@ -1,8 +1,6 @@
 name: AS Noticias Editorial Automation
 
 on:
-  schedule:
-    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       suggestion_id:
@@ -81,10 +79,10 @@ jobs:
           OPENAI_IMAGE_MAIN_MODEL: gpt-5.6-luna
           OPENAI_IMAGE_MODEL: hosted-image-generation
           OPENAI_IMAGE_SIZE: 1024x1024
-          EDITORIAL_MAX_ATTEMPTS: 5
+          EDITORIAL_MAX_ATTEMPTS: 2
           OPENAI_TEXT_RETRY_ATTEMPTS: 1
           OPENAI_IMAGE_RETRY_ATTEMPTS: 2
-          OPENAI_IMAGE_QUALITY: high
+          OPENAI_IMAGE_QUALITY: medium
           OPENAI_REQUEST_TIMEOUT_MS: 180000
           AUTOMATION_MIN_INTERVAL_MINUTES: 110
           RECENT_NEWS_WINDOW_MINUTES: 120
@@ -99,10 +97,10 @@ jobs:
           OPENAI_IMAGE_MAIN_MODEL: gpt-5.6-luna
           OPENAI_IMAGE_MODEL: hosted-image-generation
           OPENAI_IMAGE_SIZE: 1024x1024
-          EDITORIAL_MAX_ATTEMPTS: 5
+          EDITORIAL_MAX_ATTEMPTS: 2
           OPENAI_TEXT_RETRY_ATTEMPTS: 1
           OPENAI_IMAGE_RETRY_ATTEMPTS: 2
-          OPENAI_IMAGE_QUALITY: high
+          OPENAI_IMAGE_QUALITY: medium
           OPENAI_REQUEST_TIMEOUT_MS: 180000
           AUTOMATION_MIN_INTERVAL_MINUTES: 110
           RECENT_NEWS_WINDOW_MINUTES: 120

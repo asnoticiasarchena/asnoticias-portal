@@ -1,8 +1,6 @@
 name: AS Noticias Radar
 
 on:
-  schedule:
-    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 permissions:
