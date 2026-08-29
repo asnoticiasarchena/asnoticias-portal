@@ -41,6 +41,8 @@ const linkedInExternalPublishUrl = readUrlEnv('ASNOTICIAS_LINKEDIN_PUBLISH_URL',
   || 'https://app.oformi.com.br/api/external/as-noticias/linkedin/publish';
 const threadsExternalPublishUrl = readUrlEnv('ASNOTICIAS_THREADS_PUBLISH_URL', 'THREADS_PUBLISH_URL')
   || 'https://app.oformi.com.br/api/external/as-noticias/threads/publish';
+const facebookExternalPublishUrl = readUrlEnv('ASNOTICIAS_FACEBOOK_PUBLISH_URL', 'FACEBOOK_PUBLISH_URL')
+  || 'https://app.oformi.com.br/api/external/as-noticias/facebook/publish';
 const zernioPublishUrl = readUrlEnv('ASNOTICIAS_ZERNIO_PUBLISH_URL', 'ZERNIO_PUBLISH_URL')
   || 'https://zernio.com/api/v1/posts';
 const zernioApiToken = readEnv('ASNOTICIAS_ZERNIO_API_KEY', 'ZERNIO_API_KEY');
@@ -168,8 +170,8 @@ function canAccessPromotionKit(value: unknown) {
   return ['admin', 'administrator', 'owner', 'super_admin', 'editor', 'creative_partner'].includes(role);
 }
 
-const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'x_twitter', 'youtube_video', 'tiktok_video', 'linkedin', 'threads']);
-const allowedReelSocialPlatforms = new Set(['instagram_story', 'instagram_reel', 'x_twitter', 'youtube_video', 'tiktok_video', 'linkedin', 'threads']);
+const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'x_twitter', 'youtube_video', 'tiktok_video', 'linkedin', 'threads', 'facebook']);
+const allowedReelSocialPlatforms = new Set(['instagram_story', 'instagram_reel', 'x_twitter', 'youtube_video', 'tiktok_video', 'linkedin', 'threads', 'facebook']);
 
 function parseLimit(value: unknown) {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -772,6 +774,11 @@ async function publishThreadsExternal(item: any) {
   const imageUrl = absolutePortalUrl(item.post?.image_url);
   if (!imageUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para publicar no Threads.');
   return publishFormiExternalNetwork(threadsExternalPublishUrl, externalNetworkDescription(item.post), [imageUrl], 'Threads');
+}
+
+async function publishFacebookExternal(item: any) {
+  const imageUrl = absolutePortalUrl(item.post?.image_url);
+  return publishFormiExternalNetwork(facebookExternalPublishUrl, externalNetworkDescription(item.post), imageUrl ? [imageUrl] : [], 'Facebook');
 }
 
 function inferMediaMimeType(url: string, fallback = 'image/jpeg') {
@@ -1871,6 +1878,7 @@ async function publishGeneratedReelToPlatform(suggestion: any, platform: string,
   if (platform === 'tiktok_video') return publishGeneratedReelToTikTok(suggestion, captionOverride);
   if (platform === 'linkedin') return publishGeneratedReelToExternalNetwork(suggestion, linkedInExternalPublishUrl, 'LinkedIn', captionOverride);
   if (platform === 'threads') return publishGeneratedReelToExternalNetwork(suggestion, threadsExternalPublishUrl, 'Threads', captionOverride);
+  if (platform === 'facebook') return publishGeneratedReelToExternalNetwork(suggestion, facebookExternalPublishUrl, 'Facebook', captionOverride);
   throw new PermanentSocialPublishError(`Plataforma de reel desconhecida: ${platform}`);
 }
 
@@ -2535,6 +2543,11 @@ async function processItem(client: pg.PoolClient, claimedItem: any) {
     await markPublished(client, item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
   }
+  if (item.platform === 'facebook') {
+    const result = await publishFacebookExternal(item);
+    await markPublished(client, item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl, assetUrl: result.assetUrl };
+  }
 
   throw new PermanentSocialPublishError(`Plataforma social desconhecida: ${item.platform}`);
 }
@@ -2581,6 +2594,11 @@ async function processItemSupabase(item: any) {
     const result = await publishThreadsExternal(item);
     await markPublishedSupabase(item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
+  }
+  if (item.platform === 'facebook') {
+    const result = await publishFacebookExternal(item);
+    await markPublishedSupabase(item, result);
+    return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl, assetUrl: result.assetUrl };
   }
 
   throw new PermanentSocialPublishError(`Plataforma social desconhecida: ${item.platform}`);
