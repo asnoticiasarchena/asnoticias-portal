@@ -386,13 +386,13 @@ async function downloadMedia(url, index) {
   const response = await fetch(url, { headers: { Accept: 'video/mp4,video/*,image/*,*/*' } });
   if (!response.ok) throw new Error(`No se pudo descargar el anexo ${index + 1}: ${response.status}`);
   const contentType = String(response.headers.get('content-type') || '').toLowerCase();
-  const isVideo = contentType.includes('video') || /\.(mp4|mov|m4v|webm)(\?|$)/i.test(url);
+  const isVideo = contentType.includes('video') || /\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg|3gp)(\?|$)/i.test(url);
   const isImage = contentType.startsWith('image/') || /\.(jpe?g|png|webp|avif)(\?|$)/i.test(url);
   if (!isVideo && !isImage) {
     throw new Error(`El anexo ${index + 1} no parece imagen ni video (${contentType || 'sin content-type'}).`);
   }
   const extension = isVideo
-    ? (/\.mov(\?|$)/i.test(url) ? 'mov' : 'mp4')
+    ? ((url.match(/\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg|3gp)(\?|$)/i)?.[1] || 'mp4').toLowerCase())
     : (/png/i.test(contentType) || /\.png(\?|$)/i.test(url) ? 'png' : /webp/i.test(contentType) || /\.webp(\?|$)/i.test(url) ? 'webp' : 'jpg');
   const file = path.join(OUTPUT_DIR, `input-${String(index + 1).padStart(2, '0')}.${extension}`);
   await fs.writeFile(file, Buffer.from(await response.arrayBuffer()));
@@ -404,6 +404,44 @@ function probeDuration(file) {
   const duration = Number.parseFloat(out.trim());
   if (!Number.isFinite(duration) || duration <= 0) throw new Error(`Duracion invalida: ${file}`);
   return duration;
+}
+
+function probeVideoDimensions(file) {
+  const out = run(FFPROBE, [
+    '-v', 'error',
+    '-select_streams', 'v:0',
+    '-show_entries', 'stream=width,height',
+    '-of', 'csv=p=0:s=x',
+    file,
+  ], 'ffprobe dimensions');
+  const [width, height] = out.trim().split('x').map((part) => Number.parseInt(part, 10));
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    throw new Error(`Dimensoes invalidas: ${file}`);
+  }
+  return { width, height };
+}
+
+function normalizeReelVideo(item, index) {
+  if (item.kind !== 'video') return item;
+  const output = path.join(OUTPUT_DIR, `normalized-${String(index + 1).padStart(2, '0')}.mp4`);
+  const before = probeVideoDimensions(item.file);
+  run(FFMPEG, [
+    '-y',
+    '-i', item.file,
+    '-map', '0:v:0',
+    '-map', '0:a?',
+    '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p',
+    '-c:v', 'libx264',
+    '-preset', 'veryfast',
+    '-crf', '20',
+    '-c:a', 'aac',
+    '-b:a', '128k',
+    '-ar', '48000',
+    '-movflags', '+faststart',
+    output,
+  ], 'ffmpeg normalize reel attachment');
+  console.log(`Anexo de vídeo normalizado: ${before.width}x${before.height} -> 1080x1920 (${path.basename(item.file)})`);
+  return { ...item, file: output, normalized: true };
 }
 
 function montageFilter(items) {
@@ -986,7 +1024,8 @@ async function main() {
     await markReelProgress(supabase, suggestion, 'brief', 'Escribiendo guion', 26);
     const brief = await generateReelBrief(suggestion, prompt);
     await markReelProgress(supabase, suggestion, 'montage', 'Montando escenas', 42);
-    const montage = await createMontage(mediaItems.slice(0, 8));
+    const normalizedMediaItems = mediaItems.slice(0, 8).map((item, index) => normalizeReelVideo(item, index));
+    const montage = await createMontage(normalizedMediaItems);
     await markReelProgress(supabase, suggestion, 'narration', 'Generando narración', 58);
     const narration = await generateNarration(brief.narration, suggestion);
     await markReelProgress(supabase, suggestion, 'rendering', 'Renderizando vídeo', 74);

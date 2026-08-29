@@ -1,12 +1,18 @@
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 import heicConvert from 'heic-convert';
 import sharp from 'sharp';
 import { pgPoolConfig } from './_database.js';
 import { readEnv } from './_env.js';
 
 const { Pool } = pg;
+const requireModule = createRequire(import.meta.url);
 
 const databaseUrl = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL');
 const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL');
@@ -15,6 +21,8 @@ const supabaseServiceKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const PUBLIC_ATTACHMENT_BUCKET = 'post-images';
 const PUBLIC_VIDEO_BUCKET = 'post-videos';
 const RAW_ATTACHMENT_BUCKET = 'studio-attachments-raw';
+const FFMPEG = readEnv('FFMPEG_PATH') || requireModule('ffmpeg-static');
+const FFPROBE = readEnv('FFPROBE_PATH') || requireModule('ffprobe-static').path;
 
 export const config = {
   api: {
@@ -114,6 +122,10 @@ function isVideoContentType(value: unknown) {
   return String(value || '').toLowerCase().startsWith('video/');
 }
 
+function isVideoFileName(value: unknown) {
+  return /\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg|3gp)$/i.test(String(value || '').split('?')[0]);
+}
+
 async function ensurePublicVideoBucket(storage: any) {
   const existing = await storage.storage.getBucket(PUBLIC_VIDEO_BUCKET);
   if (!existing.error) return;
@@ -172,6 +184,72 @@ function assertManualRawPath(value: unknown) {
     throw new Error('Ruta de anexo inválida.');
   }
   return path;
+}
+
+function runMediaCommand(command: string, args: string[], label: string) {
+  const result = spawnSync(command, args, {
+    encoding: 'utf8',
+    maxBuffer: 20 * 1024 * 1024,
+    timeout: 180000,
+  });
+  if (result.error || result.status !== 0) {
+    throw new Error(`${label} falló. ${(result.error?.message || result.stderr || result.stdout || '').slice(0, 800)}`);
+  }
+  return result.stdout || '';
+}
+
+function probeVideoDimensions(filePath: string) {
+  const stdout = runMediaCommand(FFPROBE, [
+    '-v', 'error',
+    '-select_streams', 'v:0',
+    '-show_entries', 'stream=width,height',
+    '-of', 'csv=p=0:s=x',
+    filePath,
+  ], 'ffprobe');
+  const [width, height] = stdout.trim().split('x').map((part) => Number.parseInt(part, 10));
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    throw new Error('No se pudo leer la proporción del vídeo.');
+  }
+  return { width, height };
+}
+
+async function normalizeManualVideoAttachment(inputBuffer: Buffer, fileName: string, target: string) {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'asnoticias-video-'));
+  const inputExtension = safeAttachmentExtension(fileName, 'application/octet-stream') || 'bin';
+  const inputPath = path.join(tempDir, `input.${inputExtension}`);
+  const outputPath = path.join(tempDir, 'normalized.mp4');
+  try {
+    await writeFile(inputPath, inputBuffer);
+    const source = probeVideoDimensions(inputPath);
+    const forcedTarget = String(target || '').toLowerCase();
+    const vertical = forcedTarget === 'vertical' || (forcedTarget !== 'horizontal' && source.height >= source.width);
+    const width = vertical ? 1080 : 1920;
+    const height = vertical ? 1920 : 1080;
+    runMediaCommand(FFMPEG, [
+      '-y',
+      '-i', inputPath,
+      '-map', '0:v:0',
+      '-map', '0:a?',
+      '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=30,format=yuv420p`,
+      '-c:v', 'libx264',
+      '-preset', 'veryfast',
+      '-crf', '20',
+      '-c:a', 'aac',
+      '-b:a', '128k',
+      '-ar', '48000',
+      '-movflags', '+faststart',
+      outputPath,
+    ], 'ffmpeg');
+    return {
+      buffer: await readFile(outputPath),
+      width,
+      height,
+      sourceWidth: source.width,
+      sourceHeight: source.height,
+    };
+  } finally {
+    await rm(tempDir, { recursive: true, force: true }).catch(() => null);
+  }
 }
 
 async function getAuthUser(request) {
@@ -303,6 +381,47 @@ export default async function handler(request, response) {
         return;
       }
 
+      if (action === 'convert_uploaded_video') {
+        if (!supabaseUrl || !supabaseServiceKey) {
+          response.status(503).json({ error: 'Configuración de almacenamiento ausente.' });
+          return;
+        }
+
+        const fileName = safeAttachmentName(request.body?.fileName);
+        const rawPath = assertManualRawPath(request.body?.path);
+        const target = cleanText(request.body?.target, 20) || 'auto';
+        const storage = createClient(supabaseUrl, supabaseServiceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        await ensurePublicVideoBucket(storage);
+        const downloaded = await storage.storage.from(RAW_ATTACHMENT_BUCKET).download(rawPath);
+        if (downloaded.error || !downloaded.data) throw downloaded.error || new Error('No se pudo leer el vídeo.');
+        const inputBuffer = Buffer.from(await downloaded.data.arrayBuffer());
+        const normalized = await normalizeManualVideoAttachment(inputBuffer, fileName, target);
+        const videoPath = manualAttachmentPath(`${fileName.replace(/\.[^.]+$/, '')}.mp4`, 'video/mp4');
+        const { error } = await storage.storage.from(PUBLIC_VIDEO_BUCKET).upload(videoPath, normalized.buffer, {
+          cacheControl: '31536000',
+          contentType: 'video/mp4',
+          upsert: false,
+        });
+        if (error) throw error;
+        await storage.storage.from(RAW_ATTACHMENT_BUCKET).remove([rawPath]).catch(() => null);
+        const { data: publicData } = storage.storage.from(PUBLIC_VIDEO_BUCKET).getPublicUrl(videoPath);
+
+        response.status(200).json({
+          ok: true,
+          path: videoPath,
+          publicUrl: publicData.publicUrl,
+          contentType: 'video/mp4',
+          fileName: `${fileName.replace(/\.[^.]+$/, '')}.mp4`,
+          width: normalized.width,
+          height: normalized.height,
+          sourceWidth: normalized.sourceWidth,
+          sourceHeight: normalized.sourceHeight,
+        });
+        return;
+      }
+
       if (action === 'upload_inline_image') {
         if (!supabaseUrl || !supabaseServiceKey) {
           response.status(503).json({ error: 'Configuración de almacenamiento ausente.' });
@@ -357,7 +476,7 @@ export default async function handler(request, response) {
 
         const fileName = safeAttachmentName(request.body?.fileName);
         const contentType = cleanText(request.body?.contentType, 120) || 'application/octet-stream';
-        const bucket = isVideoContentType(contentType) ? PUBLIC_VIDEO_BUCKET : PUBLIC_ATTACHMENT_BUCKET;
+        const bucket = isVideoContentType(contentType) || isVideoFileName(fileName) ? PUBLIC_VIDEO_BUCKET : PUBLIC_ATTACHMENT_BUCKET;
         const path = manualAttachmentPath(fileName, contentType);
         const storage = createClient(supabaseUrl, supabaseServiceKey, {
           auth: { persistSession: false, autoRefreshToken: false },

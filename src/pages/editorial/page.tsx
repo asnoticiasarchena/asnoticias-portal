@@ -1049,6 +1049,10 @@ function isHeicAttachment(file: File) {
   return /^image\/hei[cf]$/i.test(file.type) || /\.(hei[cf])$/i.test(file.name);
 }
 
+function isVideoAttachment(file: File) {
+  return /^video\//i.test(file.type) || /\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg|3gp)$/i.test(file.name);
+}
+
 const statusLabels: Record<PostStatus, string> = {
   draft: 'Borrador',
   pending_review: 'En aprobación',
@@ -5250,6 +5254,67 @@ export default function EditorialPage() {
       const accessToken = sessionData.session?.access_token;
       if (!accessToken) throw new Error('Sesión ausente.');
 
+      if (isVideoAttachment(file)) {
+        const rawUploadResponse = await fetch('/api/editorial-suggestion', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            action: 'create_raw_upload',
+            fileName: file.name,
+            contentType: file.type || 'video/octet-stream',
+            fileSize: file.size,
+          }),
+        });
+        const rawUploadPayload = await rawUploadResponse.json().catch(() => null) as { ok?: boolean; bucket?: string; path?: string; token?: string; error?: string } | null;
+        if (!rawUploadResponse.ok || !rawUploadPayload?.ok || !rawUploadPayload.bucket || !rawUploadPayload.path || !rawUploadPayload.token) {
+          throw new Error(rawUploadPayload?.error || 'No se pudo preparar el vídeo.');
+        }
+
+        showToast('Vídeo cargado. Convirtiendo a MP4 1080x1920...', 'success');
+        const rawUpload = await supabase.storage
+          .from(rawUploadPayload.bucket)
+          .uploadToSignedUrl(rawUploadPayload.path, rawUploadPayload.token, file, {
+            contentType: 'application/octet-stream',
+          });
+        if (rawUpload.error) throw rawUpload.error;
+
+        const convertResponse = await fetch('/api/editorial-suggestion', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            action: 'convert_uploaded_video',
+            path: rawUploadPayload.path,
+            fileName: file.name,
+            contentType: file.type || 'video/octet-stream',
+            target: formContentKindHasVideo(manualSuggestionForm.contentKind) ? 'vertical' : 'auto',
+          }),
+        });
+        const videoPayload = await convertResponse.json().catch(() => null) as { ok?: boolean; publicUrl?: string; fileName?: string; contentType?: string; width?: number; height?: number; error?: string } | null;
+        if (!convertResponse.ok || !videoPayload?.ok || !videoPayload.publicUrl) {
+          throw new Error(videoPayload?.error || 'No se pudo convertir el vídeo a MP4.');
+        }
+        const nextAttachment = {
+          url: videoPayload.publicUrl || '',
+          name: videoPayload.fileName || file.name.replace(/\.[^.]+$/, '.mp4'),
+          kind: videoPayload.contentType || 'video/mp4',
+        };
+        setManualSuggestionForm((current) => ({
+          ...current,
+          attachmentUrl: current.attachmentUrl || nextAttachment.url,
+          attachmentName: current.attachmentName || nextAttachment.name,
+          attachmentKind: current.attachmentKind || nextAttachment.kind,
+          attachments: [...current.attachments, nextAttachment],
+        }));
+        showToast(`Vídeo convertido a ${videoPayload.width || 1080}x${videoPayload.height || 1920}.`, 'success');
+        return;
+      }
+
       if (isHeicAttachment(file)) {
         const rawUploadResponse = await fetch('/api/editorial-suggestion', {
           method: 'POST',
@@ -8256,7 +8321,7 @@ export default function EditorialPage() {
 	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[160px] min-h-8 w-full resize-none rounded-xl bg-white px-3 py-2 text-sm leading-5 outline-none disabled:cursor-not-allowed disabled:text-foreground-400" required />
 	                              <div className="mt-1 flex items-center justify-between gap-2">
 	                                <div className="flex min-w-0 flex-wrap items-center gap-2">
-	                                  <input ref={manualSuggestionFileRef} type="file" multiple accept="image/*,.heic,.heif,video/*,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; files.forEach((file) => void uploadManualSuggestionAttachment(file)); }} />
+	                                  <input ref={manualSuggestionFileRef} type="file" multiple accept="image/*,.heic,.heif,video/*,.mkv,.avi,.mpeg,.mpg,.3gp,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; files.forEach((file) => void uploadManualSuggestionAttachment(file)); }} />
 	                                  <button type="button" onClick={() => manualSuggestionFileRef.current?.click()} disabled={manualSuggestionBusy} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-background-200 bg-white text-foreground-600 transition hover:border-accent-300 hover:bg-accent-50 hover:text-accent-700 disabled:opacity-60" aria-label="Adjuntar archivo">
 	                                    <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
 	                                  </button>
