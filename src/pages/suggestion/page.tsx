@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Navbar from '@/components/feature/Navbar';
 import Footer from '@/pages/home/components/Footer';
 import { useSEO } from '@/hooks/useSEO';
+import { supabase } from '@/lib/supabase';
 
 type SubmitState = 'idle' | 'sending' | 'sent' | 'error';
 
@@ -24,13 +25,13 @@ export default function SuggestionPage() {
     setStatus('sending');
     setError('');
     try {
-      const response = await fetch('/api/public-suggestion', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, contact, referenceUrl, message }),
+      const { error: insertError } = await supabase.from('public_news_suggestions').insert({
+        name: name.trim() || null,
+        contact: contact.trim() || null,
+        reference_url: referenceUrl.trim() || null,
+        message: message.trim(),
       });
-      const payload = await response.json().catch(() => null) as { success?: boolean; error?: string } | null;
-      if (!response.ok || payload?.success === false) throw new Error(payload?.error || 'No se pudo enviar la sugerencia.');
+      if (insertError) throw insertError;
       setStatus('sent');
       setName('');
       setContact('');
