@@ -8958,9 +8958,9 @@ export default function EditorialPage() {
       )}
 
       {socialMediaPost && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">
-          <section className="w-full max-w-3xl overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-2xl">
-            <header className="flex items-start justify-between gap-4 border-b border-background-200 px-5 py-4">
+        <div className="fixed inset-0 z-50 flex items-stretch justify-end bg-foreground-950/55 p-0 backdrop-blur-sm sm:items-center sm:justify-center sm:px-4 sm:py-6">
+          <section className="flex h-dvh w-[min(94vw,430px)] max-w-full flex-col overflow-hidden rounded-none border-l border-background-200 bg-background-50 shadow-2xl sm:h-auto sm:w-full sm:max-w-3xl sm:rounded-xl sm:border">
+            <header className="shrink-0 flex items-start justify-between gap-4 border-b border-background-200 px-5 py-4">
               <div>
                 <p className="text-xs font-semibold text-accent-700">Social media</p>
                 <h2 className="mt-1 text-xl font-semibold text-foreground-950">{socialMediaPost.title}</h2>
@@ -8978,7 +8978,7 @@ export default function EditorialPage() {
                 <i className="ri-close-line text-lg" />
               </button>
             </header>
-            <div className="max-h-[72vh] overflow-y-auto p-5">
+            <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:max-h-[72vh]">
               <div className="grid gap-3 sm:grid-cols-2">
                 {availableSocialPublishChannels.map((channel) => {
                   const row = socialStatusByPlatform[channel.platform];
@@ -9044,7 +9044,7 @@ export default function EditorialPage() {
                 </div>
               )}
             </div>
-            <footer className="flex flex-col gap-3 border-t border-background-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <footer className="shrink-0 flex flex-col gap-3 border-t border-background-200 bg-background-50 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:pb-4">
               <button
                 type="button"
                 onClick={() => {
@@ -9079,9 +9079,9 @@ export default function EditorialPage() {
       )}
 
       {socialMediaReel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/55 px-4 py-6 backdrop-blur-sm">
-          <section className="w-full max-w-3xl overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-2xl">
-            <header className="flex items-start justify-between gap-4 border-b border-background-200 px-5 py-4">
+        <div className="fixed inset-0 z-50 flex items-stretch justify-end bg-foreground-950/55 p-0 backdrop-blur-sm sm:items-center sm:justify-center sm:px-4 sm:py-6">
+          <section className="flex h-dvh w-[min(94vw,430px)] max-w-full flex-col overflow-hidden rounded-none border-l border-background-200 bg-background-50 shadow-2xl sm:h-auto sm:w-full sm:max-w-3xl sm:rounded-xl sm:border">
+            <header className="shrink-0 flex items-start justify-between gap-4 border-b border-background-200 px-5 py-4">
               <div>
                 <p className="text-xs font-semibold text-accent-700">Social media</p>
                 <h2 className="mt-1 text-lg font-semibold text-foreground-950">{cleanReelDisplayTitle(socialMediaReel)}</h2>
@@ -9095,7 +9095,7 @@ export default function EditorialPage() {
                 <i className="ri-close-line text-lg" />
               </button>
             </header>
-            <div className="max-h-[72vh] overflow-y-auto p-5">
+            <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:max-h-[72vh]">
               <label className="mb-4 block">
                 <span className="mb-2 block text-xs font-semibold uppercase tracking-[0.08em] text-foreground-500">Legenda</span>
                 <textarea
@@ -9164,7 +9164,7 @@ export default function EditorialPage() {
                 })}
               </div>
             </div>
-            <footer className="flex flex-col gap-3 border-t border-background-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <footer className="shrink-0 flex flex-col gap-3 border-t border-background-200 bg-background-50 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:pb-4">
               <button
                 type="button"
                 onClick={() => {

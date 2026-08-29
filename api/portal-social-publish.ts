@@ -735,12 +735,26 @@ function socialDescription(post: any) {
   ].filter(Boolean).join('\n\n');
 }
 
-function externalNetworkDescription(post: any) {
-  return [
+function fitExternalNetworkDescription(parts: string[], maxLength = 0) {
+  const cleanParts = parts.map(compactText).filter(Boolean);
+  if (!maxLength) return cleanParts.join('\n\n');
+  const fixedParts = cleanParts.length > 1 ? [cleanParts[0], cleanParts[cleanParts.length - 1]] : cleanParts;
+  const fixedLength = fixedParts.join('\n\n').length;
+  const separatorBudget = cleanParts.length > 2 ? 4 : 0;
+  const middleBudget = Math.max(0, maxLength - fixedLength - separatorBudget);
+  const nextParts = cleanParts.length > 2
+    ? [cleanParts[0], truncateText(cleanParts.slice(1, -1).join(' '), middleBudget), cleanParts[cleanParts.length - 1]]
+    : cleanParts;
+  const joined = nextParts.filter(Boolean).join('\n\n');
+  return joined.length <= maxLength ? joined : truncateText(joined, maxLength);
+}
+
+function externalNetworkDescription(post: any, maxLength = 0) {
+  return fitExternalNetworkDescription([
     compactText(post?.title),
     truncateText(stripMarkdown(post?.summary), 320),
     buildPostUrl(post),
-  ].filter(Boolean).join('\n\n');
+  ], maxLength);
 }
 
 async function publishFormiExternalNetwork(endpoint: string, description: string, media: string[], label: string) {
@@ -773,7 +787,7 @@ async function publishLinkedInExternal(item: any) {
 async function publishThreadsExternal(item: any) {
   const imageUrl = absolutePortalUrl(item.post?.image_url);
   if (!imageUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para publicar no Threads.');
-  return publishFormiExternalNetwork(threadsExternalPublishUrl, externalNetworkDescription(item.post), [imageUrl], 'Threads');
+  return publishFormiExternalNetwork(threadsExternalPublishUrl, externalNetworkDescription(item.post, 500), [imageUrl], 'Threads');
 }
 
 async function publishFacebookExternal(item: any) {
@@ -1867,7 +1881,10 @@ async function publishGeneratedReelToTikTok(suggestion: any, captionOverride?: u
 async function publishGeneratedReelToExternalNetwork(suggestion: any, endpoint: string, label: string, captionOverride?: unknown) {
   const mediaUrl = compactText(suggestion?.generated_reel_url);
   if (!mediaUrl) throw new PermanentSocialPublishError(`Este reel todavía no tiene archivo público para publicar en ${label}.`);
-  return publishFormiExternalNetwork(endpoint, resolveReelCaption(suggestion, captionOverride), [mediaUrl], label);
+  const caption = label === 'Threads'
+    ? fitExternalNetworkDescription([resolveReelCaption(suggestion, captionOverride)], 500)
+    : resolveReelCaption(suggestion, captionOverride);
+  return publishFormiExternalNetwork(endpoint, caption, [mediaUrl], label);
 }
 
 async function publishGeneratedReelToPlatform(suggestion: any, platform: string, captionOverride?: unknown) {

@@ -42,7 +42,7 @@ const territoryLinks: HeaderLink[] = [
   { to: '/busca?q=Las%20Torres%20de%20Cotillas', label: 'Las Torres de Cotillas', icon: 'ri-map-pin-line' },
 ];
 
-const suggestionMailto = 'mailto:support@asnoticias.es?subject=Sugerencia%20de%20pauta%20para%20AS%20Noticias';
+const suggestionPath = '/sugerir-pauta';
 
 export default function Navbar({ isHome = false }: NavbarProps) {
   const navigate = useNavigate();
@@ -146,7 +146,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
       icon: 'ri-apps-2-line',
       links: [
         { to: BRAND.siteUrl, label: 'Portada', icon: 'ri-global-line', external: true },
-        { to: suggestionMailto, label: 'Sugerir pauta', icon: 'ri-lightbulb-flash-line', external: true },
+        { to: suggestionPath, label: 'Sugerir pauta', icon: 'ri-lightbulb-flash-line' },
         { to: '/conta', label: 'Mi cuenta', icon: 'ri-user-settings-line' },
       ],
     },
@@ -304,10 +304,17 @@ export default function Navbar({ isHome = false }: NavbarProps) {
             </div>
           </div>
 
-          {/* Mobile menu */}
           {mobileOpen && (
-            <div className="max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-background-200/50 bg-background-50 px-2 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] touch-pan-y lg:hidden" role="menu">
-              <div className="flex flex-col gap-1">
+            <div className="fixed inset-0 z-[70] bg-black/45 lg:hidden" role="dialog" aria-label="Menú principal" aria-modal="true">
+              <button type="button" className="absolute inset-0 h-full w-full cursor-default" aria-label="Cerrar menú" onClick={() => setMobileOpen(false)} />
+              <div className="absolute right-0 top-0 flex h-dvh w-[min(92vw,420px)] max-w-full flex-col overflow-hidden bg-background-50 shadow-2xl">
+                <header className="flex h-16 shrink-0 items-center justify-between border-b border-background-200 px-4">
+                  <img src={BRAND.logoDark} alt="AS Noticias" className="h-8 w-auto max-w-[132px] object-contain" />
+                  <button type="button" onClick={() => setMobileOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-full text-foreground-500 hover:bg-background-100" aria-label="Cerrar menú">
+                    <i className="ri-close-line text-xl" />
+                  </button>
+                </header>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-4 touch-pan-y" role="menu">
                 {/* Mobile search */}
                 <div className="px-2 mb-2">
                   <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg bg-background-100 border border-background-200/70">
@@ -378,15 +385,19 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                     ))}
                   </div>
                 ))}
-                <div className="border-t border-background-200/50 my-2"></div>
-                <Link
-                  to={accountHref}
-                  onClick={() => setMobileOpen(false)}
-                  className="px-4 py-3 text-foreground-500 font-medium rounded-lg hover:bg-background-100 transition-colors flex items-center gap-2"
-                  role="menuitem"
-                >
-                  {accountHref === '/conta' ? 'Mi cuenta' : 'Acceso'}
-                </Link>
+              </div>
+                <footer className="shrink-0 border-t border-background-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Link to="/sugerir-pauta" onClick={() => setMobileOpen(false)} className="flex h-11 items-center justify-center gap-2 rounded-md border border-background-200 text-sm font-semibold text-foreground-800">
+                      <i className="ri-lightbulb-flash-line" />
+                      Sugerir
+                    </Link>
+                    <Link to={accountHref} onClick={() => setMobileOpen(false)} className="flex h-11 items-center justify-center gap-2 rounded-md bg-[#087ea4] text-sm font-bold text-white">
+                      <i className="ri-user-line" />
+                      {accountHref === '/conta' ? 'Mi cuenta' : 'Acceso'}
+                    </Link>
+                  </div>
+                </footer>
               </div>
             </div>
           )}

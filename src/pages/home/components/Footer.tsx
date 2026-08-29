@@ -22,7 +22,7 @@ const socialLinks = [
   { name: '@asnoticias.es', url: 'https://x.com/asnoticias.es', icon: 'ri-twitter-x-line' },
 ];
 
-const suggestionMailto = 'mailto:support@asnoticias.es?subject=Sugerencia%20de%20pauta%20para%20AS%20Noticias';
+const suggestionPath = '/sugerir-pauta';
 
 export default function Footer() {
   return (
@@ -36,13 +36,13 @@ export default function Footer() {
               Envíanos una sugerencia de pauta con los datos, enlaces o material de referencia y la revisamos en redacción.
             </p>
           </div>
-          <a
-            href={suggestionMailto}
+          <Link
+            to={suggestionPath}
             className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-5 text-sm font-bold text-white transition hover:bg-[#066a8c]"
           >
             <i className="ri-lightbulb-flash-line" />
             Sugerir pauta
-          </a>
+          </Link>
         </div>
       </section>
       <footer className="border-t border-white/5 bg-black" role="contentinfo" aria-label="Pie de página AS Noticias">
@@ -75,7 +75,7 @@ export default function Footer() {
               <li><Link to="/" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Inicio</Link></li>
               <li><Link to="/noticias" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Últimas noticias</Link></li>
               <li><Link to="/destaques" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Destacados</Link></li>
-              <li><a href={suggestionMailto} className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Sugerir pauta</a></li>
+              <li><Link to={suggestionPath} className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Sugerir pauta</Link></li>
               <li><a href="mailto:support@asnoticias.es" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Contacto</a></li>
             </ul>
           </div>

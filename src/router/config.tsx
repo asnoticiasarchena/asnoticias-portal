@@ -14,6 +14,7 @@ const AuthorPage = lazy(() => import("../pages/author/page"));
 const AuthCallbackPage = lazy(() => import("../pages/auth/callback"));
 const LegacyEditRedirect = lazy(() => import("./LegacyEditRedirect"));
 const LegalPage = lazy(() => import("../pages/legal/page"));
+const SuggestionPage = lazy(() => import("../pages/suggestion/page"));
 
 const routes: RouteObject[] = [
   {
@@ -51,6 +52,10 @@ const routes: RouteObject[] = [
   {
     path: "/busca",
     element: <SearchPage />,
+  },
+  {
+    path: "/sugerir-pauta",
+    element: <SuggestionPage />,
   },
   {
     path: "/analises",
