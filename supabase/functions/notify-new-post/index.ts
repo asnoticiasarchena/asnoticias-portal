@@ -46,6 +46,19 @@ function isFreshPublication(value: unknown) {
   return age >= 0 && age <= MAX_NOTIFICATION_AGE_MS;
 }
 
+function getNewsletterAsmGroupId() {
+  const parsed = Number(Deno.env.get("SENDGRID_ASM_NEWSLETTER_GROUP_ID"));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function sendgridUnsubscribeTracking() {
+  return {
+    enable: true,
+    text: "Recibes este email porque estás suscrito a AS Noticias. Para darte de baja: <%asm_group_unsubscribe_raw_url%>",
+    html: '<p style="margin:24px 0 0;padding:16px 0 0;border-top:1px solid #e5e7eb;color:#6b7280;font-family:Arial,sans-serif;font-size:12px;line-height:18px;text-align:center;">Recibes este email porque estás suscrito a AS Noticias.<br><a href="<%asm_group_unsubscribe_raw_url%>" style="color:#087ea4;text-decoration:underline;">Darte de baja de estos emails</a></p>',
+  };
+}
+
 function isServiceRoleJwt(authHeader: string) {
   const token = authHeader.replace(/^Bearer\s+/i, "");
   const [, payload] = token.split(".");
@@ -81,6 +94,7 @@ async function assertAuthorized(req: Request, supabase: any, anonKey: string, se
 async function sendEmail(email: string, post: any) {
   const sendgridKey = Deno.env.get("SENDGRID_API_KEY");
   const templateId = Deno.env.get("SENDGRID_TEMPLATE_NEW_POST");
+  const asmGroupId = getNewsletterAsmGroupId();
   if (!sendgridKey) throw new Error("SENDGRID_API_KEY no configurada");
   if (!templateId) throw new Error("SENDGRID_TEMPLATE_NEW_POST no configurado");
 
@@ -116,10 +130,11 @@ async function sendEmail(email: string, post: any) {
       }],
       from: { email: FROM_EMAIL, name: FROM_NAME },
       template_id: templateId,
+      ...(asmGroupId ? { asm: { group_id: asmGroupId, groups_to_display: [asmGroupId] } } : {}),
       tracking_settings: {
         click_tracking: { enable: false, enable_text: false },
         open_tracking: { enable: false },
-        subscription_tracking: { enable: false },
+        subscription_tracking: sendgridUnsubscribeTracking(),
       },
     }),
   });

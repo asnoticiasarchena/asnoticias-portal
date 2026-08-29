@@ -67,6 +67,14 @@ function getAsmGroupId(type: string) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+function sendgridUnsubscribeTracking() {
+  return {
+    enable: true,
+    text: "Recibes este email porque estás suscrito a AS Noticias. Para darte de baja: <%asm_group_unsubscribe_raw_url%>",
+    html: '<p style="margin:24px 0 0;padding:16px 0 0;border-top:1px solid #e5e7eb;color:#6b7280;font-family:Arial,sans-serif;font-size:12px;line-height:18px;text-align:center;">Recibes este email porque estás suscrito a AS Noticias.<br><a href="<%asm_group_unsubscribe_raw_url%>" style="color:#087ea4;text-decoration:underline;">Darte de baja de estos emails</a></p>',
+  };
+}
+
 async function sendWelcomeEmail(email: string, firstName: string, type: string) {
   const apiKey = Deno.env.get("SENDGRID_API_KEY");
   const fromEmail = Deno.env.get("SENDGRID_FROM_EMAIL") || "news@asnoticias.es";
@@ -90,7 +98,7 @@ async function sendWelcomeEmail(email: string, firstName: string, type: string) 
     tracking_settings: {
       click_tracking: { enable: false, enable_text: false },
       open_tracking: { enable: false },
-      subscription_tracking: { enable: false },
+      subscription_tracking: sendgridUnsubscribeTracking(),
     },
   };
 
