@@ -1,6 +1,6 @@
 import pg from 'pg';
-import { pgPoolConfig } from './_database.js';
-import { readEnv } from './_env.js';
+import { pgPoolConfig } from '../server/api/_database.js';
+import { readEnv } from '../server/api/_env.js';
 
 const { Pool } = pg;
 

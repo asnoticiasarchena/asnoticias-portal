@@ -1,8 +1,8 @@
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'node:crypto';
-import { pgPoolConfig } from './_database.js';
-import { readEnv } from './_env.js';
+import { pgPoolConfig } from '../server/api/_database.js';
+import { readEnv } from '../server/api/_env.js';
 
 const { Pool } = pg;
 

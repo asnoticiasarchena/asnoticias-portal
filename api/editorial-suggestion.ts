@@ -8,8 +8,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import heicConvert from 'heic-convert';
 import sharp from 'sharp';
-import { pgPoolConfig } from './_database.js';
-import { readEnv } from './_env.js';
+import { pgPoolConfig } from '../server/api/_database.js';
+import { readEnv } from '../server/api/_env.js';
 
 const { Pool } = pg;
 const requireModule = createRequire(import.meta.url);
