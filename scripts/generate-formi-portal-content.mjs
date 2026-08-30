@@ -1862,8 +1862,8 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       and coalesce(generation_status, 'idle') = 'idle'
       and source_url is not null
       and source_url <> ''
-      and source_published_at is not null
-      and source_published_at >= now() - ($1::text || ' minutes')::interval
+      and coalesce(source_published_at, discovered_at) is not null
+      and coalesce(source_published_at, discovered_at) >= now() - ($1::text || ' minutes')::interval
       and score >= 45
     order by
       is_favorite desc,
@@ -1877,7 +1877,7 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
         else 0
       end desc,
       score desc,
-      source_published_at desc,
+      coalesce(source_published_at, discovered_at) desc,
       discovered_at desc
     limit 50
     `,
