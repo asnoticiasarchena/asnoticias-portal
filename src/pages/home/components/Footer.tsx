@@ -22,6 +22,7 @@ const socialLinks = [
   { name: 'X AS Noticias', url: 'https://x.com/archenanoticias', icon: 'ri-twitter-x-line' },
   { name: 'Threads AS Noticias', url: 'https://www.threads.com/@asnoticias.es', icon: 'ri-threads-line' },
   { name: 'LinkedIn AS Noticias', url: 'https://www.linkedin.com/in/archena-segura-noticias-7b0b78431/', icon: 'ri-linkedin-box-fill' },
+  { name: 'YouTube AS Noticias', url: 'https://www.youtube.com/@archenanoticias', icon: 'ri-youtube-line' },
 ];
 
 const suggestionPath = '/sugerir-pauta';
