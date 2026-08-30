@@ -27,26 +27,32 @@ const socialLinks = [
 
 const suggestionPath = '/sugerir-pauta';
 
-export default function Footer() {
+interface FooterProps {
+  hideSuggestionCta?: boolean;
+}
+
+export default function Footer({ hideSuggestionCta = false }: FooterProps) {
   return (
     <>
-      <section className="bg-background-50 px-4 py-10 md:px-6" aria-label="Enviar sugerencia de pauta">
-        <div className="mx-auto flex max-w-[1400px] flex-col gap-5 rounded-xl border border-background-200 bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between md:p-7">
-          <div>
-            <h2 className="mt-1 font-heading text-2xl font-bold text-foreground-950">¿Tienes una pista o una historia local?</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-foreground-500">
-              Envíanos una sugerencia de pauta con los datos, enlaces o material de referencia y la revisamos en redacción.
-            </p>
+      {!hideSuggestionCta && (
+        <section className="bg-background-50 px-4 py-10 md:px-6" aria-label="Enviar sugerencia de pauta">
+          <div className="mx-auto flex max-w-[1400px] flex-col gap-5 rounded-xl border border-background-200 bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between md:p-7">
+            <div>
+              <h2 className="mt-1 font-heading text-2xl font-bold text-foreground-950">¿Tienes una pista o una historia local?</h2>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-foreground-500">
+                Envíanos una sugerencia de pauta con los datos, enlaces o material de referencia y la revisamos en redacción.
+              </p>
+            </div>
+            <Link
+              to={suggestionPath}
+              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-5 text-sm font-bold text-white transition hover:bg-[#066a8c]"
+            >
+              <i className="ri-lightbulb-flash-line" />
+              Sugerir pauta
+            </Link>
           </div>
-          <Link
-            to={suggestionPath}
-            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-5 text-sm font-bold text-white transition hover:bg-[#066a8c]"
-          >
-            <i className="ri-lightbulb-flash-line" />
-            Sugerir pauta
-          </Link>
-        </div>
-      </section>
+        </section>
+      )}
       <footer className="border-t border-white/5 bg-black" role="contentinfo" aria-label="Pie de página AS Noticias">
         <div className="mx-auto max-w-[1400px] px-4 py-16 md:px-6">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">

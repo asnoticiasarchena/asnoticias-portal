@@ -185,7 +185,7 @@ export default function SuggestionPage() {
           </form>
         </section>
       </main>
-      <Footer />
+      <Footer hideSuggestionCta />
     </div>
   );
 }
