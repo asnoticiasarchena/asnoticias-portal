@@ -156,22 +156,24 @@ async function sendPublicSuggestionThanks(suggestion: { contact: string; name: s
   );
 }
 
-async function notifyPublicSuggestionInbox(suggestion: { name: string; contact: string; reference_url: string; message: string; attachment_urls?: string[] }) {
+async function notifyPublicSuggestionInbox(suggestion: { name: string; contact: string; reference_url: string; message: string; attachment_urls?: string[]; is_anonymous?: boolean }) {
   if (!isValidEmail(PUBLIC_SUGGESTION_NOTIFY_EMAIL)) return;
   const attachments = Array.isArray(suggestion.attachment_urls) ? suggestion.attachment_urls.filter(Boolean) : [];
+  const displayName = suggestion.is_anonymous ? 'Sugerencia anónima' : suggestion.name || 'Sin nombre';
+  const displayContact = suggestion.is_anonymous ? 'Oculto por anonimato' : suggestion.contact || 'Sin contacto';
   await sendSendGridEmail(
     PUBLIC_SUGGESTION_NOTIFY_EMAIL,
     'Nueva sugerencia de pauta en AS Noticias',
     baseEmailHtml(
       'Nueva sugerencia de pauta',
-      `<p style="margin:0 0 10px"><strong>Nombre:</strong> ${escapeHtml(suggestion.name || 'Sin nombre')}</p>
-       <p style="margin:0 0 10px"><strong>Contacto:</strong> ${escapeHtml(suggestion.contact || 'Sin contacto')}</p>
+      `<p style="margin:0 0 10px"><strong>Nombre:</strong> ${escapeHtml(displayName)}</p>
+       <p style="margin:0 0 10px"><strong>Contacto:</strong> ${escapeHtml(displayContact)}</p>
        ${suggestion.reference_url ? `<p style="margin:0 0 10px"><strong>Referencia:</strong> <a href="${escapeHtml(suggestion.reference_url)}">${escapeHtml(suggestion.reference_url)}</a></p>` : ''}
        ${attachments.length ? `<p style="margin:0 0 10px"><strong>Anexos:</strong></p><ul style="margin:0 0 12px 18px;padding:0">${attachments.map((url, index) => `<li><a href="${escapeHtml(url)}">${escapeHtml(`Anexo ${index + 1}`)}</a></li>`).join('')}</ul>` : ''}
        <p style="margin:16px 0 0;white-space:pre-wrap">${escapeHtml(suggestion.message)}</p>`,
       { label: 'Abrir Studio', url: `${SITE_URL}/conta?tab=studio` },
     ),
-    `Nueva sugerencia de pauta\n\nNombre: ${suggestion.name || 'Sin nombre'}\nContacto: ${suggestion.contact || 'Sin contacto'}\nReferencia: ${suggestion.reference_url || '-'}\nAnexos: ${attachments.join(', ') || '-'}\n\n${suggestion.message}`,
+    `Nueva sugerencia de pauta\n\nNombre: ${displayName}\nContacto: ${displayContact}\nReferencia: ${suggestion.reference_url || '-'}\nAnexos: ${attachments.join(', ') || '-'}\n\n${suggestion.message}`,
   );
 }
 
@@ -506,6 +508,7 @@ export default async function handler(request, response) {
     const contact = cleanText(request.body?.contact, 180);
     const referenceUrl = normalizeUrl(request.body?.referenceUrl || request.body?.reference_url);
     const message = cleanMultilineText(request.body?.message, 5000);
+    const isAnonymous = request.body?.isAnonymous === true || request.body?.is_anonymous === true;
     const attachmentUrls = normalizeStringArray(request.body?.attachmentUrls, 80).map(normalizeUrl).filter(Boolean);
     const attachmentNames = normalizeStringArray(request.body?.attachmentNames, 80);
     const attachmentKinds = normalizeStringArray(request.body?.attachmentKinds, 80);
@@ -517,16 +520,16 @@ export default async function handler(request, response) {
 
     const { rows } = await pool.query(
       `
-      insert into public.public_news_suggestions (name, contact, reference_url, message, status, attachment_urls, attachment_names, attachment_kinds)
-      values ($1, $2, $3, $4, 'new', $5::text[], $6::text[], $7::text[])
-      returning id, name, contact, reference_url, message, status, attachment_urls, attachment_names, attachment_kinds, created_at
+      insert into public.public_news_suggestions (name, contact, reference_url, message, status, attachment_urls, attachment_names, attachment_kinds, is_anonymous)
+      values ($1, $2, $3, $4, 'new', $5::text[], $6::text[], $7::text[], $8)
+      returning id, name, contact, reference_url, message, status, attachment_urls, attachment_names, attachment_kinds, is_anonymous, created_at
       `,
-      [name || null, contact || null, referenceUrl || null, message, attachmentUrls, attachmentNames, attachmentKinds],
+      [isAnonymous ? null : name || null, isAnonymous ? null : contact || null, referenceUrl || null, message, attachmentUrls, attachmentNames, attachmentKinds, isAnonymous],
     );
     const suggestion = rows[0];
     const emailResults = await Promise.allSettled([
-      sendPublicSuggestionThanks({ contact, name }),
-      notifyPublicSuggestionInbox({ name, contact, reference_url: referenceUrl, message, attachment_urls: attachmentUrls }),
+      isAnonymous ? Promise.resolve({ skipped: true }) : sendPublicSuggestionThanks({ contact, name }),
+      notifyPublicSuggestionInbox({ name, contact, reference_url: referenceUrl, message, attachment_urls: attachmentUrls, is_anonymous: isAnonymous }),
     ]);
     if (emailResults.some((item) => item.status === 'fulfilled')) {
       await pool.query(
@@ -878,7 +881,7 @@ export default async function handler(request, response) {
 
       const { rows: publicRows } = await pool.query(
         `
-        select id, name, contact, reference_url, message, status, attachment_urls, attachment_names, attachment_kinds
+        select id, name, contact, reference_url, message, status, attachment_urls, attachment_names, attachment_kinds, is_anonymous
         from public.public_news_suggestions
         where id = $1
           and coalesce(status, 'new') <> 'rejected'
@@ -940,7 +943,7 @@ export default async function handler(request, response) {
           title,
           cleanMultilineText(publicSuggestion.message, 4000),
           sourceUrl,
-          `Sugerencia enviada por lector${publicSuggestion.name ? `: ${publicSuggestion.name}` : ''}.`,
+          publicSuggestion.is_anonymous ? 'Sugerencia anónima enviada por lector.' : `Sugerencia enviada por lector${publicSuggestion.name ? `: ${publicSuggestion.name}` : ''}.`,
           ['Público', 'Sugerencia', 'Manual'],
           publicSuggestion.id,
           Array.isArray(publicSuggestion.attachment_urls) ? publicSuggestion.attachment_urls : [],

@@ -220,6 +220,7 @@ async function loadPublicNewsSuggestions() {
       attachment_urls,
       attachment_names,
       attachment_kinds,
+      is_anonymous,
       status,
       editorial_suggestion_id,
       published_post_id,

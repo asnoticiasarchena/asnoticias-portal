@@ -12,6 +12,7 @@ export default function SuggestionPage() {
   const [contact, setContact] = useState('');
   const [referenceUrl, setReferenceUrl] = useState('');
   const [message, setMessage] = useState('');
+  const [isAnonymous, setIsAnonymous] = useState(false);
   const [attachments, setAttachments] = useState<PublicAttachment[]>([]);
   const [status, setStatus] = useState<SubmitState>('idle');
   const [error, setError] = useState('');
@@ -33,8 +34,9 @@ export default function SuggestionPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'public_suggestion',
-          name: name.trim(),
-          contact: contact.trim(),
+          name: isAnonymous ? '' : name.trim(),
+          contact: isAnonymous ? '' : contact.trim(),
+          isAnonymous,
           referenceUrl: referenceUrl.trim(),
           message: message.trim(),
           attachmentUrls: attachments.map((item) => item.url),
@@ -49,6 +51,7 @@ export default function SuggestionPage() {
       setStatus('sent');
       setName('');
       setContact('');
+      setIsAnonymous(false);
       setReferenceUrl('');
       setMessage('');
       setAttachments([]);
@@ -123,16 +126,25 @@ export default function SuggestionPage() {
           </div>
 
           <form onSubmit={submit} className="bg-transparent">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label>
-                <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Nombre</span>
-                <input value={name} onChange={(event) => setName(event.target.value)} className="h-11 w-full rounded-md border border-background-200 px-3 text-sm outline-none focus:border-[#087ea4]" placeholder="Tu nombre" />
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Email</span>
-                <input type="email" value={contact} onChange={(event) => setContact(event.target.value)} className="h-11 w-full rounded-md border border-background-200 px-3 text-sm outline-none focus:border-[#087ea4]" placeholder="tu@email.com" />
-              </label>
-            </div>
+            <label className="mb-5 flex items-center justify-between gap-4 rounded-lg border border-background-200 bg-white px-4 py-3">
+              <span>
+                <span className="block text-sm font-bold text-foreground-900">Enviar como anónimo</span>
+                <span className="block text-xs leading-5 text-foreground-500">No guardaremos tu nombre ni email en esta pauta.</span>
+              </span>
+              <input type="checkbox" checked={isAnonymous} onChange={(event) => setIsAnonymous(event.target.checked)} className="h-5 w-5 accent-[#087ea4]" />
+            </label>
+            {!isAnonymous && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label>
+                  <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Nombre</span>
+                  <input value={name} onChange={(event) => setName(event.target.value)} className="h-11 w-full rounded-md border border-background-200 px-3 text-sm outline-none focus:border-[#087ea4]" placeholder="Tu nombre" />
+                </label>
+                <label>
+                  <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Email</span>
+                  <input type="email" value={contact} onChange={(event) => setContact(event.target.value)} className="h-11 w-full rounded-md border border-background-200 px-3 text-sm outline-none focus:border-[#087ea4]" placeholder="tu@email.com" />
+                </label>
+              </div>
+            )}
             <label className="mt-4 block">
               <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Pauta</span>
               <textarea value={message} onChange={(event) => setMessage(event.target.value)} rows={8} required className="w-full resize-y rounded-md border border-background-200 px-3 py-3 text-sm leading-6 outline-none focus:border-[#087ea4]" placeholder="Cuéntanos qué pasó, dónde, cuándo, quién está implicado y por qué es importante." />

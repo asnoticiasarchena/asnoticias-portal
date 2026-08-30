@@ -186,6 +186,7 @@ interface PublicNewsSuggestion {
   attachmentUrls: string[];
   attachmentNames: string[];
   attachmentKinds: string[];
+  isAnonymous: boolean;
   status: 'new' | 'accepted' | 'rejected' | 'published' | string;
   editorialSuggestionId: string;
   publishedPostId: string;
@@ -978,6 +979,7 @@ function mapPublicNewsSuggestion(item: Record<string, unknown>): PublicNewsSugge
     attachmentUrls: Array.isArray(item.attachment_urls) ? item.attachment_urls.map(String) : [],
     attachmentNames: Array.isArray(item.attachment_names) ? item.attachment_names.map(String) : [],
     attachmentKinds: Array.isArray(item.attachment_kinds) ? item.attachment_kinds.map(String) : [],
+    isAnonymous: item.is_anonymous === true,
     status: String(item.status || 'new'),
     editorialSuggestionId: String(item.editorial_suggestion_id || ''),
     publishedPostId: String(item.published_post_id || ''),
@@ -8391,9 +8393,9 @@ export default function EditorialPage() {
 	                                        {item.status === 'published' ? 'Publicada' : item.status === 'accepted' ? 'Aceptada' : item.status === 'rejected' ? 'Rechazada' : 'Nueva'}
 	                                      </span>
 	                                      <span className="rounded-full bg-background-100 px-2.5 py-1 text-foreground-500">{formatRadarDate(item.createdAt)}</span>
-	                                      {item.contact && <span className="rounded-full bg-background-100 px-2.5 py-1 text-foreground-500">{item.contact}</span>}
+	                                      {item.isAnonymous ? <span className="rounded-full bg-background-100 px-2.5 py-1 text-foreground-500">Anónima</span> : item.contact && <span className="rounded-full bg-background-100 px-2.5 py-1 text-foreground-500">{item.contact}</span>}
 	                                    </div>
-	                                    <h3 className="text-base font-bold leading-snug text-foreground-950">{item.name || 'Sugerencia enviada por lector'}</h3>
+	                                    <h3 className="text-base font-bold leading-snug text-foreground-950">{item.isAnonymous ? 'Sugerencia anónima' : item.name || 'Sugerencia enviada por lector'}</h3>
 	                                    <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground-600">{publicSuggestionPreviewText(item.message, expanded)}</p>
 	                                    {item.message.length > 220 && (
 	                                      <button type="button" onClick={() => togglePublicSuggestionExpanded(item.id)} className="mt-2 inline-flex w-fit items-center gap-1 text-sm font-bold text-[#087ea4] hover:text-[#066a8c]">
