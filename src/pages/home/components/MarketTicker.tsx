@@ -18,9 +18,6 @@ export default function MarketTicker() {
     const container = newsScrollRef.current;
     if (!container || latestNews.length === 0) return;
 
-    const isMobile = window.matchMedia('(max-width: 768px)').matches || 'ontouchstart' in window;
-    if (isMobile) return;
-
     let animationId: number;
     let scrollPos = 0;
     const speed = 0.4;

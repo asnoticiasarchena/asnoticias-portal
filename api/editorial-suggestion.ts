@@ -21,6 +21,7 @@ const supabaseServiceKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const PUBLIC_ATTACHMENT_BUCKET = 'post-images';
 const PUBLIC_VIDEO_BUCKET = 'post-videos';
 const RAW_ATTACHMENT_BUCKET = 'studio-attachments-raw';
+const PUBLIC_SUGGESTION_ATTACHMENT_BUCKET = 'public-suggestion-attachments';
 const FFMPEG = readEnv('FFMPEG_PATH') || requireModule('ffmpeg-static');
 const FFPROBE = readEnv('FFPROBE_PATH') || requireModule('ffprobe-static').path;
 const SITE_URL = 'https://asnoticias.es';
@@ -155,8 +156,9 @@ async function sendPublicSuggestionThanks(suggestion: { contact: string; name: s
   );
 }
 
-async function notifyPublicSuggestionInbox(suggestion: { name: string; contact: string; reference_url: string; message: string }) {
+async function notifyPublicSuggestionInbox(suggestion: { name: string; contact: string; reference_url: string; message: string; attachment_urls?: string[] }) {
   if (!isValidEmail(PUBLIC_SUGGESTION_NOTIFY_EMAIL)) return;
+  const attachments = Array.isArray(suggestion.attachment_urls) ? suggestion.attachment_urls.filter(Boolean) : [];
   await sendSendGridEmail(
     PUBLIC_SUGGESTION_NOTIFY_EMAIL,
     'Nueva sugerencia de pauta en AS Noticias',
@@ -165,10 +167,11 @@ async function notifyPublicSuggestionInbox(suggestion: { name: string; contact: 
       `<p style="margin:0 0 10px"><strong>Nombre:</strong> ${escapeHtml(suggestion.name || 'Sin nombre')}</p>
        <p style="margin:0 0 10px"><strong>Contacto:</strong> ${escapeHtml(suggestion.contact || 'Sin contacto')}</p>
        ${suggestion.reference_url ? `<p style="margin:0 0 10px"><strong>Referencia:</strong> <a href="${escapeHtml(suggestion.reference_url)}">${escapeHtml(suggestion.reference_url)}</a></p>` : ''}
+       ${attachments.length ? `<p style="margin:0 0 10px"><strong>Anexos:</strong></p><ul style="margin:0 0 12px 18px;padding:0">${attachments.map((url, index) => `<li><a href="${escapeHtml(url)}">${escapeHtml(`Anexo ${index + 1}`)}</a></li>`).join('')}</ul>` : ''}
        <p style="margin:16px 0 0;white-space:pre-wrap">${escapeHtml(suggestion.message)}</p>`,
       { label: 'Abrir Studio', url: `${SITE_URL}/conta?tab=studio` },
     ),
-    `Nueva sugerencia de pauta\n\nNombre: ${suggestion.name || 'Sin nombre'}\nContacto: ${suggestion.contact || 'Sin contacto'}\nReferencia: ${suggestion.reference_url || '-'}\n\n${suggestion.message}`,
+    `Nueva sugerencia de pauta\n\nNombre: ${suggestion.name || 'Sin nombre'}\nContacto: ${suggestion.contact || 'Sin contacto'}\nReferencia: ${suggestion.reference_url || '-'}\nAnexos: ${attachments.join(', ') || '-'}\n\n${suggestion.message}`,
   );
 }
 
@@ -274,6 +277,35 @@ function manualRawAttachmentPath(fileName: string) {
   return `manual-suggestions/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${baseName}.${extension}`;
 }
 
+function publicSuggestionAttachmentPath(fileName: string, contentType: string) {
+  const withoutExtension = safeAttachmentName(fileName).replace(/\.[^.]+$/, '') || 'anexo';
+  const baseName = withoutExtension
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 90) || 'anexo';
+  const extension = safeAttachmentExtension(fileName, contentType);
+  return `public-suggestions/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${baseName}.${extension}`;
+}
+
+async function ensurePublicSuggestionAttachmentBucket(storage: any) {
+  const existing = await storage.storage.getBucket(PUBLIC_SUGGESTION_ATTACHMENT_BUCKET);
+  if (!existing.error) {
+    await storage.storage.updateBucket(PUBLIC_SUGGESTION_ATTACHMENT_BUCKET, {
+      public: true,
+      fileSizeLimit: null,
+      allowedMimeTypes: null,
+    }).catch(() => null);
+    return;
+  }
+  const created = await storage.storage.createBucket(PUBLIC_SUGGESTION_ATTACHMENT_BUCKET, {
+    public: true,
+    fileSizeLimit: null,
+    allowedMimeTypes: null,
+  });
+  if (created.error && !/already exists/i.test(created.error.message || '')) throw created.error;
+}
+
 function decodeBase64Payload(value: unknown) {
   const raw = String(value || '').trim();
   const cleaned = raw.includes(',') ? raw.split(',').pop() || '' : raw;
@@ -312,6 +344,21 @@ function resolveManualAttachmentObject(value: unknown) {
   const objectPath = decodeURIComponent(match[2]);
   if (![PUBLIC_ATTACHMENT_BUCKET, PUBLIC_VIDEO_BUCKET].includes(bucket)) throw new Error('Bucket de anexo inválido.');
   if (!/^manual-suggestions\/\d{4}-\d{2}-\d{2}\//i.test(objectPath)) throw new Error('Solo se pueden borrar anexos manuales.');
+  return { bucket, objectPath };
+}
+
+function resolvePublicSuggestionAttachmentObject(value: unknown) {
+  const raw = normalizeUrl(value);
+  if (!raw || !supabaseUrl) throw new Error('Anexo inválido.');
+  const url = new URL(raw);
+  const expected = new URL(supabaseUrl);
+  if (url.hostname !== expected.hostname) throw new Error('El anexo no pertenece al almacenamiento del portal.');
+  const match = url.pathname.match(/\/storage\/v1\/object\/public\/([^/]+)\/(.+)$/);
+  if (!match) throw new Error('Ruta de anexo inválida.');
+  const bucket = decodeURIComponent(match[1]);
+  const objectPath = decodeURIComponent(match[2]);
+  if (bucket !== PUBLIC_SUGGESTION_ATTACHMENT_BUCKET) throw new Error('Bucket de anexo inválido.');
+  if (!/^public-suggestions\/\d{4}-\d{2}-\d{2}\//i.test(objectPath)) throw new Error('Solo se pueden borrar anexos de sugerencias públicas.');
   return { bucket, objectPath };
 }
 
@@ -408,11 +455,60 @@ export default async function handler(request, response) {
     return;
   }
 
+  if (request.method === 'POST' && String(request.body?.action || '').trim().toLowerCase() === 'create_public_suggestion_upload') {
+    if (!supabaseUrl || !supabaseServiceKey) {
+      response.status(503).json({ error: 'Configuración de almacenamiento ausente.' });
+      return;
+    }
+    const fileName = safeAttachmentName(request.body?.fileName);
+    const contentType = cleanText(request.body?.contentType, 120) || 'application/octet-stream';
+    const isMedia = isVideoContentType(contentType) || String(contentType).toLowerCase().startsWith('image/') || /\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg|3gp|jpe?g|png|webp|avif|gif|heic|heif|tiff?)$/i.test(fileName);
+    if (!isMedia) {
+      response.status(400).json({ ok: false, error: 'Solo se aceptan imágenes o vídeos.' });
+      return;
+    }
+    const storage = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    await ensurePublicSuggestionAttachmentBucket(storage);
+    const objectPath = publicSuggestionAttachmentPath(fileName, contentType);
+    const { data, error } = await storage.storage.from(PUBLIC_SUGGESTION_ATTACHMENT_BUCKET).createSignedUploadUrl(objectPath);
+    if (error || !data?.token) throw error || new Error('No se pudo preparar el upload.');
+    const { data: publicData } = storage.storage.from(PUBLIC_SUGGESTION_ATTACHMENT_BUCKET).getPublicUrl(objectPath);
+    response.status(200).json({
+      ok: true,
+      bucket: PUBLIC_SUGGESTION_ATTACHMENT_BUCKET,
+      path: objectPath,
+      signedUrl: data.signedUrl,
+      token: data.token,
+      publicUrl: publicData.publicUrl,
+    });
+    return;
+  }
+
+  if (request.method === 'POST' && String(request.body?.action || '').trim().toLowerCase() === 'delete_public_suggestion_upload') {
+    if (!supabaseUrl || !supabaseServiceKey) {
+      response.status(503).json({ error: 'Configuración de almacenamiento ausente.' });
+      return;
+    }
+    const attachment = resolvePublicSuggestionAttachmentObject(request.body?.url);
+    const storage = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error } = await storage.storage.from(attachment.bucket).remove([attachment.objectPath]);
+    if (error) throw error;
+    response.status(200).json({ ok: true });
+    return;
+  }
+
   if (request.method === 'POST' && String(request.body?.action || '').trim().toLowerCase() === 'public_suggestion') {
     const name = cleanText(request.body?.name, 120);
     const contact = cleanText(request.body?.contact, 180);
     const referenceUrl = normalizeUrl(request.body?.referenceUrl || request.body?.reference_url);
     const message = cleanMultilineText(request.body?.message, 5000);
+    const attachmentUrls = normalizeStringArray(request.body?.attachmentUrls, 80).map(normalizeUrl).filter(Boolean);
+    const attachmentNames = normalizeStringArray(request.body?.attachmentNames, 80);
+    const attachmentKinds = normalizeStringArray(request.body?.attachmentKinds, 80);
 
     if (message.length < 12) {
       response.status(400).json({ ok: false, error: 'Cuéntanos un poco más para poder revisar la pauta.' });
@@ -421,16 +517,16 @@ export default async function handler(request, response) {
 
     const { rows } = await pool.query(
       `
-      insert into public.public_news_suggestions (name, contact, reference_url, message, status)
-      values ($1, $2, $3, $4, 'new')
-      returning id, name, contact, reference_url, message, status, created_at
+      insert into public.public_news_suggestions (name, contact, reference_url, message, status, attachment_urls, attachment_names, attachment_kinds)
+      values ($1, $2, $3, $4, 'new', $5::text[], $6::text[], $7::text[])
+      returning id, name, contact, reference_url, message, status, attachment_urls, attachment_names, attachment_kinds, created_at
       `,
-      [name || null, contact || null, referenceUrl || null, message],
+      [name || null, contact || null, referenceUrl || null, message, attachmentUrls, attachmentNames, attachmentKinds],
     );
     const suggestion = rows[0];
     const emailResults = await Promise.allSettled([
       sendPublicSuggestionThanks({ contact, name }),
-      notifyPublicSuggestionInbox({ name, contact, reference_url: referenceUrl, message }),
+      notifyPublicSuggestionInbox({ name, contact, reference_url: referenceUrl, message, attachment_urls: attachmentUrls }),
     ]);
     if (emailResults.some((item) => item.status === 'fulfilled')) {
       await pool.query(
@@ -782,7 +878,7 @@ export default async function handler(request, response) {
 
       const { rows: publicRows } = await pool.query(
         `
-        select id, name, contact, reference_url, message, status
+        select id, name, contact, reference_url, message, status, attachment_urls, attachment_names, attachment_kinds
         from public.public_news_suggestions
         where id = $1
           and coalesce(status, 'new') <> 'rejected'
@@ -814,7 +910,10 @@ export default async function handler(request, response) {
           is_favorite,
           generation_status,
           content_kind,
-          generation_options
+          generation_options,
+          attachment_urls,
+          attachment_names,
+          attachment_kinds
         )
         values (
           $1,
@@ -830,7 +929,10 @@ export default async function handler(request, response) {
           true,
           'idle',
           'article',
-          jsonb_build_object('publicSuggestionId', $6::text)
+          jsonb_build_object('publicSuggestionId', $6::text),
+          $7::text[],
+          $8::text[],
+          $9::text[]
         )
         returning *
         `,
@@ -841,6 +943,9 @@ export default async function handler(request, response) {
           `Sugerencia enviada por lector${publicSuggestion.name ? `: ${publicSuggestion.name}` : ''}.`,
           ['Público', 'Sugerencia', 'Manual'],
           publicSuggestion.id,
+          Array.isArray(publicSuggestion.attachment_urls) ? publicSuggestion.attachment_urls : [],
+          Array.isArray(publicSuggestion.attachment_names) ? publicSuggestion.attachment_names : [],
+          Array.isArray(publicSuggestion.attachment_kinds) ? publicSuggestion.attachment_kinds : [],
         ],
       );
 

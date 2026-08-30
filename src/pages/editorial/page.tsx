@@ -183,6 +183,9 @@ interface PublicNewsSuggestion {
   contact: string;
   referenceUrl: string;
   message: string;
+  attachmentUrls: string[];
+  attachmentNames: string[];
+  attachmentKinds: string[];
   status: 'new' | 'accepted' | 'rejected' | 'published' | string;
   editorialSuggestionId: string;
   publishedPostId: string;
@@ -972,6 +975,9 @@ function mapPublicNewsSuggestion(item: Record<string, unknown>): PublicNewsSugge
     contact: String(item.contact || ''),
     referenceUrl: String(item.reference_url || ''),
     message: String(item.message || ''),
+    attachmentUrls: Array.isArray(item.attachment_urls) ? item.attachment_urls.map(String) : [],
+    attachmentNames: Array.isArray(item.attachment_names) ? item.attachment_names.map(String) : [],
+    attachmentKinds: Array.isArray(item.attachment_kinds) ? item.attachment_kinds.map(String) : [],
     status: String(item.status || 'new'),
     editorialSuggestionId: String(item.editorial_suggestion_id || ''),
     publishedPostId: String(item.published_post_id || ''),
@@ -8394,6 +8400,16 @@ export default function EditorialPage() {
 	                                        {expanded ? 'Leer menos' : 'Leer más'}
 	                                        <i className={expanded ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
 	                                      </button>
+	                                    )}
+	                                    {item.attachmentUrls.length > 0 && (
+	                                      <div className="mt-3 flex max-w-full gap-2 overflow-x-auto pb-1">
+	                                        {item.attachmentUrls.map((url, index) => (
+	                                          <a key={`${item.id}-public-attachment-${url}`} href={url} target="_blank" rel="noreferrer" className="inline-flex h-9 max-w-[240px] shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 text-xs font-bold text-foreground-700 hover:bg-background-200">
+	                                            <i className={item.attachmentKinds[index]?.startsWith('video/') ? 'ri-video-line text-accent-700' : 'ri-image-line text-accent-700'} />
+	                                            <span className="truncate">{item.attachmentNames[index] || `Anexo ${index + 1}`}</span>
+	                                          </a>
+	                                        ))}
+	                                      </div>
 	                                    )}
 	                                    <div className="mt-auto flex flex-col gap-3 pt-4 sm:flex-row sm:items-end sm:justify-between">
 	                                      {item.referenceUrl ? (
