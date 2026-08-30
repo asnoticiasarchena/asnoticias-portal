@@ -35,13 +35,15 @@ export default function PostActionsMenu({
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const previewPath = `/preview/${encodeURIComponent(post.slug || post.id)}`;
+  const canReview = showReviewActions && canPublish;
+  const canPublishNow = canPublish && ['draft', 'scheduled'].includes(post.status);
 
   const updatePosition = useCallback(() => {
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
 
     const menuWidth = 232;
-    const menuHeight = showReviewActions && canPublish ? 316 : 244;
+    const menuHeight = 244 + (canReview ? 82 : 0) + (canPublishNow ? 41 : 0);
     const viewportPadding = 12;
     const preferredTop = rect.bottom + 8;
     const top = preferredTop + menuHeight > window.innerHeight
@@ -53,7 +55,7 @@ export default function PostActionsMenu({
     );
 
     setPosition({ top, left });
-  }, [canPublish, showReviewActions]);
+  }, [canPublishNow, canReview]);
 
   const close = () => setOpen(false);
   const toggle = () => {
@@ -105,7 +107,7 @@ export default function PostActionsMenu({
           className="fixed w-[232px] overflow-hidden rounded-lg border border-background-200 bg-background-50 text-left shadow-2xl"
           style={{ top: position.top, left: position.left, zIndex: 2147483647 }}
         >
-          {showReviewActions && canPublish && (
+          {canReview && (
             <>
               <button type="button" onClick={() => { close(); onApprove(post); }} className="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-medium text-emerald-700 hover:bg-emerald-50">
                 <i className="ri-check-line" />
@@ -116,6 +118,12 @@ export default function PostActionsMenu({
                 Rejeitar
               </button>
             </>
+          )}
+          {canPublishNow && (
+            <button type="button" onClick={() => { close(); onPublishNow(post); }} className="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-medium text-emerald-700 hover:bg-emerald-50">
+              <i className="ri-send-plane-2-line" />
+              Publicar ahora
+            </button>
           )}
           {post.status === 'published' && (
             <Link to={getPostPath(post)} target="_blank" onClick={close} className="flex items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-medium text-foreground-700 hover:bg-background-100">
@@ -128,12 +136,6 @@ export default function PostActionsMenu({
               <i className="ri-eye-line" />
               Vista previa
             </Link>
-          )}
-          {['draft', 'scheduled'].includes(post.status) && canPublish && (
-            <button type="button" onClick={() => { close(); onPublishNow(post); }} className="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-semibold text-accent-700 hover:bg-accent-50">
-              <i className="ri-send-plane-fill" />
-              Publicar ahora
-            </button>
           )}
           <button type="button" onClick={() => { close(); onDownloadPromotionKit(post); }} className="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-medium text-foreground-700 hover:bg-background-100">
             <i className="ri-download-cloud-2-line" />
