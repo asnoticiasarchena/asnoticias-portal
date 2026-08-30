@@ -129,7 +129,7 @@ export default function PostActionsMenu({
               Vista previa
             </Link>
           )}
-          {post.status === 'scheduled' && canPublish && (
+          {['draft', 'scheduled'].includes(post.status) && canPublish && (
             <button type="button" onClick={() => { close(); onPublishNow(post); }} className="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-semibold text-accent-700 hover:bg-accent-50">
               <i className="ri-send-plane-fill" />
               Publicar ahora

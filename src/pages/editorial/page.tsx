@@ -6049,7 +6049,7 @@ export default function EditorialPage() {
   };
 
   const publishScheduledPostNow = async (post: DatabasePost) => {
-    if (!canPublish || post.status !== 'scheduled') return;
+    if (!canPublish || !['draft', 'scheduled'].includes(post.status)) return;
     setSaving(true);
     setError('');
     try {
@@ -6088,9 +6088,12 @@ export default function EditorialPage() {
   };
 
   const confirmPublishScheduledPostNow = (post: DatabasePost) => {
+    const isDraft = post.status === 'draft';
     openConfirmDialog({
       title: '¿Publicar ahora?',
-      description: 'La noticia dejará de estar programada y se publicará inmediatamente en el portal.',
+      description: isDraft
+        ? 'El borrador se publicará inmediatamente en el portal.'
+        : 'La noticia dejará de estar programada y se publicará inmediatamente en el portal.',
       detail: post.title,
       confirmLabel: 'Publicar ahora',
       tone: 'warning',
