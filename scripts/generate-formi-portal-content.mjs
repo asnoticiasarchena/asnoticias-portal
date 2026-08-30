@@ -1859,12 +1859,11 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
     select *
     from public.editorial_suggestions
     where status = 'new'
-      and coalesce(generation_status, 'idle') = 'idle'
       and source_url is not null
       and source_url <> ''
       and source_published_at is not null
       and source_published_at >= now() - ($1::text || ' minutes')::interval
-      and score >= 45
+      and score >= 55
     order by
       is_favorite desc,
       case
@@ -1879,7 +1878,7 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       score desc,
       source_published_at desc,
       discovered_at desc
-    limit 50
+    limit 30
     `,
     [lookbackMinutes],
     'pautas recentes do radar',
@@ -4235,10 +4234,6 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     if (!anchor) break;
 
     usedAnchorUrls.add(normalizePublicUrl(anchor.link));
-    const markAnchorFailed = async (reason) => {
-      if (!anchor.suggestionId) return;
-      await markManualSuggestionFailed(pool, anchor.suggestionId, reason);
-    };
     let selectedItems = await enrichResearchItemsFromSources(buildAttemptItems(anchor, rankedFreshItems));
     if (selectedItems[0]?.sourceResolutionRejected) {
       console.log(`Fonte final não confirmou a pauta; tentando recuperar por busca pública antes de pular: ${anchor.title}`);
@@ -4249,7 +4244,6 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       if (!recoverySources.length || selectedItems[0]?.sourceResolutionRejected) {
         lastSkipReason = selectedItems[0]?.sourceResolutionError || 'resolved_source_mismatch';
         console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada sem confirmação pública suficiente: ${anchor.title}`);
-        await markAnchorFailed(lastSkipReason);
         continue;
       }
     }
@@ -4267,13 +4261,11 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     if (article?.skip === true) {
       lastSkipReason = 'no_concrete_editorial_topic';
       console.log(`Tentativa ${attempt + 1}/${attempts} pulada pela triagem editorial: ${article.skipReason || 'sem pauta factual concreta'}`);
-      await markAnchorFailed(article.skipReason || lastSkipReason);
       continue;
     }
     if (isOutOfCoverageLocalTopic(article) || isOutOfCoverageLocalTopic(selectedItems[0])) {
       lastSkipReason = 'out_of_coverage_local_topic';
       console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada por assunto local fora da cobertura: ${article.title || selectedItems[0]?.title || 'sem titulo'}`);
-      await markAnchorFailed(lastSkipReason);
       continue;
     }
     const resolvedTerritory = resolveArticleTerritory(article, selectedItems);
@@ -4281,19 +4273,16 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     if (territoryDrift) {
       lastSkipReason = 'unsupported_territory_drift';
       console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada por forçar território sem fonte (${territoryDrift}) em pauta ${resolvedTerritory}: ${article.title || 'sem titulo'}`);
-      await markAnchorFailed(`${lastSkipReason}:${territoryDrift}`);
       continue;
     }
     if (!hasConcreteAutomationSubject(article)) {
       lastSkipReason = 'abstract_or_non_factual_topic';
       console.log(`Tentativa ${attempt + 1}/${attempts} sem assunto factual/concreto suficiente: ${article.title || 'sem titulo'}`);
-      await markAnchorFailed(lastSkipReason);
       continue;
     }
     if (articleAlreadyCovered(article, recentTopics)) {
       lastSkipReason = 'duplicate_topic_after_generation';
       console.log(`Tentativa ${attempt + 1}/${attempts} duplicada apos geracao do texto: ${article.title || 'sem titulo'}`);
-      await markAnchorFailed(lastSkipReason);
       continue;
     }
 
@@ -4311,13 +4300,11 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     if (!post.image_url || ['missing'].includes(String(post.editorial_meta?.coverImageSource || ''))) {
       lastSkipReason = 'missing_concrete_cover_image';
       console.log(`Tentativa ${attempt + 1}/${attempts} sem capa publica concreta aprovada: ${post.title || 'sem titulo'}`);
-      await markAnchorFailed(lastSkipReason);
       continue;
     }
     if (!post.editorial_meta?.primaryUrl || !post.editorial_meta?.consultedSources?.length) {
       lastSkipReason = 'missing_public_reference';
       console.log(`Tentativa ${attempt + 1}/${attempts} sem referência pública válida: ${post.title || 'sem titulo'}`);
-      await markAnchorFailed(lastSkipReason);
       continue;
     }
     const sourceSupport = evaluateSourceSupport(post, selectedItems);
@@ -4328,7 +4315,6 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     if (!sourceSupport.ok) {
       lastSkipReason = sourceSupport.level;
       console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada por suporte fraco de fontes (${sourceSupport.publicSourceCount}): ${post.title || 'sem titulo'}`);
-      await markAnchorFailed(lastSkipReason);
       continue;
     }
 
