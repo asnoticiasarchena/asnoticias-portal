@@ -32,7 +32,6 @@ export default function Footer() {
       <section className="bg-background-50 px-4 py-10 md:px-6" aria-label="Enviar sugerencia de pauta">
         <div className="mx-auto flex max-w-[1400px] flex-col gap-5 rounded-xl border border-background-200 bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between md:p-7">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-[#087ea4]">Participa en AS Noticias</p>
             <h2 className="mt-1 font-heading text-2xl font-bold text-foreground-950">¿Tienes una pista o una historia local?</h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-foreground-500">
               Envíanos una sugerencia de pauta con los datos, enlaces o material de referencia y la revisamos en redacción.

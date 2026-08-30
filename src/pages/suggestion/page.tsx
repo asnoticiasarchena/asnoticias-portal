@@ -65,15 +65,15 @@ export default function SuggestionPage() {
             </p>
           </div>
 
-          <form onSubmit={submit} className="rounded-xl border border-background-200 bg-white p-5 shadow-sm md:p-6">
+          <form onSubmit={submit} className="bg-transparent">
             <div className="grid gap-4 sm:grid-cols-2">
               <label>
                 <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Nombre</span>
                 <input value={name} onChange={(event) => setName(event.target.value)} className="h-11 w-full rounded-md border border-background-200 px-3 text-sm outline-none focus:border-[#087ea4]" placeholder="Tu nombre" />
               </label>
               <label>
-                <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Contacto</span>
-                <input value={contact} onChange={(event) => setContact(event.target.value)} className="h-11 w-full rounded-md border border-background-200 px-3 text-sm outline-none focus:border-[#087ea4]" placeholder="Email, teléfono o Instagram" />
+                <span className="mb-1.5 block text-xs font-semibold text-foreground-600">Email</span>
+                <input type="email" value={contact} onChange={(event) => setContact(event.target.value)} className="h-11 w-full rounded-md border border-background-200 px-3 text-sm outline-none focus:border-[#087ea4]" placeholder="tu@email.com" />
               </label>
             </div>
             <label className="mt-4 block">
