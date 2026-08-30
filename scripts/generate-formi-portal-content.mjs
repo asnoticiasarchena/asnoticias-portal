@@ -4205,7 +4205,7 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
   for (const item of researchItems) {
     const itemUrl = normalizePublicUrl(item.link);
     if (!itemUrl || usedSourceUrls.has(itemUrl) || excludedUrls.has(itemUrl)) continue;
-    if (!item.suggestionId && topicAlreadyCovered(item, recentTopics)) continue;
+    if (topicAlreadyCovered(item, recentTopics)) continue;
     if (hasConcreteResearchSubject(item)) {
       concreteItems.push(item);
       continue;
