@@ -177,6 +177,21 @@ interface EditorialSuggestion {
   };
 }
 
+interface PublicNewsSuggestion {
+  id: string;
+  name: string;
+  contact: string;
+  referenceUrl: string;
+  message: string;
+  status: 'new' | 'accepted' | 'rejected' | 'published' | string;
+  editorialSuggestionId: string;
+  publishedPostId: string;
+  publishedPostSlug: string;
+  publishedPostTitle: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface ManualSuggestionFormState {
   prompt: string;
   attachmentUrl: string;
@@ -948,6 +963,29 @@ function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggest
       status: String(reelProgress.status || ''),
     },
   };
+}
+
+function mapPublicNewsSuggestion(item: Record<string, unknown>): PublicNewsSuggestion {
+  return {
+    id: String(item.id || ''),
+    name: String(item.name || ''),
+    contact: String(item.contact || ''),
+    referenceUrl: String(item.reference_url || ''),
+    message: String(item.message || ''),
+    status: String(item.status || 'new'),
+    editorialSuggestionId: String(item.editorial_suggestion_id || ''),
+    publishedPostId: String(item.published_post_id || ''),
+    publishedPostSlug: String(item.published_post_slug || ''),
+    publishedPostTitle: String(item.published_post_title || ''),
+    createdAt: String(item.created_at || ''),
+    updatedAt: String(item.updated_at || ''),
+  };
+}
+
+function publicSuggestionPreviewText(value: string, expanded: boolean) {
+  const clean = String(value || '').trim();
+  if (expanded || clean.length <= 220) return clean;
+  return `${clean.slice(0, 220).replace(/\s+\S*$/, '')}...`;
 }
 
 function suggestionHasArticle(item: EditorialSuggestion) {
@@ -3940,6 +3978,9 @@ export default function EditorialPage() {
   const [dailyViews, setDailyViews] = useState<DailyViewPoint[]>([]);
   const [adClickSources, setAdClickSources] = useState<AdClickSource[]>([]);
   const [editorialSuggestions, setEditorialSuggestions] = useState<EditorialSuggestion[]>([]);
+  const [publicNewsSuggestions, setPublicNewsSuggestions] = useState<PublicNewsSuggestion[]>([]);
+  const [expandedPublicSuggestionIds, setExpandedPublicSuggestionIds] = useState<string[]>([]);
+  const [publicSuggestionActionIds, setPublicSuggestionActionIds] = useState<string[]>([]);
   const [radarQuery, setRadarQuery] = useState('');
   const [radarFilterOpen, setRadarFilterOpen] = useState(false);
   const [radarTerritoryFilter, setRadarTerritoryFilter] = useState('all');
@@ -3947,7 +3988,7 @@ export default function EditorialPage() {
   const [radarGenerationFilter, setRadarGenerationFilter] = useState<'active' | 'generated' | 'failed' | 'all'>('active');
   const [radarDateFilter, setRadarDateFilter] = useState(() => getMadridDateKey());
   const [radarFavoritesOnly, setRadarFavoritesOnly] = useState(false);
-  const [radarPanelTab, setRadarPanelTab] = useState<'suggestions' | 'manual' | 'reels'>('suggestions');
+  const [radarPanelTab, setRadarPanelTab] = useState<'suggestions' | 'public' | 'manual' | 'reels'>('suggestions');
   const [studioPublicationSettings, setStudioPublicationSettings] = useState<StudioPublicationSettings>(defaultStudioPublicationSettings);
   const [studioPublishMenuOpen, setStudioPublishMenuOpen] = useState(false);
   const [studioScheduleDialog, setStudioScheduleDialog] = useState<StudioScheduleDialogState | null>(null);
@@ -4189,6 +4230,7 @@ export default function EditorialPage() {
       setDailyViews([]);
       setAdClickSources([]);
       setEditorialSuggestions([]);
+      setPublicNewsSuggestions([]);
       return;
     }
 
@@ -4217,6 +4259,7 @@ export default function EditorialPage() {
         dailyViews?: Array<Record<string, unknown>>;
         adClickSources?: Array<Record<string, unknown>>;
         suggestions?: Array<Record<string, unknown>>;
+        publicSuggestions?: Array<Record<string, unknown>>;
       };
       const nextMetrics: Record<string, EditorialPostMetrics> = {};
       (payload.postMetrics || []).forEach((row) => {
@@ -4250,12 +4293,14 @@ export default function EditorialPage() {
         clicks: Number(item.clicks || 0),
       })));
       setEditorialSuggestions((payload.suggestions || []).map(mapEditorialSuggestion));
+      setPublicNewsSuggestions((payload.publicSuggestions || []).map(mapPublicNewsSuggestion));
     } catch (error) {
       setPostMetrics({});
       setOverview(null);
       setDailyViews([]);
       setAdClickSources([]);
       setEditorialSuggestions([]);
+      setPublicNewsSuggestions([]);
     }
   }, [canPublish, overviewDays, radarDateFilter, radarGenerationFilter]);
 
@@ -4662,6 +4707,7 @@ export default function EditorialPage() {
       .channel(`editorial-live-${profile.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, refreshAccountData)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'editorial_suggestions' }, refreshAccountData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'public_news_suggestions' }, refreshAccountData)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_social_publications' }, refreshAccountData)
       .subscribe();
     return () => {
@@ -4755,6 +4801,50 @@ export default function EditorialPage() {
       setRejectingSuggestionId(null);
     }
   }, [rejectingSuggestionId, showToast]);
+
+  const togglePublicSuggestionExpanded = useCallback((id: string) => {
+    setExpandedPublicSuggestionIds((current) => (
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+    ));
+  }, []);
+
+  const updatePublicSuggestion = useCallback(async (suggestion: PublicNewsSuggestion, action: 'accept_public_suggestion' | 'reject_public_suggestion') => {
+    if (!suggestion.id || publicSuggestionActionIds.includes(suggestion.id)) return;
+    setPublicSuggestionActionIds((current) => [...current, suggestion.id]);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sesión ausente.');
+
+      const response = await fetch('/api/editorial-suggestion', {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ id: suggestion.id, action }),
+      });
+      const payload = await response.json().catch(() => null) as { error?: string; suggestion?: Record<string, unknown> } | null;
+      if (!response.ok || payload?.error) throw new Error(payload?.error || 'No se pudo actualizar la sugerencia.');
+
+      if (action === 'accept_public_suggestion' && payload?.suggestion) {
+        const nextSuggestion = mapEditorialSuggestion(payload.suggestion);
+        setEditorialSuggestions((current) => [
+          nextSuggestion,
+          ...current.filter((item) => item.id !== nextSuggestion.id),
+        ]);
+        setRadarPanelTab('manual');
+        showToast('Sugerencia aceptada y convertida en pauta del Studio.', 'success');
+      } else {
+        showToast('Sugerencia rechazada.', 'success');
+      }
+      await loadEditorialMetrics();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo actualizar la sugerencia.', 'error');
+    } finally {
+      setPublicSuggestionActionIds((current) => current.filter((id) => id !== suggestion.id));
+    }
+  }, [loadEditorialMetrics, publicSuggestionActionIds, showToast]);
 
   const downloadPromotionKit = useCallback(async (post: DatabasePost) => {
     try {
@@ -8118,11 +8208,17 @@ export default function EditorialPage() {
 	                          {radarPanelTab === 'reels' && (
 	                            <p className="mt-1 text-sm text-foreground-500">{generatedReelSuggestions.length} vídeos generados</p>
 	                          )}
+	                          {radarPanelTab === 'public' && (
+	                            <p className="mt-1 text-sm text-foreground-500">{publicNewsSuggestions.length} sugerencias del público</p>
+	                          )}
 	                        </div>
 	                        <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
-	                          <div className="grid w-full grid-cols-3 rounded-lg border border-background-200 bg-background-100 p-1 md:inline-flex md:w-auto">
+	                          <div className="grid w-full grid-cols-4 rounded-lg border border-background-200 bg-background-100 p-1 md:inline-flex md:w-auto">
 	                            <button type="button" onClick={() => setRadarPanelTab('suggestions')} className={`h-8 rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'suggestions' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Sugerencias
+	                            </button>
+	                            <button type="button" onClick={() => setRadarPanelTab('public')} className={`h-8 rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'public' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                              Público
 	                            </button>
 	                            <button type="button" onClick={() => setRadarPanelTab('manual')} className={`h-8 rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'manual' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Sugerir pauta
@@ -8274,6 +8370,69 @@ export default function EditorialPage() {
 	                            )}
 	                          </div>
 	                        </>
+	                      ) : radarPanelTab === 'public' ? (
+	                        <div className="min-h-0 flex-1 overflow-auto bg-background-50 p-3 md:p-5">
+	                          {publicNewsSuggestions.length ? (
+	                            <div className="grid gap-3 xl:grid-cols-2">
+	                              {publicNewsSuggestions.map((item) => {
+	                                const expanded = expandedPublicSuggestionIds.includes(item.id);
+	                                const busy = publicSuggestionActionIds.includes(item.id);
+	                                const publishedHref = item.publishedPostSlug ? `/noticia/${item.publishedPostSlug}` : '';
+	                                return (
+	                                  <article key={item.id} className="flex min-h-[240px] flex-col rounded-lg border border-background-200 bg-white p-4 shadow-sm">
+	                                    <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px] font-bold">
+	                                      <span className={`rounded-full px-2.5 py-1 ${item.status === 'published' ? 'bg-emerald-50 text-emerald-700' : item.status === 'accepted' ? 'bg-sky-50 text-sky-700' : item.status === 'rejected' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
+	                                        {item.status === 'published' ? 'Publicada' : item.status === 'accepted' ? 'Aceptada' : item.status === 'rejected' ? 'Rechazada' : 'Nueva'}
+	                                      </span>
+	                                      <span className="rounded-full bg-background-100 px-2.5 py-1 text-foreground-500">{formatRadarDate(item.createdAt)}</span>
+	                                      {item.contact && <span className="rounded-full bg-background-100 px-2.5 py-1 text-foreground-500">{item.contact}</span>}
+	                                    </div>
+	                                    <h3 className="text-base font-bold leading-snug text-foreground-950">{item.name || 'Sugerencia enviada por lector'}</h3>
+	                                    <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground-600">{publicSuggestionPreviewText(item.message, expanded)}</p>
+	                                    {item.message.length > 220 && (
+	                                      <button type="button" onClick={() => togglePublicSuggestionExpanded(item.id)} className="mt-2 inline-flex w-fit items-center gap-1 text-sm font-bold text-[#087ea4] hover:text-[#066a8c]">
+	                                        {expanded ? 'Leer menos' : 'Leer más'}
+	                                        <i className={expanded ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
+	                                      </button>
+	                                    )}
+	                                    <div className="mt-auto flex flex-col gap-3 pt-4 sm:flex-row sm:items-end sm:justify-between">
+	                                      {item.referenceUrl ? (
+	                                        <a href={item.referenceUrl} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 text-sm font-bold text-accent-700 hover:text-accent-900">
+	                                          <i className="ri-external-link-line shrink-0" />
+	                                          <span className="truncate">{item.referenceUrl}</span>
+	                                        </a>
+	                                      ) : (
+	                                        <span className="text-sm font-semibold text-foreground-400">Sin link de referencia</span>
+	                                      )}
+	                                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+	                                        {publishedHref && (
+	                                          <a href={publishedHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
+	                                            <i className="ri-external-link-line" />
+	                                            Ver noticia
+	                                          </a>
+	                                        )}
+	                                        <button type="button" onClick={() => void updatePublicSuggestion(item, 'reject_public_suggestion')} disabled={busy || item.status === 'rejected' || item.status === 'published'} className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-60">
+	                                          <i className={busy ? 'ri-loader-4-line animate-spin' : 'ri-close-circle-line'} />
+	                                          Rechazar
+	                                        </button>
+	                                        <button type="button" onClick={() => void updatePublicSuggestion(item, 'accept_public_suggestion')} disabled={busy || item.status === 'accepted' || item.status === 'published'} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
+	                                          <i className={busy ? 'ri-loader-4-line animate-spin' : 'ri-check-line'} />
+	                                          Aceptar pauta
+	                                        </button>
+	                                      </div>
+	                                    </div>
+	                                  </article>
+	                                );
+	                              })}
+	                            </div>
+	                          ) : (
+	                            <div className="rounded-lg border border-dashed border-background-300 bg-white px-5 py-8 text-center">
+	                              <i className="ri-inbox-line text-2xl text-accent-700" />
+	                              <p className="mt-2 text-sm font-bold text-foreground-800">No hay sugerencias públicas todavía.</p>
+	                              <p className="mt-1 text-sm text-foreground-500">Cuando alguien envíe una pauta desde el portal, aparecerá aquí.</p>
+	                            </div>
+	                          )}
+	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
 	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-3 pb-56 md:p-5 md:pb-64">

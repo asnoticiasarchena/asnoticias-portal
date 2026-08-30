@@ -14,6 +14,9 @@ function readEnv(...names) {
 const DATABASE_URL = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL');
 const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace(/\/+$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
+const SENDGRID_API_KEY = readEnv('SENDGRID_API_KEY');
+const SENDGRID_FROM_EMAIL = readEnv('SENDGRID_FROM_EMAIL') || 'news@asnoticias.es';
+const SENDGRID_FROM_NAME = readEnv('SENDGRID_FROM_NAME') || 'AS Noticias';
 const GENERATED_ARTICLE_MANIFEST = process.env.GENERATED_ARTICLE_MANIFEST || path.join(process.cwd(), '.asnoticias-portal', 'latest-generated-post.json');
 const COVER_TARGET_ASPECT = 16 / 9;
 const COVER_MIN_WIDTH = 960;
@@ -200,6 +203,72 @@ async function notifyPost(postId) {
   return data;
 }
 
+function normalizeEmail(value) {
+  return String(value || '').trim().toLowerCase();
+}
+
+function isValidEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function sendPublicSuggestionPublishedEmail(publicSuggestion, post) {
+  const email = normalizeEmail(publicSuggestion?.contact);
+  if (!SENDGRID_API_KEY || !isValidEmail(email) || post.status !== 'published') return { skipped: true };
+  const postUrl = `https://asnoticias.es/noticia/${post.slug}`;
+  const name = publicSuggestion.name ? `, ${publicSuggestion.name}` : '';
+  const html = `<!doctype html>
+<html><body style="margin:0;background:#f5f7f8;font-family:Arial,Helvetica,sans-serif;color:#172126">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f7f8;padding:28px 14px">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e6ecef">
+        <tr><td style="padding:28px 28px 8px">
+          <p style="margin:0 0 10px;color:#087ea4;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase">AS Noticias</p>
+          <h1 style="margin:0;font-size:26px;line-height:1.18;color:#111827">Tu sugerencia ya está publicada</h1>
+        </td></tr>
+        <tr><td style="padding:12px 28px 8px;font-size:16px;line-height:1.62;color:#34444c">
+          <p style="margin:0 0 14px">Hola${escapeHtml(name)}.</p>
+          <p style="margin:0 0 14px">Gracias por ayudar a contar lo que pasa cerca. La redacción aceptó tu pauta y ya está publicada en AS Noticias.</p>
+          <p style="margin:0"><strong>${escapeHtml(post.title)}</strong></p>
+        </td></tr>
+        <tr><td style="padding:16px 28px 28px"><a href="${escapeHtml(postUrl)}" style="display:inline-block;background:#087ea4;color:#ffffff;text-decoration:none;border-radius:8px;padding:12px 18px;font-weight:700">Leer la noticia</a></td></tr>
+        <tr><td style="padding:18px 28px;background:#f8fafb;color:#7a878d;font-size:12px;line-height:1.5">Recibes este mensaje porque enviaste una sugerencia de pauta a AS Noticias.</td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>`;
+  const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${SENDGRID_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      personalizations: [{ to: [{ email }] }],
+      from: { email: SENDGRID_FROM_EMAIL, name: SENDGRID_FROM_NAME },
+      subject: 'Tu sugerencia ya está publicada en AS Noticias',
+      content: [
+        { type: 'text/plain', value: `Hola${name}.\n\nLa redacción aceptó tu pauta y ya está publicada en AS Noticias.\n\n${post.title}\n${postUrl}` },
+        { type: 'text/html', value: html },
+      ],
+      tracking_settings: {
+        click_tracking: { enable: false, enable_text: false },
+        open_tracking: { enable: false },
+      },
+    }),
+  });
+  if (!response.ok) throw new Error(`SendGrid ${response.status}: ${await response.text()}`);
+  return { messageId: response.headers.get('x-message-id') || '' };
+}
+
 async function markSuggestionPublished(pool, manifest, post) {
   const suggestionId = String(manifest?.suggestionId || '').trim();
   if (!suggestionId) return;
@@ -208,7 +277,7 @@ async function markSuggestionPublished(pool, manifest, post) {
     : post.status === 'pending_review'
       ? `Generada para revisión como ${post.slug}.`
       : `Publicada y validada como ${post.slug}.`;
-  await pool.query(
+  const { rows } = await pool.query(
     `
     update public.editorial_suggestions
     set status = 'accepted',
@@ -219,9 +288,36 @@ async function markSuggestionPublished(pool, manifest, post) {
         reviewed_at = now(),
         reason = concat(coalesce(reason, ''), case when coalesce(reason, '') = '' then '' else E'\n' end, $2::text)
     where id = $1
+    returning id, generation_options
     `,
     [suggestionId, message, post.id],
   );
+
+  const publicSuggestionId = String(rows[0]?.generation_options?.publicSuggestionId || '').trim();
+  if (!publicSuggestionId) return;
+  const { rows: publicRows } = await pool.query(
+    `
+    update public.public_news_suggestions
+    set status = case when $3::text = 'published' then 'published' else status end,
+        published_post_id = $2,
+        updated_at = now()
+    where id = $1
+    returning id, name, contact, status, notified_published_at
+    `,
+    [publicSuggestionId, post.id, post.status || 'published'],
+  );
+  const publicSuggestion = publicRows[0];
+  if (publicSuggestion && post.status === 'published' && !publicSuggestion.notified_published_at) {
+    try {
+      await sendPublicSuggestionPublishedEmail(publicSuggestion, post);
+      await pool.query(
+        `update public.public_news_suggestions set notified_published_at = now(), updated_at = now() where id = $1`,
+        [publicSuggestionId],
+      );
+    } catch (error) {
+      console.warn(`Email de pauta publicada no enviado: ${error.message || error}`);
+    }
+  }
 }
 
 async function main() {

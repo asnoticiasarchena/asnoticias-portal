@@ -23,6 +23,11 @@ const PUBLIC_VIDEO_BUCKET = 'post-videos';
 const RAW_ATTACHMENT_BUCKET = 'studio-attachments-raw';
 const FFMPEG = readEnv('FFMPEG_PATH') || requireModule('ffmpeg-static');
 const FFPROBE = readEnv('FFPROBE_PATH') || requireModule('ffprobe-static').path;
+const SITE_URL = 'https://asnoticias.es';
+const SENDGRID_API_KEY = readEnv('SENDGRID_API_KEY');
+const SENDGRID_FROM_EMAIL = readEnv('SENDGRID_FROM_EMAIL') || 'news@asnoticias.es';
+const SENDGRID_FROM_NAME = readEnv('SENDGRID_FROM_NAME') || 'AS Noticias';
+const PUBLIC_SUGGESTION_NOTIFY_EMAIL = readEnv('PUBLIC_SUGGESTION_NOTIFY_EMAIL') || 'support@asnoticias.es';
 
 export const config = {
   api: {
@@ -62,6 +67,109 @@ function isAdminRole(value: unknown) {
 
 function cleanText(value: unknown, maxLength: number) {
   return String(value || '').replace(/\s+/g, ' ').trim().slice(0, maxLength);
+}
+
+function cleanMultilineText(value: unknown, maxLength: number) {
+  return String(value || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{4,}/g, '\n\n\n')
+    .trim()
+    .slice(0, maxLength);
+}
+
+function normalizeEmail(value: unknown) {
+  return String(value || '').trim().toLowerCase();
+}
+
+function isValidEmail(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function escapeHtml(value: unknown) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function sendSendGridEmail(to: string, subject: string, html: string, text: string) {
+  if (!SENDGRID_API_KEY || !isValidEmail(to)) return { skipped: true };
+  const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${SENDGRID_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      personalizations: [{ to: [{ email: to }] }],
+      from: { email: SENDGRID_FROM_EMAIL, name: SENDGRID_FROM_NAME },
+      subject,
+      content: [
+        { type: 'text/plain', value: text },
+        { type: 'text/html', value: html },
+      ],
+      tracking_settings: {
+        click_tracking: { enable: false, enable_text: false },
+        open_tracking: { enable: false },
+      },
+    }),
+  });
+  if (!response.ok) throw new Error(`SendGrid ${response.status}: ${await response.text()}`);
+  return { messageId: response.headers.get('x-message-id') || '' };
+}
+
+function baseEmailHtml(title: string, body: string, cta?: { label: string; url: string }) {
+  return `<!doctype html>
+<html><body style="margin:0;background:#f5f7f8;font-family:Arial,Helvetica,sans-serif;color:#172126">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f7f8;padding:28px 14px">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e6ecef">
+        <tr><td style="padding:28px 28px 8px">
+          <p style="margin:0 0 10px;color:#087ea4;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase">AS Noticias</p>
+          <h1 style="margin:0;font-size:26px;line-height:1.18;color:#111827">${escapeHtml(title)}</h1>
+        </td></tr>
+        <tr><td style="padding:12px 28px 8px;font-size:16px;line-height:1.62;color:#34444c">${body}</td></tr>
+        ${cta ? `<tr><td style="padding:16px 28px 28px"><a href="${escapeHtml(cta.url)}" style="display:inline-block;background:#087ea4;color:#ffffff;text-decoration:none;border-radius:8px;padding:12px 18px;font-weight:700">${escapeHtml(cta.label)}</a></td></tr>` : ''}
+        <tr><td style="padding:18px 28px;background:#f8fafb;color:#7a878d;font-size:12px;line-height:1.5">Recibes este mensaje porque enviaste una sugerencia de pauta a AS Noticias.</td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>`;
+}
+
+async function sendPublicSuggestionThanks(suggestion: { contact: string; name: string }) {
+  const email = normalizeEmail(suggestion.contact);
+  if (!isValidEmail(email)) return;
+  const name = suggestion.name ? `, ${suggestion.name}` : '';
+  await sendSendGridEmail(
+    email,
+    'Hemos recibido tu sugerencia en AS Noticias',
+    baseEmailHtml(
+      'Gracias por tu sugerencia',
+      `<p style="margin:0 0 14px">Hola${escapeHtml(name)}.</p><p style="margin:0">La redacción ha recibido tu pauta y la revisará. Si la información se acepta y termina publicada, te avisaremos con el enlace de la noticia.</p>`,
+    ),
+    `Hola${name}.\n\nLa redacción ha recibido tu pauta y la revisará. Si la información se acepta y termina publicada, te avisaremos con el enlace de la noticia.`,
+  );
+}
+
+async function notifyPublicSuggestionInbox(suggestion: { name: string; contact: string; reference_url: string; message: string }) {
+  if (!isValidEmail(PUBLIC_SUGGESTION_NOTIFY_EMAIL)) return;
+  await sendSendGridEmail(
+    PUBLIC_SUGGESTION_NOTIFY_EMAIL,
+    'Nueva sugerencia de pauta en AS Noticias',
+    baseEmailHtml(
+      'Nueva sugerencia de pauta',
+      `<p style="margin:0 0 10px"><strong>Nombre:</strong> ${escapeHtml(suggestion.name || 'Sin nombre')}</p>
+       <p style="margin:0 0 10px"><strong>Contacto:</strong> ${escapeHtml(suggestion.contact || 'Sin contacto')}</p>
+       ${suggestion.reference_url ? `<p style="margin:0 0 10px"><strong>Referencia:</strong> <a href="${escapeHtml(suggestion.reference_url)}">${escapeHtml(suggestion.reference_url)}</a></p>` : ''}
+       <p style="margin:16px 0 0;white-space:pre-wrap">${escapeHtml(suggestion.message)}</p>`,
+      { label: 'Abrir Studio', url: `${SITE_URL}/conta?tab=studio` },
+    ),
+    `Nueva sugerencia de pauta\n\nNombre: ${suggestion.name || 'Sin nombre'}\nContacto: ${suggestion.contact || 'Sin contacto'}\nReferencia: ${suggestion.reference_url || '-'}\n\n${suggestion.message}`,
+  );
 }
 
 function normalizeUrl(value: unknown) {
@@ -297,6 +405,40 @@ export default async function handler(request, response) {
 
   if (!['PATCH', 'POST'].includes(request.method || '')) {
     response.status(405).json({ error: 'Método no permitido.' });
+    return;
+  }
+
+  if (request.method === 'POST' && String(request.body?.action || '').trim().toLowerCase() === 'public_suggestion') {
+    const name = cleanText(request.body?.name, 120);
+    const contact = cleanText(request.body?.contact, 180);
+    const referenceUrl = normalizeUrl(request.body?.referenceUrl || request.body?.reference_url);
+    const message = cleanMultilineText(request.body?.message, 5000);
+
+    if (message.length < 12) {
+      response.status(400).json({ ok: false, error: 'Cuéntanos un poco más para poder revisar la pauta.' });
+      return;
+    }
+
+    const { rows } = await pool.query(
+      `
+      insert into public.public_news_suggestions (name, contact, reference_url, message, status)
+      values ($1, $2, $3, $4, 'new')
+      returning id, name, contact, reference_url, message, status, created_at
+      `,
+      [name || null, contact || null, referenceUrl || null, message],
+    );
+    const suggestion = rows[0];
+    const emailResults = await Promise.allSettled([
+      sendPublicSuggestionThanks({ contact, name }),
+      notifyPublicSuggestionInbox({ name, contact, reference_url: referenceUrl, message }),
+    ]);
+    if (emailResults.some((item) => item.status === 'fulfilled')) {
+      await pool.query(
+        `update public.public_news_suggestions set notified_received_at = now(), updated_at = now() where id = $1`,
+        [suggestion.id],
+      );
+    }
+    response.status(201).json({ ok: true, suggestion: { id: suggestion.id, status: suggestion.status } });
     return;
   }
 
@@ -630,7 +772,120 @@ export default async function handler(request, response) {
       return;
     }
 
-    if (String(request.body?.action || '').trim().toLowerCase() === 'reject') {
+    const patchAction = String(request.body?.action || '').trim().toLowerCase();
+
+    if (patchAction === 'accept_public_suggestion') {
+      if (!isAdminRole(userRows[0]?.role)) {
+        response.status(403).json({ error: 'Solo administradores pueden aceptar sugerencias públicas.' });
+        return;
+      }
+
+      const { rows: publicRows } = await pool.query(
+        `
+        select id, name, contact, reference_url, message, status
+        from public.public_news_suggestions
+        where id = $1
+          and coalesce(status, 'new') <> 'rejected'
+        limit 1
+        `,
+        [id],
+      );
+      const publicSuggestion = publicRows[0];
+      if (!publicSuggestion) {
+        response.status(404).json({ error: 'Sugerencia pública no encontrada.' });
+        return;
+      }
+
+      const title = titleFromPrompt(publicSuggestion.message);
+      const sourceUrl = publicSuggestion.reference_url || `https://asnoticias.es/sugerir-pauta/${publicSuggestion.id}`;
+      const { rows: editorialRows } = await pool.query(
+        `
+        insert into public.editorial_suggestions (
+          title,
+          summary,
+          category,
+          source_name,
+          source_url,
+          source_published_at,
+          territory,
+          score,
+          reason,
+          tags,
+          is_favorite,
+          generation_status,
+          content_kind,
+          generation_options
+        )
+        values (
+          $1,
+          $2,
+          'noticias',
+          'Sugerencia pública',
+          $3,
+          now(),
+          'Interés general',
+          100,
+          $4,
+          $5::text[],
+          true,
+          'idle',
+          'article',
+          jsonb_build_object('publicSuggestionId', $6::text)
+        )
+        returning *
+        `,
+        [
+          title,
+          cleanMultilineText(publicSuggestion.message, 4000),
+          sourceUrl,
+          `Sugerencia enviada por lector${publicSuggestion.name ? `: ${publicSuggestion.name}` : ''}.`,
+          ['Público', 'Sugerencia', 'Manual'],
+          publicSuggestion.id,
+        ],
+      );
+
+      const editorialSuggestion = editorialRows[0];
+      await pool.query(
+        `
+        update public.public_news_suggestions
+        set status = 'accepted',
+            editorial_suggestion_id = $2,
+            reviewed_at = now(),
+            updated_at = now()
+        where id = $1
+        `,
+        [id, editorialSuggestion.id],
+      );
+
+      response.status(200).json({ ok: true, suggestion: editorialSuggestion });
+      return;
+    }
+
+    if (patchAction === 'reject_public_suggestion') {
+      if (!isAdminRole(userRows[0]?.role)) {
+        response.status(403).json({ error: 'Solo administradores pueden rechazar sugerencias públicas.' });
+        return;
+      }
+      const { rows } = await pool.query(
+        `
+        update public.public_news_suggestions
+        set status = 'rejected',
+            reviewed_at = now(),
+            updated_at = now()
+        where id = $1
+        returning id, status
+        `,
+        [id],
+      );
+      if (!rows[0]) {
+        response.status(404).json({ error: 'Sugerencia pública no encontrada.' });
+        return;
+      }
+      response.status(200).json({ ok: true, suggestion: rows[0] });
+      return;
+    }
+
+    if (patchAction === 'reject') {
       const { rows } = await pool.query(
         `
         update public.editorial_suggestions

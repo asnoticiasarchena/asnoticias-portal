@@ -17,9 +17,11 @@ const categoryLinks = [
 ];
 
 const socialLinks = [
-  { name: '@asnoticias.es', url: 'https://instagram.com/asnoticias.es', icon: 'ri-instagram-line' },
-  { name: '@asnoticias.es', url: 'https://facebook.com/asnoticias.es', icon: 'ri-facebook-circle-line' },
-  { name: '@asnoticias.es', url: 'https://x.com/asnoticias.es', icon: 'ri-twitter-x-line' },
+  { name: 'Instagram AS Noticias', url: 'https://www.instagram.com/asnoticias.es', icon: 'ri-instagram-line' },
+  { name: 'Facebook AS Noticias', url: 'https://www.facebook.com/asnoticias.es', icon: 'ri-facebook-circle-line' },
+  { name: 'X AS Noticias', url: 'https://x.com/archenanoticias', icon: 'ri-twitter-x-line' },
+  { name: 'Threads AS Noticias', url: 'https://www.threads.com/@asnoticias.es', icon: 'ri-threads-line' },
+  { name: 'LinkedIn AS Noticias', url: 'https://www.linkedin.com/in/archena-segura-noticias-7b0b78431/', icon: 'ri-linkedin-box-fill' },
 ];
 
 const suggestionPath = '/sugerir-pauta';

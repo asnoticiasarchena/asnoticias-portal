@@ -207,6 +207,51 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
     });
 }
 
+async function loadPublicNewsSuggestions() {
+  if (!supabaseAdmin) return [];
+  const { data, error } = await supabaseAdmin
+    .from('public_news_suggestions')
+    .select(`
+      id,
+      name,
+      contact,
+      reference_url,
+      message,
+      status,
+      editorial_suggestion_id,
+      published_post_id,
+      reviewed_at,
+      notified_received_at,
+      notified_published_at,
+      created_at,
+      updated_at
+    `)
+    .order('created_at', { ascending: false })
+    .limit(500);
+  if (error) {
+    console.error('asnoticias-editorial-analytics public suggestions error', error);
+    throw error;
+  }
+  const postIds = Array.from(new Set((data || []).map((item) => String(item.published_post_id || '')).filter(Boolean)));
+  const postsById = new Map<string, any>();
+  if (postIds.length) {
+    const { data: posts } = await supabaseAdmin
+      .from('posts')
+      .select('id, slug, title, status')
+      .in('id', postIds);
+    for (const post of posts || []) postsById.set(String(post.id), post);
+  }
+  return (data || []).map((item) => {
+    const post = postsById.get(String(item.published_post_id || ''));
+    return {
+      ...item,
+      published_post_slug: post?.slug || '',
+      published_post_title: post?.title || '',
+      published_post_status: post?.status || '',
+    };
+  });
+}
+
 async function getAuthUser(request) {
   if (!supabaseUrl || !supabaseReadKey) {
     return { errorStatus: 503, error: 'Configuração de autenticação ausente.' };
@@ -269,7 +314,7 @@ export default async function handler(request, response) {
     const days = clampDays(request.query?.days);
     const radarDate = normalizeDateKey(request.query?.radarDate);
     const includeSuggestionHistory = shouldLoadAllSuggestions(request.query?.suggestionScope);
-    const [metrics, overview, dailyViews, adClickSources, suggestions] = await Promise.all([
+    const [metrics, overview, dailyViews, adClickSources, suggestions, publicSuggestions] = await Promise.all([
       pool.query(`
         select
           post.slug as post_slug,
@@ -347,6 +392,7 @@ export default async function handler(request, response) {
         [days],
       ),
       loadEditorialSuggestions(radarDate, { includeHistory: includeSuggestionHistory }),
+      loadPublicNewsSuggestions(),
     ]);
 
     response.status(200).json({
@@ -355,6 +401,7 @@ export default async function handler(request, response) {
       dailyViews: dailyViews.rows,
       adClickSources: adClickSources.rows,
       suggestions,
+      publicSuggestions,
     });
   } catch (error) {
     console.error('asnoticias-editorial-analytics error', error);
