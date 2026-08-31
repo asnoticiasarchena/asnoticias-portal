@@ -253,7 +253,7 @@ interface InviteFormState {
   name: string;
   email: string;
   role: FormiAccessRole;
-  allowedCategories: PostCategory[];
+  allowedCategories: string[];
   requiresApproval: boolean;
   canPublishDirect: boolean;
 }
@@ -597,6 +597,12 @@ const editableCategoryOptions: PostCategory[] = [
   'tecnologia',
   'juegos',
 ];
+
+const defaultInviteAllowedCategories = [...editableCategoryOptions];
+
+function categoryLabel(value: string) {
+  return categoryLabels[value as PostCategory] || value.replace(/_/g, ' ');
+}
 
 const territoryOptions = [
   'Archena',
@@ -4039,7 +4045,8 @@ export default function EditorialPage() {
   const [teamLoading, setTeamLoading] = useState(false);
   const [teamLoaded, setTeamLoaded] = useState(false);
   const [teamLoadError, setTeamLoadError] = useState('');
-  const [inviteForm, setInviteForm] = useState<InviteFormState>({ name: '', email: '', role: 'creative_partner', allowedCategories: [], requiresApproval: true, canPublishDirect: false });
+  const [inviteCategoryOptions, setInviteCategoryOptions] = useState<string[]>(defaultInviteAllowedCategories);
+  const [inviteForm, setInviteForm] = useState<InviteFormState>({ name: '', email: '', role: 'creative_partner', allowedCategories: defaultInviteAllowedCategories, requiresApproval: true, canPublishDirect: false });
   const [inviteLoading, setInviteLoading] = useState(false);
   const [teamActionId, setTeamActionId] = useState<string | null>(null);
   const [profileDraft, setProfileDraft] = useState<EditorialProfileDraft>(profileToDraft(null));
@@ -4483,6 +4490,18 @@ export default function EditorialPage() {
 
   useEffect(() => {
     postsRef.current = posts;
+  }, [posts]);
+
+  useEffect(() => {
+    const categories = Array.from(new Set([
+      ...editableCategoryOptions,
+      ...posts.map((post) => String(post.category || '').trim()).filter(Boolean),
+    ]));
+    setInviteCategoryOptions(categories);
+    setInviteForm((current) => {
+      const merged = Array.from(new Set([...categories, ...current.allowedCategories]));
+      return current.allowedCategories.length === merged.length ? current : { ...current, allowedCategories: merged };
+    });
   }, [posts]);
 
   const loadPosts = useCallback(async (
@@ -5710,7 +5729,7 @@ export default function EditorialPage() {
       const selectedPublishedAt = fromInputDate(editing.publishedAt);
       const selectedIsFuture = Boolean(selectedPublishedAt && new Date(selectedPublishedAt).getTime() > Date.now());
       let resolvedStatus: PostStatus;
-      const profileAllowedCategories = (profile?.allowed_categories || []).filter((value): value is PostCategory => editableCategoryOptions.includes(value as PostCategory));
+      const profileAllowedCategories = (profile?.allowed_categories || []).map((value) => String(value || '').trim()).filter(Boolean);
       const requiresApproval = !isAdmin && (profile?.requires_approval !== false || profile?.can_publish_direct !== true);
 
       if (!isAdmin && profileAllowedCategories.length > 0 && !profileAllowedCategories.includes(editing.category)) {
@@ -6194,7 +6213,7 @@ export default function EditorialPage() {
       });
       const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
       if (!response.ok || payload?.success !== true) throw new Error(String(payload?.error || 'No se pudo enviar la invitación ahora.'));
-      setInviteForm({ name: '', email: '', role: 'creative_partner', allowedCategories: [], requiresApproval: true, canPublishDirect: false });
+      setInviteForm({ name: '', email: '', role: 'creative_partner', allowedCategories: inviteCategoryOptions, requiresApproval: true, canPublishDirect: false });
       showToast('Invitación enviada. Si el usuario aún no creó la contraseña, aparecerá como pendiente.');
       await loadTeamMembers();
     } catch (inviteError) {
@@ -6232,7 +6251,7 @@ export default function EditorialPage() {
         name: member.display_name,
         email: member.email,
         role: inviteRole,
-        allowedCategories: (member.allowed_categories || []).filter((value): value is PostCategory => editableCategoryOptions.includes(value as PostCategory)),
+        allowedCategories: (member.allowed_categories || []).filter(Boolean),
         requiresApproval: member.requires_approval !== false,
         canPublishDirect: member.can_publish_direct === true,
       }),
@@ -7718,7 +7737,7 @@ export default function EditorialPage() {
                               <div className="rounded-lg border border-background-200 bg-background-50 p-3">
                                 <p className="text-xs font-semibold text-foreground-600">Categorias permitidas</p>
                                 <div className="mt-2 flex flex-wrap gap-2">
-                                  {editableCategoryOptions.map((category) => {
+                                  {inviteCategoryOptions.map((category) => {
                                     const active = inviteForm.allowedCategories.includes(category);
                                     return (
                                       <button
@@ -7732,41 +7751,47 @@ export default function EditorialPage() {
                                         }))}
                                         className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${active ? 'border-accent-300 bg-accent-50 text-accent-800' : 'border-background-200 bg-white text-foreground-600 hover:border-accent-300'}`}
                                       >
-                                        {categoryLabels[category]}
+                                        {categoryLabel(category)}
                                       </button>
                                     );
                                   })}
                                 </div>
-                                <p className="mt-2 text-[11px] text-foreground-400">Sin selección significa todas las categorías.</p>
                               </div>
                             )}
                             {inviteForm.role !== 'user' && inviteForm.role !== 'admin' && (
                               <div className="space-y-2 rounded-lg border border-background-200 bg-background-50 p-3">
-                                <label className="flex items-center justify-between gap-3 text-sm font-semibold text-foreground-700">
+                                <button
+                                  type="button"
+                                  onClick={() => setInviteForm((current) => ({
+                                    ...current,
+                                    requiresApproval: !current.requiresApproval,
+                                    canPublishDirect: current.requiresApproval,
+                                  }))}
+                                  className="flex w-full items-center justify-between gap-3 text-left text-sm font-semibold text-foreground-700"
+                                  role="switch"
+                                  aria-checked={inviteForm.requiresApproval}
+                                >
                                   <span>Pasar por aprobación</span>
-                                  <input
-                                    type="checkbox"
-                                    checked={inviteForm.requiresApproval}
-                                    onChange={(event) => setInviteForm((current) => ({
-                                      ...current,
-                                      requiresApproval: event.target.checked,
-                                      canPublishDirect: event.target.checked ? false : current.canPublishDirect,
-                                    }))}
-                                  />
-                                </label>
-                                <label className="flex items-center justify-between gap-3 text-sm font-semibold text-foreground-700">
+                                  <span className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${inviteForm.requiresApproval ? 'bg-accent-600' : 'bg-background-300'}`}>
+                                    <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${inviteForm.requiresApproval ? 'translate-x-6' : 'translate-x-1'}`} />
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setInviteForm((current) => ({
+                                    ...current,
+                                    canPublishDirect: !(current.canPublishDirect && !current.requiresApproval),
+                                    requiresApproval: current.canPublishDirect && !current.requiresApproval,
+                                  }))}
+                                  className="flex w-full items-center justify-between gap-3 text-left text-sm font-semibold text-foreground-700"
+                                  role="switch"
+                                  aria-checked={inviteForm.canPublishDirect && !inviteForm.requiresApproval}
+                                >
                                   <span>Publicar a voluntad</span>
-                                  <input
-                                    type="checkbox"
-                                    checked={inviteForm.canPublishDirect && !inviteForm.requiresApproval}
-                                    onChange={(event) => setInviteForm((current) => ({
-                                      ...current,
-                                      canPublishDirect: event.target.checked,
-                                      requiresApproval: event.target.checked ? false : current.requiresApproval,
-                                    }))}
-                                  />
-                                </label>
-                                <p className="text-[11px] leading-4 text-foreground-400">Mesmo com liberdade, redes sociais, destaque e última hora ficam reservados ao admin.</p>
+                                  <span className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${inviteForm.canPublishDirect && !inviteForm.requiresApproval ? 'bg-accent-600' : 'bg-background-300'}`}>
+                                    <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${inviteForm.canPublishDirect && !inviteForm.requiresApproval ? 'translate-x-6' : 'translate-x-1'}`} />
+                                  </span>
+                                </button>
                               </div>
                             )}
 	                          </div>

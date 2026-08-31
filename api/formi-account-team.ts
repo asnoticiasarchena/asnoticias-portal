@@ -28,19 +28,6 @@ const formiInvestorRoleValues = ['investor', 'investidor'];
 const formiReaderRoleValues = ['collaborator', 'creative_director', 'user', 'reader', 'cliente', 'client', 'ondemand', 'on_demand', 'on_demand_user', 'customer', 'consumer'];
 const formiEditorialTeamRoleValues: FormiRole[] = ['admin', 'editor', 'creative_partner'];
 const formiInviteRoleValues: FormiRole[] = ['admin', 'editor', 'creative_partner', 'user'];
-const editableCategoryValues = new Set([
-  'politica',
-  'esportes',
-  'mercados',
-  'economia',
-  'empresas',
-  'geopolitica',
-  'sucesos',
-  'cultura',
-  'educacion',
-  'tecnologia',
-  'juegos',
-]);
 let cachedPool: InstanceType<typeof Pool> | null = null;
 
 function normalizeRole(value: unknown) {
@@ -102,7 +89,7 @@ function normalizeAllowedCategories(value: unknown) {
   const raw = Array.isArray(value) ? value : [];
   return raw
     .map((item) => cleanText(item).toLowerCase())
-    .filter((item, index, arr) => editableCategoryValues.has(item) && arr.indexOf(item) === index);
+    .filter((item, index, arr) => /^[a-z0-9_]{2,40}$/.test(item) && arr.indexOf(item) === index);
 }
 
 function normalizeEditorialPermissions(body: Record<string, unknown>, formiRole: FormiRole) {
