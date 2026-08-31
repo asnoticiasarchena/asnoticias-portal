@@ -7748,7 +7748,7 @@ export default function EditorialPage() {
                                       setInviteCategoriesTouched(false);
                                       setInviteForm((current) => ({ ...current, allowedCategories: inviteCategoryOptions }));
                                     }}
-                                    className="text-xs font-semibold text-accent-700 hover:text-accent-900"
+                                    className="shrink-0 text-xs font-semibold text-accent-700 underline-offset-2 transition hover:text-accent-900 hover:underline"
                                   >
                                     Resetar
                                   </button>
