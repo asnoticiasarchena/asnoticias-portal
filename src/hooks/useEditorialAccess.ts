@@ -12,7 +12,7 @@ export function resetEditorialAccessCache() {
 
 function canEditFromRole(value: unknown) {
   const role = mapFormiAppRoleToPortalRole(value);
-  return role === 'admin' || role === 'partner' || role === 'editor';
+  return role === 'admin';
 }
 
 async function checkFormiAccountApiAccess(accessToken: string) {

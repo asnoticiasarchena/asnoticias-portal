@@ -28,6 +28,19 @@ const formiInvestorRoleValues = ['investor', 'investidor'];
 const formiReaderRoleValues = ['collaborator', 'creative_director', 'user', 'reader', 'cliente', 'client', 'ondemand', 'on_demand', 'on_demand_user', 'customer', 'consumer'];
 const formiEditorialTeamRoleValues: FormiRole[] = ['admin', 'editor', 'creative_partner'];
 const formiInviteRoleValues: FormiRole[] = ['admin', 'editor', 'creative_partner', 'user'];
+const editableCategoryValues = new Set([
+  'politica',
+  'esportes',
+  'mercados',
+  'economia',
+  'empresas',
+  'geopolitica',
+  'sucesos',
+  'cultura',
+  'educacion',
+  'tecnologia',
+  'juegos',
+]);
 let cachedPool: InstanceType<typeof Pool> | null = null;
 
 function normalizeRole(value: unknown) {
@@ -83,6 +96,26 @@ function getBearerToken(request: { headers: Record<string, string | string[] | u
 
 function cleanText(value: unknown, fallback = '') {
   return String(value || fallback).replace(/\s+/g, ' ').trim();
+}
+
+function normalizeAllowedCategories(value: unknown) {
+  const raw = Array.isArray(value) ? value : [];
+  return raw
+    .map((item) => cleanText(item).toLowerCase())
+    .filter((item, index, arr) => editableCategoryValues.has(item) && arr.indexOf(item) === index);
+}
+
+function normalizeEditorialPermissions(body: Record<string, unknown>, formiRole: FormiRole) {
+  if (formiRole === 'admin') {
+    return { allowedCategories: [], requiresApproval: false, canPublishDirect: true };
+  }
+  const canPublishDirect = body.can_publish_direct === true;
+  const requiresApproval = body.requires_approval !== false || !canPublishDirect;
+  return {
+    allowedCategories: normalizeAllowedCategories(body.allowed_categories),
+    requiresApproval,
+    canPublishDirect: canPublishDirect && !requiresApproval,
+  };
 }
 
 function normalizeEmail(value: unknown) {
@@ -277,7 +310,10 @@ async function listTeamMembers(service) {
             coalesce(profile.job_title, app_user.profession) as profession,
             app_user.supabase_auth_id,
             profile.invited_at,
-            profile.invite_accepted_at
+            profile.invite_accepted_at,
+            profile.allowed_categories,
+            profile.requires_approval,
+            profile.can_publish_direct
           from public.users app_user
           left join public.editorial_profiles profile
             on profile.id::text = app_user.supabase_auth_id
@@ -289,7 +325,7 @@ async function listTeamMembers(service) {
         ),
         pool.query(
           `
-          select id, email, display_name, role::text as role, active, slug, avatar_url, invited_at, invite_accepted_at
+          select id, email, display_name, role::text as role, active, slug, avatar_url, invited_at, invite_accepted_at, allowed_categories, requires_approval, can_publish_direct
           from public.editorial_profiles
           where active = true
              or invite_accepted_at is null
@@ -320,7 +356,7 @@ async function listTeamMembers(service) {
       .order('name', { ascending: true }),
       service
       .from('editorial_profiles')
-      .select('id, email, display_name, role, active, slug, avatar_url, invited_at, invite_accepted_at')
+      .select('id, email, display_name, role, active, slug, avatar_url, invited_at, invite_accepted_at, allowed_categories, requires_approval, can_publish_direct')
       .or('active.eq.true,invite_accepted_at.is.null')
       .order('invited_at', { ascending: false }),
   ]);
@@ -342,6 +378,9 @@ async function listTeamMembers(service) {
         profession: invite?.job_title || user.profession,
         invited_at: invite?.invited_at || null,
         invite_accepted_at: invite?.invite_accepted_at || null,
+        allowed_categories: invite?.allowed_categories || [],
+        requires_approval: invite?.requires_approval,
+        can_publish_direct: invite?.can_publish_direct,
       });
     }),
     ...((pendingInvites || [])
@@ -377,6 +416,9 @@ function memberFromFormiUser(user) {
     public_email: null,
     invited_at: invitedAt,
     invite_accepted_at: inviteAcceptedAt,
+    allowed_categories: Array.isArray(user.allowed_categories) ? user.allowed_categories : [],
+    requires_approval: role === 'admin' ? false : user.requires_approval !== false,
+    can_publish_direct: role === 'admin' ? true : user.can_publish_direct === true,
     account_source: invitedAt ? 'invite' : 'portal',
   };
 }
@@ -404,6 +446,9 @@ function memberFromPendingInvite(profile) {
     public_email: null,
     invited_at: profile.invited_at || null,
     invite_accepted_at: profile.invite_accepted_at || null,
+    allowed_categories: Array.isArray(profile.allowed_categories) ? profile.allowed_categories : [],
+    requires_approval: mapPortalRole(profile.role) === 'admin' ? false : profile.requires_approval !== false,
+    can_publish_direct: mapPortalRole(profile.role) === 'admin' ? true : profile.can_publish_direct === true,
     account_source: 'invite',
   };
 }
@@ -527,6 +572,7 @@ export default async function handler(request, response) {
         response.status(400).json({ error: 'La invitación solo acepta administrador, editor, parceiro o leitor.' });
         return;
       }
+      const editorialPermissions = normalizeEditorialPermissions(body, formiRole);
 
       const authMetadata = {
         display_name: name,
@@ -587,6 +633,9 @@ export default async function handler(request, response) {
         active: true,
         slug,
         job_title: portalJobTitle(formiRole),
+        allowed_categories: editorialPermissions.allowedCategories,
+        requires_approval: editorialPermissions.requiresApproval,
+        can_publish_direct: editorialPermissions.canPublishDirect,
         invited_at: new Date().toISOString(),
         invite_accepted_at: existingProfile.data?.invite_accepted_at || null,
       }, { onConflict: 'id' });
@@ -659,6 +708,7 @@ export default async function handler(request, response) {
           response.status(400).json({ error: 'El acceso solo acepta administrador, editor, parceiro o leitor.' });
           return;
         }
+        const editorialPermissions = normalizeEditorialPermissions(body, nextRole);
         const { error } = await service.from('users').update({ role: nextRole, updated_at: new Date().toISOString() }).eq('uid', targetUid);
         if (error) throw error;
         if (target.supabase_auth_id) {
@@ -671,6 +721,9 @@ export default async function handler(request, response) {
               role: mapPortalRole(nextRole),
               active: mapPortalRole(nextRole) !== 'reader',
               job_title: portalJobTitle(nextRole),
+              allowed_categories: editorialPermissions.allowedCategories,
+              requires_approval: editorialPermissions.requiresApproval,
+              can_publish_direct: editorialPermissions.canPublishDirect,
             }, { onConflict: 'id' });
           if (profileError) throw profileError;
           await service.auth.admin.updateUserById(target.supabase_auth_id, {

@@ -73,6 +73,9 @@ interface EditorialProfile {
   invite_accepted_at?: string | null;
   two_factor_enabled?: boolean | null;
   two_factor_enabled_at?: string | null;
+  allowed_categories?: string[] | null;
+  requires_approval?: boolean | null;
+  can_publish_direct?: boolean | null;
 }
 
 interface FormState {
@@ -250,6 +253,9 @@ interface InviteFormState {
   name: string;
   email: string;
   role: FormiAccessRole;
+  allowedCategories: PostCategory[];
+  requiresApproval: boolean;
+  canPublishDirect: boolean;
 }
 
 type EditorialUserAction = 'update_role' | 'revoke_access' | 'restore_access' | 'delete_account';
@@ -334,7 +340,7 @@ function canAccessAccountTab(tab: EditorialTab, profile: EditorialProfile | null
   if (!profile) return true;
   if (tab === 'studio') return profile.role === 'admin';
   if (tab === 'posts') return profile.role !== 'reader';
-  if (tab === 'review') return profile.role === 'admin' || profile.role === 'editor';
+  if (tab === 'review') return profile.role === 'admin';
   if (tab === 'analytics' || tab === 'team') return profile.role === 'admin';
   return true;
 }
@@ -1159,7 +1165,7 @@ const socialProfileFields = [
 
 const MAX_PROFILE_BIO_LENGTH = 300;
 
-const editorialProfileBaseFields = 'id, email, display_name, role, active, slug, avatar_url, job_title, bio, website_url, linkedin_url, instagram_url, x_url, youtube_url, public_email';
+const editorialProfileBaseFields = 'id, email, display_name, role, active, slug, avatar_url, job_title, bio, website_url, linkedin_url, instagram_url, x_url, youtube_url, public_email, allowed_categories, requires_approval, can_publish_direct';
 const editorialProfileBaseFieldsWithSecurity = `${editorialProfileBaseFields}, two_factor_enabled, two_factor_enabled_at`;
 const editorialProfileFields = `${editorialProfileBaseFieldsWithSecurity}, invited_at, invite_accepted_at`;
 const editorialProfileLegacyFields = `${editorialProfileBaseFields}, invited_at, invite_accepted_at`;
@@ -1190,6 +1196,9 @@ function normalizeEditorialProfileRow(row: unknown, options: { legacyAccepted?: 
   const hasInvitedAtField = Object.prototype.hasOwnProperty.call(profile, 'invited_at');
   return {
     ...profile,
+    allowed_categories: Array.isArray(profile.allowed_categories) ? profile.allowed_categories : [],
+    requires_approval: profile.role === 'admin' ? false : profile.requires_approval !== false,
+    can_publish_direct: profile.role === 'admin' ? true : profile.can_publish_direct === true,
     two_factor_enabled: profile.two_factor_enabled === true && Boolean(profile.two_factor_enabled_at),
     two_factor_enabled_at: profile.two_factor_enabled_at || null,
     invited_at: hasInvitedAtField ? profile.invited_at ?? null : null,
@@ -1308,6 +1317,9 @@ function profileFromFormiRole(user: User, role: EditorialRole, source?: Record<s
     x_url: String(source?.x_url || source?.xUrl || '') || null,
     youtube_url: String(source?.youtube_url || source?.youtubeUrl || '') || null,
     public_email: String(source?.public_email || source?.publicEmail || '') || null,
+    allowed_categories: Array.isArray(source?.allowed_categories) ? source.allowed_categories as string[] : [],
+    requires_approval: role === 'admin' ? false : source?.requires_approval !== false,
+    can_publish_direct: role === 'admin' ? true : source?.can_publish_direct === true,
     two_factor_enabled: false,
     two_factor_enabled_at: null,
     invited_at: null,
@@ -4027,7 +4039,7 @@ export default function EditorialPage() {
   const [teamLoading, setTeamLoading] = useState(false);
   const [teamLoaded, setTeamLoaded] = useState(false);
   const [teamLoadError, setTeamLoadError] = useState('');
-  const [inviteForm, setInviteForm] = useState<InviteFormState>({ name: '', email: '', role: 'creative_partner' });
+  const [inviteForm, setInviteForm] = useState<InviteFormState>({ name: '', email: '', role: 'creative_partner', allowedCategories: [], requiresApproval: true, canPublishDirect: false });
   const [inviteLoading, setInviteLoading] = useState(false);
   const [teamActionId, setTeamActionId] = useState<string | null>(null);
   const [profileDraft, setProfileDraft] = useState<EditorialProfileDraft>(profileToDraft(null));
@@ -4062,14 +4074,14 @@ export default function EditorialPage() {
   const isAdmin = profile?.role === 'admin';
   const isReader = profile?.role === 'reader';
   const hasEditorialAccess = Boolean(profile && profile.role !== 'reader');
-  const canPublish = Boolean(profile && (profile.role === 'admin' || profile.role === 'editor'));
-  const visiblePostTableColumns = useMemo(() => (canPublish ? postTableColumnsWithMetrics : postTableColumnsWithoutMetrics), [canPublish]);
+  const canPublish = Boolean(profile && (isAdmin || (profile.can_publish_direct === true && profile.requires_approval === false)));
+  const visiblePostTableColumns = useMemo(() => (isAdmin ? postTableColumnsWithMetrics : postTableColumnsWithoutMetrics), [isAdmin]);
   const isPartner = profile?.role === 'partner';
   const pendingReviewPosts = posts.filter((post) => post.status === 'pending_review');
 
   useEffect(() => {
-    setPostTableColumnWidths(canPublish ? publisherPostTableColumnWidths : standardPostTableColumnWidths);
-  }, [canPublish]);
+    setPostTableColumnWidths(isAdmin ? publisherPostTableColumnWidths : standardPostTableColumnWidths);
+  }, [isAdmin]);
 
   const filteredPosts = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -4232,7 +4244,7 @@ export default function EditorialPage() {
 	  }, []);
 
   const loadEditorialMetrics = useCallback(async () => {
-    if (!canPublish) {
+    if (!isAdmin) {
       setPostMetrics({});
       setOverview(null);
       setDailyViews([]);
@@ -4310,7 +4322,7 @@ export default function EditorialPage() {
       setEditorialSuggestions([]);
       setPublicNewsSuggestions([]);
     }
-  }, [canPublish, overviewDays, radarDateFilter, radarGenerationFilter]);
+  }, [isAdmin, overviewDays, radarDateFilter, radarGenerationFilter]);
 
   const loadTeamMembers = useCallback(async () => {
     if (!isAdmin) {
@@ -5698,8 +5710,16 @@ export default function EditorialPage() {
       const selectedPublishedAt = fromInputDate(editing.publishedAt);
       const selectedIsFuture = Boolean(selectedPublishedAt && new Date(selectedPublishedAt).getTime() > Date.now());
       let resolvedStatus: PostStatus;
+      const profileAllowedCategories = (profile?.allowed_categories || []).filter((value): value is PostCategory => editableCategoryOptions.includes(value as PostCategory));
+      const requiresApproval = !isAdmin && (profile?.requires_approval !== false || profile?.can_publish_direct !== true);
 
-      if (isPartner) {
+      if (!isAdmin && profileAllowedCategories.length > 0 && !profileAllowedCategories.includes(editing.category)) {
+        showToast('Tu acceso no permite publicar en esta categoría.', 'error');
+        setSaving(false);
+        return;
+      }
+
+      if (requiresApproval) {
         resolvedStatus = action === 'draft' ? 'draft' : 'pending_review';
       } else if (!editing.id) {
         resolvedStatus = action === 'draft'
@@ -5783,13 +5803,13 @@ export default function EditorialPage() {
         author_id: resolvedAuthorId,
         source_kind: editing.sourceKind,
         status: resolvedStatus,
-        is_breaking: editing.isBreaking,
-        is_featured: editing.isFeatured,
+        is_breaking: isAdmin ? editing.isBreaking : false,
+        is_featured: isAdmin ? editing.isFeatured : false,
         published_at: publishedAt,
         editorial_meta: {
           ...previousMeta,
           territory: editing.territory,
-          publicationChannels: publicationChannelsPreference,
+          publicationChannels: isAdmin ? publicationChannelsPreference : {},
           primarySource: primaryReference?.name || previousMeta.primarySource || null,
           primaryUrl: primaryReference?.url || previousMeta.primaryUrl || null,
           originalLink: previousMeta.originalLink || null,
@@ -5863,7 +5883,7 @@ export default function EditorialPage() {
 
       const savedPost = data as DatabasePost;
       const selectedSocialPlatforms = socialPlatformsFromFormState(formSocialPublish);
-      const shouldPublishSocial = payload.status === 'published' && selectedSocialPlatforms.length && (!editing.id || formSocialPublish.enabled);
+      const shouldPublishSocial = isAdmin && payload.status === 'published' && selectedSocialPlatforms.length && (!editing.id || formSocialPublish.enabled);
       setLastSavedPost(savedPost);
       setPosts((current) => {
         const exists = current.some((post) => post.id === savedPost.id);
@@ -5912,6 +5932,7 @@ export default function EditorialPage() {
   };
 
   const deletePost = async (post: DatabasePost) => {
+    if (!isAdmin) return;
     setSaving(true);
     setError('');
     try {
@@ -5930,6 +5951,7 @@ export default function EditorialPage() {
   };
 
   const confirmDeletePost = (post: DatabasePost) => {
+    if (!isAdmin) return;
     openConfirmDialog({
       title: 'Apagar post?',
       description: 'Essa ação remove o post do portal e arquiva o registro no banco.',
@@ -5941,6 +5963,7 @@ export default function EditorialPage() {
   };
 
   const applyBreakingToggle = async (post: DatabasePost) => {
+    if (!isAdmin) return;
     setError('');
     const nextValue = !post.is_breaking;
     setPosts((current) => current.map((item) => item.id === post.id ? { ...item, is_breaking: nextValue } : item));
@@ -5957,6 +5980,7 @@ export default function EditorialPage() {
   };
 
   const confirmBreakingToggle = (post: DatabasePost) => {
+    if (!isAdmin) return;
     const nextValue = !post.is_breaking;
     openConfirmDialog({
       title: nextValue ? 'Activar última hora?' : 'Quitar última hora?',
@@ -5971,6 +5995,7 @@ export default function EditorialPage() {
   };
 
   const applyFeaturedToggle = async (post: DatabasePost) => {
+    if (!isAdmin) return;
     setError('');
     const nextValue = !post.is_featured;
     setPosts((current) => current.map((item) => item.id === post.id ? { ...item, is_featured: nextValue } : item));
@@ -5987,6 +6012,7 @@ export default function EditorialPage() {
   };
 
   const confirmFeaturedToggle = (post: DatabasePost) => {
+    if (!isAdmin) return;
     const nextValue = !post.is_featured;
     openConfirmDialog({
       title: nextValue ? 'Activar destacado?' : 'Quitar destacado?',
@@ -6001,7 +6027,7 @@ export default function EditorialPage() {
   };
 
   const moderatePost = async (post: DatabasePost, decision: 'approve' | 'reject' | 'archive') => {
-    if (!canPublish) return;
+    if (!isAdmin) return;
     setSaving(true);
     setError('');
     try {
@@ -6140,7 +6166,7 @@ export default function EditorialPage() {
     });
   };
 
-  const sendInviteTo = async (invite: Pick<InviteFormState, 'name' | 'email' | 'role'>) => {
+  const sendInviteTo = async (invite: Pick<InviteFormState, 'name' | 'email' | 'role' | 'allowedCategories' | 'requiresApproval' | 'canPublishDirect'>) => {
     if (!isAdmin) return;
     setInviteLoading(true);
     setError('');
@@ -6161,11 +6187,14 @@ export default function EditorialPage() {
           name: invite.name,
           email: invite.email,
           formi_role: invite.role,
+          allowed_categories: invite.allowedCategories,
+          requires_approval: invite.requiresApproval,
+          can_publish_direct: invite.canPublishDirect,
         }),
       });
       const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
       if (!response.ok || payload?.success !== true) throw new Error(String(payload?.error || 'No se pudo enviar la invitación ahora.'));
-      setInviteForm({ name: '', email: '', role: 'creative_partner' });
+      setInviteForm({ name: '', email: '', role: 'creative_partner', allowedCategories: [], requiresApproval: true, canPublishDirect: false });
       showToast('Invitación enviada. Si el usuario aún no creó la contraseña, aparecerá como pendiente.');
       await loadTeamMembers();
     } catch (inviteError) {
@@ -6199,7 +6228,14 @@ export default function EditorialPage() {
       detail: `${member.display_name} · ${member.email}`,
       confirmLabel: 'Reenviar invitación',
       tone: 'primary',
-      onConfirm: () => sendInviteTo({ name: member.display_name, email: member.email, role: inviteRole }),
+      onConfirm: () => sendInviteTo({
+        name: member.display_name,
+        email: member.email,
+        role: inviteRole,
+        allowedCategories: (member.allowed_categories || []).filter((value): value is PostCategory => editableCategoryOptions.includes(value as PostCategory)),
+        requiresApproval: member.requires_approval !== false,
+        canPublishDirect: member.can_publish_direct === true,
+      }),
     });
   };
 
@@ -6800,7 +6836,7 @@ export default function EditorialPage() {
   const editorialTabs: EditorialTabItem[] = ([
     { id: 'posts', label: isPartner ? 'Mis contenidos' : 'Contenidos', icon: 'ri-article-line', visible: hasEditorialAccess },
     { id: 'studio', label: 'Studio', icon: 'ri-magic-line', visible: isAdmin },
-    { id: 'review', label: 'Aprobaciones', icon: 'ri-shield-check-line', visible: canPublish },
+    { id: 'review', label: 'Aprobaciones', icon: 'ri-shield-check-line', visible: isAdmin },
     { id: 'analytics', label: 'Analytics', icon: 'ri-bar-chart-2-line', visible: isAdmin },
     { id: 'team', label: 'Equipo', icon: 'ri-team-line', visible: isAdmin },
 	    { id: 'profile', label: 'Perfil', icon: 'ri-user-settings-line', visible: true },
@@ -7037,7 +7073,7 @@ export default function EditorialPage() {
                   <h2 className="font-heading text-2xl font-bold">{editing?.id ? 'Editar post' : 'Novo post'}</h2>
                 </div>
               <div className="flex items-center gap-2">
-                {editing?.id && canPublish && (
+                {editing?.id && isAdmin && (
                   <button
                     type="button"
                     onClick={() => {
@@ -7142,7 +7178,7 @@ export default function EditorialPage() {
                         {territoryOptions.map((territory) => <option key={territory} value={territory}>{territory}</option>)}
                       </select>
                     </label>
-                    {canPublish && (
+                    {isAdmin && (
                       <div className="mt-4 rounded-lg border border-background-200 bg-background-50 p-3">
                         <div className="flex items-center justify-between gap-3">
 	                          <div>
@@ -7658,7 +7694,15 @@ export default function EditorialPage() {
 		                              <div className="relative">
 		                                <select
 		                                  value={inviteForm.role}
-		                                  onChange={(event) => setInviteForm({ ...inviteForm, role: event.target.value as FormiAccessRole })}
+		                                  onChange={(event) => {
+                                      const role = event.target.value as FormiAccessRole;
+                                      setInviteForm({
+                                        ...inviteForm,
+                                        role,
+                                        requiresApproval: role === 'admin' ? false : inviteForm.requiresApproval,
+                                        canPublishDirect: role === 'admin' ? true : inviteForm.canPublishDirect,
+                                      });
+                                    }}
 		                                  className="h-12 w-full appearance-none rounded-md border border-background-200 bg-background-50 px-3 pr-10 text-sm text-foreground-800 outline-none focus:border-accent-500"
 		                                >
 	                                      {formiAccessOptions.map((option) => (
@@ -7670,6 +7714,61 @@ export default function EditorialPage() {
 		                                <i className="ri-arrow-down-s-line pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-foreground-400" />
 		                              </div>
 		                            </label>
+                            {inviteForm.role !== 'user' && inviteForm.role !== 'admin' && (
+                              <div className="rounded-lg border border-background-200 bg-background-50 p-3">
+                                <p className="text-xs font-semibold text-foreground-600">Categorias permitidas</p>
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                  {editableCategoryOptions.map((category) => {
+                                    const active = inviteForm.allowedCategories.includes(category);
+                                    return (
+                                      <button
+                                        key={category}
+                                        type="button"
+                                        onClick={() => setInviteForm((current) => ({
+                                          ...current,
+                                          allowedCategories: active
+                                            ? current.allowedCategories.filter((item) => item !== category)
+                                            : [...current.allowedCategories, category],
+                                        }))}
+                                        className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${active ? 'border-accent-300 bg-accent-50 text-accent-800' : 'border-background-200 bg-white text-foreground-600 hover:border-accent-300'}`}
+                                      >
+                                        {categoryLabels[category]}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                <p className="mt-2 text-[11px] text-foreground-400">Sin selección significa todas las categorías.</p>
+                              </div>
+                            )}
+                            {inviteForm.role !== 'user' && inviteForm.role !== 'admin' && (
+                              <div className="space-y-2 rounded-lg border border-background-200 bg-background-50 p-3">
+                                <label className="flex items-center justify-between gap-3 text-sm font-semibold text-foreground-700">
+                                  <span>Pasar por aprobación</span>
+                                  <input
+                                    type="checkbox"
+                                    checked={inviteForm.requiresApproval}
+                                    onChange={(event) => setInviteForm((current) => ({
+                                      ...current,
+                                      requiresApproval: event.target.checked,
+                                      canPublishDirect: event.target.checked ? false : current.canPublishDirect,
+                                    }))}
+                                  />
+                                </label>
+                                <label className="flex items-center justify-between gap-3 text-sm font-semibold text-foreground-700">
+                                  <span>Publicar a voluntad</span>
+                                  <input
+                                    type="checkbox"
+                                    checked={inviteForm.canPublishDirect && !inviteForm.requiresApproval}
+                                    onChange={(event) => setInviteForm((current) => ({
+                                      ...current,
+                                      canPublishDirect: event.target.checked,
+                                      requiresApproval: event.target.checked ? false : current.requiresApproval,
+                                    }))}
+                                  />
+                                </label>
+                                <p className="text-[11px] leading-4 text-foreground-400">Mesmo com liberdade, redes sociais, destaque e última hora ficam reservados ao admin.</p>
+                              </div>
+                            )}
 	                          </div>
 	                        </div>
                         <div className="mt-auto border-t border-background-200 px-5 py-4">
@@ -8829,7 +8928,7 @@ export default function EditorialPage() {
 	                          <col style={{ width: `${postTableColumnWidths.status}%` }} />
 	                          <col style={{ width: `${postTableColumnWidths.publication}%` }} />
 	                          <col style={{ width: `${postTableColumnWidths.author}%` }} />
-	                          {canPublish && <col style={{ width: `${postTableColumnWidths.metrics}%` }} />}
+	                          {isAdmin && <col style={{ width: `${postTableColumnWidths.metrics}%` }} />}
 	                          <col style={{ width: `${postTableColumnWidths.breaking}%` }} />
 	                          <col style={{ width: `${postTableColumnWidths.featured}%` }} />
 	                          <col style={{ width: `${postTableColumnWidths.actions}%` }} />
@@ -8866,7 +8965,7 @@ export default function EditorialPage() {
                               </button>
                               {renderPostTableResizeHandle('author')}
                             </th>
-                            {canPublish && (
+                            {isAdmin && (
                               <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
                                 Métricas
                                 {renderPostTableResizeHandle('metrics')}
@@ -8917,7 +9016,7 @@ export default function EditorialPage() {
                                   {post.published_at ? getRelativeTime(post.published_at) : 'Sin publicación'}
                                 </td>
                                 <td className="overflow-hidden px-3 py-4 text-foreground-500 whitespace-nowrap">{authorLabel}</td>
-                                {canPublish && (
+                                {isAdmin && (
                                   <td className="overflow-hidden px-3 py-4">
                                     <div className="flex min-w-0 items-center gap-2 text-xs text-foreground-500">
                                       <span className="inline-flex items-center gap-1"><i className="ri-eye-line" />{formatNumber(metrics.views)}</span>
@@ -8930,7 +9029,7 @@ export default function EditorialPage() {
                                   <button
                                     type="button"
                                     onClick={() => confirmBreakingToggle(post)}
-                                    disabled={!canPublish}
+                                    disabled={!isAdmin}
                                     className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors disabled:opacity-50 ${post.is_breaking ? 'bg-red-600' : 'bg-background-300'}`}
                                     role="switch"
                                     aria-checked={post.is_breaking}
@@ -8942,7 +9041,7 @@ export default function EditorialPage() {
                                   <button
                                     type="button"
                                     onClick={() => confirmFeaturedToggle(post)}
-                                    disabled={!canPublish}
+                                    disabled={!isAdmin}
                                     className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors disabled:opacity-50 ${post.is_featured ? 'bg-accent-600' : 'bg-background-300'}`}
                                     role="switch"
                                     aria-checked={post.is_featured}
@@ -8955,7 +9054,8 @@ export default function EditorialPage() {
                                   <PostActionsMenu
                                     post={post}
                                     canPublish={canPublish}
-                                    showReviewActions={activeTab === 'review'}
+                                    canDelete={isAdmin}
+                                    showReviewActions={activeTab === 'review' && isAdmin}
                                     getPostPath={getPostPath}
                                     onApprove={(targetPost) => confirmModeration(targetPost, 'approve')}
                                     onReject={(targetPost) => confirmModeration(targetPost, 'reject')}

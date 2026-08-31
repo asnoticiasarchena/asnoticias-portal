@@ -6,6 +6,7 @@ import type { DatabasePost } from '@/lib/postMapper';
 interface PostActionsMenuProps {
   post: DatabasePost;
   canPublish: boolean;
+  canDelete: boolean;
   showReviewActions: boolean;
   getPostPath: (post: Pick<DatabasePost, 'slug' | 'title'>) => string;
   onApprove: (post: DatabasePost) => void;
@@ -20,6 +21,7 @@ interface PostActionsMenuProps {
 export default function PostActionsMenu({
   post,
   canPublish,
+  canDelete,
   showReviewActions,
   getPostPath,
   onApprove,
@@ -154,7 +156,7 @@ export default function PostActionsMenu({
             <i className="ri-edit-line" />
             Editar
           </button>
-          {canPublish && (
+          {canDelete && (
             <button type="button" onClick={() => { close(); onDelete(post); }} className="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-medium text-red-700 hover:bg-red-50">
               <i className="ri-delete-bin-line" />
               Apagar
