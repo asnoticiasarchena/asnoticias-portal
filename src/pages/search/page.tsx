@@ -53,6 +53,7 @@ const CATEGORY_NAMES: Record<string, string> = {
   politica: getFormCategoryLabel('politica'),
   sucesos: getFormCategoryLabel('sucesos'),
   cultura: getFormCategoryLabel('cultura'),
+  musica: getFormCategoryLabel('musica'),
   educacion: getFormCategoryLabel('educacion'),
   tecnologia: getFormCategoryLabel('tecnologia'),
   juegos: getFormCategoryLabel('juegos'),

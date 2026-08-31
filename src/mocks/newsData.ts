@@ -16,6 +16,7 @@ type NewsCategory =
   | 'politica'
   | 'sucesos'
   | 'cultura'
+  | 'musica'
   | 'educacion'
   | 'tecnologia'
   | 'juegos';

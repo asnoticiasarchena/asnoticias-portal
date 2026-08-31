@@ -39,6 +39,7 @@ type PostCategory =
   | 'politica'
   | 'sucesos'
   | 'cultura'
+  | 'musica'
   | 'educacion'
   | 'tecnologia'
   | 'juegos';
@@ -578,6 +579,7 @@ const categoryLabels: Record<PostCategory, string> = {
   politica: getFormCategoryLabel('politica'),
   sucesos: getFormCategoryLabel('sucesos'),
   cultura: getFormCategoryLabel('cultura'),
+  musica: getFormCategoryLabel('musica'),
   educacion: getFormCategoryLabel('educacion'),
   tecnologia: getFormCategoryLabel('tecnologia'),
   juegos: getFormCategoryLabel('juegos'),
@@ -593,6 +595,7 @@ const editableCategoryOptions: PostCategory[] = [
   'politica',
   'sucesos',
   'cultura',
+  'musica',
   'educacion',
   'tecnologia',
   'juegos',
