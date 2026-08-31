@@ -47,6 +47,10 @@ const EDITORIAL_ATTEMPT_BATCH_SIZE = Number.parseInt(process.env.EDITORIAL_ATTEM
 const DB_QUERY_RETRY_ATTEMPTS = Number.parseInt(process.env.DB_QUERY_RETRY_ATTEMPTS || '5', 10);
 const RECENT_NEWS_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_WINDOW_MINUTES || '60', 10);
 const RECENT_NEWS_FALLBACK_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_FALLBACK_WINDOW_MINUTES || '1440', 10);
+const EDITORIAL_AI_TRIAGE_MAX_ITEMS = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MAX_ITEMS || '24', 10);
+const EDITORIAL_AI_TRIAGE_MIN_SCORE = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MIN_SCORE || '35', 10);
+const EDITORIAL_AI_TRIAGE_DISABLED = process.env.EDITORIAL_AI_TRIAGE_DISABLED === '1';
+const EDITORIAL_AI_SEARCH_DISABLED = process.env.EDITORIAL_AI_SEARCH_DISABLED === '1';
 const MANUAL_SUGGESTION_ID = readEnv('MANUAL_SUGGESTION_ID', 'EDITORIAL_SUGGESTION_ID', 'SUGGESTION_ID');
 const { Pool } = pg;
 const GENERATED_ARTICLE_MANIFEST = process.env.GENERATED_ARTICLE_MANIFEST || path.join(process.cwd(), '.asnoticias-portal', 'latest-generated-post.json');
@@ -68,6 +72,7 @@ const SOURCE_TIER_SCORE = {
   regional_media: 22,
   official_social: 18,
   google_news: 10,
+  ai_web_search: 14,
   global_media: 6,
   executive_business: 12,
   business_brand: 10,
@@ -1870,7 +1875,7 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
         end,
         discovered_at
       ) >= now() - ($1::text || ' minutes')::interval
-      and score >= 55
+      and score >= $2
     order by
       is_favorite desc,
       case
@@ -1894,7 +1899,7 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       discovered_at desc
     limit 30
     `,
-    [lookbackMinutes],
+    [lookbackMinutes, Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 35],
     'pautas recentes do radar',
   );
   const seen = new Set();
@@ -1957,6 +1962,300 @@ function hasTriageableResearchSubject(item) {
   const hasBusinessSignal = /(noticia|actualidad|municipal|servicio|deporte|salud|comercio|fiesta|evento|agenda|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n|estreno|empleo|turismo|suceso|aviso|alerta|ayuntamiento|murcia|archena|molina de segura|valle de ricote)/i.test(text);
   const isColdAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !hasKnownEnterpriseSubject(text);
   return hasNamedSubject && hasBusinessSignal && !isColdAbstract;
+}
+
+function compactResearchItemForAiTriage(item, index) {
+  const url = normalizePublicUrl(item?.link || item?.sourceUrl);
+  const territory = normalizeTerritoryLabel(item?.territory || inferItemTerritory(item));
+  const publishedAt = parsePublishedAt(item?.publishedAt) || parsePublishedAt(item?.source_published_at) || 0;
+  return {
+    id: String(index + 1),
+    url,
+    title: cleanMarkdownLabel(item?.title || item?.sourceTitle || '', '').slice(0, 180),
+    sourceName: cleanMarkdownLabel(item?.sourceName || '', '').slice(0, 80),
+    sourceTier: String(item?.sourceTier || '').slice(0, 40),
+    territory: territory || 'Interés general',
+    category: cleanMarkdownLabel(item?.category || '', '').slice(0, 40),
+    score: Math.round(scoreResearchItem(item)),
+    publishedAt: publishedAt ? new Date(publishedAt).toISOString() : '',
+    summary: cleanMarkdownLabel(item?.description || item?.sourceDescription || '', '').slice(0, 280),
+  };
+}
+
+function parseAiTriagePayload(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed?.decisions) ? parsed.decisions : [];
+  } catch {
+    const jsonText = extractFirstJsonObject(raw);
+    if (!jsonText) return [];
+    try {
+      const parsed = JSON.parse(jsonText);
+      return Array.isArray(parsed?.decisions) ? parsed.decisions : [];
+    } catch {
+      return [];
+    }
+  }
+}
+
+function extractFirstJsonObject(text) {
+  const raw = String(text || '');
+  const start = raw.indexOf('{');
+  if (start < 0) return '';
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < raw.length; index += 1) {
+    const char = raw[index];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === '\\') {
+        escaped = true;
+      } else if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      continue;
+    }
+    if (char === '{') depth += 1;
+    if (char === '}') {
+      depth -= 1;
+      if (depth === 0) return raw.slice(start, index + 1);
+    }
+  }
+  return '';
+}
+
+async function triageResearchItemsWithAi(pool, items, recentTopics = []) {
+  if (EDITORIAL_AI_TRIAGE_DISABLED || !OPENAI_API_KEY) {
+    return items.sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
+  }
+
+  const maxItems = Number.isFinite(EDITORIAL_AI_TRIAGE_MAX_ITEMS) && EDITORIAL_AI_TRIAGE_MAX_ITEMS > 0
+    ? EDITORIAL_AI_TRIAGE_MAX_ITEMS
+    : 24;
+  const ranked = [...items].sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
+  const compactItems = ranked.slice(0, maxItems).map(compactResearchItemForAiTriage);
+  const recentContext = recentTopics.slice(0, 30).map((title, index) => `${index + 1}. ${title}`).join('\n') || 'Sin temas recientes.';
+  const prompt = `
+Actúa como editor jefe de AS Noticias. No escribas artículos. Solo clasifica pautas candidatas para decidir cuáles merecen gastar generación de noticia.
+
+Cobertura editorial:
+- Prioridad máxima: Archena.
+- Prioridad alta: Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas y Las Torres de Cotillas.
+- Murcia ciudad y Región de Murcia solo si el tema tiene impacto real para lectores del Valle del Segura o interés regional claro.
+- España y Europa solo si es una noticia fuerte, factual, relevante o curiosa para la audiencia local.
+- Rechaza noticias locales de municipios fuera de la lista cuando sean obras, fiestas, tráfico, sucesos menores o agenda sin impacto regional.
+- Rechaza duplicados, galerías puras sin hecho noticioso, titulares genéricos, agregadores sin asunto claro, opinión, efemérides flojas y temas sin fecha/fuente concreta.
+- No fuerces Archena ni ningún pueblo si la fuente no lo sustenta.
+
+Devuelve JSON válido con este formato:
+{
+  "decisions": [
+    {
+      "id": "1",
+      "url": "https://...",
+      "decision": "approve" o "reject",
+      "priority": 0-100,
+      "territory": "territorio correcto",
+      "category": "noticias|politica|sucesos|deporte|salud|comercio|cultura|educacion|tecnologia|juegos|opinion",
+      "reason": "motivo editorial breve"
+    }
+  ]
+}
+
+Pautas candidatas:
+${JSON.stringify(compactItems, null, 2)}
+
+Temas recientes que NO se deben duplicar:
+${recentContext}
+`;
+
+  try {
+    const response = await fetchOpenAiWithRetry('triagem editorial compacta', 'https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: OPENAI_CHAT_MODEL,
+        messages: [
+          { role: 'system', content: 'Eres editor jefe local. Responde solo JSON válido, sin markdown.' },
+          { role: 'user', content: prompt },
+        ],
+        response_format: { type: 'json_object' },
+      }),
+    }, OPENAI_TEXT_RETRY_ATTEMPTS);
+    const payload = await response.json();
+    const decisions = parseAiTriagePayload(payload.choices?.[0]?.message?.content || '');
+    const byKey = new Map();
+    for (const decision of decisions) {
+      const id = String(decision?.id || '').trim();
+      const url = normalizePublicUrl(decision?.url || '');
+      if (id) byKey.set(`id:${id}`, decision);
+      if (url) byKey.set(`url:${url}`, decision);
+    }
+
+    const approved = [];
+    const rejectedSuggestions = [];
+    for (let index = 0; index < compactItems.length; index += 1) {
+      const compact = compactItems[index];
+      const item = ranked[index];
+      const decision = byKey.get(`id:${compact.id}`) || byKey.get(`url:${compact.url}`);
+      if (!decision) {
+        rejectedSuggestions.push([item, 'ai_triage_no_decision']);
+        continue;
+      }
+      const approvedByAi = String(decision.decision || '').toLowerCase() === 'approve';
+      const priority = Number.parseInt(decision.priority || '0', 10);
+      if (approvedByAi && Number.isFinite(priority) && priority >= 55) {
+        approved.push({
+          ...item,
+          territory: normalizeTerritoryLabel(decision.territory || item.territory || inferItemTerritory(item)) || item.territory,
+          category: mapTopicToDbCategory([decision.category, item.category, item.title, item.description].filter(Boolean).join(' ')),
+          aiTriagePriority: priority,
+          aiTriageReason: cleanMarkdownLabel(decision.reason || '', '').slice(0, 300),
+        });
+      } else {
+        rejectedSuggestions.push([item, `ai_triage_rejected:${cleanMarkdownLabel(decision.reason || 'sin prioridad editorial suficiente', '').slice(0, 180)}`]);
+      }
+    }
+
+    console.log(`Triagem GPT: ${compactItems.length} candidato(s), ${approved.length} aprovado(s), ${rejectedSuggestions.length} rejeitado(s).`);
+    for (const item of approved.slice(0, 5)) {
+      console.log(`Triagem GPT aprovou: ${item.aiTriagePriority}/100 - ${item.territory} - ${item.title}${item.aiTriageReason ? ` (${item.aiTriageReason})` : ''}`);
+    }
+    for (const [item, reason] of rejectedSuggestions) {
+      if (item?.suggestionId) await markManualSuggestionFailed(pool, item.suggestionId, reason);
+    }
+    return approved.sort((a, b) => (b.aiTriagePriority || 0) - (a.aiTriagePriority || 0));
+  } catch (error) {
+    console.warn(`Triagem GPT indisponível; usando ordenação heurística atual: ${error.message}`);
+    return ranked;
+  }
+}
+
+function extractResponsesText(payload) {
+  if (payload?.output_text) return String(payload.output_text);
+  const chunks = [];
+  for (const output of Array.isArray(payload?.output) ? payload.output : []) {
+    for (const content of Array.isArray(output?.content) ? output.content : []) {
+      if (content?.text) chunks.push(String(content.text));
+      if (content?.type === 'output_text' && content?.text) chunks.push(String(content.text));
+    }
+  }
+  return chunks.join('\n').trim();
+}
+
+function normalizeAiSearchCandidate(candidate) {
+  const url = normalizePublicUrl(candidate?.url || candidate?.sourceUrl || candidate?.link);
+  const title = cleanMarkdownLabel(candidate?.title || '', '').slice(0, 220);
+  if (!url || title.length < 12) return null;
+  const territory = normalizeTerritoryLabel(candidate?.territory || inferItemTerritory({ title, link: url, sourceName: candidate?.sourceName || '' }));
+  const category = mapTopicToDbCategory([candidate?.category, title, candidate?.summary].filter(Boolean).join(' '));
+  return {
+    sourceName: cleanMarkdownLabel(candidate?.sourceName || inferSourceNameFromUrl(url, 'Búsqueda editorial asistida'), '').slice(0, 100),
+    sourceUrl: url,
+    sourceTier: 'ai_web_search',
+    title,
+    link: url,
+    description: cleanMarkdownLabel(candidate?.summary || candidate?.reason || '', '').slice(0, 500),
+    publishedAt: candidate?.publishedAt || candidate?.date || new Date().toISOString(),
+    imageUrl: normalizePublicUrl(candidate?.imageUrl || '', url),
+    territory: territory || 'Interés general',
+    category,
+    aiSearchReason: cleanMarkdownLabel(candidate?.reason || '', '').slice(0, 300),
+  };
+}
+
+async function discoverAiEditorialSearchCandidates(recentTopics = []) {
+  if (EDITORIAL_AI_SEARCH_DISABLED || !OPENAI_API_KEY) return [];
+  const recentContext = recentTopics.slice(0, 25).map((title, index) => `${index + 1}. ${title}`).join('\n') || 'Sin temas recientes.';
+  const today = new Intl.DateTimeFormat('es-ES', {
+    dateStyle: 'full',
+    timeZone: 'Europe/Madrid',
+  }).format(new Date());
+  const prompt = `
+Busca en la web pautas periodísticas actuales para AS Noticias hoy (${today}, hora de Madrid).
+
+Misión:
+- Encontrar noticias reales, recientes y publicables, con fuente pública y URL directa.
+- Priorizar Archena y después Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas y Las Torres de Cotillas.
+- Revisar señales de ayuntamientos, páginas oficiales, medios locales/regionales y Google News.
+- España/Europa solo si la noticia es importante o curiosa para lectores del entorno de Archena.
+- No incluir duplicados, páginas genéricas, tags, portadas, galerías sin hecho, opiniones ni temas fuera de cobertura.
+- No inventar enlaces ni fuentes. Si no hay fuente pública directa, rechaza.
+
+Temas recientes ya cubiertos:
+${recentContext}
+
+Devuelve solo JSON:
+{
+  "candidates": [
+    {
+      "title": "titular factual",
+      "url": "URL directa de la fuente",
+      "sourceName": "medio o institución",
+      "publishedAt": "ISO si se conoce",
+      "territory": "territorio correcto",
+      "category": "noticias|politica|sucesos|deporte|salud|comercio|cultura|educacion|tecnologia|juegos|opinion",
+      "summary": "qué ocurrió y por qué importa",
+      "reason": "por qué encaja con AS Noticias"
+    }
+  ]
+}
+`;
+
+  try {
+    const response = await fetchOpenAiWithRetry('busca editorial assistida', 'https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: OPENAI_CHAT_MODEL,
+        input: prompt,
+        tools: [{ type: 'web_search_preview' }],
+        tool_choice: 'auto',
+        max_output_tokens: 1800,
+      }),
+    }, OPENAI_TEXT_RETRY_ATTEMPTS);
+    const payload = await response.json();
+    const text = extractResponsesText(payload);
+    let parsed = {};
+    try {
+      parsed = JSON.parse(text || '{}');
+    } catch {
+      const jsonText = extractFirstJsonObject(text);
+      parsed = jsonText ? JSON.parse(jsonText) : {};
+    }
+    const candidates = (Array.isArray(parsed?.candidates) ? parsed.candidates : [])
+      .map(normalizeAiSearchCandidate)
+      .filter(Boolean);
+    const seen = new Set();
+    const unique = candidates.filter((candidate) => {
+      const url = normalizePublicUrl(candidate.link);
+      if (!url || seen.has(url)) return false;
+      seen.add(url);
+      return true;
+    }).slice(0, 10);
+    console.log(`Busca GPT/web encontrou ${unique.length} candidato(s) complementar(es).`);
+    for (const item of unique.slice(0, 5)) {
+      console.log(`Busca GPT/web: ${item.territory} - ${item.title} (${item.sourceName})`);
+    }
+    return unique;
+  } catch (error) {
+    console.warn(`Busca GPT/web indisponível; seguindo apenas com fontes monitoradas: ${error.message}`);
+    return [];
+  }
 }
 
 async function fetchInternalLinkCandidates(pool) {
@@ -4251,7 +4550,11 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
   }
 
   console.log(`Pautas novas para tentativa editorial: ${freshItems.length} (${concreteItems.length} concretas, ${triageFallbackItems.length} para triagem IA).`);
-  const rankedFreshItems = freshItems.sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
+  const rankedFreshItems = await triageResearchItemsWithAi(pool, freshItems, recentTopics);
+  if (!rankedFreshItems.length) {
+    console.log('Triagem editorial não aprovou nenhuma pauta com força suficiente para publicação automática.');
+    return { status: 'skipped', reason: 'ai_triage_no_publishable_topic' };
+  }
   const attempts = Number.isFinite(EDITORIAL_MAX_ATTEMPTS) && EDITORIAL_MAX_ATTEMPTS > 0
     ? Math.min(EDITORIAL_MAX_ATTEMPTS, rankedFreshItems.length)
     : rankedFreshItems.length;
@@ -4413,6 +4716,11 @@ async function main() {
     }
 
     const researchWindows = await collectResearchItemWindows();
+    const aiSearchItems = await discoverAiEditorialSearchCandidates(recentTopics);
+    if (aiSearchItems.length) {
+      researchWindows.primary.items = dedupeAndRankResearchItems([...researchWindows.primary.items, ...aiSearchItems]);
+      researchWindows.fallback.items = dedupeAndRankResearchItems([...researchWindows.fallback.items, ...aiSearchItems]);
+    }
     if (!researchWindows.primary.items.length && !researchWindows.fallback.items.length) {
       activeRecentNewsWindowMinutes = researchWindows.fallback.minutes;
       await writeSkippedManifest('no_recent_window_news');
