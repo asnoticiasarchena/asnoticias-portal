@@ -4049,6 +4049,7 @@ export default function EditorialPage() {
   const [teamLoaded, setTeamLoaded] = useState(false);
   const [teamLoadError, setTeamLoadError] = useState('');
   const [inviteCategoryOptions, setInviteCategoryOptions] = useState<string[]>(defaultInviteAllowedCategories);
+  const [inviteCategoriesTouched, setInviteCategoriesTouched] = useState(false);
   const [inviteForm, setInviteForm] = useState<InviteFormState>({ name: '', email: '', role: 'creative_partner', allowedCategories: defaultInviteAllowedCategories, requiresApproval: true, canPublishDirect: false });
   const [inviteLoading, setInviteLoading] = useState(false);
   const [teamActionId, setTeamActionId] = useState<string | null>(null);
@@ -4502,10 +4503,10 @@ export default function EditorialPage() {
     ]));
     setInviteCategoryOptions(categories);
     setInviteForm((current) => {
-      const merged = Array.from(new Set([...categories, ...current.allowedCategories]));
-      return current.allowedCategories.length === merged.length ? current : { ...current, allowedCategories: merged };
+      if (inviteCategoriesTouched) return current;
+      return { ...current, allowedCategories: categories };
     });
-  }, [posts]);
+  }, [inviteCategoriesTouched, posts]);
 
   const loadPosts = useCallback(async (
     resolvedProfile: EditorialProfile | null = profileRef.current,
@@ -6216,6 +6217,7 @@ export default function EditorialPage() {
       });
       const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
       if (!response.ok || payload?.success !== true) throw new Error(String(payload?.error || 'No se pudo enviar la invitación ahora.'));
+      setInviteCategoriesTouched(false);
       setInviteForm({ name: '', email: '', role: 'creative_partner', allowedCategories: inviteCategoryOptions, requiresApproval: true, canPublishDirect: false });
       showToast('Invitación enviada. Si el usuario aún no creó la contraseña, aparecerá como pendiente.');
       await loadTeamMembers();
@@ -7738,7 +7740,19 @@ export default function EditorialPage() {
 		                            </label>
                             {inviteForm.role !== 'user' && inviteForm.role !== 'admin' && (
                               <div className="rounded-lg border border-background-200 bg-background-50 p-3">
-                                <p className="text-xs font-semibold text-foreground-600">Categorias permitidas</p>
+                                <div className="flex items-center justify-between gap-3">
+                                  <p className="text-xs font-semibold text-foreground-600">Categorias permitidas</p>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setInviteCategoriesTouched(false);
+                                      setInviteForm((current) => ({ ...current, allowedCategories: inviteCategoryOptions }));
+                                    }}
+                                    className="text-xs font-semibold text-accent-700 hover:text-accent-900"
+                                  >
+                                    Resetar
+                                  </button>
+                                </div>
                                 <div className="mt-2 flex flex-wrap gap-2">
                                   {inviteCategoryOptions.map((category) => {
                                     const active = inviteForm.allowedCategories.includes(category);
@@ -7746,12 +7760,15 @@ export default function EditorialPage() {
                                       <button
                                         key={category}
                                         type="button"
-                                        onClick={() => setInviteForm((current) => ({
-                                          ...current,
-                                          allowedCategories: active
-                                            ? current.allowedCategories.filter((item) => item !== category)
-                                            : [...current.allowedCategories, category],
-                                        }))}
+                                        onClick={() => {
+                                          setInviteCategoriesTouched(true);
+                                          setInviteForm((current) => ({
+                                            ...current,
+                                            allowedCategories: active
+                                              ? current.allowedCategories.filter((item) => item !== category)
+                                              : [...current.allowedCategories, category],
+                                          }));
+                                        }}
                                         className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${active ? 'border-accent-300 bg-accent-50 text-accent-800' : 'border-background-200 bg-white text-foreground-600 hover:border-accent-300'}`}
                                       >
                                         {categoryLabel(category)}
