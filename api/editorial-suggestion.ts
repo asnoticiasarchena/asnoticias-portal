@@ -993,6 +993,56 @@ export default async function handler(request, response) {
       return;
     }
 
+    if (patchAction === 'delete_public_suggestion') {
+      if (!isAdminRole(userRows[0]?.role)) {
+        response.status(403).json({ error: 'Solo administradores pueden eliminar sugerencias públicas.' });
+        return;
+      }
+      const { rows: publicRows } = await pool.query(
+        `
+        select id, attachment_urls
+        from public.public_news_suggestions
+        where id = $1
+        limit 1
+        `,
+        [id],
+      );
+      const publicSuggestion = publicRows[0];
+      if (!publicSuggestion) {
+        response.status(404).json({ error: 'Sugerencia pública no encontrada.' });
+        return;
+      }
+
+      if (supabaseUrl && supabaseServiceKey && Array.isArray(publicSuggestion.attachment_urls) && publicSuggestion.attachment_urls.length) {
+        const storage = createClient(supabaseUrl, supabaseServiceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const paths = publicSuggestion.attachment_urls
+          .map((url: unknown) => {
+            try {
+              return resolvePublicSuggestionAttachmentObject(url).objectPath;
+            } catch {
+              return '';
+            }
+          })
+          .filter(Boolean);
+        if (paths.length) {
+          const { error } = await storage.storage.from(PUBLIC_SUGGESTION_ATTACHMENT_BUCKET).remove(paths);
+          if (error) throw error;
+        }
+      }
+
+      await pool.query(
+        `
+        delete from public.public_news_suggestions
+        where id = $1
+        `,
+        [id],
+      );
+      response.status(200).json({ ok: true, deleted: true, id });
+      return;
+    }
+
     if (patchAction === 'reject') {
       const { rows } = await pool.query(
         `

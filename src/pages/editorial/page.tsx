@@ -200,6 +200,8 @@ interface PublicNewsSuggestion {
   updatedAt: string;
 }
 
+type PublicSuggestionStatusFilter = 'active' | 'new' | 'accepted' | 'published' | 'rejected' | 'all';
+
 interface ManualSuggestionFormState {
   prompt: string;
   attachmentUrl: string;
@@ -4010,6 +4012,7 @@ export default function EditorialPage() {
   const [publicNewsSuggestions, setPublicNewsSuggestions] = useState<PublicNewsSuggestion[]>([]);
   const [expandedPublicSuggestionIds, setExpandedPublicSuggestionIds] = useState<string[]>([]);
   const [publicSuggestionActionIds, setPublicSuggestionActionIds] = useState<string[]>([]);
+  const [publicSuggestionStatusFilter, setPublicSuggestionStatusFilter] = useState<PublicSuggestionStatusFilter>('active');
   const [radarQuery, setRadarQuery] = useState('');
   const [radarFilterOpen, setRadarFilterOpen] = useState(false);
   const [radarTerritoryFilter, setRadarTerritoryFilter] = useState('all');
@@ -4165,6 +4168,14 @@ export default function EditorialPage() {
         return bTime - aTime;
       })
   ), [editorialSuggestions]);
+
+  const filteredPublicNewsSuggestions = useMemo(() => {
+    return publicNewsSuggestions.filter((item) => {
+      if (publicSuggestionStatusFilter === 'all') return true;
+      if (publicSuggestionStatusFilter === 'active') return item.status !== 'rejected';
+      return item.status === publicSuggestionStatusFilter;
+    });
+  }, [publicNewsSuggestions, publicSuggestionStatusFilter]);
 
   const latestManualSuggestion = manualSuggestionThreads[manualSuggestionThreads.length - 1] || null;
   const latestManualSuggestionBusy = Boolean(latestManualSuggestion && (
@@ -4851,8 +4862,12 @@ export default function EditorialPage() {
     ));
   }, []);
 
-  const updatePublicSuggestion = useCallback(async (suggestion: PublicNewsSuggestion, action: 'accept_public_suggestion' | 'reject_public_suggestion') => {
+  const updatePublicSuggestion = useCallback(async (suggestion: PublicNewsSuggestion, action: 'accept_public_suggestion' | 'reject_public_suggestion' | 'delete_public_suggestion') => {
     if (!suggestion.id || publicSuggestionActionIds.includes(suggestion.id)) return;
+    if (action === 'delete_public_suggestion') {
+      const confirmed = window.confirm('¿Eliminar definitivamente esta sugerencia pública?');
+      if (!confirmed) return;
+    }
     setPublicSuggestionActionIds((current) => [...current, suggestion.id]);
     try {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -4870,7 +4885,10 @@ export default function EditorialPage() {
       const payload = await response.json().catch(() => null) as { error?: string; suggestion?: Record<string, unknown> } | null;
       if (!response.ok || payload?.error) throw new Error(payload?.error || 'No se pudo actualizar la sugerencia.');
 
-      if (action === 'accept_public_suggestion' && payload?.suggestion) {
+      if (action === 'delete_public_suggestion') {
+        setPublicNewsSuggestions((current) => current.filter((item) => item.id !== suggestion.id));
+        showToast('Sugerencia eliminada definitivamente.', 'success');
+      } else if (action === 'accept_public_suggestion' && payload?.suggestion) {
         const nextSuggestion = mapEditorialSuggestion(payload.suggestion);
         setEditorialSuggestions((current) => [
           nextSuggestion,
@@ -8364,7 +8382,7 @@ export default function EditorialPage() {
 	                            <p className="mt-1 text-sm text-foreground-500">{generatedReelSuggestions.length} vídeos generados</p>
 	                          )}
 	                          {radarPanelTab === 'public' && (
-	                            <p className="mt-1 text-sm text-foreground-500">{publicNewsSuggestions.length} sugerencias del público</p>
+	                            <p className="mt-1 text-sm text-foreground-500">{filteredPublicNewsSuggestions.length} de {publicNewsSuggestions.length} sugerencias del público</p>
 	                          )}
 	                        </div>
 	                        <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
@@ -8526,10 +8544,32 @@ export default function EditorialPage() {
 	                          </div>
 	                        </>
 	                      ) : radarPanelTab === 'public' ? (
-	                        <div className="min-h-0 flex-1 overflow-auto bg-background-50 p-3 md:p-5">
-	                          {publicNewsSuggestions.length ? (
+	                        <div className="flex min-h-0 flex-1 flex-col bg-background-50">
+	                          <div className="shrink-0 border-b border-background-200 bg-white px-3 py-2 md:px-5 md:py-3">
+	                            <div className="flex max-w-full gap-2 overflow-x-auto">
+	                              {[
+	                                ['active', 'Activas'],
+	                                ['new', 'Nuevas'],
+	                                ['accepted', 'Aceptadas'],
+	                                ['published', 'Publicadas'],
+	                                ['rejected', 'Rechazadas'],
+	                                ['all', 'Todas'],
+	                              ].map(([value, label]) => (
+	                                <button
+	                                  key={value}
+	                                  type="button"
+	                                  onClick={() => setPublicSuggestionStatusFilter(value as PublicSuggestionStatusFilter)}
+	                                  className={`inline-flex h-9 shrink-0 items-center rounded-md px-3 text-sm font-semibold transition ${publicSuggestionStatusFilter === value ? 'bg-accent-500 text-white' : 'bg-background-100 text-foreground-600 hover:bg-background-200 hover:text-foreground-900'}`}
+	                                >
+	                                  {label}
+	                                </button>
+	                              ))}
+	                            </div>
+	                          </div>
+	                          <div className="min-h-0 flex-1 overflow-auto p-3 md:p-5">
+	                          {filteredPublicNewsSuggestions.length ? (
 	                            <div className="grid gap-3 xl:grid-cols-2">
-	                              {publicNewsSuggestions.map((item) => {
+	                              {filteredPublicNewsSuggestions.map((item) => {
 	                                const expanded = expandedPublicSuggestionIds.includes(item.id);
 	                                const busy = publicSuggestionActionIds.includes(item.id);
 	                                const publishedHref = item.publishedPostSlug ? `/noticia/${item.publishedPostSlug}` : '';
@@ -8580,6 +8620,9 @@ export default function EditorialPage() {
 	                                          <i className={busy ? 'ri-loader-4-line animate-spin' : 'ri-close-circle-line'} />
 	                                          Rechazar
 	                                        </button>
+	                                        <button type="button" onClick={() => void updatePublicSuggestion(item, 'delete_public_suggestion')} disabled={busy} aria-label="Eliminar sugerencia" title="Eliminar sugerencia" className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-red-100 text-red-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-60">
+	                                          <i className={busy ? 'ri-loader-4-line animate-spin' : 'ri-delete-bin-line'} />
+	                                        </button>
 	                                        <button type="button" onClick={() => void updatePublicSuggestion(item, 'accept_public_suggestion')} disabled={busy || item.status === 'accepted' || item.status === 'published'} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
 	                                          <i className={busy ? 'ri-loader-4-line animate-spin' : 'ri-check-line'} />
 	                                          Aceptar pauta
@@ -8594,9 +8637,10 @@ export default function EditorialPage() {
 	                            <div className="rounded-lg border border-dashed border-background-300 bg-white px-5 py-8 text-center">
 	                              <i className="ri-inbox-line text-2xl text-accent-700" />
 	                              <p className="mt-2 text-sm font-bold text-foreground-800">No hay sugerencias públicas todavía.</p>
-	                              <p className="mt-1 text-sm text-foreground-500">Cuando alguien envíe una pauta desde el portal, aparecerá aquí.</p>
+	                              <p className="mt-1 text-sm text-foreground-500">{publicSuggestionStatusFilter === 'active' ? 'Las rechazadas quedan fuera de la lista inicial.' : 'Cambia el filtro para revisar otros estados.'}</p>
 	                            </div>
 	                          )}
+	                          </div>
 	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
