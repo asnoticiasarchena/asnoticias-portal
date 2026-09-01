@@ -5501,11 +5501,7 @@ export default function EditorialPage() {
         id: pendingUploadId,
         name: file.name,
         kind: pendingKind,
-        label: isVideoAttachment(file)
-          ? 'Subiendo vídeo...'
-          : isHeicAttachment(file)
-            ? 'Subiendo HEIC...'
-            : 'Subiendo archivo...',
+        label: '',
         status: 'pending',
       },
     ]);
@@ -8857,7 +8853,9 @@ export default function EditorialPage() {
 	                                      >
 	                                        <i className={attachment.status === 'error' ? 'ri-error-warning-line text-red-700' : 'ri-loader-4-line animate-spin text-accent-700'} />
 	                                        <span className="min-w-0 truncate">{attachment.name}</span>
-	                                        <span className={`shrink-0 truncate text-[11px] font-bold ${attachment.status === 'error' ? 'max-w-[140px] text-red-600' : 'text-accent-600'}`}>{attachment.label}</span>
+	                                        {attachment.label && (
+	                                          <span className={`shrink-0 truncate text-[11px] font-bold ${attachment.status === 'error' ? 'max-w-[140px] text-red-600' : 'text-accent-600'}`}>{attachment.label}</span>
+	                                        )}
 	                                        {attachment.status === 'error' && (
 	                                          <button
 	                                            type="button"
@@ -8887,7 +8885,7 @@ export default function EditorialPage() {
 	                                <div className="flex min-w-0 flex-wrap items-center gap-2">
 	                                  <input ref={manualSuggestionFileRef} type="file" multiple accept="image/*,.heic,.heif,video/*,.mkv,.avi,.mpeg,.mpg,.3gp,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; files.forEach((file) => void uploadManualSuggestionAttachment(file)); }} />
 	                                  <button type="button" onClick={() => manualSuggestionFileRef.current?.click()} disabled={manualSuggestionBusy} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-background-200 bg-white text-foreground-600 transition hover:border-accent-300 hover:bg-accent-50 hover:text-accent-700 disabled:opacity-60" aria-label="Adjuntar archivo">
-	                                    <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
+	                                    <i className="ri-add-line" />
 	                                  </button>
 	                                  {[
 	                                    { key: 'article' as const, label: 'Artículo', icon: 'ri-article-line', active: formContentKindHasArticle(manualSuggestionForm.contentKind) },
