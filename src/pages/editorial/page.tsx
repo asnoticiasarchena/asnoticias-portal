@@ -211,6 +211,14 @@ interface ManualSuggestionFormState {
   attachments: Array<{ url: string; name: string; kind: string }>;
 }
 
+type ManualSuggestionPendingUpload = {
+  id: string;
+  name: string;
+  kind: string;
+  label: string;
+  status: 'pending' | 'error';
+};
+
 type StudioPublicationMode = 'now' | 'scheduled' | 'review';
 type StudioChannelKey = 'push' | 'email' | 'whatsapp_channel' | 'instagram_story' | 'instagram_feed' | 'x_twitter' | 'youtube' | 'tiktok' | 'linkedin' | 'threads' | 'facebook';
 
@@ -4034,7 +4042,7 @@ export default function EditorialPage() {
   const [mobileTeamTab, setMobileTeamTab] = useState<'members' | 'invite'>('members');
   const [manualSuggestionSaving, setManualSuggestionSaving] = useState(false);
   const [manualSuggestionRemovingUrls, setManualSuggestionRemovingUrls] = useState<string[]>([]);
-  const [manualSuggestionPendingUploads, setManualSuggestionPendingUploads] = useState<Array<{ id: string; name: string; kind: string; label: string }>>([]);
+  const [manualSuggestionPendingUploads, setManualSuggestionPendingUploads] = useState<ManualSuggestionPendingUpload[]>([]);
   const [manualSuggestionForm, setManualSuggestionForm] = useState<ManualSuggestionFormState>(emptyManualSuggestionForm);
   const [pushPermission, setPushPermission] = useState<string>(() => (
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
@@ -4184,7 +4192,7 @@ export default function EditorialPage() {
     || latestManualSuggestion.generationStatus === 'running'
     || (latestManualSuggestion.generationStatus === 'draft_ready' && !suggestionIsFullyGenerated(latestManualSuggestion))
   ));
-  const manualSuggestionBusy = manualSuggestionSaving || manualSuggestionPendingUploads.length > 0 || latestManualSuggestionBusy;
+  const manualSuggestionBusy = manualSuggestionSaving || manualSuggestionPendingUploads.some((item) => item.status === 'pending') || latestManualSuggestionBusy;
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -5474,9 +5482,17 @@ export default function EditorialPage() {
       : isHeicAttachment(file)
         ? 'image/jpeg'
         : file.type || file.name.split('.').pop() || 'archivo';
-    const setPendingUploadLabel = (label: string) => {
+    const formatUploadError = (stage: string, detail?: unknown) => {
+      const message = String(detail || '').trim();
+      if (/exceeded the maximum allowed size|maximum allowed size|file size|size limit/i.test(message)) {
+        return `${stage}: el archivo supera el límite global actual de Supabase Storage.`;
+      }
+      return message ? `${stage}: ${message}` : stage;
+    };
+    let uploadCompleted = false;
+    const setPendingUploadState = (label: string, status: ManualSuggestionPendingUpload['status'] = 'pending') => {
       setManualSuggestionPendingUploads((current) => current.map((item) => (
-        item.id === pendingUploadId ? { ...item, label } : item
+        item.id === pendingUploadId ? { ...item, label, status } : item
       )));
     };
     setManualSuggestionPendingUploads((current) => [
@@ -5490,6 +5506,7 @@ export default function EditorialPage() {
           : isHeicAttachment(file)
             ? 'Subiendo HEIC...'
             : 'Subiendo archivo...',
+        status: 'pending',
       },
     ]);
     setManualSuggestionSaving(true);
@@ -5514,7 +5531,7 @@ export default function EditorialPage() {
         });
         const rawUploadPayload = await rawUploadResponse.json().catch(() => null) as { ok?: boolean; bucket?: string; path?: string; token?: string; error?: string } | null;
         if (!rawUploadResponse.ok || !rawUploadPayload?.ok || !rawUploadPayload.bucket || !rawUploadPayload.path || !rawUploadPayload.token) {
-          throw new Error(rawUploadPayload?.error || 'No se pudo preparar el vídeo.');
+          throw new Error(formatUploadError('Vídeo - no se pudo preparar el upload', rawUploadPayload?.error));
         }
 
         const rawUpload = await supabase.storage
@@ -5522,9 +5539,9 @@ export default function EditorialPage() {
           .uploadToSignedUrl(rawUploadPayload.path, rawUploadPayload.token, file, {
             contentType: 'application/octet-stream',
           });
-        if (rawUpload.error) throw rawUpload.error;
+        if (rawUpload.error) throw new Error(formatUploadError('Vídeo - no se pudo subir el archivo', rawUpload.error.message));
 
-        setPendingUploadLabel('Convirtiendo a MP4 1080x1920...');
+        setPendingUploadState('Convirtiendo a MP4 1080x1920...');
         showToast('Vídeo cargado. Convirtiendo a MP4 1080x1920...', 'success');
         const convertResponse = await fetch('/api/editorial-suggestion', {
           method: 'POST',
@@ -5542,7 +5559,7 @@ export default function EditorialPage() {
         });
         const videoPayload = await convertResponse.json().catch(() => null) as { ok?: boolean; publicUrl?: string; fileName?: string; contentType?: string; width?: number; height?: number; error?: string } | null;
         if (!convertResponse.ok || !videoPayload?.ok || !videoPayload.publicUrl) {
-          throw new Error(videoPayload?.error || 'No se pudo convertir el vídeo a MP4.');
+          throw new Error(formatUploadError('Vídeo - no se pudo convertir a MP4', videoPayload?.error));
         }
         const nextAttachment = {
           url: videoPayload.publicUrl || '',
@@ -5557,6 +5574,7 @@ export default function EditorialPage() {
           attachments: [...current.attachments, nextAttachment],
         }));
         showToast(`Vídeo convertido a ${videoPayload.width || 1080}x${videoPayload.height || 1920}.`, 'success');
+        uploadCompleted = true;
         return;
       }
 
@@ -5576,7 +5594,7 @@ export default function EditorialPage() {
         });
         const rawUploadPayload = await rawUploadResponse.json().catch(() => null) as { ok?: boolean; bucket?: string; path?: string; token?: string; error?: string } | null;
         if (!rawUploadResponse.ok || !rawUploadPayload?.ok || !rawUploadPayload.bucket || !rawUploadPayload.path || !rawUploadPayload.token) {
-          throw new Error(rawUploadPayload?.error || 'No se pudo preparar el anexo HEIC.');
+          throw new Error(formatUploadError('HEIC - no se pudo preparar el upload', rawUploadPayload?.error));
         }
 
         const rawUpload = await supabase.storage
@@ -5584,9 +5602,9 @@ export default function EditorialPage() {
           .uploadToSignedUrl(rawUploadPayload.path, rawUploadPayload.token, file, {
             contentType: 'application/octet-stream',
           });
-        if (rawUpload.error) throw rawUpload.error;
+        if (rawUpload.error) throw new Error(formatUploadError('HEIC - no se pudo subir el archivo', rawUpload.error.message));
 
-        setPendingUploadLabel('Convirtiendo imagen...');
+        setPendingUploadState('Convirtiendo imagen...');
         const convertResponse = await fetch('/api/editorial-suggestion', {
           method: 'POST',
           headers: {
@@ -5602,7 +5620,7 @@ export default function EditorialPage() {
         });
         const heicPayload = await convertResponse.json().catch(() => null) as { ok?: boolean; publicUrl?: string; fileName?: string; contentType?: string; error?: string } | null;
         if (!convertResponse.ok || !heicPayload?.ok || !heicPayload.publicUrl) {
-          throw new Error(heicPayload?.error || 'No se pudo convertir el anexo HEIC.');
+          throw new Error(formatUploadError('HEIC - no se pudo convertir a JPG', heicPayload?.error));
         }
         const nextAttachment = {
           url: heicPayload.publicUrl || '',
@@ -5617,6 +5635,7 @@ export default function EditorialPage() {
           attachments: [...current.attachments, nextAttachment],
         }));
         showToast('Anexo HEIC convertido y cargado.', 'success');
+        uploadCompleted = true;
         return;
       }
 
@@ -5635,16 +5654,16 @@ export default function EditorialPage() {
       });
       const uploadPayload = await uploadResponse.json().catch(() => null) as { ok?: boolean; bucket?: string; path?: string; token?: string; publicUrl?: string; error?: string } | null;
       if (!uploadResponse.ok || !uploadPayload?.ok || !uploadPayload.bucket || !uploadPayload.path || !uploadPayload.token || !uploadPayload.publicUrl) {
-        throw new Error(uploadPayload?.error || 'No se pudo preparar el anexo.');
+        throw new Error(formatUploadError('Anexo - no se pudo preparar el upload', uploadPayload?.error));
       }
 
-      setPendingUploadLabel('Guardando archivo...');
+      setPendingUploadState('Guardando archivo...');
       const { error: uploadError } = await supabase.storage
         .from(uploadPayload.bucket)
         .uploadToSignedUrl(uploadPayload.path, uploadPayload.token, file, {
           contentType: file.type || 'application/octet-stream',
         });
-      if (uploadError) throw uploadError;
+      if (uploadError) throw new Error(formatUploadError('Anexo - no se pudo subir el archivo', uploadError.message));
       const nextAttachment = {
         url: uploadPayload.publicUrl || '',
         name: file.name,
@@ -5658,10 +5677,15 @@ export default function EditorialPage() {
         attachments: [...current.attachments, nextAttachment],
       }));
       showToast('Anexo cargado para la pauta.', 'success');
+      uploadCompleted = true;
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'No se pudo subir el anexo de la pauta.', 'error');
+      const errorMessage = error instanceof Error ? error.message : 'No se pudo subir el anexo de la pauta.';
+      setPendingUploadState(errorMessage.slice(0, 90), 'error');
+      showToast(errorMessage, 'error');
     } finally {
-      setManualSuggestionPendingUploads((current) => current.filter((item) => item.id !== pendingUploadId));
+      if (uploadCompleted) {
+        setManualSuggestionPendingUploads((current) => current.filter((item) => item.id !== pendingUploadId));
+      }
       setManualSuggestionSaving(false);
     }
   };
@@ -8823,10 +8847,27 @@ export default function EditorialPage() {
 	                                <div className="-mx-2 mb-2 overflow-x-auto px-2 pb-1">
 	                                  <div className="flex w-max min-w-full gap-2">
 	                                    {manualSuggestionPendingUploads.map((attachment) => (
-	                                      <span key={attachment.id} className="flex max-w-[280px] shrink-0 items-center gap-2 rounded-full bg-accent-50 px-3 py-1.5 text-sm font-semibold text-accent-800 ring-1 ring-accent-100">
-	                                        <i className="ri-loader-4-line animate-spin text-accent-700" />
+	                                      <span
+	                                        key={attachment.id}
+	                                        className={`flex max-w-[320px] shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold ring-1 ${
+	                                          attachment.status === 'error'
+	                                            ? 'bg-red-50 text-red-800 ring-red-100'
+	                                            : 'bg-accent-50 text-accent-800 ring-accent-100'
+	                                        }`}
+	                                      >
+	                                        <i className={attachment.status === 'error' ? 'ri-error-warning-line text-red-700' : 'ri-loader-4-line animate-spin text-accent-700'} />
 	                                        <span className="min-w-0 truncate">{attachment.name}</span>
-	                                        <span className="shrink-0 text-[11px] font-bold text-accent-600">{attachment.label}</span>
+	                                        <span className={`shrink-0 truncate text-[11px] font-bold ${attachment.status === 'error' ? 'max-w-[140px] text-red-600' : 'text-accent-600'}`}>{attachment.label}</span>
+	                                        {attachment.status === 'error' && (
+	                                          <button
+	                                            type="button"
+	                                            onClick={() => setManualSuggestionPendingUploads((current) => current.filter((item) => item.id !== attachment.id))}
+	                                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-red-500 transition hover:bg-white hover:text-red-700"
+	                                            aria-label="Quitar error de anexo"
+	                                          >
+	                                            <i className="ri-close-line" />
+	                                          </button>
+	                                        )}
 	                                      </span>
 	                                    ))}
 	                                    {manualSuggestionForm.attachments.map((attachment, index) => (
@@ -8872,7 +8913,7 @@ export default function EditorialPage() {
 	                                    </button>
 	                                  ))}
 	                                </div>
-	                              <div className="relative flex shrink-0">
+	                              <div className="relative z-[2147483646] flex shrink-0">
 	                                <button type="submit" disabled={manualSuggestionBusy || !manualSuggestionForm.prompt.trim()} className="flex h-10 items-center justify-center gap-2 rounded-l-md bg-[#087ea4] px-3 text-sm font-semibold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
 	                                  <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-send-plane-2-line'} />
 	                                  <span className="hidden sm:inline">{formatStudioScheduleLabel(studioPublicationSettings)}</span>
@@ -8881,7 +8922,7 @@ export default function EditorialPage() {
 	                                  <i className={studioPublishMenuOpen ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
 	                                </button>
 	                                {studioPublishMenuOpen && (
-	                                  <div className="absolute bottom-12 right-0 z-50 w-[380px] rounded-xl border border-background-200 bg-white p-4 text-left shadow-2xl max-sm:right-[-8px] max-sm:w-[calc(100vw-40px)]">
+	                                  <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] right-3 z-[2147483647] w-[calc(100vw-24px)] rounded-xl border border-background-200 bg-white p-4 text-left shadow-2xl sm:absolute sm:bottom-12 sm:right-0 sm:w-[380px]">
 	                                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-background-100 p-1">
 	                                      {[
 	                                        ['now', 'Ahora'],

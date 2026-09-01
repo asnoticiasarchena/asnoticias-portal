@@ -251,6 +251,7 @@ async function ensurePublicVideoBucket(storage: any) {
   }
   const created = await storage.storage.createBucket(PUBLIC_VIDEO_BUCKET, {
     public: true,
+    fileSizeLimit: null,
     allowedMimeTypes: ['video/mp4', 'video/quicktime', 'video/x-m4v'],
   });
   if (created.error && !/already exists/i.test(created.error.message || '')) throw created.error;
@@ -321,8 +322,19 @@ function isHeicLike(fileName: string, contentType: string) {
 
 async function ensureRawAttachmentBucket(storage: any) {
   const existing = await storage.storage.getBucket(RAW_ATTACHMENT_BUCKET);
-  if (!existing.error) return;
-  const created = await storage.storage.createBucket(RAW_ATTACHMENT_BUCKET, { public: false });
+  if (!existing.error) {
+    await storage.storage.updateBucket(RAW_ATTACHMENT_BUCKET, {
+      public: false,
+      fileSizeLimit: null,
+      allowedMimeTypes: null,
+    }).catch(() => null);
+    return;
+  }
+  const created = await storage.storage.createBucket(RAW_ATTACHMENT_BUCKET, {
+    public: false,
+    fileSizeLimit: null,
+    allowedMimeTypes: null,
+  });
   if (created.error && !/already exists/i.test(created.error.message || '')) throw created.error;
 }
 
@@ -403,6 +415,31 @@ async function normalizeManualVideoAttachment(inputBuffer: Buffer, fileName: str
     const vertical = forcedTarget === 'vertical' || (forcedTarget !== 'horizontal' && source.height >= source.width);
     const width = vertical ? 1080 : 1920;
     const height = vertical ? 1920 : 1080;
+    const sourceIsTargetSize = source.width === width && source.height === height;
+    const sourceIsMp4 = /^(mp4|m4v)$/i.test(inputExtension);
+    if (sourceIsTargetSize && sourceIsMp4) {
+      try {
+        runMediaCommand(FFMPEG, [
+          '-y',
+          '-i', inputPath,
+          '-map', '0:v:0',
+          '-map', '0:a?',
+          '-c', 'copy',
+          '-movflags', '+faststart',
+          outputPath,
+        ], 'ffmpeg');
+        return {
+          buffer: await readFile(outputPath),
+          width,
+          height,
+          sourceWidth: source.width,
+          sourceHeight: source.height,
+          mode: 'copy',
+        };
+      } catch {
+        // If stream-copy is not possible, keep the original normalization path.
+      }
+    }
     runMediaCommand(FFMPEG, [
       '-y',
       '-i', inputPath,
@@ -424,6 +461,7 @@ async function normalizeManualVideoAttachment(inputBuffer: Buffer, fileName: str
       height,
       sourceWidth: source.width,
       sourceHeight: source.height,
+      mode: 'transcode',
     };
   } finally {
     await rm(tempDir, { recursive: true, force: true }).catch(() => null);
@@ -680,6 +718,7 @@ export default async function handler(request, response) {
           height: normalized.height,
           sourceWidth: normalized.sourceWidth,
           sourceHeight: normalized.sourceHeight,
+          mode: normalized.mode,
         });
         return;
       }
