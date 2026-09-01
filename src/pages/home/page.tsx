@@ -10,7 +10,7 @@ import NewsGrid from './components/NewsGrid';
 import LatestNewsSidebar from './components/LatestNewsSidebar';
 import MaisLidas from './components/MaisLidas';
 import EditorialHighlightsSection from './components/EditorialHighlightsSection';
-import Footer from './components/Footer';
+import Footer, { SuggestionCta } from './components/Footer';
 import { SponsorsBand } from '@/components/feature/SponsorPlacements';
 import { useSEO } from '@/hooks/useSEO';
 import { JsonLd, buildOrganizationSchema, buildWebSiteSchema, buildItemListSchema } from '@/components/feature/JsonLd';
@@ -176,6 +176,8 @@ export default function Home() {
 
           {/* 9. Mais Lidas */}
           <MaisLidas />
+
+          <SuggestionCta />
         </main>
 
         {/* 14. Footer */}

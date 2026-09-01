@@ -1,7 +1,7 @@
 import { useSearchParams, Link } from 'react-router-dom';
 import { useMemo } from 'react';
 import Navbar from '@/components/feature/Navbar';
-import Footer from '@/pages/home/components/Footer';
+import Footer, { SuggestionCta } from '@/pages/home/components/Footer';
 import MarketTicker from '@/pages/home/components/MarketTicker';
 import { categories } from '@/mocks/newsData';
 import type { NewsItem } from '@/mocks/newsData';
@@ -244,6 +244,7 @@ export default function SearchPage() {
             </div>
           </section>
 
+          <SuggestionCta />
           <MarketTicker />
         </main>
 

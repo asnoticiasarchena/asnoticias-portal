@@ -5822,12 +5822,8 @@ export default function EditorialPage() {
           : isExistingPost
             ? previousPost?.author_id || profile?.id || null
             : profile?.id || null;
-      const resolvedImageAlt = editing.imageAlt.trim()
-        || (isExistingPost ? previousPost?.image_alt?.trim() : '')
-        || editing.title.trim();
-      const resolvedImageCaption = editing.imageCaption.trim()
-        || (isExistingPost ? previousPost?.image_caption?.trim() : '')
-        || null;
+      const resolvedImageAlt = editing.imageAlt.trim() || editing.title.trim();
+      const resolvedImageCaption = editing.imageCaption.trim() || null;
       const primaryReference = normalizedReferences[0] || null;
       const payload = {
         slug,

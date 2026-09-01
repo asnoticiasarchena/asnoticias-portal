@@ -2,7 +2,7 @@ import { Navigate, useParams, Link, useLocation } from 'react-router-dom';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Navbar from '@/components/feature/Navbar';
-import Footer from '@/pages/home/components/Footer';
+import Footer, { SuggestionCta } from '@/pages/home/components/Footer';
 import MarketTicker from '@/pages/home/components/MarketTicker';
 import type { NewsItem, NewsSourceLink } from '@/mocks/newsData';
 import { supabase } from '@/lib/supabase';
@@ -1650,6 +1650,7 @@ export default function NewsDetail() {
             </div>
           </section>
 
+          <SuggestionCta />
           <MarketTicker />
         </main>
 
