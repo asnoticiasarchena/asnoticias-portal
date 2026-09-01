@@ -162,7 +162,7 @@ function shortReelHeadline(value, suggestion) {
 function reelTemplateKind(suggestion) {
   const template = normalizeText(suggestion?.generation_options?.reelTemplate || suggestion?.generation_options?.template || '');
   const category = normalizeText(suggestion?.category || '');
-  if (template.includes('cultura') || template.includes('artista') || category === 'cultura' || category === 'musica') return 'culture';
+  if (template.includes('cultura') || template.includes('artista') || category === 'cultura') return 'culture';
   return 'news';
 }
 
@@ -220,7 +220,6 @@ const CATEGORY_CHIPS = [
   ['Deporte', '#f97316', /\b(deporte|f[uú]tbol|club|campeonato|carrera|liga|torneo)\b/i],
   ['Salud', '#0ea5e9', /\b(salud|sanidad|hospital|centro de salud|farmacia)\b/i],
   ['Comercio', '#16a34a', /\b(comercio|empresa|empleo|hosteler[ií]a|turismo|mercado|factura|suministro)\b/i],
-  ['Música', '#c026d3', /\b(dj|m[uú]sica|techno|sesiones?|set|festival|concierto|artista)\b/i],
   ['Cultura', '#9333ea', /\b(cultura|fiesta|concierto|artista|dj|m[uú]sica|cine|agenda|teatro)\b/i],
   ['Política', '#dc2626', /\b(pol[ií]tica|gobierno|alcald|concejal|pleno|asamblea|ministro|s[aá]nchez)\b/i],
   ['Noticia', '#087ea4', /./],
@@ -264,23 +263,6 @@ function normalizeTerritoryLabel(value, context = '') {
   return '';
 }
 
-function inferSuggestionTerritory(suggestion, brief, prompt) {
-  const context = [
-    suggestion?.territory,
-    suggestion?.title,
-    suggestion?.summary,
-    suggestion?.source_url,
-    Array.isArray(suggestion?.attachment_names) ? suggestion.attachment_names.join(' ') : '',
-    Array.isArray(suggestion?.attachment_urls) ? suggestion.attachment_urls.join(' ') : '',
-    brief?.headline,
-    brief?.narration,
-    prompt,
-  ].filter(Boolean).join(' ');
-  return normalizeTerritoryLabel(suggestion?.territory || '', context)
-    || normalizeTerritoryLabel('', context)
-    || '';
-}
-
 function isTerritoryChip(label) {
   return Boolean(normalizeTerritoryLabel(label, label));
 }
@@ -294,7 +276,6 @@ function categoryChipFor(suggestion, brief, prompt) {
     salud: ['Salud', '#0ea5e9'],
     comercio: ['Comercio', '#16a34a'],
     cultura: ['Cultura', '#9333ea'],
-    musica: ['Música', '#c026d3'],
     entretenimiento: ['Cultura', '#9333ea'],
     politica: ['Política', '#dc2626'],
     noticias: ['Noticia', '#087ea4'],
@@ -306,7 +287,10 @@ function categoryChipFor(suggestion, brief, prompt) {
 }
 
 function sanitizeReelChips(brief, suggestion, prompt) {
-  const territory = inferSuggestionTerritory(suggestion, brief, prompt);
+  const generatedTerritory = (Array.isArray(brief?.chips) ? brief.chips : [])
+    .map((chip) => normalizeTerritoryLabel(chip?.label || '', ''))
+    .find(Boolean) || '';
+  const territory = normalizeTerritoryLabel(suggestion?.territory || '', '') || generatedTerritory;
   const territoryKey = normalizeText(territory).replace(/[^a-z0-9]+/g, ' ').trim();
   const territoryChip = territory
     ? { label: territory, color: TERRITORY_COLORS[territoryKey] || '#2563eb' }
@@ -514,7 +498,7 @@ async function createMontage(items) {
 async function generateReelBrief(suggestion, prompt) {
   const fallbackHeadline = compactText(stripUrls(suggestion.title), 72) || 'Una noticia con impacto local';
   const isCulture = reelTemplateKind(suggestion) === 'culture';
-  const resolvedTerritory = inferSuggestionTerritory(suggestion, null, prompt) || suggestion?.territory || '';
+  const selectedTerritory = normalizeTerritoryLabel(suggestion?.territory || '', '');
   const narrationLengthRule = TARGET_SECONDS >= 55 || isCulture
     ? 'Narracion de 195 a 215 palabras, pensada para unos 52 a 55 segundos reales despues de acelerar y limpiar pausas.'
     : 'Narracion de 120 a 140 palabras, pensada para al menos 30 segundos reales despues de acelerar y limpiar pausas.';
@@ -539,11 +523,11 @@ async function generateReelBrief(suggestion, prompt) {
       messages: [
         {
           role: 'system',
-          content: `Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, directo, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. Headline: 6 a 9 palabras, maximo 58 caracteres, no copiar titulos largos, no cortar palabras ni fechas. ${narrationLengthRule} Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.`,
+          content: `Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, directo, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. Headline: 6 a 9 palabras, maximo 58 caracteres, no copiar titulos largos, no cortar palabras ni fechas. Chips: incluye un chip de tema y, si el material lo sustenta claramente, un chip de territorio real; no uses "Interés general" como chip. ${narrationLengthRule} Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.`,
         },
         {
           role: 'user',
-          content: `Pauta de reel:\nTitulo: ${suggestion.title}\nTerritorio seleccionado: ${resolvedTerritory || 'sin territorio seleccionado'}\nCategoria: ${suggestion.category || 'tendencia'}\nPrompt: ${prompt}\n\nDevuelve JSON con headline, chips[{label,color}], narration, caption.`,
+          content: `Pauta de reel:\nTitulo: ${suggestion.title}\nTerritorio seleccionado: ${selectedTerritory || 'sin territorio seleccionado'}\nCategoria: ${suggestion.category || 'tendencia'}\nPrompt: ${prompt}\n\nDevuelve JSON con headline, chips[{label,color}], narration, caption.`,
         },
       ],
       response_format: { type: 'json_object' },
