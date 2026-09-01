@@ -4034,6 +4034,7 @@ export default function EditorialPage() {
   const [mobileTeamTab, setMobileTeamTab] = useState<'members' | 'invite'>('members');
   const [manualSuggestionSaving, setManualSuggestionSaving] = useState(false);
   const [manualSuggestionRemovingUrls, setManualSuggestionRemovingUrls] = useState<string[]>([]);
+  const [manualSuggestionPendingUploads, setManualSuggestionPendingUploads] = useState<Array<{ id: string; name: string; kind: string; label: string }>>([]);
   const [manualSuggestionForm, setManualSuggestionForm] = useState<ManualSuggestionFormState>(emptyManualSuggestionForm);
   const [pushPermission, setPushPermission] = useState<string>(() => (
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
@@ -4183,7 +4184,7 @@ export default function EditorialPage() {
     || latestManualSuggestion.generationStatus === 'running'
     || (latestManualSuggestion.generationStatus === 'draft_ready' && !suggestionIsFullyGenerated(latestManualSuggestion))
   ));
-  const manualSuggestionBusy = manualSuggestionSaving || latestManualSuggestionBusy;
+  const manualSuggestionBusy = manualSuggestionSaving || manualSuggestionPendingUploads.length > 0 || latestManualSuggestionBusy;
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -5467,6 +5468,30 @@ export default function EditorialPage() {
       showToast('Espera a que termine la pauta anterior.', 'error');
       return;
     }
+    const pendingUploadId = crypto.randomUUID();
+    const pendingKind = isVideoAttachment(file)
+      ? 'video/mp4'
+      : isHeicAttachment(file)
+        ? 'image/jpeg'
+        : file.type || file.name.split('.').pop() || 'archivo';
+    const setPendingUploadLabel = (label: string) => {
+      setManualSuggestionPendingUploads((current) => current.map((item) => (
+        item.id === pendingUploadId ? { ...item, label } : item
+      )));
+    };
+    setManualSuggestionPendingUploads((current) => [
+      ...current,
+      {
+        id: pendingUploadId,
+        name: file.name,
+        kind: pendingKind,
+        label: isVideoAttachment(file)
+          ? 'Subiendo vídeo...'
+          : isHeicAttachment(file)
+            ? 'Subiendo HEIC...'
+            : 'Subiendo archivo...',
+      },
+    ]);
     setManualSuggestionSaving(true);
     try {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -5492,7 +5517,6 @@ export default function EditorialPage() {
           throw new Error(rawUploadPayload?.error || 'No se pudo preparar el vídeo.');
         }
 
-        showToast('Vídeo cargado. Convirtiendo a MP4 1080x1920...', 'success');
         const rawUpload = await supabase.storage
           .from(rawUploadPayload.bucket)
           .uploadToSignedUrl(rawUploadPayload.path, rawUploadPayload.token, file, {
@@ -5500,6 +5524,8 @@ export default function EditorialPage() {
           });
         if (rawUpload.error) throw rawUpload.error;
 
+        setPendingUploadLabel('Convirtiendo a MP4 1080x1920...');
+        showToast('Vídeo cargado. Convirtiendo a MP4 1080x1920...', 'success');
         const convertResponse = await fetch('/api/editorial-suggestion', {
           method: 'POST',
           headers: {
@@ -5560,6 +5586,7 @@ export default function EditorialPage() {
           });
         if (rawUpload.error) throw rawUpload.error;
 
+        setPendingUploadLabel('Convirtiendo imagen...');
         const convertResponse = await fetch('/api/editorial-suggestion', {
           method: 'POST',
           headers: {
@@ -5611,6 +5638,7 @@ export default function EditorialPage() {
         throw new Error(uploadPayload?.error || 'No se pudo preparar el anexo.');
       }
 
+      setPendingUploadLabel('Guardando archivo...');
       const { error: uploadError } = await supabase.storage
         .from(uploadPayload.bucket)
         .uploadToSignedUrl(uploadPayload.path, uploadPayload.token, file, {
@@ -5633,6 +5661,7 @@ export default function EditorialPage() {
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'No se pudo subir el anexo de la pauta.', 'error');
     } finally {
+      setManualSuggestionPendingUploads((current) => current.filter((item) => item.id !== pendingUploadId));
       setManualSuggestionSaving(false);
     }
   };
@@ -8790,9 +8819,16 @@ export default function EditorialPage() {
                                 }}
                               />
                             <div className="pointer-events-auto relative mx-auto max-w-4xl rounded-2xl border border-background-200 bg-white p-2 shadow-sm">
-	                              {manualSuggestionForm.attachments.length > 0 && (
+	                              {(manualSuggestionPendingUploads.length > 0 || manualSuggestionForm.attachments.length > 0) && (
 	                                <div className="-mx-2 mb-2 overflow-x-auto px-2 pb-1">
 	                                  <div className="flex w-max min-w-full gap-2">
+	                                    {manualSuggestionPendingUploads.map((attachment) => (
+	                                      <span key={attachment.id} className="flex max-w-[280px] shrink-0 items-center gap-2 rounded-full bg-accent-50 px-3 py-1.5 text-sm font-semibold text-accent-800 ring-1 ring-accent-100">
+	                                        <i className="ri-loader-4-line animate-spin text-accent-700" />
+	                                        <span className="min-w-0 truncate">{attachment.name}</span>
+	                                        <span className="shrink-0 text-[11px] font-bold text-accent-600">{attachment.label}</span>
+	                                      </span>
+	                                    ))}
 	                                    {manualSuggestionForm.attachments.map((attachment, index) => (
 	                                      <span key={`${attachment.url}-${index}`} className="flex max-w-[260px] shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 py-1.5 text-sm font-semibold text-foreground-700">
 	                                        <i className={attachment.kind.startsWith('video/') ? 'ri-video-line text-accent-700' : 'ri-attachment-2 text-accent-700'} />
