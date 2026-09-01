@@ -51,6 +51,14 @@ function isEditorRole(value: unknown) {
 function normalizePublicationOptions(body: Record<string, unknown>) {
   const rawMode = String(body.publicationMode || body.publication_mode || 'now').trim().toLowerCase();
   const mode = allowedPublicationModes.has(rawMode) ? rawMode : 'now';
+  const emptyChannels = Object.fromEntries(Object.keys(defaultChannels).map((key) => [key, false]));
+  if (mode === 'review') {
+    return {
+      mode,
+      scheduledAt: '',
+      channels: emptyChannels,
+    };
+  }
   const rawChannels = body.channels && typeof body.channels === 'object' && !Array.isArray(body.channels)
     ? body.channels as Record<string, unknown>
     : {};
@@ -155,7 +163,7 @@ export default async function handler(request, response) {
 
     const { data: suggestion, error: suggestionError } = await service
       .from('editorial_suggestions')
-      .select('id,title,content_kind')
+      .select('id,title,content_kind,generation_options')
       .eq('id', suggestionId)
       .maybeSingle();
 
@@ -170,7 +178,13 @@ export default async function handler(request, response) {
     }
 
     const body = request.body || {};
-    const publicationOptions = normalizePublicationOptions(body);
+    const savedGenerationOptions = suggestion.generation_options && typeof suggestion.generation_options === 'object' && !Array.isArray(suggestion.generation_options)
+      ? suggestion.generation_options as Record<string, unknown>
+      : {};
+    const savedMode = String(savedGenerationOptions.mode || '').trim().toLowerCase();
+    const publicationOptions = savedMode === 'review'
+      ? normalizePublicationOptions({ publicationMode: 'review' })
+      : normalizePublicationOptions(body);
     const reelOnly = shouldGenerateReelOnly(body);
     const { error: markError } = await service
       .from('editorial_suggestions')

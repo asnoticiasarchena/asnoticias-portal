@@ -75,7 +75,7 @@ const X_TWITTER_OAUTH1_ACCESS_SECRET = readEnv(
   'TWITTER_ACCESS_TOKEN_SECRET',
 );
 const X_TWITTER_REQUEST_TIMEOUT_MS = Number(readEnv('ASNOTICIAS_X_REQUEST_TIMEOUT_MS', 'PORTAL_X_REQUEST_TIMEOUT_MS')) || 7000;
-const DRY_RUN = readEnv('ASNOTICIAS_REEL_DRY_RUN') === '1';
+let DRY_RUN = readEnv('ASNOTICIAS_REEL_DRY_RUN') === '1';
 const SUGGESTION_ID = readEnv('MANUAL_SUGGESTION_ID', 'SUGGESTION_ID');
 const OUTPUT_DIR = path.join(ROOT, '.asnoticias-portal', 'reels', SUGGESTION_ID || `manual-${Date.now()}`);
 const MAX_SECONDS = Number.parseInt(process.env.ASNOTICIAS_REEL_MAX_SECONDS || '60', 10);
@@ -162,7 +162,7 @@ function shortReelHeadline(value, suggestion) {
 function reelTemplateKind(suggestion) {
   const template = normalizeText(suggestion?.generation_options?.reelTemplate || suggestion?.generation_options?.template || '');
   const category = normalizeText(suggestion?.category || '');
-  if (template.includes('cultura') || template.includes('artista') || category === 'cultura') return 'culture';
+  if (template.includes('cultura') || template.includes('artista') || category === 'cultura' || category === 'musica') return 'culture';
   return 'news';
 }
 
@@ -220,6 +220,7 @@ const CATEGORY_CHIPS = [
   ['Deporte', '#f97316', /\b(deporte|f[uú]tbol|club|campeonato|carrera|liga|torneo)\b/i],
   ['Salud', '#0ea5e9', /\b(salud|sanidad|hospital|centro de salud|farmacia)\b/i],
   ['Comercio', '#16a34a', /\b(comercio|empresa|empleo|hosteler[ií]a|turismo|mercado|factura|suministro)\b/i],
+  ['Música', '#c026d3', /\b(dj|m[uú]sica|techno|sesiones?|set|festival|concierto|artista)\b/i],
   ['Cultura', '#9333ea', /\b(cultura|fiesta|concierto|artista|dj|m[uú]sica|cine|agenda|teatro)\b/i],
   ['Política', '#dc2626', /\b(pol[ií]tica|gobierno|alcald|concejal|pleno|asamblea|ministro|s[aá]nchez)\b/i],
   ['Noticia', '#087ea4', /./],
@@ -263,6 +264,23 @@ function normalizeTerritoryLabel(value, context = '') {
   return '';
 }
 
+function inferSuggestionTerritory(suggestion, brief, prompt) {
+  const context = [
+    suggestion?.territory,
+    suggestion?.title,
+    suggestion?.summary,
+    suggestion?.source_url,
+    Array.isArray(suggestion?.attachment_names) ? suggestion.attachment_names.join(' ') : '',
+    Array.isArray(suggestion?.attachment_urls) ? suggestion.attachment_urls.join(' ') : '',
+    brief?.headline,
+    brief?.narration,
+    prompt,
+  ].filter(Boolean).join(' ');
+  return normalizeTerritoryLabel(suggestion?.territory || '', context)
+    || normalizeTerritoryLabel('', context)
+    || '';
+}
+
 function isTerritoryChip(label) {
   return Boolean(normalizeTerritoryLabel(label, label));
 }
@@ -276,6 +294,7 @@ function categoryChipFor(suggestion, brief, prompt) {
     salud: ['Salud', '#0ea5e9'],
     comercio: ['Comercio', '#16a34a'],
     cultura: ['Cultura', '#9333ea'],
+    musica: ['Música', '#c026d3'],
     entretenimiento: ['Cultura', '#9333ea'],
     politica: ['Política', '#dc2626'],
     noticias: ['Noticia', '#087ea4'],
@@ -287,7 +306,7 @@ function categoryChipFor(suggestion, brief, prompt) {
 }
 
 function sanitizeReelChips(brief, suggestion, prompt) {
-  const territory = normalizeTerritoryLabel(suggestion?.territory || '', '') || '';
+  const territory = inferSuggestionTerritory(suggestion, brief, prompt);
   const territoryKey = normalizeText(territory).replace(/[^a-z0-9]+/g, ' ').trim();
   const territoryChip = territory
     ? { label: territory, color: TERRITORY_COLORS[territoryKey] || '#2563eb' }
@@ -495,6 +514,7 @@ async function createMontage(items) {
 async function generateReelBrief(suggestion, prompt) {
   const fallbackHeadline = compactText(stripUrls(suggestion.title), 72) || 'Una noticia con impacto local';
   const isCulture = reelTemplateKind(suggestion) === 'culture';
+  const resolvedTerritory = inferSuggestionTerritory(suggestion, null, prompt) || suggestion?.territory || '';
   const narrationLengthRule = TARGET_SECONDS >= 55 || isCulture
     ? 'Narracion de 195 a 215 palabras, pensada para unos 52 a 55 segundos reales despues de acelerar y limpiar pausas.'
     : 'Narracion de 120 a 140 palabras, pensada para al menos 30 segundos reales despues de acelerar y limpiar pausas.';
@@ -523,7 +543,7 @@ async function generateReelBrief(suggestion, prompt) {
         },
         {
           role: 'user',
-          content: `Pauta de reel:\nTitulo: ${suggestion.title}\nTerritorio seleccionado: ${suggestion.territory || 'sin territorio seleccionado'}\nCategoria: ${suggestion.category || 'tendencia'}\nPrompt: ${prompt}\n\nDevuelve JSON con headline, chips[{label,color}], narration, caption.`,
+          content: `Pauta de reel:\nTitulo: ${suggestion.title}\nTerritorio seleccionado: ${resolvedTerritory || 'sin territorio seleccionado'}\nCategoria: ${suggestion.category || 'tendencia'}\nPrompt: ${prompt}\n\nDevuelve JSON con headline, chips[{label,color}], narration, caption.`,
         },
       ],
       response_format: { type: 'json_object' },
@@ -887,6 +907,15 @@ function getSuggestionChannels(suggestion) {
   const options = suggestion?.generation_options && typeof suggestion.generation_options === 'object'
     ? suggestion.generation_options
     : {};
+  if (String(options.mode || '').trim().toLowerCase() === 'review') {
+    return {
+      instagram: false,
+      xTwitter: false,
+      youtube: false,
+      linkedin: false,
+      threads: false,
+    };
+  }
   const channels = options.channels && typeof options.channels === 'object' && !Array.isArray(options.channels)
     ? options.channels
     : {};
@@ -1020,6 +1049,9 @@ async function main() {
     suggestion = await loadSuggestion(supabase);
     const generatedPost = await loadGeneratedPost(supabase, suggestion);
     suggestion = suggestionForReel(suggestion, generatedPost);
+    if (String(suggestion?.generation_options?.mode || '').trim().toLowerCase() === 'review') {
+      DRY_RUN = true;
+    }
     await markReelProgress(supabase, suggestion, 'preparing', 'Preparando vídeo', 5);
     const prompt = extractPrompt(suggestion.summary || suggestion.title);
     const mediaUrls = extractMediaUrls(suggestion).filter((url) => /\/post-videos\/|\/post-images\/|\/studio-attachments\/|\.(mp4|mov|m4v|webm|jpe?g|png|webp|avif)(\?|$)/i.test(url));

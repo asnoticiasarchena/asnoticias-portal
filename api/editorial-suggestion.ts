@@ -264,6 +264,90 @@ function normalizeContentKind(value: unknown) {
   return 'article';
 }
 
+const allowedPublicationModes = new Set(['now', 'scheduled', 'review']);
+const allowedPublicationChannels = new Set(['push', 'email', 'whatsapp_channel', 'instagram_story', 'instagram_feed', 'x_twitter', 'youtube', 'tiktok', 'linkedin', 'threads', 'facebook']);
+const defaultPublicationChannels: Record<string, boolean> = {
+  push: false,
+  email: false,
+  whatsapp_channel: true,
+  instagram_story: true,
+  instagram_feed: true,
+  x_twitter: true,
+  youtube: false,
+  tiktok: false,
+  linkedin: true,
+  threads: true,
+  facebook: true,
+};
+
+function emptyPublicationChannels() {
+  return Object.fromEntries(Object.keys(defaultPublicationChannels).map((key) => [key, false]));
+}
+
+function normalizePublicationOptions(value: Record<string, unknown>) {
+  const rawMode = String(value.publicationMode || value.publication_mode || 'now').trim().toLowerCase();
+  const mode = allowedPublicationModes.has(rawMode) ? rawMode : 'now';
+  const scheduledAt = String(value.scheduledAt || value.scheduled_at || '').trim();
+  if (mode === 'review') {
+    return {
+      mode,
+      scheduledAt: '',
+      channels: emptyPublicationChannels(),
+    };
+  }
+  const channels = { ...defaultPublicationChannels };
+  const rawChannels = value.channels && typeof value.channels === 'object' && !Array.isArray(value.channels)
+    ? value.channels as Record<string, unknown>
+    : {};
+  for (const [key, selected] of Object.entries(rawChannels)) {
+    if (allowedPublicationChannels.has(key)) channels[key] = selected === true;
+  }
+  return { mode, scheduledAt, channels };
+}
+
+const TERRITORY_RULES: Array<[string, RegExp]> = [
+  ['Archena', /\barchena\b|polvor[ií]n|otro lao|día del polvor[ií]n|dia del polvor[ií]n/i],
+  ['Villanueva del Río Segura', /\bvillanueva del r[ií]o segura\b|\bvillanueva del segura\b/i],
+  ['Molina de Segura', /\bmolina de segura\b/i],
+  ['Las Torres de Cotillas', /\blas torres de cotillas\b/i],
+  ['Abarán', /\babar[aá]n\b/i],
+  ['Blanca', /\bblanca\s+(?:murcia|regi[oó]n de murcia)\b|\bmunicipio de blanca\b|\bayuntamiento de blanca\b/i],
+  ['Cieza', /\bcieza\b/i],
+  ['Ojós', /\boj[oó]s\b/i],
+  ['Ulea', /\bulea\b/i],
+  ['Ricote', /\bricote\b/i],
+  ['Ceutí', /\b(?:ayuntamiento de ceut[ií]|ceut[ií]\s*,?\s*(?:murcia|regi[oó]n de murcia)|ceutimurcia|prensaytoceuti|ceuti\.es|murcia\.com\/ceuti)\b/i],
+  ['Lorquí', /\blorqu[ií]\b/i],
+  ['Alguazas', /\balguazas\b/i],
+  ['Murcia', /\bayuntamiento de murcia\b|\bmurcia ciudad\b|\bmunicipio de murcia\b/i],
+  ['Región de Murcia', /\bregi[oó]n de murcia\b|\bcarm\b|\basamblea regional\b|\bgobierno regional\b|\bcosta de murcia\b|\blitoral de la regi[oó]n\b|\bcartagena\b|\blorca\b|\bmazarr[oó]n\b/i],
+  ['España', /\bespa[ñn]a\b|\bgobierno de espa[ñn]a\b|\bmadrid\b|\bbarcelona\b|\bvalencia\b/i],
+  ['Europa', /\beuropa\b|\buni[oó]n europea\b|\bbruselas\b|\bcomisi[oó]n europea\b/i],
+];
+
+function inferTerritoryFromText(...values: unknown[]) {
+  const text = values.map((value) => String(value || '')).join(' ');
+  for (const [territory, pattern] of TERRITORY_RULES) {
+    if (pattern.test(text)) return territory;
+  }
+  return '';
+}
+
+function inferCategoryFromText(...values: unknown[]) {
+  const text = values.map((value) => String(value || '')).join(' ');
+  if (/\b(dj|m[uú]sica|musica|concierto|festival|banda|artista|set|techno|sesiones?)\b/i.test(text)) return 'musica';
+  if (/\b(fiesta|feria|polvor[ií]n|agenda|cultura|cine|teatro|actuaci[oó]n|programaci[oó]n)\b/i.test(text)) return 'cultura';
+  if (/\b(f[uú]tbol|deporte|liga|torneo|campeonato|carrera|club)\b/i.test(text)) return 'deporte';
+  if (/\b(guardia civil|polic[ií]a|detenido|suceso|accidente|incendio|rescate|112)\b/i.test(text)) return 'sucesos';
+  if (/\b(salud|sanidad|hospital|centro de salud|m[eé]dico|paciente)\b/i.test(text)) return 'salud';
+  if (/\b(comercio|empresa|empleo|hosteler[ií]a|turismo|factura|suministro|supermercado)\b/i.test(text)) return 'comercio';
+  if (/\b(colegio|educaci[oó]n|escuela|instituto|formaci[oó]n)\b/i.test(text)) return 'educacion';
+  if (/\b(tecnolog[ií]a|innovaci[oó]n|digital|inteligencia artificial| ia\b)\b/i.test(text)) return 'tecnologia';
+  if (/\b(ajedrez|videojuego|gaming|esports)\b/i.test(text)) return 'juegos';
+  if (/\b(alcald|concejal|pleno|gobierno|asamblea|partido)\b/i.test(text)) return 'politica';
+  return 'noticias';
+}
+
 function normalizeStringArray(value: unknown, maxItems = 12) {
   const source = Array.isArray(value) ? value : value ? [value] : [];
   return source.map((item) => cleanText(item, 1000)).filter(Boolean).slice(0, maxItems);
@@ -826,10 +910,16 @@ export default async function handler(request, response) {
       const promptUrl = extractFirstUrl(request.body?.prompt);
       const firstAttachmentUrl = attachmentUrls[0] || attachmentUrl;
       const sourceUrl = referenceUrl || firstAttachmentUrl || promptUrl || `https://asnoticias.es/editorial/studio/pauta-${randomUUID()}`;
-      const territory = cleanText(request.body?.territory, 80) || 'Interés general';
-      const category = cleanText(request.body?.category, 60) || 'noticias';
+      const requestedTerritory = cleanText(request.body?.territory, 80);
+      const inferredTerritory = inferTerritoryFromText(prompt, title, sourceUrl, attachmentNames.join(' '), attachmentUrls.join(' '));
+      const territory = requestedTerritory && requestedTerritory !== 'Interés general'
+        ? requestedTerritory
+        : inferredTerritory || 'Interés general';
+      const requestedCategory = cleanText(request.body?.category, 60);
+      const category = requestedCategory || inferCategoryFromText(prompt, title, sourceUrl, attachmentNames.join(' '));
       const attachmentKind = cleanText(request.body?.attachmentKind, 40);
       const contentKind = normalizeContentKind(request.body?.contentKind);
+      const publicationOptions = normalizePublicationOptions(request.body || {});
 
       if (!prompt || prompt.length < 12) {
         response.status(400).json({ error: 'Escribe un prompt claro para la pauta.' });
@@ -861,6 +951,7 @@ export default async function handler(request, response) {
           is_favorite,
           generation_status,
           content_kind,
+          generation_options,
           attachment_urls,
           attachment_names,
           attachment_kinds
@@ -879,9 +970,10 @@ export default async function handler(request, response) {
           true,
           'idle',
           $8,
-          $9::text[],
+          $9::jsonb,
           $10::text[],
-          $11::text[]
+          $11::text[],
+          $12::text[]
         )
         returning *
         `,
@@ -894,6 +986,7 @@ export default async function handler(request, response) {
           `Pauta manual enviada desde el panel editorial.${attachmentKind ? ` Anexo: ${attachmentKind}.` : ''}`,
           ['Manual', contentKind, territory, category].filter(Boolean),
           contentKind,
+          JSON.stringify(publicationOptions),
           attachmentUrls.length ? attachmentUrls : (attachmentUrl ? [attachmentUrl] : []),
           attachmentNames.length ? attachmentNames : (request.body?.attachmentName ? [cleanText(request.body.attachmentName, 180)] : []),
           attachmentKinds.length ? attachmentKinds : (attachmentKind ? [attachmentKind] : []),

@@ -949,6 +949,44 @@ function parseRecord(value: unknown): Record<string, unknown> {
   return {};
 }
 
+function emptyStudioPublicationChannels(): Record<StudioChannelKey, boolean> {
+  return Object.fromEntries(Object.keys(defaultStudioPublicationChannels).map((key) => [key, false])) as Record<StudioChannelKey, boolean>;
+}
+
+function normalizeStudioPublicationChannels(value: unknown, fallback: Record<StudioChannelKey, boolean>) {
+  const source = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+  const channels = { ...fallback };
+  for (const key of Object.keys(defaultStudioPublicationChannels) as StudioChannelKey[]) {
+    if (Object.prototype.hasOwnProperty.call(source, key)) channels[key] = source[key] === true;
+  }
+  return channels;
+}
+
+function savedStudioPublicationSettings(item: EditorialSuggestion): StudioPublicationSettings | null {
+  const options = parseRecord(item.generationOptions);
+  const rawMode = String(options.mode || '').trim().toLowerCase();
+  if (!['now', 'scheduled', 'review'].includes(rawMode)) return null;
+  const mode = rawMode as StudioPublicationMode;
+  const scheduledAt = typeof options.scheduledAt === 'string' ? options.scheduledAt : '';
+  return {
+    mode,
+    scheduledAt: scheduledAt || defaultStudioPublicationSettings.scheduledAt,
+    channels: mode === 'review'
+      ? emptyStudioPublicationChannels()
+      : normalizeStudioPublicationChannels(options.channels, defaultStudioPublicationChannels),
+  };
+}
+
+function publicationSettingsForSuggestion(item: EditorialSuggestion, fallback: StudioPublicationSettings) {
+  const saved = savedStudioPublicationSettings(item);
+  if (saved) return saved;
+  return fallback.mode === 'review'
+    ? { ...fallback, channels: emptyStudioPublicationChannels() }
+    : fallback;
+}
+
 function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggestion {
   const generationOptions = parseRecord(item.generation_options);
   const reelSocial = parseRecord(generationOptions.reelSocial);
@@ -4593,6 +4631,7 @@ export default function EditorialPage() {
 
   const dispatchGeneratePostFromSuggestion = useCallback(async (suggestion: EditorialSuggestion, publicationSettings: StudioPublicationSettings, options?: { reelOnly?: boolean }) => {
     if (!suggestion.id || generatingSuggestionIds.includes(suggestion.id)) return;
+    const effectivePublicationSettings = publicationSettingsForSuggestion(suggestion, publicationSettings);
     setGeneratingSuggestionIds((current) => [...new Set([...current, suggestion.id])]);
     setEditorialSuggestions((current) => current.map((item) => (
       item.id === suggestion.id
@@ -4613,9 +4652,9 @@ export default function EditorialPage() {
         body: JSON.stringify({
           suggestion_id: suggestion.id,
           mode: 'dispatch',
-          publicationMode: publicationSettings.mode,
-          scheduledAt: publicationSettings.scheduledAt,
-          channels: publicationSettings.channels,
+          publicationMode: effectivePublicationSettings.mode,
+          scheduledAt: effectivePublicationSettings.scheduledAt,
+          channels: effectivePublicationSettings.channels,
           reelOnly: options?.reelOnly === true,
         }),
       });
@@ -4636,15 +4675,17 @@ export default function EditorialPage() {
   }, [generatingSuggestionIds, loadEditorialMetrics, showToast]);
 
   const requestGeneratePostFromSuggestion = useCallback((suggestion: EditorialSuggestion) => {
-    if (studioPublicationSettings.mode === 'scheduled') {
+    const savedSettings = savedStudioPublicationSettings(suggestion);
+    const publicationSettings = savedSettings || studioPublicationSettings;
+    if (!savedSettings && publicationSettings.mode === 'scheduled') {
       openStudioScheduleDialog({ kind: 'suggestion', suggestion });
       return;
     }
-    void dispatchGeneratePostFromSuggestion(suggestion, studioPublicationSettings);
+    void dispatchGeneratePostFromSuggestion(suggestion, publicationSettings);
   }, [dispatchGeneratePostFromSuggestion, openStudioScheduleDialog, studioPublicationSettings]);
 
   const requestGenerateReelFromSuggestion = useCallback((suggestion: EditorialSuggestion) => {
-    void dispatchGeneratePostFromSuggestion(suggestion, studioPublicationSettings, { reelOnly: true });
+    void dispatchGeneratePostFromSuggestion(suggestion, publicationSettingsForSuggestion(suggestion, studioPublicationSettings), { reelOnly: true });
   }, [dispatchGeneratePostFromSuggestion, studioPublicationSettings]);
 
   const createManualSuggestion = useCallback(async (publicationSettings: StudioPublicationSettings) => {
@@ -4682,6 +4723,9 @@ export default function EditorialPage() {
           attachmentUrls: manualSuggestionForm.attachments.map((item) => item.url),
           attachmentNames: manualSuggestionForm.attachments.map((item) => item.name),
           attachmentKinds: manualSuggestionForm.attachments.map((item) => item.kind),
+          publicationMode: publicationSettings.mode,
+          scheduledAt: publicationSettings.scheduledAt,
+          channels: publicationSettings.mode === 'review' ? emptyStudioPublicationChannels() : publicationSettings.channels,
         }),
       });
       const payload = await response.json().catch(() => null) as { ok?: boolean; suggestion?: Record<string, unknown>; error?: string } | null;
@@ -8967,24 +9011,30 @@ export default function EditorialPage() {
 	                                      <p className="mb-2 text-xs font-semibold text-foreground-500">Canales al publicarse</p>
 	                                      <div className="grid gap-2">
 	                                        {studioChannelOptions.map((channel) => (
+	                                          (() => {
+	                                            const channelActive = studioPublicationSettings.mode !== 'review' && studioPublicationSettings.channels[channel.key];
+	                                            const channelDisabled = channel.disabled || studioPublicationSettings.mode === 'review';
+	                                            return (
 	                                          <button
 	                                            key={channel.key}
 	                                            type="button"
-	                                            disabled={channel.disabled}
+	                                            disabled={channelDisabled}
 	                                            onClick={() => setStudioPublicationSettings((current) => ({
 	                                              ...current,
 	                                              channels: { ...current.channels, [channel.key]: !current.channels[channel.key] },
 	                                            }))}
-	                                            className={`flex h-10 items-center justify-between rounded-md border px-3 text-sm transition ${studioPublicationSettings.channels[channel.key] ? 'border-accent-200 bg-accent-50 text-accent-800' : 'border-background-200 bg-background-50 text-foreground-600'} ${channel.disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-accent-300'}`}
+	                                            className={`flex h-10 items-center justify-between rounded-md border px-3 text-sm transition ${channelActive ? 'border-accent-200 bg-accent-50 text-accent-800' : 'border-background-200 bg-background-50 text-foreground-600'} ${channelDisabled ? 'cursor-not-allowed opacity-50' : 'hover:border-accent-300'}`}
 	                                          >
 	                                            <span className="flex items-center gap-2 font-semibold">
 	                                              <i className={channel.icon} />
 	                                              {channel.label}
 	                                            </span>
-	                                            <span className={`h-5 w-9 rounded-full p-0.5 transition ${studioPublicationSettings.channels[channel.key] ? 'bg-[#087ea4]' : 'bg-background-300'}`}>
-	                                              <span className={`block h-4 w-4 rounded-full bg-white transition ${studioPublicationSettings.channels[channel.key] ? 'translate-x-4' : ''}`} />
+	                                            <span className={`h-5 w-9 rounded-full p-0.5 transition ${channelActive ? 'bg-[#087ea4]' : 'bg-background-300'}`}>
+	                                              <span className={`block h-4 w-4 rounded-full bg-white transition ${channelActive ? 'translate-x-4' : ''}`} />
 	                                            </span>
 	                                          </button>
+	                                            );
+	                                          })()
 	                                        ))}
 	                                      </div>
 	                                    </div>

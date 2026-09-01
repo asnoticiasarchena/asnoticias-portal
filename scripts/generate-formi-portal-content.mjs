@@ -4462,7 +4462,12 @@ const DEFAULT_PUBLICATION_CHANNELS = {
   tiktok: false,
   linkedin: true,
   threads: true,
+  facebook: true,
 };
+
+function emptyPublicationChannels() {
+  return Object.fromEntries(Object.keys(DEFAULT_PUBLICATION_CHANNELS).map((key) => [key, false]));
+}
 
 function parseManualSuggestionGenerationOptions(suggestion) {
   const raw = suggestion?.generation_options && typeof suggestion.generation_options === 'object'
@@ -4471,6 +4476,14 @@ function parseManualSuggestionGenerationOptions(suggestion) {
   const mode = ['now', 'scheduled', 'review'].includes(String(raw.mode || '').trim())
     ? String(raw.mode).trim()
     : 'now';
+  if (mode === 'review') {
+    return {
+      mode,
+      status: 'pending_review',
+      publishedAt: null,
+      channels: emptyPublicationChannels(),
+    };
+  }
   const channels = { ...DEFAULT_PUBLICATION_CHANNELS };
   if (raw.channels && typeof raw.channels === 'object' && !Array.isArray(raw.channels)) {
     for (const key of Object.keys(channels)) {
@@ -4484,14 +4497,6 @@ function parseManualSuggestionGenerationOptions(suggestion) {
       mode,
       status: 'scheduled',
       publishedAt: scheduledAt.toISOString(),
-      channels,
-    };
-  }
-  if (mode === 'review') {
-    return {
-      mode,
-      status: 'pending_review',
-      publishedAt: null,
       channels,
     };
   }
