@@ -674,6 +674,93 @@ function isClearlyDuplicateTopic(candidateText, existingText) {
   return overlap >= 12 && overlapRatio >= 0.78;
 }
 
+const TOPIC_DEDUP_GENERIC_TOKENS = new Set([
+  ...STOP_WORDS,
+  ...SOURCE_MATCH_GENERIC_TOKENS,
+  'abre',
+  'abren',
+  'acoge',
+  'acogera',
+  'activa',
+  'anuncia',
+  'buscan',
+  'continua',
+  'gobierno',
+  'local',
+  'nuevo',
+  'nueva',
+  'primer',
+  'primera',
+  'publica',
+  'regional',
+  'segura',
+  'servicio',
+]);
+
+function getTopicDedupTokens(value) {
+  return [...new Set(getSpecificContentTokens(value)
+    .map((token) => token.replace(/^-+|-+$/g, ''))
+    .filter((token) => token.length >= 5 && !TOPIC_DEDUP_GENERIC_TOKENS.has(token)))];
+}
+
+function hasSharedConcreteAnchor(candidateTokens, existingTokens) {
+  const existing = new Set(existingTokens);
+  return candidateTokens.some((token) => (
+    existing.has(token)
+    && (/\d/.test(token) || token.length >= 8)
+  ));
+}
+
+function isStrongPublishedTopicDuplicate(candidateText, existingText) {
+  const normalizedCandidate = normalizeText(candidateText).replace(/\s+/g, ' ').trim();
+  const normalizedExisting = normalizeText(existingText).replace(/\s+/g, ' ').trim();
+  if (!normalizedCandidate || !normalizedExisting) return false;
+  if (normalizedCandidate === normalizedExisting) return true;
+
+  const candidateTokens = getTopicDedupTokens(candidateText);
+  const existingTokens = getTopicDedupTokens(existingText);
+  if (candidateTokens.length < 3 || existingTokens.length < 3) return false;
+
+  const existingSet = new Set(existingTokens);
+  const sharedTokens = candidateTokens.filter((token) => existingSet.has(token));
+  const overlapRatio = sharedTokens.length / Math.max(1, Math.min(candidateTokens.length, existingTokens.length));
+  const candidateSubjects = extractNamedSubjects(candidateText)
+    .filter((subject) => !/^(archena|murcia|region-de-murcia|ayuntamiento|molina-de-segura|las-torres-de-cotillas|noticias)$/i.test(subject));
+  const existingSubjects = extractNamedSubjects(existingText)
+    .filter((subject) => !/^(archena|murcia|region-de-murcia|ayuntamiento|molina-de-segura|las-torres-de-cotillas|noticias)$/i.test(subject));
+  const sharedSubjects = candidateSubjects.filter((subject) => existingSubjects.includes(subject));
+
+  if (sharedSubjects.length >= 2 && sharedTokens.length >= 3 && overlapRatio >= 0.5) return true;
+  if (sharedSubjects.length >= 1 && sharedTokens.length >= 5 && overlapRatio >= 0.62) return true;
+  if (sharedTokens.length >= 6 && overlapRatio >= 0.72 && hasSharedConcreteAnchor(candidateTokens, existingTokens)) return true;
+  return false;
+}
+
+function findPublishedTopicDuplicate(item, recentTopics) {
+  const itemText = `${item.title || ''} ${item.description || ''}`;
+  return recentTopics.find((topic) => isStrongPublishedTopicDuplicate(itemText, topic)) || '';
+}
+
+function isSameCandidateTopic(a, b) {
+  const aUrl = normalizePublicUrl(a?.link || a?.sourceUrl);
+  const bUrl = normalizePublicUrl(b?.link || b?.sourceUrl);
+  if (aUrl && bUrl && aUrl === bUrl) return true;
+  const aText = `${a?.title || ''} ${a?.description || ''}`;
+  const bText = `${b?.title || ''} ${b?.description || ''}`;
+  const aTerritory = normalizeTerritoryLabel(a?.territory || inferItemTerritory(a));
+  const bTerritory = normalizeTerritoryLabel(b?.territory || inferItemTerritory(b));
+  const sameTerritory = aTerritory && bTerritory && aTerritory === bTerritory;
+  if (sameTerritory) {
+    const aTokens = getTopicDedupTokens(aText);
+    const bTokens = getTopicDedupTokens(bText);
+    const bSet = new Set(bTokens);
+    const sharedTokens = aTokens.filter((token) => bSet.has(token));
+    const overlapRatio = sharedTokens.length / Math.max(1, Math.min(aTokens.length, bTokens.length));
+    if (sharedTokens.length >= 3 && (overlapRatio >= 0.42 || hasSharedConcreteAnchor(aTokens, bTokens))) return true;
+  }
+  return isStrongPublishedTopicDuplicate(aText, bText);
+}
+
 function getUrlHostname(value) {
   try {
     return new URL(normalizePublicUrl(value)).hostname.replace(/^www\./, '').toLowerCase();
@@ -1919,7 +2006,35 @@ function topicAlreadyCovered(item, recentTopics) {
 function articleAlreadyCovered(article, recentTopics) {
   const articleText = String(article.title || '');
   if (!articleText.trim()) return false;
-  return recentTopics.some((topic) => isClearlyDuplicateTopic(articleText, topic));
+  return recentTopics.some((topic) => isStrongPublishedTopicDuplicate(articleText, topic));
+}
+
+async function dedupeCandidateTopicsForGeneration(pool, items) {
+  const clusters = [];
+  for (const item of items) {
+    let cluster = clusters.find((candidateCluster) => candidateCluster.some((candidate) => isSameCandidateTopic(candidate, item)));
+    if (!cluster) {
+      cluster = [];
+      clusters.push(cluster);
+    }
+    cluster.push(item);
+  }
+
+  const selected = [];
+  for (const cluster of clusters) {
+    const rankedCluster = [...cluster].sort((a, b) => {
+      const sourceTierDelta = scoreSourceTier(b?.sourceTier) - scoreSourceTier(a?.sourceTier);
+      if (sourceTierDelta) return sourceTierDelta;
+      return scoreResearchItem(b) - scoreResearchItem(a);
+    });
+    const winner = rankedCluster[0];
+    selected.push(winner);
+    for (const loser of rankedCluster.slice(1)) {
+      if (!loser?.suggestionId) continue;
+      await markManualSuggestionFailed(pool, loser.suggestionId, `duplicate_candidate_kept:${winner.title || winner.link || 'selected_candidate'}`);
+    }
+  }
+  return selected.sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
 }
 
 const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|carretera|contrato|adjudica|conservaci[oó]n|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|festival|cartel|programaci[oó]n|m[uú]sica|musical|grupo|banda|actuaci[oó]n|actuaciones|re[uú]ne|reune|cultura|agenda|evento|concierto|cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
@@ -2050,9 +2165,11 @@ Cobertura editorial:
 - Prioridad máxima: Archena.
 - Prioridad alta: Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas y Las Torres de Cotillas.
 - Murcia ciudad y Región de Murcia solo si el tema tiene impacto real para lectores del Valle del Segura o interés regional claro.
+- Aprueba como factual una apertura comercial concreta en un pueblo cubierto, un casting/rodaje con fecha o mes definido en la Región, avisos AEMET vigentes, servicios municipales, eventos locales con fecha y datos económicos recientes con fuente pública.
 - España y Europa solo si es una noticia fuerte, factual, relevante o curiosa para la audiencia local.
 - Rechaza noticias locales de municipios fuera de la lista cuando sean obras, fiestas, tráfico, sucesos menores o agenda sin impacto regional.
-- Rechaza duplicados, galerías puras sin hecho noticioso, titulares genéricos, agregadores sin asunto claro, opinión, efemérides flojas y temas sin fecha/fuente concreta.
+- Rechaza duplicados solo cuando el mismo hecho ya esté cubierto en AS Noticias o cuando haya dos candidatos sobre el mismo hecho; en ese caso debe quedar aprobado el mejor candidato, no rechazar todo el grupo.
+- Rechaza galerías puras sin hecho noticioso, titulares genéricos, agregadores sin asunto claro, opinión, efemérides flojas y temas sin fecha/fuente concreta.
 - No fuerces Archena ni ningún pueblo si la fuente no lo sustenta.
 
 Devuelve JSON válido con este formato:
@@ -4280,6 +4397,7 @@ function suggestionToResearchItem(suggestion) {
     territory,
     category: suggestion.category,
     suggestionId: suggestion.id,
+    contentKind: suggestion.content_kind || 'article',
     suggestionScore: suggestion.score || null,
   };
 }
@@ -4298,13 +4416,13 @@ async function fetchManualSuggestion(pool, suggestionId) {
   return rows[0] || null;
 }
 
-async function markManualSuggestionAccepted(pool, suggestionId, postId) {
+async function markManualSuggestionAccepted(pool, suggestionId, postId, generationStatus = 'completed') {
   if (!suggestionId) return;
   await queryWithRetry(pool,
     `
     update public.editorial_suggestions
     set status = 'accepted',
-        generation_status = 'draft_ready',
+        generation_status = $4,
         generated_post_id = $3,
         generation_finished_at = now(),
         generation_error = null,
@@ -4312,7 +4430,7 @@ async function markManualSuggestionAccepted(pool, suggestionId, postId) {
         reason = concat(coalesce(reason, ''), case when coalesce(reason, '') = '' then '' else E'\n' end, $2::text)
     where id = $1
     `,
-    [suggestionId, `Notícia gerada por GitHub Actions como post ${postId}.`, postId],
+    [suggestionId, `Notícia gerada por GitHub Actions como post ${postId}.`, postId, generationStatus],
     'marcação de pauta manual',
   );
 }
@@ -4492,7 +4610,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   }
 
   const inserted = await insertPost(pool, post);
-  await markManualSuggestionAccepted(pool, suggestion.id, inserted.id);
+  await markManualSuggestionAccepted(pool, suggestion.id, inserted.id, suggestion.content_kind === 'article_reels' ? 'draft_ready' : 'completed');
   await writeManifest(inserted);
   console.log(`Notícia manual gerada e publicada no Supabase: ${inserted.title} (${inserted.slug})`);
   return { status: 'published', reason: '', post: inserted };
@@ -4528,8 +4646,9 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       await markItemFailed('duplicate_source_already_published');
       continue;
     }
-    if (topicAlreadyCovered(item, recentTopics)) {
-      await markItemFailed('duplicate_topic_prefilter');
+    const publishedDuplicate = findPublishedTopicDuplicate(item, recentTopics);
+    if (publishedDuplicate) {
+      await markItemFailed(`duplicate_topic_prefilter:${publishedDuplicate.slice(0, 160)}`);
       continue;
     }
     if (hasConcreteResearchSubject(item)) {
@@ -4543,13 +4662,13 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     await markItemFailed(isOutOfCoverageLocalTopic(item) ? 'out_of_coverage_local_topic' : 'no_concrete_editorial_topic_prefilter');
   }
 
-  const freshItems = [...concreteItems, ...triageFallbackItems];
+  const freshItems = await dedupeCandidateTopicsForGeneration(pool, [...concreteItems, ...triageFallbackItems]);
   if (!freshItems.length) {
     console.log(`Nenhuma pauta nova publicável na janela ${formatRecentNewsWindowLabel()}.`);
     return { status: 'skipped', reason: 'duplicate_topics' };
   }
 
-  console.log(`Pautas novas para tentativa editorial: ${freshItems.length} (${concreteItems.length} concretas, ${triageFallbackItems.length} para triagem IA).`);
+  console.log(`Pautas novas para tentativa editorial: ${freshItems.length} (${concreteItems.length} concretas, ${triageFallbackItems.length} para triagem IA antes da deduplicação por cluster).`);
   const rankedFreshItems = await triageResearchItemsWithAi(pool, freshItems, recentTopics);
   if (!rankedFreshItems.length) {
     console.log('Triagem editorial não aprovou nenhuma pauta com força suficiente para publicação automática.');
@@ -4668,7 +4787,7 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
 
     const inserted = await insertPost(pool, post);
     if (selectedSuggestion?.suggestionId) {
-      await markManualSuggestionAccepted(pool, selectedSuggestion.suggestionId, inserted.id);
+      await markManualSuggestionAccepted(pool, selectedSuggestion.suggestionId, inserted.id, selectedSuggestion.contentKind === 'article_reels' ? 'draft_ready' : 'completed');
     }
     await writeManifest(inserted);
     console.log(`Rascunho gerado no Supabase: ${inserted.title} (${inserted.slug})`);
