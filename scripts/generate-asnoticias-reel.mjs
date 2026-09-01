@@ -220,7 +220,8 @@ const CATEGORY_CHIPS = [
   ['Deporte', '#f97316', /\b(deporte|f[uú]tbol|club|campeonato|carrera|liga|torneo)\b/i],
   ['Salud', '#0ea5e9', /\b(salud|sanidad|hospital|centro de salud|farmacia)\b/i],
   ['Comercio', '#16a34a', /\b(comercio|empresa|empleo|hosteler[ií]a|turismo|mercado|factura|suministro)\b/i],
-  ['Cultura', '#9333ea', /\b(cultura|fiesta|concierto|artista|dj|m[uú]sica|cine|agenda|teatro)\b/i],
+  ['Música', '#c026d3', /\b(dj|m[uú]sica|musical|concierto|grupo|banda|festival musical|sesi[oó]n|set)\b/i],
+  ['Cultura', '#9333ea', /\b(cultura|fiesta|artista|cine|agenda|teatro|patrimonio)\b/i],
   ['Política', '#dc2626', /\b(pol[ií]tica|gobierno|alcald|concejal|pleno|asamblea|ministro|s[aá]nchez)\b/i],
   ['Noticia', '#087ea4', /./],
 ];
@@ -280,6 +281,7 @@ function categoryChipFor(suggestion, brief, prompt) {
     politica: ['Política', '#dc2626'],
     noticias: ['Noticia', '#087ea4'],
     reels: ['Noticia', '#087ea4'],
+    musica: ['Música', '#c026d3'],
   }[explicitCategory];
   if (categoryByName) return { label: categoryByName[0], color: categoryByName[1] };
   const match = CATEGORY_CHIPS.find(([, , pattern]) => pattern.test(text));

@@ -1167,6 +1167,141 @@ function isVideoAttachment(file: File) {
   return /^video\//i.test(file.type) || /\.(mp4|mov|m4v|webm|mkv|avi|mpeg|mpg|3gp)$/i.test(file.name);
 }
 
+const studioStorageUploadLimitBytes = 50 * 1024 * 1024;
+const studioStorageTargetUploadBytes = 42 * 1024 * 1024;
+
+function getVideoUploadTargetDimensions(file: File, contentKind: ManualSuggestionFormState['contentKind']) {
+  const lowerName = file.name.toLowerCase();
+  const isProbablyVertical = formContentKindHasVideo(contentKind) || /story|stories|reel|vertical|9x16|1080x1920/.test(lowerName);
+  return isProbablyVertical ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 };
+}
+
+function pickVideoRecorderMimeType() {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return '';
+  return [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+  ].find((type) => MediaRecorder.isTypeSupported(type)) || '';
+}
+
+function waitForVideoEvent(video: HTMLVideoElement, eventName: keyof HTMLMediaElementEventMap) {
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      video.removeEventListener(eventName, onReady);
+      video.removeEventListener('error', onError);
+    };
+    const onReady = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error('No se pudo leer el vídeo para optimizarlo.'));
+    };
+    video.addEventListener(eventName, onReady, { once: true });
+    video.addEventListener('error', onError, { once: true });
+  });
+}
+
+async function compressVideoForStudioUpload(file: File, contentKind: ManualSuggestionFormState['contentKind'], attempt = 0): Promise<File> {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    throw new Error('El navegador no permite optimizar este vídeo antes de subirlo.');
+  }
+  const mimeType = pickVideoRecorderMimeType();
+  if (!mimeType || typeof MediaRecorder === 'undefined') {
+    throw new Error('El navegador no permite optimizar este vídeo antes de subirlo.');
+  }
+
+  const sourceUrl = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  video.src = sourceUrl;
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.style.position = 'fixed';
+  video.style.left = '-99999px';
+  video.style.top = '0';
+  video.style.width = '1px';
+  video.style.height = '1px';
+  video.style.opacity = '0';
+  document.body.appendChild(video);
+
+  try {
+    await waitForVideoEvent(video, 'loadedmetadata');
+    const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 30;
+    const { width, height } = getVideoUploadTargetDimensions(file, contentKind);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context || typeof canvas.captureStream !== 'function') {
+      throw new Error('El navegador no permite optimizar este vídeo antes de subirlo.');
+    }
+
+    const targetBytes = attempt > 0 ? studioStorageTargetUploadBytes * 0.65 : studioStorageTargetUploadBytes;
+    const videoBitsPerSecond = Math.max(
+      850_000,
+      Math.min(6_000_000, Math.floor((targetBytes * 8 * 0.9) / Math.max(duration, 1))),
+    );
+    const stream = canvas.captureStream(30);
+    const recorder = new MediaRecorder(stream, {
+      mimeType,
+      videoBitsPerSecond,
+    });
+    const chunks: BlobPart[] = [];
+    const stopped = new Promise<Blob>((resolve, reject) => {
+      recorder.ondataavailable = (event) => {
+        if (event.data?.size) chunks.push(event.data);
+      };
+      recorder.onerror = () => reject(new Error('No se pudo optimizar el vídeo antes de subirlo.'));
+      recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+    });
+
+    const drawFrame = () => {
+      const sourceWidth = video.videoWidth || width;
+      const sourceHeight = video.videoHeight || height;
+      const scale = Math.max(width / sourceWidth, height / sourceHeight);
+      const drawWidth = sourceWidth * scale;
+      const drawHeight = sourceHeight * scale;
+      const drawX = (width - drawWidth) / 2;
+      const drawY = (height - drawHeight) / 2;
+      context.fillStyle = '#000000';
+      context.fillRect(0, 0, width, height);
+      context.drawImage(video, drawX, drawY, drawWidth, drawHeight);
+      if (!video.ended && !video.paused) window.requestAnimationFrame(drawFrame);
+    };
+
+    video.currentTime = 0;
+    await video.play();
+    recorder.start(1000);
+    drawFrame();
+    await new Promise<void>((resolve) => {
+      video.addEventListener('ended', () => resolve(), { once: true });
+      window.setTimeout(() => resolve(), Math.ceil((duration + 3) * 1000));
+    });
+    if (recorder.state !== 'inactive') recorder.stop();
+    const blob = await stopped;
+    stream.getTracks().forEach((track) => track.stop());
+    const compressedFile = new File(
+      [blob],
+      `${file.name.replace(/\.[^.]+$/, '') || 'video'}-optimizado.webm`,
+      { type: blob.type || 'video/webm', lastModified: Date.now() },
+    );
+    if (compressedFile.size > studioStorageUploadLimitBytes && attempt < 1) {
+      return compressVideoForStudioUpload(file, contentKind, attempt + 1);
+    }
+    if (compressedFile.size > studioStorageUploadLimitBytes) {
+      throw new Error('El vídeo sigue superando el límite técnico actual del almacenamiento incluso después de optimizarlo.');
+    }
+    return compressedFile;
+  } finally {
+    video.pause();
+    video.remove();
+    URL.revokeObjectURL(sourceUrl);
+  }
+}
+
 const statusLabels: Record<PostStatus, string> = {
   draft: 'Borrador',
   pending_review: 'En aprobación',
@@ -5575,6 +5710,13 @@ export default function EditorialPage() {
       if (!accessToken) throw new Error('Sesión ausente.');
 
       if (isVideoAttachment(file)) {
+        let uploadFile = file;
+        if (file.size > studioStorageUploadLimitBytes) {
+          setPendingUploadState('Optimizando vídeo antes de subir...');
+          showToast('El vídeo supera el límite del almacenamiento. Lo estoy optimizando antes de subirlo.', 'success');
+          uploadFile = await compressVideoForStudioUpload(file, manualSuggestionForm.contentKind);
+          setPendingUploadState(`Vídeo optimizado (${Math.max(1, Math.round(uploadFile.size / 1024 / 1024))} MB). Subiendo...`);
+        }
         const rawUploadResponse = await fetch('/api/editorial-suggestion', {
           method: 'POST',
           headers: {
@@ -5583,9 +5725,9 @@ export default function EditorialPage() {
           },
           body: JSON.stringify({
             action: 'create_raw_upload',
-            fileName: file.name,
-            contentType: file.type || 'video/octet-stream',
-            fileSize: file.size,
+            fileName: uploadFile.name,
+            contentType: uploadFile.type || 'video/octet-stream',
+            fileSize: uploadFile.size,
           }),
         });
         const rawUploadPayload = await rawUploadResponse.json().catch(() => null) as { ok?: boolean; bucket?: string; path?: string; token?: string; error?: string } | null;
@@ -5595,7 +5737,7 @@ export default function EditorialPage() {
 
         const rawUpload = await supabase.storage
           .from(rawUploadPayload.bucket)
-          .uploadToSignedUrl(rawUploadPayload.path, rawUploadPayload.token, file, {
+          .uploadToSignedUrl(rawUploadPayload.path, rawUploadPayload.token, uploadFile, {
             contentType: 'application/octet-stream',
           });
         if (rawUpload.error) throw new Error(formatUploadError('Vídeo - no se pudo subir el archivo', rawUpload.error.message));
@@ -5611,8 +5753,8 @@ export default function EditorialPage() {
           body: JSON.stringify({
             action: 'convert_uploaded_video',
             path: rawUploadPayload.path,
-            fileName: file.name,
-            contentType: file.type || 'video/octet-stream',
+            fileName: uploadFile.name,
+            contentType: uploadFile.type || 'video/octet-stream',
             target: formContentKindHasVideo(manualSuggestionForm.contentKind) ? 'vertical' : 'auto',
           }),
         });

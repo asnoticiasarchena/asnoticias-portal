@@ -110,6 +110,7 @@ export const categories: CategoryInfo[] = ([
   'politica',
   'sucesos',
   'cultura',
+  'musica',
   'educacion',
   'tecnologia',
   'juegos',

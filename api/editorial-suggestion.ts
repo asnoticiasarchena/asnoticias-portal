@@ -29,6 +29,8 @@ const SENDGRID_API_KEY = readEnv('SENDGRID_API_KEY');
 const SENDGRID_FROM_EMAIL = readEnv('SENDGRID_FROM_EMAIL') || 'news@asnoticias.es';
 const SENDGRID_FROM_NAME = readEnv('SENDGRID_FROM_NAME') || 'AS Noticias';
 const PUBLIC_SUGGESTION_NOTIFY_EMAIL = readEnv('PUBLIC_SUGGESTION_NOTIFY_EMAIL') || 'support@asnoticias.es';
+const OPENAI_API_KEY = readEnv('OPENAI_API_KEY', 'OPENAI_KEY', 'OPEN_AI_API_KEY', 'OPEN_AI_KEY');
+const OPENAI_CLASSIFICATION_MODEL = readEnv('OPENAI_TEXT_MODEL', 'OPENAI_CHAT_MODEL') || 'gpt-5.1';
 
 export const config = {
   api: {
@@ -279,6 +281,136 @@ const defaultPublicationChannels: Record<string, boolean> = {
   threads: true,
   facebook: true,
 };
+
+const manualCategoryOptions = [
+  'noticias',
+  'deporte',
+  'salud',
+  'comercio',
+  'entretenimiento',
+  'opinion',
+  'politica',
+  'sucesos',
+  'cultura',
+  'musica',
+  'educacion',
+  'tecnologia',
+  'juegos',
+];
+
+const manualTerritoryOptions = [
+  'Europa',
+  'España',
+  'Región de Murcia',
+  'Murcia',
+  'Archena',
+  'Abarán',
+  'Blanca',
+  'Cieza',
+  'Ricote',
+  'Ojós',
+  'Ulea',
+  'Villanueva del Río Segura',
+  'Ceutí',
+  'Lorquí',
+  'Molina de Segura',
+  'Alguazas',
+  'Las Torres de Cotillas',
+  'Interés general',
+];
+
+function normalizedChoiceKey(value: unknown) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+const categoryChoiceMap = new Map([
+  ...manualCategoryOptions.map((category) => [normalizedChoiceKey(category), category] as const),
+  ['musica', 'musica'],
+  ['música', 'musica'],
+  ['music', 'musica'],
+  ['actualidad', 'noticias'],
+  ['noticia', 'noticias'],
+  ['política', 'politica'],
+  ['educación', 'educacion'],
+  ['tecnología', 'tecnologia'],
+  ['suceso', 'sucesos'],
+]);
+
+const territoryChoiceMap = new Map(manualTerritoryOptions.map((territory) => [normalizedChoiceKey(territory), territory] as const));
+
+function normalizeManualCategory(value: unknown) {
+  return categoryChoiceMap.get(normalizedChoiceKey(value)) || '';
+}
+
+function normalizeManualTerritory(value: unknown) {
+  return territoryChoiceMap.get(normalizedChoiceKey(value)) || '';
+}
+
+async function classifyManualSuggestion(value: {
+  title: string;
+  prompt: string;
+  referenceUrl: string;
+  attachmentNames: string[];
+  contentKind: string;
+}) {
+  if (!OPENAI_API_KEY) return {};
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: OPENAI_CLASSIFICATION_MODEL,
+        messages: [
+          {
+            role: 'system',
+            content: [
+              'Eres editor de AS Noticias. Clasifica una pauta manual sin inventar datos.',
+              `Territorio: responde exactamente uno de estos valores: ${manualTerritoryOptions.join(', ')}.`,
+              'Si el tema es de un pueblo cubierto, usa ese pueblo. Si es de otra ciudad de la Región de Murcia, usa Región de Murcia. Si es de España fuera de Murcia, usa España. Si es europeo, usa Europa. Si no hay base clara, usa Interés general.',
+              `Categoría: responde exactamente uno de estos slugs: ${manualCategoryOptions.join(', ')}.`,
+              'Usa musica para DJs, artistas musicales, conciertos, grupos, bandas, festivales musicales o escena musical. Usa cultura para agenda cultural no musical, patrimonio, teatro, cine o fiestas.',
+              'Devuelve solo JSON con territory, category y confidence de 0 a 1.',
+            ].join(' '),
+          },
+          {
+            role: 'user',
+            content: [
+              `Tipo: ${value.contentKind}`,
+              `Título: ${value.title}`,
+              `Prompt: ${value.prompt}`,
+              value.referenceUrl ? `Referencia: ${value.referenceUrl}` : '',
+              value.attachmentNames.length ? `Archivos: ${value.attachmentNames.join(', ')}` : '',
+            ].filter(Boolean).join('\n'),
+          },
+        ],
+        response_format: { type: 'json_object' },
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return {};
+    const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
+    const confidence = Number(parsed.confidence || 0);
+    return {
+      territory: confidence >= 0.45 ? normalizeManualTerritory(parsed.territory) : '',
+      category: confidence >= 0.45 ? normalizeManualCategory(parsed.category) : '',
+    };
+  } catch {
+    return {};
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 function emptyPublicationChannels() {
   return Object.fromEntries(Object.keys(defaultPublicationChannels).map((key) => [key, false]));
@@ -867,11 +999,16 @@ export default async function handler(request, response) {
       const promptUrl = extractFirstUrl(request.body?.prompt);
       const firstAttachmentUrl = attachmentUrls[0] || attachmentUrl;
       const sourceUrl = referenceUrl || firstAttachmentUrl || promptUrl || `https://asnoticias.es/editorial/studio/pauta-${randomUUID()}`;
-      const territory = cleanText(request.body?.territory, 80) || 'Interés general';
-      const category = cleanText(request.body?.category, 60) || 'noticias';
       const attachmentKind = cleanText(request.body?.attachmentKind, 40);
       const contentKind = normalizeContentKind(request.body?.contentKind);
       const publicationOptions = normalizePublicationOptions(request.body || {});
+      const requestedTerritory = normalizeManualTerritory(request.body?.territory);
+      const requestedCategory = normalizeManualCategory(request.body?.category);
+      const inferredEditorial = (!requestedTerritory || !requestedCategory)
+        ? await classifyManualSuggestion({ title, prompt, referenceUrl, attachmentNames, contentKind })
+        : {};
+      const territory = requestedTerritory || inferredEditorial.territory || 'Interés general';
+      const category = requestedCategory || inferredEditorial.category || 'noticias';
 
       if (!prompt || prompt.length < 12) {
         response.status(400).json({ error: 'Escribe un prompt claro para la pauta.' });

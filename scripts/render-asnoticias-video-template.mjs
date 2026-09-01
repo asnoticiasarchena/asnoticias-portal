@@ -24,6 +24,7 @@ const MUSIC_DUCK_FADE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MU
 const MUSIC_DUCK_PRE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_PRE_SECONDS || '1.15');
 const MUSIC_DUCK_RELEASE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_RELEASE_SECONDS || '0.65');
 const NARRATION_TAIL_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_NARRATION_TAIL_SECONDS || '0.45');
+const VIDEO_BITRATE = process.env.ASNOTICIAS_REEL_VIDEO_BITRATE || '5200k';
 const FIRST_FRAME_THUMB_SECONDS = Number.parseFloat(
   process.env.ASNOTICIAS_REEL_FIRST_FRAME_FROM_SECONDS || String(1 + (5 / FPS)),
 );
@@ -80,6 +81,17 @@ function probeDuration(videoPath) {
   const duration = Number.parseFloat(stdout.trim());
   if (!Number.isFinite(duration) || duration <= 0) throw new Error('Could not read video duration.');
   return duration;
+}
+
+function hasAudioStream(filePath) {
+  const stdout = run(FFPROBE, [
+    '-v', 'error',
+    '-select_streams', 'a:0',
+    '-show_entries', 'stream=index',
+    '-of', 'csv=p=0',
+    filePath,
+  ], 'ffprobe audio');
+  return Boolean(stdout.trim());
 }
 
 async function fileExists(filePath) {
@@ -295,6 +307,7 @@ async function main() {
   const logoBuffer = await fs.readFile(LOGO_PATH);
   logoDataUri = `data:image/png;base64,${logoBuffer.toString('base64')}`;
   const inputDuration = probeDuration(inputVideo);
+  const inputHasAudio = hasAudioStream(inputVideo);
   const hasNarration = await fileExists(narrationAudio);
   const hasMusic = await fileExists(MUSIC_PATH);
   const processedNarration = hasNarration ? processedNarrationPath(narrationAudio) : '';
@@ -321,12 +334,16 @@ async function main() {
 
   const audioFilter = [];
   if (hasNarration) {
+    audioFilter.push(inputHasAudio
+      ? `[0:a]volume=enable='between(t,${OPENING_SECONDS.toFixed(2)},${(OPENING_SECONDS + effectiveNarrationDuration).toFixed(2)})':volume=0.16[orig]`
+      : `anullsrc=channel_layout=stereo:sample_rate=44100:d=${duration.toFixed(3)}[orig]`);
     audioFilter.push(
-      `[0:a]volume=enable='between(t,${OPENING_SECONDS.toFixed(2)},${(OPENING_SECONDS + effectiveNarrationDuration).toFixed(2)})':volume=0.16[orig]`,
       `[2:a]adelay=${Math.round(OPENING_SECONDS * 1000)}|${Math.round(OPENING_SECONDS * 1000)}[narr]`,
     );
   } else {
-    audioFilter.push(`[0:a]apad=pad_dur=${OPENING_SECONDS.toFixed(2)}[orig]`);
+    audioFilter.push(inputHasAudio
+      ? `[0:a]apad=pad_dur=${OPENING_SECONDS.toFixed(2)}[orig]`
+      : `anullsrc=channel_layout=stereo:sample_rate=44100:d=${duration.toFixed(3)}[orig]`);
   }
 
   if (hasMusic) {
@@ -390,7 +407,7 @@ async function main() {
     '-profile:v', 'high',
     '-pix_fmt', 'yuv420p',
     '-r', String(FPS),
-    '-b:v', '6500k',
+    '-b:v', VIDEO_BITRATE,
     '-c:a', 'aac',
     '-b:a', '160k',
     '-movflags', '+faststart',
@@ -415,7 +432,7 @@ async function main() {
       '-profile:v', 'high',
       '-pix_fmt', 'yuv420p',
       '-r', String(FPS),
-      '-b:v', '6500k',
+      '-b:v', VIDEO_BITRATE,
       '-c:a', 'copy',
       '-movflags', '+faststart',
       outputVideo,
