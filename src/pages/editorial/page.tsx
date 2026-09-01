@@ -4082,6 +4082,7 @@ export default function EditorialPage() {
   const manualSuggestionFileRef = useRef<HTMLInputElement | null>(null);
   const manualSuggestionListRef = useRef<HTMLDivElement | null>(null);
   const manualSuggestionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const studioPublishMenuRef = useRef<HTMLDivElement | null>(null);
   const initialAccountUrlRef = useRef({ pathname: location.pathname, search: location.search });
 
   useSEO({
@@ -4793,6 +4794,24 @@ export default function EditorialPage() {
     textarea.style.height = 'auto';
     textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
   }, [manualSuggestionForm.prompt, radarPanelTab]);
+
+  useEffect(() => {
+    if (!studioPublishMenuOpen) return undefined;
+    const closeFromOutside = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && studioPublishMenuRef.current?.contains(target)) return;
+      setStudioPublishMenuOpen(false);
+    };
+    const closeFromEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setStudioPublishMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeFromOutside, true);
+    document.addEventListener('keydown', closeFromEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeFromOutside, true);
+      document.removeEventListener('keydown', closeFromEscape);
+    };
+  }, [studioPublishMenuOpen]);
 
   const updateManualSuggestionPrompt = useCallback((value: string) => {
     setManualSuggestionForm((current) => ({ ...current, prompt: value }));
@@ -8826,7 +8845,7 @@ export default function EditorialPage() {
 	                              )}
 	                            </div>
 	                          </div>
-	                          <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-20 md:absolute md:z-20 md:px-5 md:pb-4 md:pt-24">
+	                          <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-[2147483645] px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-20 md:absolute md:px-5 md:pb-4 md:pt-24">
                               <div
                                 aria-hidden="true"
                                 className="absolute inset-x-0 bottom-0 h-80"
@@ -8911,7 +8930,7 @@ export default function EditorialPage() {
 	                                    </button>
 	                                  ))}
 	                                </div>
-	                              <div className="relative z-[2147483646] flex shrink-0">
+	                              <div ref={studioPublishMenuRef} className="relative z-[2147483646] flex shrink-0">
 	                                <button type="submit" disabled={manualSuggestionBusy || !manualSuggestionForm.prompt.trim()} className="flex h-10 items-center justify-center gap-2 rounded-l-md bg-[#087ea4] px-3 text-sm font-semibold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
 	                                  <i className={manualSuggestionSaving ? 'ri-loader-4-line animate-spin' : 'ri-send-plane-2-line'} />
 	                                  <span className="hidden sm:inline">{formatStudioScheduleLabel(studioPublicationSettings)}</span>
@@ -8920,7 +8939,7 @@ export default function EditorialPage() {
 	                                  <i className={studioPublishMenuOpen ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
 	                                </button>
 	                                {studioPublishMenuOpen && (
-	                                  <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] right-3 z-[2147483647] w-[calc(100vw-24px)] rounded-xl border border-background-200 bg-white p-4 text-left shadow-2xl sm:absolute sm:bottom-12 sm:right-0 sm:w-[380px]">
+	                                  <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] right-3 z-[2147483647] max-h-[calc(100vh-9.5rem)] w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-xl border border-background-200 bg-white p-4 text-left shadow-2xl sm:absolute sm:bottom-12 sm:right-0 sm:w-[380px]">
 	                                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-background-100 p-1">
 	                                      {[
 	                                        ['now', 'Ahora'],
