@@ -13,6 +13,10 @@ const FFPROBE = process.env.FFPROBE_PATH || requireModule('ffprobe-static').path
 const WIDTH = 1080;
 const HEIGHT = 1920;
 const FPS = 30;
+const rawOverlayFps = Number.parseFloat(process.env.ASNOTICIAS_REEL_OVERLAY_FPS || '15');
+const OVERLAY_FPS = Math.min(Math.max(Number.isFinite(rawOverlayFps) ? rawOverlayFps : 15, 8), FPS);
+const rawOverlayStaticAfter = Number.parseFloat(process.env.ASNOTICIAS_REEL_OVERLAY_STATIC_AFTER_SECONDS || '5.35');
+const OVERLAY_STATIC_AFTER_SECONDS = Math.max(3, Number.isFinite(rawOverlayStaticAfter) ? rawOverlayStaticAfter : 5.35);
 const OPENING_SECONDS = 2;
 const NARRATION_SPEED = 1.2;
 const MUSIC_DUCK_VOLUME = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_VOLUME || '0.1');
@@ -263,13 +267,15 @@ function emptyOverlaySvg() {
 async function renderOverlayFrames(duration) {
   await fs.rm(FRAME_DIR, { recursive: true, force: true });
   await fs.mkdir(FRAME_DIR, { recursive: true });
-  const totalFrames = Math.ceil(duration * FPS);
+  const overlayDuration = Math.min(duration, OVERLAY_STATIC_AFTER_SECONDS);
+  const totalFrames = Math.max(1, Math.ceil(overlayDuration * OVERLAY_FPS) + 1);
   for (let frame = 0; frame < totalFrames; frame += 1) {
-    const t = frame / FPS;
+    const t = Math.min(duration, frame / OVERLAY_FPS);
     const svg = t < OPENING_SECONDS ? emptyOverlaySvg() : mainOverlaySvg(t);
     const file = path.join(FRAME_DIR, `${String(frame).padStart(5, '0')}.png`);
     await sharp(Buffer.from(svg)).png().toFile(file);
   }
+  console.log(`Overlay frames: ${totalFrames} at ${OVERLAY_FPS}fps for ${overlayDuration.toFixed(2)}s`);
   return totalFrames;
 }
 
@@ -360,14 +366,14 @@ async function main() {
     `[${openingInputIndex}:v]scale=${WIDTH}:${HEIGHT},format=rgba[opening]`,
     `[base][vid]overlay=0:0:eof_action=repeat[bg]`,
     `[bg][opening]overlay=0:0:format=auto:eof_action=pass[with_opening]`,
-    `[with_opening][1:v]overlay=0:0:format=auto[v]`,
+    `[with_opening][1:v]overlay=0:0:format=auto:eof_action=repeat:repeatlast=1[v]`,
     ...audioFilter,
   ].join(';');
 
   const ffmpegInputs = [
     '-y',
     '-stream_loop', '-1', '-i', inputVideo,
-    '-framerate', String(FPS),
+    '-framerate', String(OVERLAY_FPS),
     '-i', path.join(FRAME_DIR, '%05d.png'),
   ];
   if (hasNarration) ffmpegInputs.push('-i', processedNarration);

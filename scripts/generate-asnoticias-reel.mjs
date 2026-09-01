@@ -425,6 +425,20 @@ function normalizeReelVideo(item, index) {
   if (item.kind !== 'video') return item;
   const output = path.join(OUTPUT_DIR, `normalized-${String(index + 1).padStart(2, '0')}.mp4`);
   const before = probeVideoDimensions(item.file);
+  const extension = path.extname(item.file).replace(/^\./, '').toLowerCase();
+  if (before.width === 1080 && before.height === 1920 && ['mp4', 'm4v'].includes(extension)) {
+    run(FFMPEG, [
+      '-y',
+      '-i', item.file,
+      '-map', '0:v:0',
+      '-map', '0:a?',
+      '-c', 'copy',
+      '-movflags', '+faststart',
+      output,
+    ], 'ffmpeg fast normalize reel attachment');
+    console.log(`Anexo de vídeo já estava em 1080x1920; remux rápido aplicado (${path.basename(item.file)})`);
+    return { ...item, file: output, normalized: true };
+  }
   run(FFMPEG, [
     '-y',
     '-i', item.file,
