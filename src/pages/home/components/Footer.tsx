@@ -29,7 +29,7 @@ const suggestionPath = '/sugerir-pauta';
 
 export function SuggestionCta() {
   return (
-    <section className="bg-background-50 px-4 py-10 md:px-6" aria-label="Enviar sugerencia de pauta">
+    <section className="border-t border-background-200/80 bg-background-50 px-4 py-10 md:px-6" aria-label="Enviar sugerencia de pauta">
       <div className="mx-auto flex max-w-[1400px] flex-col gap-5 rounded-xl border border-background-200 bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between md:p-7">
         <div>
           <h2 className="mt-1 font-heading text-2xl font-bold text-foreground-950">¿Tienes una pista o una historia local?</h2>
