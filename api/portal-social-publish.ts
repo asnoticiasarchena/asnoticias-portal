@@ -2022,12 +2022,15 @@ async function handleRepublishReel(request, response) {
     assetUrl: result.assetUrl || '',
   };
   generationOptions.reelSocial = reelSocial;
+  const previousGenerationError = compactText(suggestion.generation_error);
+  const generationError = previousGenerationError.startsWith(`${platform}:`) ? null : suggestion.generation_error || null;
   const { data: updated, error: updateError } = await supabase
     .from('editorial_suggestions')
     .update({
       generated_reel_provider_url: platform === 'instagram_reel' ? result.providerUrl || suggestion.generated_reel_provider_url || null : suggestion.generated_reel_provider_url || null,
       generated_reel_provider_id: platform === 'instagram_reel' ? result.providerId || suggestion.generated_reel_provider_id || null : suggestion.generated_reel_provider_id || null,
       generation_options: generationOptions,
+      generation_error: generationError,
       generation_finished_at: new Date().toISOString(),
     })
     .eq('id', suggestionId)
