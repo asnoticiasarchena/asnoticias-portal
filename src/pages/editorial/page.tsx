@@ -9407,22 +9407,9 @@ export default function EditorialPage() {
                                       </span>
                                       </button>
                                       {nextScheduledAt && (
-                                        <div className="absolute inset-x-2 bottom-2 z-10 flex items-center justify-between gap-2 rounded-full bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-foreground-950 shadow-lg backdrop-blur-md">
-                                          <span className="flex min-w-0 items-center gap-1.5">
-                                            <i className="ri-calendar-schedule-line shrink-0 text-amber-600" />
-                                            <span className="truncate">{formatSocialPublicationAge(nextScheduledAt)}</span>
-                                          </span>
-                                          <span className="flex shrink-0 items-center gap-1" aria-label="Redes agendadas">
-                                            {scheduledStates.map((channel) => {
-                                              const colorClassName = channel.colorClass.split(' ').filter((className) => !className.startsWith('bg-')).join(' ');
-                                              const label = `${channel.label}: Agendado`;
-                                              return (
-                                                <span key={channel.platform} className={`inline-flex h-4 w-4 items-center justify-center text-[12px] leading-none ${colorClassName}`} title={label} aria-label={label}>
-                                                  <ReelSocialIcon channel={channel} />
-                                                </span>
-                                              );
-                                            })}
-                                          </span>
+                                        <div className="absolute inset-x-2 bottom-2 z-10 flex items-center justify-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-foreground-950 shadow-lg backdrop-blur-md">
+                                          <i className="ri-time-line shrink-0 text-amber-600" />
+                                          <span className="truncate">{formatSocialPublicationAge(nextScheduledAt)}</span>
                                         </div>
                                       )}
                                       <div data-reel-actions-root className="absolute right-2 top-2">
@@ -9462,11 +9449,11 @@ export default function EditorialPage() {
 	                                      <div className="mb-2 flex items-center justify-between gap-3">
 	                                        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden" aria-label="Estado de publicación social">
 	                                          {socialStates.map((channel) => {
-	                                            const colorClassName = channel.published
+	                                            const colorClassName = channel.published || channel.scheduled
 	                                              ? channel.colorClass.split(' ').filter((className) => !className.startsWith('bg-')).join(' ')
 	                                              : 'text-foreground-900 opacity-50';
 	                                            const channelClassName = `inline-flex h-4 w-4 shrink-0 items-center justify-center text-[12px] leading-none transition ${colorClassName}`;
-	                                            const label = `${channel.label}: ${channel.published ? 'Publicado' : 'No publicado'}`;
+	                                            const label = `${channel.label}: ${channel.published ? 'Publicado' : channel.scheduled ? 'Agendado' : 'No publicado'}`;
 	                                            return channel.published && channel.providerUrl ? (
 	                                              <a key={channel.platform} href={channel.providerUrl} target="_blank" rel="noreferrer" className={channelClassName} aria-label={label} title={label}>
 	                                                <ReelSocialIcon channel={channel} />
