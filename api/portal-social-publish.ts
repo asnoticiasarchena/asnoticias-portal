@@ -43,11 +43,7 @@ const threadsExternalPublishUrl = readUrlEnv('ASNOTICIAS_THREADS_PUBLISH_URL', '
   || 'https://app.oformi.com.br/api/external/as-noticias/threads/publish';
 const facebookExternalPublishUrl = readUrlEnv('ASNOTICIAS_FACEBOOK_PUBLISH_URL', 'FACEBOOK_PUBLISH_URL')
   || 'https://app.oformi.com.br/api/external/as-noticias/facebook/publish';
-const zernioPublishUrl = readUrlEnv('ASNOTICIAS_ZERNIO_PUBLISH_URL', 'ZERNIO_PUBLISH_URL')
-  || 'https://zernio.com/api/v1/posts';
-const zernioApiToken = readEnv('ASNOTICIAS_ZERNIO_API_KEY', 'ZERNIO_API_KEY');
-const zernioTikTokAccountId = readEnv('ASNOTICIAS_TIKTOK_ACCOUNT_ID', 'TIKTOK_ACCOUNT_ID')
-  || '6a8fa50c77555aae01e07bae';
+const storritoTikTokAccountId = readEnv('ASNOTICIAS_STORRITO_TIKTOK_ACCOUNT_ID', 'STORRITO_TIKTOK_ACCOUNT_ID');
 const xTwitterPublishUrl = readUrlEnv(
   'ASNOTICIAS_X_PUBLISH_URL',
   'PORTAL_X_PUBLISH_URL',
@@ -96,6 +92,7 @@ const STORY_HEIGHT = 1920;
 const STORY_MAX_RECORDS = 5;
 const LINKEDIN_VERSION = '202607';
 const ENCRYPTED_TOKEN_PREFIX = 'enc:v1:';
+const STORRITO_TIKTOK_PUBLIC_PRIVACY = 'PUBLIC_TO_EVERYONE';
 
 const pool = databaseUrl
   ? new Pool({
@@ -118,6 +115,7 @@ type XOAuth1Credentials = {
 };
 
 let cachedXOAuth1Credentials: XOAuth1Credentials | null = null;
+let cachedStorritoTikTokAccountId = '';
 
 function getSupabaseAdmin() {
   if (!supabaseUrl || !supabaseServiceRoleKey) return null;
@@ -1563,6 +1561,50 @@ async function storritoRpc(procedure: string, params: Record<string, unknown>) {
   throw new Error(`Storrito ${procedure} falhou apos ${maxAttempts} tentativas.`);
 }
 
+function collectArrays(value: unknown, arrays: unknown[][] = []) {
+  if (Array.isArray(value)) {
+    arrays.push(value);
+    for (const item of value) collectArrays(item, arrays);
+    return arrays;
+  }
+  if (value && typeof value === 'object') {
+    for (const item of Object.values(value as Record<string, unknown>)) collectArrays(item, arrays);
+  }
+  return arrays;
+}
+
+function extractStorritoTikTokAccountId(payload: unknown) {
+  const explicit = compactText(storritoTikTokAccountId);
+  if (explicit) return explicit;
+
+  const arrays = collectArrays(payload);
+  for (const accounts of arrays) {
+    for (const account of accounts) {
+      if (!account || typeof account !== 'object') continue;
+      const item = account as Record<string, unknown>;
+      const id = compactText(item.tiktokAccountId || item.accountId || item.openId || item.id || item.uuid);
+      if (!id) continue;
+      const status = compactText(item.status || item.state || item.connectionStatus).toLowerCase();
+      if (['failed', 'error', 'disconnected', 'disabled', 'revoked'].includes(status)) continue;
+      if (item.connected === false || item.active === false) continue;
+      return id;
+    }
+  }
+  return '';
+}
+
+async function getStorritoTikTokAccountId() {
+  const explicit = compactText(storritoTikTokAccountId);
+  if (explicit) return explicit;
+  if (cachedStorritoTikTokAccountId) return cachedStorritoTikTokAccountId;
+
+  const data = await storritoRpc('list-tiktok-accounts', {});
+  const accountId = extractStorritoTikTokAccountId(data);
+  if (!accountId) throw new PermanentSocialPublishError('Conta TikTok Storrito ausente.');
+  cachedStorritoTikTokAccountId = accountId;
+  return accountId;
+}
+
 function getStorritoStoryStatus(value: unknown) {
   const data = parseJsonObject(value);
   return compactText(
@@ -1575,6 +1617,39 @@ function getStorritoStoryStatus(value: unknown) {
       || data.data?.status
       || data.data?.state
   ).toLowerCase();
+}
+
+function getStorritoTikTokStatus(value: unknown) {
+  const data = parseJsonObject(value);
+  return compactText(
+    data.status
+      || data.state
+      || data.tiktokStatus
+      || data.postStatus
+      || data.result?.status
+      || data.result?.state
+      || data.data?.status
+      || data.data?.state
+  ).toLowerCase();
+}
+
+async function waitForStorritoTikTokExecution(tiktokPostUuid: string) {
+  let lastStatus = '';
+  let lastPayload: any = null;
+  const terminalSuccess = new Set(['executed', 'published', 'success', 'succeeded']);
+  const terminalFailures = new Set(['failed', 'failure', 'error', 'canceled', 'cancelled', 'rejected']);
+
+  for (let attempt = 1; attempt <= 18; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, attempt === 1 ? 2500 : 5000));
+    lastPayload = await storritoRpc('status-tiktok-post', { tiktokPostUuid });
+    lastStatus = getStorritoTikTokStatus(lastPayload);
+    if (terminalSuccess.has(lastStatus)) return lastPayload;
+    if (terminalFailures.has(lastStatus)) {
+      throw new Error(lastPayload?.errorMessage || lastPayload?.message || `Storrito TikTok ${lastStatus}`);
+    }
+  }
+
+  throw new Error(`Storrito TikTok pendente apos aguardar execucao: ${tiktokPostUuid}${lastStatus ? ` (${lastStatus})` : ''}`);
 }
 
 async function waitForStorritoStoryExecution(storyPostUuid: string) {
@@ -1673,61 +1748,35 @@ async function publishYouTubeVideo(item: any) {
   };
 }
 
-async function publishTikTokVideoFromZernio(mediaUrl: string, content: string, title: string) {
-  if (!zernioApiToken) throw new PermanentSocialPublishError('Token Zernio TikTok ausente.');
-  if (!zernioTikTokAccountId) throw new PermanentSocialPublishError('Conta TikTok Zernio ausente.');
+async function publishTikTokVideoWithStorrito(mediaUrl: string, content: string, title: string) {
   if (!mediaUrl) throw new PermanentSocialPublishError('Vídeo público ausente para TikTok.');
 
-  const response = await fetch(zernioPublishUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${zernioApiToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      content: truncateText(content, 2200),
-      mediaItems: [{ type: 'video', url: mediaUrl }],
-      platforms: [{
-        platform: 'tiktok',
-        accountId: zernioTikTokAccountId,
-        platformSpecificData: {
-          privacyLevel: 'PUBLIC_TO_EVERYONE',
-          allowComment: true,
-          allowDuet: true,
-          allowStitch: true,
-          contentPreviewConfirmed: true,
-          expressConsentGiven: true,
-          mediaType: 'video',
-          videoCoverTimestampMs: 1000,
-        },
-      }],
-      publishNow: true,
-      title: truncateText(title || 'AS Noticias', 95),
-    }),
+  const tiktokAccountId = await getStorritoTikTokAccountId();
+  const tiktokPostUuid = deterministicUuid(`asnoticias-storrito-tiktok:${mediaUrl}:${title}:${Date.now()}`);
+  const html = `<insta-story src="${escapeHtmlAttribute(mediaUrl)}"></insta-story>`;
+  await storritoRpc('schedule-tiktok-post', {
+    html,
+    tiktokAccountId,
+    tiktokPostUuid,
+    title: truncateText(title || 'AS Noticias', 2200),
+    description: truncateText(content, 2200),
+    privacyLevel: STORRITO_TIKTOK_PUBLIC_PRIVACY,
+    videoCoverTimestampMs: 1000,
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || data?.success === false || data?.ok === false || data?.error) {
-    const platformError = Array.isArray(data?.platformResults)
-      ? data.platformResults.map((item: any) => item?.error || item?.errorMessage).find(Boolean)
-      : '';
-    const targetError = Array.isArray(data?.post?.platforms)
-      ? data.post.platforms.map((item: any) => item?.errorMessage || item?.error).find(Boolean)
-      : '';
-    throw new Error(platformError || targetError || data?.error || data?.message || `TikTok Zernio ${response.status}`);
-  }
-  const post = data?.post || data?.data?.post || data?.data || data;
+  const data = await waitForStorritoTikTokExecution(tiktokPostUuid);
+  const post = data?.post || data?.tiktokPost || data?.result?.post || data?.data?.post || data?.data || data;
   return {
-    providerId: String(post?._id || post?.id || post?.postId || post?.scheduleUid || ''),
-    providerUrl: String(post?.url || post?.postUrl || post?.providerUrl || ''),
+    providerId: String(post?.tiktokPostUuid || post?.uuid || post?._id || post?.id || post?.postId || tiktokPostUuid),
+    providerUrl: String(post?.url || post?.postUrl || post?.providerUrl || post?.permalink || ''),
     assetUrl: mediaUrl,
-    message: 'Reel publicado en TikTok.',
+    message: 'Reel publicado en TikTok por Storrito.',
   };
 }
 
 async function publishTikTokVideo(item: any) {
   const mediaUrl = getPostVideoUrl(item.post);
   if (!mediaUrl) throw new PermanentSocialPublishError('Este post todavía no tiene reel público para publicar en TikTok.');
-  return publishTikTokVideoFromZernio(
+  return publishTikTokVideoWithStorrito(
     mediaUrl,
     socialDescription(item.post),
     item.post?.title || 'AS Noticias',
@@ -1873,7 +1922,7 @@ async function publishGeneratedReelToXTwitter(suggestion: any, captionOverride?:
 async function publishGeneratedReelToTikTok(suggestion: any, captionOverride?: unknown) {
   const mediaUrl = compactText(suggestion?.generated_reel_url);
   if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en TikTok.');
-  return publishTikTokVideoFromZernio(
+  return publishTikTokVideoWithStorrito(
     mediaUrl,
     resolveReelCaption(suggestion, captionOverride),
     resolveReelTitle(suggestion),
