@@ -289,6 +289,10 @@ function getXPostPermalink(value: string) {
   const candidate = String(value || '').trim();
   try {
     const url = new URL(candidate);
+    if (/(^|\.)platform\.twitter\.com$/i.test(url.hostname) && /^\/embed\/Tweet\.html$/i.test(url.pathname)) {
+      const id = url.searchParams.get('id');
+      return id ? `https://x.com/i/web/status/${id}` : '';
+    }
     if (/(^|\.)(x|twitter)\.com$/i.test(url.hostname) && /^\/[^/]+\/status(?:es)?\/\d+/i.test(url.pathname)) {
       url.protocol = 'https:';
       url.hostname = 'x.com';
@@ -398,6 +402,48 @@ function InstagramEmbed({ permalink }: { permalink: string }) {
         }}
       >
         <a href={permalink} target="_blank" rel="noreferrer">Ver esta publicación en Instagram</a>
+      </blockquote>
+    </div>
+  );
+}
+
+function XPostEmbed({ permalink }: { permalink: string }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const processEmbed = () => {
+      const twitter = (window as unknown as { twttr?: { widgets?: { load?: (element?: HTMLElement | null) => void } } }).twttr;
+      twitter?.widgets?.load?.(containerRef.current);
+    };
+    const existingScript = document.querySelector<HTMLScriptElement>('script[src="https://platform.twitter.com/widgets.js"]');
+    if (existingScript) {
+      processEmbed();
+      existingScript.addEventListener('load', processEmbed, { once: true });
+      return () => existingScript.removeEventListener('load', processEmbed);
+    }
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = 'https://platform.twitter.com/widgets.js';
+    script.onload = processEmbed;
+    document.body.appendChild(script);
+    return () => {
+      script.onload = null;
+    };
+  }, [permalink]);
+
+  return (
+    <div ref={containerRef} className="w-full max-w-[560px]">
+      <blockquote
+        className="twitter-tweet"
+        data-dnt="true"
+        data-theme="light"
+        style={{
+          margin: '0 auto',
+        }}
+      >
+        <a href={permalink} target="_blank" rel="noreferrer">
+          Ver esta publicación en X
+        </a>
       </blockquote>
     </div>
   );
@@ -778,8 +824,7 @@ function ArticleExternalEmbed({ url, caption }: { url: string; caption?: string 
   const embedUrl = getGenericEmbedUrl(url);
   if (!embedUrl || !isAllowedLinkUrl(embedUrl)) return null;
   const isInstagram = Boolean(getInstagramPermalink(embedUrl));
-  const xPostId = getXPostId(embedUrl);
-  const sourceUrl = getXPostPermalink(url) || embedUrl;
+  const xPermalink = getXPostPermalink(url) || getXPostPermalink(embedUrl);
   if (isInstagram) {
     return (
       <figure className="my-10 flex flex-col items-center">
@@ -788,23 +833,26 @@ function ArticleExternalEmbed({ url, caption }: { url: string; caption?: string 
       </figure>
     );
   }
+  if (xPermalink) {
+    return (
+      <figure className="my-10 flex flex-col items-center">
+        <XPostEmbed permalink={xPermalink} />
+        {caption && <figcaption className="mt-3 text-center text-sm text-foreground-400 italic">{caption}</figcaption>}
+      </figure>
+    );
+  }
   const video = getVideoEmbedUrl(embedUrl);
   if (video) return <ArticleVideoPreview url={url} caption={caption} />;
   return (
-    <figure className="my-10 overflow-hidden rounded-xl border border-background-200 bg-background-50">
+    <figure className="my-10">
       <iframe
         src={embedUrl}
         title={caption || 'Contenido incorporado'}
-        className={`block w-full border-0 bg-white ${xPostId ? 'min-h-[760px]' : 'min-h-[420px]'}`}
+        className="block min-h-[520px] w-full border-0 bg-white"
         loading="lazy"
         sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms"
       />
-      <figcaption className="flex flex-wrap items-center justify-between gap-3 border-t border-background-200 bg-white px-4 py-3 text-sm text-foreground-500">
-        <span>{caption || 'Contenido externo incorporado.'}</span>
-        <a href={sourceUrl} target="_blank" rel="noreferrer" className="font-semibold text-accent-700 hover:text-accent-800">
-          Abrir fuente
-        </a>
-      </figcaption>
+      {caption && <figcaption className="mt-3 text-center text-sm text-foreground-400 italic">{caption}</figcaption>}
     </figure>
   );
 }
