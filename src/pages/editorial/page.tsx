@@ -9407,7 +9407,7 @@ export default function EditorialPage() {
                                       </span>
                                       </button>
                                       {nextScheduledAt && (
-                                        <div className="absolute inset-x-2 bottom-2 z-10 flex items-center justify-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-foreground-950 shadow-lg backdrop-blur-md">
+                                        <div className="absolute bottom-2 left-2 z-10 inline-flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-foreground-950 shadow-lg backdrop-blur-md">
                                           <i className="ri-time-line shrink-0 text-amber-600" />
                                           <span className="truncate">{formatSocialPublicationAge(nextScheduledAt)}</span>
                                         </div>
