@@ -24,6 +24,7 @@ const MUSIC_DUCK_FADE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MU
 const MUSIC_DUCK_PRE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_PRE_SECONDS || '1.15');
 const MUSIC_DUCK_RELEASE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_RELEASE_SECONDS || '0.65');
 const NARRATION_TAIL_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_NARRATION_TAIL_SECONDS || '0.45');
+const KEEP_INPUT_DURATION = /^(1|true|yes|sim)$/i.test(String(process.env.ASNOTICIAS_REEL_KEEP_INPUT_DURATION || '').trim());
 const VIDEO_BITRATE = process.env.ASNOTICIAS_REEL_VIDEO_BITRATE || '5200k';
 const FIRST_FRAME_THUMB_SECONDS = Number.parseFloat(
   process.env.ASNOTICIAS_REEL_FIRST_FRAME_FROM_SECONDS || String(1 + (5 / FPS)),
@@ -302,6 +303,23 @@ function processedNarrationPath(filePath) {
   return path.join(OUTPUT_DIR, `processed-narration-${hash}.m4a`);
 }
 
+function duckVolumeExpression({ duration, narrationStart, narrationEnd }) {
+  const fadeSeconds = clamp(MUSIC_DUCK_FADE_SECONDS, 0.2, 2.5);
+  const preDuckSeconds = clamp(MUSIC_DUCK_PRE_SECONDS, 0, 2.5);
+  const releaseSeconds = clamp(MUSIC_DUCK_RELEASE_SECONDS, 0.2, 2.5);
+  const duckVolume = clamp(MUSIC_DUCK_VOLUME, 0.02, 1);
+  const fadeOutStart = Math.max(0, narrationStart - preDuckSeconds);
+  const fadeOutEnd = Math.min(narrationStart, fadeOutStart + fadeSeconds);
+  const fadeInStart = Math.min(duration, narrationEnd);
+  const fadeInEnd = Math.min(duration, narrationEnd + releaseSeconds);
+  return [
+    `if(lt(t,${fadeOutStart.toFixed(2)}),1`,
+    `if(lt(t,${fadeOutEnd.toFixed(2)}),1-((t-${fadeOutStart.toFixed(2)})/${Math.max(0.001, fadeOutEnd - fadeOutStart).toFixed(3)})*(1-${duckVolume})`,
+    `if(lt(t,${fadeInStart.toFixed(2)}),${duckVolume}`,
+    `if(lt(t,${fadeInEnd.toFixed(2)}),${duckVolume}+((t-${fadeInStart.toFixed(2)})/${Math.max(0.001, fadeInEnd - fadeInStart).toFixed(3)})*(1-${duckVolume}),1))))`,
+  ].join(',');
+}
+
 async function main() {
   await fs.mkdir(OUTPUT_DIR, { recursive: true });
   const logoBuffer = await fs.readFile(LOGO_PATH);
@@ -326,7 +344,8 @@ async function main() {
   const openingInputIndex = musicInputIndex + (hasMusic ? 1 : 0);
   const narrationTail = clamp(Number.isFinite(NARRATION_TAIL_SECONDS) ? NARRATION_TAIL_SECONDS : 0.45, 0.25, 2);
   const narrationBasedDuration = hasNarration ? OPENING_SECONDS + effectiveNarrationDuration + narrationTail : 0;
-  const duration = Math.max(0.1, (hasNarration ? narrationBasedDuration : inputDuration) - (2 / FPS));
+  const durationBase = hasNarration && !KEEP_INPUT_DURATION ? narrationBasedDuration : Math.max(inputDuration, narrationBasedDuration);
+  const duration = Math.max(0.1, durationBase - (2 / FPS));
   const renderOutput = Number.isFinite(FIRST_FRAME_THUMB_SECONDS) && FIRST_FRAME_THUMB_SECONDS > 0
     ? renderPathWithSuffix(outputVideo, '.render-tmp')
     : outputVideo;
@@ -334,8 +353,11 @@ async function main() {
 
   const audioFilter = [];
   if (hasNarration) {
+    const narrationStart = OPENING_SECONDS;
+    const narrationEnd = Math.min(duration, OPENING_SECONDS + effectiveNarrationDuration);
+    const duckExpression = duckVolumeExpression({ duration, narrationStart, narrationEnd });
     audioFilter.push(inputHasAudio
-      ? `[0:a]volume=enable='between(t,${OPENING_SECONDS.toFixed(2)},${(OPENING_SECONDS + effectiveNarrationDuration).toFixed(2)})':volume=0.16[orig]`
+      ? `[0:a]volume=eval=frame:volume='${duckExpression}'[orig]`
       : `anullsrc=channel_layout=stereo:sample_rate=44100:d=${duration.toFixed(3)}[orig]`);
     audioFilter.push(
       `[2:a]adelay=${Math.round(OPENING_SECONDS * 1000)}|${Math.round(OPENING_SECONDS * 1000)}[narr]`,
@@ -350,20 +372,7 @@ async function main() {
     if (hasNarration) {
       const narrationStart = OPENING_SECONDS;
       const narrationEnd = Math.min(duration, OPENING_SECONDS + effectiveNarrationDuration);
-      const fadeSeconds = clamp(MUSIC_DUCK_FADE_SECONDS, 0.2, 2.5);
-      const preDuckSeconds = clamp(MUSIC_DUCK_PRE_SECONDS, 0, 2.5);
-      const releaseSeconds = clamp(MUSIC_DUCK_RELEASE_SECONDS, 0.2, 2.5);
-      const duckVolume = clamp(MUSIC_DUCK_VOLUME, 0.02, 1);
-      const fadeOutStart = Math.max(0, narrationStart - preDuckSeconds);
-      const fadeOutEnd = Math.min(narrationStart, fadeOutStart + fadeSeconds);
-      const fadeInStart = narrationEnd;
-      const fadeInEnd = Math.min(duration, narrationEnd + releaseSeconds);
-      const musicVolumeExpression = [
-        `if(lt(t,${fadeOutStart.toFixed(2)}),1`,
-        `if(lt(t,${fadeOutEnd.toFixed(2)}),1-((t-${fadeOutStart.toFixed(2)})/${Math.max(0.001, fadeOutEnd - fadeOutStart).toFixed(3)})*(1-${duckVolume})`,
-        `if(lt(t,${fadeInStart.toFixed(2)}),${duckVolume}`,
-        `if(lt(t,${fadeInEnd.toFixed(2)}),${duckVolume}+((t-${fadeInStart.toFixed(2)})/${Math.max(0.001, fadeInEnd - fadeInStart).toFixed(3)})*(1-${duckVolume}),1))))`,
-      ].join(',');
+      const musicVolumeExpression = duckVolumeExpression({ duration, narrationStart, narrationEnd });
       audioFilter.push(
         `[${musicInputIndex}:a]atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS,volume=eval=frame:volume='${musicVolumeExpression}'[music]`,
       );
