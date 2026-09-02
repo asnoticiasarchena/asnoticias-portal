@@ -81,6 +81,7 @@ interface EditorialProfile {
 
 interface FormState {
   id?: string;
+  slug?: string;
   title: string;
   subtitle: string;
   summary: string;
@@ -549,6 +550,7 @@ function formSocialPublishFromPost(post?: DatabasePost | null): FormSocialPublis
 }
 
 const emptyForm: FormState = {
+  slug: '',
   title: '',
   subtitle: '',
   summary: '',
@@ -4134,6 +4136,7 @@ function postToForm(post: DatabasePost): FormState {
   const references = extractEditableReferences(meta);
   return {
     id: post.id,
+    slug: post.slug,
     title: post.title,
     subtitle: post.subtitle || '',
     summary: post.summary,
@@ -6195,11 +6198,14 @@ export default function EditorialPage() {
     setMessage('');
 
     try {
-      const baseSlug = slugifyNewsTitle(editing.title);
+      const previousPost = editing.id ? posts.find((post) => post.id === editing.id) : null;
+      const existingPostSlug = String(editing.slug || previousPost?.slug || '').trim();
+      const keepExistingSlug = Boolean(editing.id && existingPostSlug);
+      const baseSlug = keepExistingSlug ? existingPostSlug : slugifyNewsTitle(editing.title);
       const existingSlugs = new Set(posts.filter((post) => post.id !== editing.id).map((post) => post.slug));
       let slug = baseSlug;
       let suffix = 2;
-      while (existingSlugs.has(slug)) {
+      while (!keepExistingSlug && existingSlugs.has(slug)) {
         const ending = `-${suffix}`;
         slug = `${baseSlug.slice(0, Math.max(1, 110 - ending.length))}${ending}`;
         suffix += 1;
@@ -6243,7 +6249,6 @@ export default function EditorialPage() {
           return;
         }
       }
-      const previousPost = editing.id ? posts.find((post) => post.id === editing.id) : null;
       const previousMeta = previousPost?.editorial_meta && typeof previousPost.editorial_meta === 'object'
         ? previousPost.editorial_meta as Record<string, unknown>
         : {};

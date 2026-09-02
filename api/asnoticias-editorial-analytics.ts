@@ -327,10 +327,13 @@ export default async function handler(request, response) {
           coalesce(comment_totals.comments_count, 0)::bigint as comments_count
         from public.posts post
         left join (
-          select post_slug, sum(view_count)::bigint as views_count
-          from public.post_view_daily
-          group by post_slug
-        ) view_totals on view_totals.post_slug = post.slug
+          select
+            coalesce(view_daily.post_id, slug_post.id) as post_id,
+            sum(view_daily.view_count)::bigint as views_count
+          from public.post_view_daily view_daily
+          left join public.posts slug_post on slug_post.slug = view_daily.post_slug
+          group by coalesce(view_daily.post_id, slug_post.id)
+        ) view_totals on view_totals.post_id = post.id
         left join (
           select post_slug, count(*)::bigint as likes_count
           from public.post_likes
