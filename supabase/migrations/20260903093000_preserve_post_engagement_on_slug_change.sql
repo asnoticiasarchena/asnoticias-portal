@@ -155,7 +155,7 @@ begin
 end;
 $$;
 
-grant execute on function public.get_editorial_post_metrics() to authenticated;
+grant execute on function public.get_editorial_post_metrics() to authenticated, service_role;
 
 create or replace function public.get_public_top_posts(
   p_days integer default 7,
@@ -255,3 +255,4 @@ $$;
 
 revoke execute on function public.get_public_top_posts(integer, integer) from public;
 grant execute on function public.get_public_top_posts(integer, integer) to anon, authenticated;
+grant execute on function public.get_public_top_posts(integer, integer) to service_role;
