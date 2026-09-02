@@ -9377,8 +9377,14 @@ export default function EditorialPage() {
 	                                  const legacyReelPublished = channel.platform === 'instagram_reel' && Boolean(item.generatedReelProviderUrl || item.generatedReelProviderId);
 	                                  const providerUrl = row?.providerUrl || (channel.platform === 'instagram_reel' ? item.generatedReelProviderUrl : '');
 	                                  const published = legacyReelPublished || row?.status === 'published';
-	                                  return { ...channel, providerUrl, published };
+	                                  const scheduled = row?.status === 'scheduled';
+	                                  const scheduledAt = row?.scheduledAt || '';
+	                                  return { ...channel, providerUrl, published, scheduled, scheduledAt };
 	                                });
+                                const scheduledStates = socialStates.filter((channel) => channel.scheduled && channel.scheduledAt);
+                                const nextScheduledAt = scheduledStates
+                                  .map((channel) => channel.scheduledAt)
+                                  .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0] || '';
 	                                return (
                                   <article key={item.id} className="overflow-hidden rounded-lg border border-background-200 bg-white shadow-sm">
                                     <div className="group relative aspect-[9/16] bg-foreground-950">
@@ -9400,6 +9406,25 @@ export default function EditorialPage() {
                                         <i className="ri-play-fill translate-x-0.5 text-3xl text-[#111111]" />
                                       </span>
                                       </button>
+                                      {nextScheduledAt && (
+                                        <div className="absolute inset-x-2 bottom-2 z-10 flex items-center justify-between gap-2 rounded-full bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-foreground-950 shadow-lg backdrop-blur-md">
+                                          <span className="flex min-w-0 items-center gap-1.5">
+                                            <i className="ri-calendar-schedule-line shrink-0 text-amber-600" />
+                                            <span className="truncate">{formatSocialPublicationAge(nextScheduledAt)}</span>
+                                          </span>
+                                          <span className="flex shrink-0 items-center gap-1" aria-label="Redes agendadas">
+                                            {scheduledStates.map((channel) => {
+                                              const colorClassName = channel.colorClass.split(' ').filter((className) => !className.startsWith('bg-')).join(' ');
+                                              const label = `${channel.label}: Agendado`;
+                                              return (
+                                                <span key={channel.platform} className={`inline-flex h-4 w-4 items-center justify-center text-[12px] leading-none ${colorClassName}`} title={label} aria-label={label}>
+                                                  <ReelSocialIcon channel={channel} />
+                                                </span>
+                                              );
+                                            })}
+                                          </span>
+                                        </div>
+                                      )}
                                       <div data-reel-actions-root className="absolute right-2 top-2">
                                         <button
                                           type="button"
