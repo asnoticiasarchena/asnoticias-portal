@@ -1,5 +1,5 @@
 import { Navigate, useParams, Link, useLocation } from 'react-router-dom';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Navbar from '@/components/feature/Navbar';
 import Footer, { SuggestionCta } from '@/pages/home/components/Footer';
@@ -508,10 +508,10 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
       gallery.images.length - 1,
     ])).filter((index) => index >= 0 && index < gallery.images.length);
 
-  const goToImage = (nextIndex: number) => {
+  const goToImage = useCallback((nextIndex: number) => {
     const count = gallery.images.length;
     setActiveIndex(((nextIndex % count) + count) % count);
-  };
+  }, [gallery.images.length]);
 
   useEffect(() => {
     if (activeIndex === null) return;
@@ -530,7 +530,7 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [activeIndex, gallery.images.length]);
+  }, [activeIndex, gallery.images.length, goToImage]);
 
   return (
     <section className="my-10" aria-label={gallery.title || 'Galería de fotos'}>

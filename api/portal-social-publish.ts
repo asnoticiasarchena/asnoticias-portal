@@ -1992,6 +1992,198 @@ async function handleRepublishReel(request, response) {
   });
 }
 
+function normalizeReelSocialPlatforms(value: unknown) {
+  const requested = Array.isArray(value) ? value : [value];
+  return Array.from(new Set(requested
+    .map((item) => String(item || '').trim())
+    .filter((platform) => allowedReelSocialPlatforms.has(platform))));
+}
+
+function normalizeFutureScheduleIso(value: unknown) {
+  const date = new Date(String(value || ''));
+  if (Number.isNaN(date.getTime())) return '';
+  const minimum = Date.now() + 60 * 1000;
+  return new Date(Math.max(date.getTime(), minimum)).toISOString();
+}
+
+async function handleScheduleReelSocial(request, response) {
+  const user = await getPromotionKitUser(request);
+  if (!user) {
+    response.status(401).json({ success: false, error: 'Sin acceso para agendar reels.' });
+    return;
+  }
+  const suggestionId = String(request.body?.suggestion_id || request.body?.suggestionId || '').trim();
+  const platforms = normalizeReelSocialPlatforms(request.body?.platforms || request.body?.platform);
+  const scheduledAt = normalizeFutureScheduleIso(request.body?.scheduledAt || request.body?.scheduled_at);
+  if (!suggestionId || !platforms.length || !scheduledAt) {
+    response.status(400).json({ success: false, error: 'Vídeo, canal o fecha ausente.' });
+    return;
+  }
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) throw new Error('Supabase admin nao configurado.');
+  const { data: suggestion, error } = await supabase
+    .from('editorial_suggestions')
+    .select('*')
+    .eq('id', suggestionId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!suggestion) {
+    response.status(404).json({ success: false, error: 'Reel no encontrado.' });
+    return;
+  }
+  if (!compactText(suggestion.generated_reel_url)) {
+    response.status(400).json({ success: false, error: 'Este reel todavía no tiene archivo público para agendar.' });
+    return;
+  }
+
+  const generationOptions = parseJsonObject(suggestion.generation_options);
+  const reelSocial = parseJsonObject(generationOptions.reelSocial);
+  const captionOverride = compactText(request.body?.caption).slice(0, 2200);
+  if (captionOverride) generationOptions.reelCaption = captionOverride;
+  for (const platform of platforms) {
+    reelSocial[platform] = {
+      status: 'scheduled',
+      scheduledAt,
+      publishedAt: '',
+      providerUrl: '',
+      providerId: '',
+      assetUrl: suggestion.generated_reel_url || '',
+      lastError: '',
+      caption: captionOverride || compactText(generationOptions.reelCaption),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  generationOptions.reelSocial = reelSocial;
+
+  const { data: updated, error: updateError } = await supabase
+    .from('editorial_suggestions')
+    .update({
+      generation_options: generationOptions,
+      generation_error: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', suggestionId)
+    .select('*')
+    .maybeSingle();
+  if (updateError) throw updateError;
+
+  response.status(200).json({
+    success: true,
+    scheduledAt,
+    platforms,
+    suggestion: updated || suggestion,
+  });
+}
+
+async function persistReelSocialState(supabase: ReturnType<typeof getSupabaseAdmin>, suggestionId: string, generationOptions: Record<string, any>, updates: Record<string, unknown> = {}) {
+  if (!supabase) throw new Error('Supabase admin nao configurado.');
+  const { data, error } = await supabase
+    .from('editorial_suggestions')
+    .update({
+      generation_options: generationOptions,
+      generation_finished_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      ...updates,
+    })
+    .eq('id', suggestionId)
+    .select('*')
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+async function processDueScheduledReelsSupabase(limit = 5) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { processed: 0, published: 0, failed: 0, results: [] as any[] };
+  const { data: suggestions, error } = await supabase
+    .from('editorial_suggestions')
+    .select('*')
+    .not('generated_reel_url', 'is', null)
+    .order('updated_at', { ascending: true })
+    .limit(200);
+  if (error) throw error;
+
+  const results: any[] = [];
+  const now = Date.now();
+  for (const suggestion of suggestions || []) {
+    if (results.length >= limit) break;
+    const generationOptions = parseJsonObject(suggestion.generation_options);
+    const reelSocial = parseJsonObject(generationOptions.reelSocial);
+    for (const platform of Object.keys(reelSocial)) {
+      if (results.length >= limit) break;
+      if (!allowedReelSocialPlatforms.has(platform)) continue;
+      const current = parseJsonObject(reelSocial[platform]);
+      if (current.status !== 'scheduled') continue;
+      const scheduledAt = Date.parse(String(current.scheduledAt || ''));
+      if (!Number.isFinite(scheduledAt) || scheduledAt > now) continue;
+
+      const captionOverride = compactText(current.caption || generationOptions.reelCaption).slice(0, 2200);
+      reelSocial[platform] = {
+        ...current,
+        status: 'publishing',
+        assetUrl: suggestion.generated_reel_url || '',
+        lastError: '',
+        updatedAt: new Date().toISOString(),
+      };
+      generationOptions.reelSocial = reelSocial;
+      await persistReelSocialState(supabase, String(suggestion.id), generationOptions);
+
+      try {
+        const result = await publishGeneratedReelToPlatform({ ...suggestion, generation_options: generationOptions }, platform, captionOverride);
+        reelSocial[platform] = {
+          status: 'published',
+          scheduledAt: current.scheduledAt || '',
+          publishedAt: new Date().toISOString(),
+          providerUrl: result.providerUrl || '',
+          providerId: result.providerId || '',
+          assetUrl: result.assetUrl || suggestion.generated_reel_url || '',
+          lastError: '',
+          caption: captionOverride,
+          updatedAt: new Date().toISOString(),
+        };
+        generationOptions.reelSocial = reelSocial;
+        const providerUpdates = platform === 'instagram_reel'
+          ? {
+              generated_reel_provider_url: result.providerUrl || suggestion.generated_reel_provider_url || null,
+              generated_reel_provider_id: result.providerId || suggestion.generated_reel_provider_id || null,
+            }
+          : {};
+        await persistReelSocialState(supabase, String(suggestion.id), generationOptions, {
+          generation_error: null,
+          ...providerUpdates,
+        });
+        results.push({ suggestionId: suggestion.id, platform, status: 'published', providerUrl: result.providerUrl || '', providerId: result.providerId || '' });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'No se pudo publicar el reel agendado.';
+        reelSocial[platform] = {
+          ...current,
+          status: 'failed',
+          publishedAt: new Date().toISOString(),
+          providerUrl: '',
+          providerId: '',
+          assetUrl: suggestion.generated_reel_url || '',
+          lastError: message,
+          caption: captionOverride,
+          updatedAt: new Date().toISOString(),
+        };
+        generationOptions.reelSocial = reelSocial;
+        await persistReelSocialState(supabase, String(suggestion.id), generationOptions, {
+          generation_error: `${platform}: ${message}`.slice(0, 1000),
+        });
+        results.push({ suggestionId: suggestion.id, platform, status: 'failed', error: message });
+      }
+    }
+  }
+
+  return {
+    processed: results.length,
+    published: results.filter((item) => item.status === 'published').length,
+    failed: results.filter((item) => item.status === 'failed').length,
+    results,
+  };
+}
+
 async function refreshInstagramToken(client: pg.PoolClient, account: any, accessToken: string) {
   const expiresAt = account.token_expires_at ? new Date(account.token_expires_at).getTime() : 0;
   if (expiresAt && expiresAt > Date.now() + 5 * 60 * 1000) return accessToken;
@@ -2728,11 +2920,16 @@ export default async function handler(request, response) {
       await handleRepublishReel(request, response);
       return;
     }
+    if (action === 'schedule-reel-social') {
+      await handleScheduleReelSocial(request, response);
+      return;
+    }
     if (!(await isAuthorized(request))) {
       response.status(401).json({ success: false, error: 'Nao autorizado.' });
       return;
     }
     const scheduled = await publishDueScheduledPostsSupabase();
+    const scheduledReels = await processDueScheduledReelsSupabase(limit);
     const claimed = await claimDueItemsSupabase(limit, postId || undefined);
     const results: any[] = [];
     for (const item of claimed) {
@@ -2746,6 +2943,7 @@ export default async function handler(request, response) {
     response.status(200).json({
       success: true,
       scheduled,
+      scheduledReels,
       processed: results.length,
       results,
     });

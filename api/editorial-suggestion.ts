@@ -549,6 +549,25 @@ function resolvePublicSuggestionAttachmentObject(value: unknown) {
   return { bucket, objectPath };
 }
 
+function resolveGeneratedReelObject(value: unknown) {
+  const raw = normalizeUrl(value);
+  if (!raw || !supabaseUrl) return null;
+  try {
+    const url = new URL(raw);
+    const expected = new URL(supabaseUrl);
+    if (url.hostname !== expected.hostname) return null;
+    const match = url.pathname.match(/\/storage\/v1\/object\/public\/([^/]+)\/(.+)$/);
+    if (!match) return null;
+    const bucket = decodeURIComponent(match[1]);
+    const objectPath = decodeURIComponent(match[2]);
+    if (bucket !== PUBLIC_VIDEO_BUCKET) return null;
+    if (!/^social-instagram\/reels\/\d{4}-\d{2}-\d{2}\//i.test(objectPath)) return null;
+    return { bucket, objectPath };
+  } catch {
+    return null;
+  }
+}
+
 function runMediaCommand(command: string, args: string[], label: string) {
   const result = spawnSync(command, args, {
     encoding: 'utf8',
@@ -1093,6 +1112,78 @@ export default async function handler(request, response) {
     }
 
     const patchAction = String(request.body?.action || '').trim().toLowerCase();
+
+    if (patchAction === 'delete_reel') {
+      if (!isAdminRole(userRows[0]?.role)) {
+        response.status(403).json({ error: 'Solo administradores pueden eliminar vídeos.' });
+        return;
+      }
+
+      const { rows: reelRows } = await pool.query(
+        `
+        select id, content_kind, generated_post_id, generated_reel_url, generation_options
+        from public.editorial_suggestions
+        where id = $1
+        limit 1
+        `,
+        [id],
+      );
+      const reelSuggestion = reelRows[0];
+      if (!reelSuggestion) {
+        response.status(404).json({ error: 'Vídeo no encontrado.' });
+        return;
+      }
+
+      const storageObject = resolveGeneratedReelObject(reelSuggestion.generated_reel_url);
+      if (storageObject && supabaseUrl && supabaseServiceKey) {
+        const storage = createClient(supabaseUrl, supabaseServiceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { error } = await storage.storage.from(storageObject.bucket).remove([storageObject.objectPath]);
+        if (error) throw error;
+      }
+
+      const hasGeneratedArticle = Boolean(reelSuggestion.generated_post_id);
+      if (hasGeneratedArticle) {
+        const generationOptions = reelSuggestion.generation_options && typeof reelSuggestion.generation_options === 'object'
+          ? { ...reelSuggestion.generation_options }
+          : {};
+        delete generationOptions.reelSocial;
+        delete generationOptions.reelTitle;
+        delete generationOptions.reelCaption;
+        delete generationOptions.reelSubtitle;
+        delete generationOptions.reelTemplate;
+        delete generationOptions.reelScenePlan;
+
+        const { rows: updatedRows } = await pool.query(
+          `
+          update public.editorial_suggestions
+          set content_kind = 'article',
+              generated_reel_url = null,
+              generated_reel_provider_url = null,
+              generated_reel_provider_id = null,
+              generation_options = $2::jsonb,
+              updated_at = now()
+          where id = $1
+          returning *
+          `,
+          [id, JSON.stringify(generationOptions)],
+        );
+
+        response.status(200).json({ ok: true, deleted: false, suggestion: updatedRows[0] });
+        return;
+      }
+
+      await pool.query(
+        `
+        delete from public.editorial_suggestions
+        where id = $1
+        `,
+        [id],
+      );
+      response.status(200).json({ ok: true, deleted: true, id });
+      return;
+    }
 
     if (patchAction === 'accept_public_suggestion') {
       if (!isAdminRole(userRows[0]?.role)) {
