@@ -62,10 +62,16 @@ function decodeHtmlEntities(value: unknown): string {
 function normalizeContent(content: DatabasePost['content']): string[] {
   if (Array.isArray(content)) {
     return content
-      .map((item) => decodeHtmlEntities(item)
-        .replace(/\r\n?/g, '\n')
-        .replace(/\s+/g, ' ')
-        .trim())
+      .map((item) => {
+        const value = decodeHtmlEntities(item)
+          .replace(/\r\n?/g, '\n')
+          .trim();
+        const isStructuredBlock = /^(?:!\[[^\]]*\]\([^)]+\)|\[(?:video|instagram|embed)\]\([^)]+\)|::gallery|#{1,6}\s|>\s|-+\s)/i.test(value);
+        return (isStructuredBlock
+          ? value.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n')
+          : value.replace(/\s+/g, ' ')
+        ).trim();
+      })
       .filter((item) => item.length > 0)
       .filter((item) => !/^D-\d+\s*[-–—]/i.test(item));
   }

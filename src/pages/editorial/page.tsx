@@ -2804,6 +2804,26 @@ function getVideoEmbedUrl(value: string) {
   return '';
 }
 
+function getXPostId(value: string) {
+  const candidate = String(value || '').trim();
+  if (!candidate) return '';
+  try {
+    const url = new URL(candidate);
+    if (/(^|\.)platform\.twitter\.com$/i.test(url.hostname) && /^\/embed\/Tweet\.html$/i.test(url.pathname)) {
+      return url.searchParams.get('id') || '';
+    }
+    if (!/(^|\.)(x|twitter)\.com$/i.test(url.hostname)) return '';
+    return url.pathname.match(/^\/[^/]+\/status(?:es)?\/(\d+)/i)?.[1] || '';
+  } catch {
+    return candidate.match(/(?:x|twitter)\.com\/[^/\s]+\/status(?:es)?\/(\d+)/i)?.[1] || '';
+  }
+}
+
+function getXPostEmbedUrl(value: string) {
+  const id = getXPostId(value);
+  return id ? `https://platform.twitter.com/embed/Tweet.html?id=${id}` : '';
+}
+
 function getGenericEmbedUrl(value: string) {
   const candidate = String(value || '').trim();
   if (!candidate) return '';
@@ -2811,6 +2831,8 @@ function getGenericEmbedUrl(value: string) {
   if (videoEmbed) return videoEmbed;
   const instagram = getInstagramPermalink(candidate);
   if (instagram) return instagram;
+  const xPost = getXPostEmbedUrl(candidate);
+  if (xPost) return xPost;
   try {
     const url = new URL(candidate);
     if (!/^https?:$/i.test(url.protocol)) return '';

@@ -270,6 +270,43 @@ function getVideoEmbedUrl(value: string) {
   return '';
 }
 
+function getXPostId(value: string) {
+  const candidate = String(value || '').trim();
+  if (!candidate) return '';
+  try {
+    const url = new URL(candidate);
+    if (/(^|\.)platform\.twitter\.com$/i.test(url.hostname) && /^\/embed\/Tweet\.html$/i.test(url.pathname)) {
+      return url.searchParams.get('id') || '';
+    }
+    if (!/(^|\.)(x|twitter)\.com$/i.test(url.hostname)) return '';
+    return url.pathname.match(/^\/[^/]+\/status(?:es)?\/(\d+)/i)?.[1] || '';
+  } catch {
+    return candidate.match(/(?:x|twitter)\.com\/[^/\s]+\/status(?:es)?\/(\d+)/i)?.[1] || '';
+  }
+}
+
+function getXPostPermalink(value: string) {
+  const candidate = String(value || '').trim();
+  try {
+    const url = new URL(candidate);
+    if (/(^|\.)(x|twitter)\.com$/i.test(url.hostname) && /^\/[^/]+\/status(?:es)?\/\d+/i.test(url.pathname)) {
+      url.protocol = 'https:';
+      url.hostname = 'x.com';
+      url.search = '';
+      url.hash = '';
+      return url.toString();
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+function getXPostEmbedUrl(value: string) {
+  const id = getXPostId(value);
+  return id ? `https://platform.twitter.com/embed/Tweet.html?id=${id}` : '';
+}
+
 function getGenericEmbedUrl(value: string) {
   const candidate = String(value || '').trim();
   if (!candidate) return '';
@@ -277,6 +314,8 @@ function getGenericEmbedUrl(value: string) {
   if (video) return video;
   const instagram = getInstagramPermalink(candidate);
   if (instagram) return instagram;
+  const xPost = getXPostEmbedUrl(candidate);
+  if (xPost) return xPost;
   try {
     const url = new URL(candidate);
     if (!/^https?:$/i.test(url.protocol)) return '';
@@ -739,6 +778,8 @@ function ArticleExternalEmbed({ url, caption }: { url: string; caption?: string 
   const embedUrl = getGenericEmbedUrl(url);
   if (!embedUrl || !isAllowedLinkUrl(embedUrl)) return null;
   const isInstagram = Boolean(getInstagramPermalink(embedUrl));
+  const xPostId = getXPostId(embedUrl);
+  const sourceUrl = getXPostPermalink(url) || embedUrl;
   if (isInstagram) {
     return (
       <figure className="my-10 flex flex-col items-center">
@@ -754,13 +795,13 @@ function ArticleExternalEmbed({ url, caption }: { url: string; caption?: string 
       <iframe
         src={embedUrl}
         title={caption || 'Contenido incorporado'}
-        className="block min-h-[420px] w-full border-0 bg-white"
+        className={`block w-full border-0 bg-white ${xPostId ? 'min-h-[760px]' : 'min-h-[420px]'}`}
         loading="lazy"
         sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms"
       />
       <figcaption className="flex flex-wrap items-center justify-between gap-3 border-t border-background-200 bg-white px-4 py-3 text-sm text-foreground-500">
         <span>{caption || 'Contenido externo incorporado.'}</span>
-        <a href={embedUrl} target="_blank" rel="noreferrer" className="font-semibold text-accent-700 hover:text-accent-800">
+        <a href={sourceUrl} target="_blank" rel="noreferrer" className="font-semibold text-accent-700 hover:text-accent-800">
           Abrir fuente
         </a>
       </figcaption>
