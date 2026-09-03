@@ -9332,7 +9332,7 @@ export default function EditorialPage() {
 	                                  <i className={studioPublishMenuOpen ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
 	                                </button>
 	                                {studioPublishMenuOpen && (
-	                                  <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] right-3 z-[2147483647] max-h-[calc(100vh-9.5rem)] w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-xl border border-background-200 bg-white p-4 text-left shadow-2xl sm:absolute sm:bottom-12 sm:right-0 sm:w-[380px]">
+	                                  <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] right-3 z-[2147483647] max-h-[calc(100dvh-6rem)] w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-xl border border-background-200 bg-white p-4 text-left shadow-2xl sm:right-[max(1rem,calc((100vw-56rem)/2+0.5rem))] sm:w-[380px]">
 	                                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-background-100 p-1">
 	                                      {[
 	                                        ['now', 'Ahora'],
