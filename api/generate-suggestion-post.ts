@@ -14,17 +14,17 @@ const githubArticleReelsWorkflowId = readEnv('GITHUB_ARTICLE_REELS_WORKFLOW_ID')
 const allowedPublicationModes = new Set(['now', 'scheduled', 'review']);
 const allowedChannels = new Set(['push', 'email', 'whatsapp_channel', 'instagram_story', 'instagram_feed', 'x_twitter', 'youtube', 'tiktok', 'linkedin', 'threads', 'facebook']);
 const defaultChannels: Record<string, boolean> = {
-  push: true,
-  email: true,
-  whatsapp_channel: true,
-  instagram_story: true,
-  instagram_feed: true,
-  x_twitter: true,
+  push: false,
+  email: false,
+  whatsapp_channel: false,
+  instagram_story: false,
+  instagram_feed: false,
+  x_twitter: false,
   youtube: false,
   tiktok: false,
-  linkedin: true,
-  threads: true,
-  facebook: true,
+  linkedin: false,
+  threads: false,
+  facebook: false,
 };
 
 function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
