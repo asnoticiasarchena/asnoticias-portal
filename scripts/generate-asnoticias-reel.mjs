@@ -498,6 +498,12 @@ async function createMontage(items) {
 
 async function generateReelBrief(suggestion, prompt) {
   const fallbackHeadline = compactText(stripUrls(suggestion.title), 72) || 'Una noticia con impacto local';
+  const generationOptions = suggestion?.generation_options && typeof suggestion.generation_options === 'object'
+    ? suggestion.generation_options
+    : {};
+  const narrationOverride = compactText(generationOptions.reelNarrationOverride || '', 1800);
+  const existingHeadline = shortReelHeadline(generationOptions.reelTitle || generationOptions.videoTitle || '', suggestion);
+  const existingCaption = compactText(generationOptions.reelCaption || generationOptions.videoCaption || '', 2200);
   const isCulture = reelTemplateKind(suggestion) === 'culture';
   const selectedTerritory = normalizeTerritoryLabel(suggestion?.territory || '', '');
   const narrationLengthRule = TARGET_SECONDS >= 55 || isCulture
@@ -509,6 +515,16 @@ async function generateReelBrief(suggestion, prompt) {
     narration: '',
     caption: '',
   };
+  if (narrationOverride && existingHeadline && existingCaption) {
+    const brief = {
+      headline: existingHeadline,
+      chips: fallback.chips,
+      narration: narrationOverride,
+      caption: normalizeCaption(existingCaption),
+    };
+    brief.chips = sanitizeReelChips(brief, suggestion, prompt);
+    return brief;
+  }
   if (!OPENAI_API_KEY) {
     throw new Error('reel_brief_missing_openai');
   }
@@ -538,13 +554,13 @@ async function generateReelBrief(suggestion, prompt) {
   if (!response.ok) throw new Error(`OpenAI reel brief falhou (${response.status}). ${JSON.stringify(data).slice(0, 500)}`);
   const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
   const rawCaption = compactText(parsed.caption, 2200);
-  const narration = compactText(parsed.narration, 1800);
+  const narration = narrationOverride || compactText(parsed.narration, 1800);
   const caption = normalizeCaption(rawCaption);
   const headline = shortReelHeadline(parsed.headline || '', suggestion);
   if (!headline || looksLikeRawPrompt(headline)) {
     throw new Error('reel_brief_invalid_headline');
   }
-  if (!rawCaption || !narration || looksLikeRawPrompt(narration) || looksLikeRawPrompt(caption)) {
+  if (!rawCaption || !narration || (!narrationOverride && looksLikeRawPrompt(narration)) || looksLikeRawPrompt(caption)) {
     throw new Error('reel_brief_invalid_raw_prompt_leak');
   }
   const brief = {

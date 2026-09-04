@@ -111,7 +111,7 @@ function shouldGenerateReelOnly(body: Record<string, unknown>) {
 
 function preserveGenerationTemplateOptions(options: Record<string, unknown>) {
   const preserved: Record<string, unknown> = {};
-  for (const key of ['reelTemplate', 'template', 'publicSuggestionId']) {
+  for (const key of ['reelTemplate', 'template', 'publicSuggestionId', 'reelNarrationOverride']) {
     const value = options[key];
     if (typeof value === 'string' && value.trim()) preserved[key] = value;
   }
