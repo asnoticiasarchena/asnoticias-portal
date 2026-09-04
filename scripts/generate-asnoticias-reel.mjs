@@ -562,20 +562,57 @@ async function generateReelBrief(suggestion, prompt) {
 }
 
 function normalizeCaption(value) {
-  const text = String(value || '').trim();
-  const parts = text.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
-  const body = parts[0] || 'Nueva tendencia en redes con impacto entre los jóvenes.';
-  const cta = parts.find((part) => /sigue|síguenos/i.test(part)) || 'Para más noticias como esta, sigue nuestro perfil.';
-  const hashtags = Array.from(new Set((text.match(/#[\p{L}\p{N}_]+/gu) || [])
+  const text = String(value || '').replace(/\r/g, '').trim();
+  const parts = text.split(/\n{2,}/).map((part) => stripCaptionBoilerplate(part)).filter(Boolean);
+  const body = parts.find((part) => !/^#/.test(part)) || 'Nueva noticia de AS Noticias con impacto local.';
+  const cta = 'Para más noticias como esta, sigue nuestro perfil.';
+  const detectedTags = Array.from(new Set((text.match(/#[\p{L}\p{N}_]+/gu) || [])
     .map((tag) => tag.toLowerCase())));
-  for (const required of ['#asnoticias', '#archenaseguranoticias']) {
-    if (!hashtags.includes(required)) hashtags.unshift(required);
-  }
-  for (const tag of ['#tendencia', '#genz', '#españa']) {
-    if (hashtags.length >= 5) break;
-    if (!hashtags.includes(tag)) hashtags.push(tag);
-  }
-  return `${body}\n\n${cta}\n\n${hashtags.slice(0, 5).join(' ')}`;
+  const hashtags = uniqueHashtags([
+    '#asnoticias',
+    '#archenaseguranoticias',
+    ...detectedTags,
+    ...captionFallbackHashtags(`${text} ${body}`),
+  ]).slice(0, 5);
+  return `${body}\n\n${cta}\n\n${hashtags.join(' ')}`;
+}
+
+function stripCaptionBoilerplate(value) {
+  return String(value || '')
+    .replace(/#[\p{L}\p{N}_]+/gu, ' ')
+    .replace(/\bpara\s+m[aá]s\s+noticias[^.!?\n]*(?:sigue|s[ií]guenos)[^.!?\n]*[.!?]?/giu, ' ')
+    .replace(/\bsigue\s+a\s+AS\s+Noticias[^.!?\n]*[.!?]?/giu, ' ')
+    .replace(/\bsigue\s+nuestro\s+perfil[.!?]?/giu, ' ')
+    .replace(/\bs[ií]guenos\s+para[^.!?\n]*[.!?]?/giu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\s+([,.!?;:])/g, '$1')
+    .replace(/^[,.!?;:\s]+/g, '')
+    .replace(/[\s,;:]+$/g, '');
+}
+
+function uniqueHashtags(tags) {
+  const seen = new Set();
+  return tags
+    .map((tag) => String(tag || '').trim().toLowerCase())
+    .filter((tag) => /^#[\p{L}\p{N}_]+$/u.test(tag))
+    .filter((tag) => {
+      if (seen.has(tag)) return false;
+      seen.add(tag);
+      return true;
+    });
+}
+
+function captionFallbackHashtags(value) {
+  const text = normalizeText(value);
+  const tags = [];
+  if (/\barchena\b/.test(text)) tags.push('#archena');
+  if (/\bmurcia\b/.test(text)) tags.push('#murcia');
+  if (/\bferia|fiesta|cultura|concierto|musica|dj\b/.test(text)) tags.push('#cultura');
+  if (/\bdeporte|liga|partido|club\b/.test(text)) tags.push('#deporte');
+  if (/\bsucesos|policia|guardia civil|detenido|estafa\b/.test(text)) tags.push('#sucesos');
+  if (/\btendencia|viral|gen z|jovenes\b/.test(text)) tags.push('#tendencia');
+  return [...tags, '#actualidad', '#españa'];
 }
 
 function narrationVoiceIdFor(suggestion) {
