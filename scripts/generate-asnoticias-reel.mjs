@@ -75,6 +75,13 @@ const X_TWITTER_OAUTH1_ACCESS_SECRET = readEnv(
   'TWITTER_ACCESS_TOKEN_SECRET',
 );
 const X_TWITTER_REQUEST_TIMEOUT_MS = Number(readEnv('ASNOTICIAS_X_REQUEST_TIMEOUT_MS', 'PORTAL_X_REQUEST_TIMEOUT_MS')) || 7000;
+const STORRITO_API_BASE_URL = normalizeConfiguredUrl(
+  readEnv('STORRITO_API_BASE_URL', 'ASNOTICIAS_STORRITO_API_BASE_URL'),
+  'https://bac86bf2-08d4-4749-9374-cfe6791156ae.storrito.com/api/v1',
+).replace(/\/+$/, '');
+const STORRITO_API_TOKEN = readEnv('STORRITO_API_TOKEN', 'ASNOTICIAS_STORRITO_API_TOKEN');
+const STORRITO_TIKTOK_ACCOUNT_ID = readEnv('ASNOTICIAS_STORRITO_TIKTOK_ACCOUNT_ID', 'STORRITO_TIKTOK_ACCOUNT_ID', 'ASNOTICIAS_TIKTOK_ACCOUNT_ID');
+const STORRITO_TIKTOK_PUBLIC_PRIVACY = 'PUBLIC_TO_EVERYONE';
 let DRY_RUN = readEnv('ASNOTICIAS_REEL_DRY_RUN') === '1';
 const SUGGESTION_ID = readEnv('MANUAL_SUGGESTION_ID', 'SUGGESTION_ID');
 const OUTPUT_DIR = path.join(ROOT, '.asnoticias-portal', 'reels', SUGGESTION_ID || `manual-${Date.now()}`);
@@ -83,6 +90,7 @@ const TARGET_SECONDS = Math.min(Math.max(20, Number.parseInt(process.env.ASNOTIC
 const POST_VIDEOS_BUCKET = 'post-videos';
 const COMMAND_TIMEOUT_MS = Number.parseInt(process.env.ASNOTICIAS_REEL_COMMAND_TIMEOUT_MS || '720000', 10);
 let xOAuth1CredentialsCache = null;
+let cachedStorritoTikTokAccountId = '';
 
 function readEnv(...names) {
   for (const name of names) {
@@ -101,6 +109,14 @@ function normalizeConfiguredUrl(value, fallback = '') {
   } catch {
     return fallback;
   }
+}
+
+function escapeHtmlAttribute(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function run(command, args, label) {
@@ -950,6 +966,7 @@ function getSuggestionChannels(suggestion) {
       instagram: false,
       xTwitter: false,
       youtube: false,
+      tiktok: false,
       linkedin: false,
       threads: false,
     };
@@ -961,6 +978,7 @@ function getSuggestionChannels(suggestion) {
     instagram: channels.instagram_feed !== false,
     xTwitter: channels.x_twitter === true,
     youtube: channels.youtube === true,
+    tiktok: channels.tiktok === true,
     linkedin: channels.linkedin === true,
     threads: channels.threads === true,
   };
@@ -1002,6 +1020,139 @@ async function publishFormiExternalNetwork(endpoint, mediaUrl, brief, label) {
     throw new Error(data?.error || data?.message || `${label} ${response.status}`);
   }
   return data;
+}
+
+async function storritoRpc(procedure, params) {
+  if (!STORRITO_API_TOKEN) throw new Error('Token Storrito ausente.');
+  const maxAttempts = 5;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const response = await fetch(`${STORRITO_API_BASE_URL}/${procedure}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${STORRITO_API_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(params),
+    });
+    const text = await response.text();
+    let data = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = { message: text.slice(0, 500) };
+    }
+    if ([429, 502, 503, 504].includes(response.status) && attempt < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, 2000 + Math.floor(Math.random() * 1000)));
+      continue;
+    }
+    if (!response.ok) {
+      throw new Error(data?.errorMessage || data?.message || `Storrito ${procedure} ${response.status}`);
+    }
+    return data;
+  }
+  throw new Error(`Storrito ${procedure} falhou apos ${maxAttempts} tentativas.`);
+}
+
+function collectArrays(value, arrays = []) {
+  if (Array.isArray(value)) {
+    arrays.push(value);
+    for (const item of value) collectArrays(item, arrays);
+    return arrays;
+  }
+  if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) collectArrays(item, arrays);
+  }
+  return arrays;
+}
+
+function extractStorritoTikTokAccountId(payload) {
+  const explicit = compactText(STORRITO_TIKTOK_ACCOUNT_ID);
+  if (explicit) return explicit;
+
+  const arrays = collectArrays(payload);
+  for (const accounts of arrays) {
+    for (const account of accounts) {
+      if (!account || typeof account !== 'object') continue;
+      const id = compactText(account.tiktokAccountId || account.accountId || account.openId || account.id || account.uuid);
+      if (!id) continue;
+      const status = compactText(account.status || account.state || account.connectionStatus).toLowerCase();
+      if (['failed', 'error', 'disconnected', 'disabled', 'revoked'].includes(status)) continue;
+      if (account.connected === false || account.active === false) continue;
+      return id;
+    }
+  }
+  return '';
+}
+
+async function getStorritoTikTokAccountId() {
+  const explicit = compactText(STORRITO_TIKTOK_ACCOUNT_ID);
+  if (explicit) return explicit;
+  if (cachedStorritoTikTokAccountId) return cachedStorritoTikTokAccountId;
+
+  const data = await storritoRpc('list-tiktok-accounts', {});
+  const accountId = extractStorritoTikTokAccountId(data);
+  if (!accountId) throw new Error('Conta TikTok Storrito ausente.');
+  cachedStorritoTikTokAccountId = accountId;
+  return accountId;
+}
+
+function getStorritoTikTokStatus(value) {
+  const data = value && typeof value === 'object' ? value : {};
+  return compactText(
+    data.status
+      || data.state
+      || data.tiktokStatus
+      || data.postStatus
+      || data.result?.status
+      || data.result?.state
+      || data.data?.status
+      || data.data?.state,
+  ).toLowerCase();
+}
+
+async function waitForStorritoTikTokExecution(tiktokPostUuid) {
+  let lastStatus = '';
+  let lastPayload = null;
+  const terminalSuccess = new Set(['executed', 'published', 'success', 'succeeded']);
+  const terminalFailures = new Set(['failed', 'failure', 'error', 'canceled', 'cancelled', 'rejected']);
+
+  for (let attempt = 1; attempt <= 18; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, attempt === 1 ? 2500 : 5000));
+    lastPayload = await storritoRpc('status-tiktok-post', { tiktokPostUuid });
+    lastStatus = getStorritoTikTokStatus(lastPayload);
+    if (terminalSuccess.has(lastStatus)) return lastPayload;
+    if (terminalFailures.has(lastStatus)) {
+      throw new Error(lastPayload?.errorMessage || lastPayload?.message || `Storrito TikTok ${lastStatus}`);
+    }
+  }
+
+  throw new Error(`Storrito TikTok pendente apos aguardar execucao: ${tiktokPostUuid}${lastStatus ? ` (${lastStatus})` : ''}`);
+}
+
+async function publishTikTokWithStorrito(mediaUrl, brief) {
+  if (DRY_RUN) return { success: true, status: 'dry_run', mediaUrl };
+  if (!mediaUrl) throw new Error('Vídeo público ausente para TikTok.');
+  const tiktokAccountId = await getStorritoTikTokAccountId();
+  const title = compactText(brief.headline || 'AS Noticias', 2200);
+  const tiktokPostUuid = deterministicUuid(`asnoticias-storrito-tiktok:${mediaUrl}:${title}:${Date.now()}`);
+  const html = `<insta-story src="${escapeHtmlAttribute(mediaUrl)}"></insta-story>`;
+  await storritoRpc('schedule-tiktok-post', {
+    html,
+    tiktokAccountId,
+    tiktokPostUuid,
+    title,
+    description: compactText(brief.caption || title, 2200),
+    privacyLevel: STORRITO_TIKTOK_PUBLIC_PRIVACY,
+    videoCoverTimestampMs: 1000,
+  });
+  const data = await waitForStorritoTikTokExecution(tiktokPostUuid);
+  const post = data?.post || data?.tiktokPost || data?.result?.post || data?.data?.post || data?.data || data;
+  return {
+    success: true,
+    postId: String(post?.tiktokPostUuid || post?.uuid || post?._id || post?.id || post?.postId || tiktokPostUuid),
+    postUrl: String(post?.url || post?.postUrl || post?.providerUrl || post?.permalink || ''),
+    assetUrl: mediaUrl,
+  };
 }
 
 function providerUrlFromSocialResult(result) {
@@ -1146,6 +1297,9 @@ async function main() {
     const youtube = !DRY_RUN && channels.youtube
       ? await publishReelChannel('youtube', () => publishYouTube(publicUrl, brief))
       : { skipped: DRY_RUN ? 'review_mode' : 'youtube_disabled' };
+    const tiktok = !DRY_RUN && channels.tiktok
+      ? await publishReelChannel('tiktok', () => publishTikTokWithStorrito(publicUrl, brief))
+      : { skipped: DRY_RUN ? 'review_mode' : 'tiktok_disabled' };
     const xTwitter = !DRY_RUN && channels.xTwitter
       ? await publishReelChannel('x_twitter', () => publishXTwitter(publicUrl, brief, suggestion))
       : { skipped: DRY_RUN ? 'review_mode' : 'x_twitter_disabled' };
@@ -1158,6 +1312,7 @@ async function main() {
     const generationOptions = withReelSocialStatus(suggestion, {
       instagram_reel: publish?.skipped ? publish : { ...publish, mediaUrl: publicUrl },
       youtube_video: youtube?.skipped ? youtube : { ...youtube, mediaUrl: publicUrl },
+      tiktok_video: tiktok?.skipped ? tiktok : { ...tiktok, mediaUrl: publicUrl },
       x_twitter: xTwitter?.skipped ? xTwitter : { ...xTwitter, mediaUrl: publicUrl },
       linkedin: linkedIn?.skipped ? linkedIn : { ...linkedIn, mediaUrl: publicUrl },
       threads: threads?.skipped ? threads : { ...threads, mediaUrl: publicUrl },
@@ -1169,7 +1324,7 @@ async function main() {
       status: 'accepted',
       generation_status: 'completed',
       generation_finished_at: new Date().toISOString(),
-      generation_error: [publish, youtube, xTwitter, linkedIn, threads]
+      generation_error: [publish, youtube, tiktok, xTwitter, linkedIn, threads]
         .filter((item) => item?.status === 'failed')
         .map((item) => item.error)
         .filter(Boolean)

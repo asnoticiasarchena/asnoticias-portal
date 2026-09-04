@@ -43,7 +43,7 @@ const threadsExternalPublishUrl = readUrlEnv('ASNOTICIAS_THREADS_PUBLISH_URL', '
   || 'https://app.oformi.com.br/api/external/as-noticias/threads/publish';
 const facebookExternalPublishUrl = readUrlEnv('ASNOTICIAS_FACEBOOK_PUBLISH_URL', 'FACEBOOK_PUBLISH_URL')
   || 'https://app.oformi.com.br/api/external/as-noticias/facebook/publish';
-const storritoTikTokAccountId = readEnv('ASNOTICIAS_STORRITO_TIKTOK_ACCOUNT_ID', 'STORRITO_TIKTOK_ACCOUNT_ID');
+const storritoTikTokAccountId = readEnv('ASNOTICIAS_STORRITO_TIKTOK_ACCOUNT_ID', 'STORRITO_TIKTOK_ACCOUNT_ID', 'ASNOTICIAS_TIKTOK_ACCOUNT_ID');
 const xTwitterPublishUrl = readUrlEnv(
   'ASNOTICIAS_X_PUBLISH_URL',
   'PORTAL_X_PUBLISH_URL',
