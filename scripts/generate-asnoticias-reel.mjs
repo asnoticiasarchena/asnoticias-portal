@@ -161,8 +161,7 @@ function shortReelHeadline(value, suggestion) {
 
 function reelTemplateKind(suggestion) {
   const template = normalizeText(suggestion?.generation_options?.reelTemplate || suggestion?.generation_options?.template || '');
-  const category = normalizeText(suggestion?.category || '');
-  if (template.includes('cultura') || template.includes('artista') || category === 'cultura') return 'culture';
+  if (template.includes('cultura') || template.includes('artista') || template.includes('culture') || template.includes('artist')) return 'culture';
   return 'news';
 }
 

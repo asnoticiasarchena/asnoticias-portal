@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import sharp from 'sharp';
 
@@ -32,8 +32,11 @@ const FIRST_FRAME_THUMB_SECONDS = Number.parseFloat(
 const LOGO_PATH = process.env.ASNOTICIAS_REEL_LOGO_PATH || path.join(ROOT, 'public', 'brand', 'video-template', 'as-logo-white-blue.png');
 const OPENING_PATH = process.env.ASNOTICIAS_REEL_OPENING_PATH || path.join(ROOT, 'public', 'brand', 'video-template', 'abertura-videos.mov');
 const MUSIC_PATH = process.env.ASNOTICIAS_REEL_MUSIC_PATH || path.join(ROOT, 'public', 'brand', 'video-template', 'fundo-news-curioso.wav');
+const FONT_DIR = process.env.ASNOTICIAS_REEL_FONT_DIR || path.join(ROOT, 'public', 'fonts');
 const OUTPUT_DIR = path.join(ROOT, 'outputs', 'asnoticias-video-template');
 const FRAME_DIR = path.join(OUTPUT_DIR, 'overlay-frames');
+const FONTCONFIG_DIR = path.join(OUTPUT_DIR, 'fontconfig');
+const FONTCONFIG_FILE = path.join(FONTCONFIG_DIR, 'fonts.conf');
 let logoDataUri = '';
 
 const inputVideo = process.argv[2] || '/Users/formi/Downloads/Persecución por vía aérea y marítima.mp4';
@@ -102,6 +105,34 @@ async function fileExists(filePath) {
   } catch {
     return false;
   }
+}
+
+async function configureFonts() {
+  if (process.env.FONTCONFIG_FILE) return;
+  if (!await fileExists(FONT_DIR)) return;
+  await fs.mkdir(path.join(FONTCONFIG_DIR, 'cache'), { recursive: true });
+  await fs.writeFile(FONTCONFIG_FILE, `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>${FONT_DIR}</dir>
+  <cachedir>${path.join(FONTCONFIG_DIR, 'cache')}</cachedir>
+</fontconfig>
+`);
+  process.env.FONTCONFIG_FILE = FONTCONFIG_FILE;
+  process.env.FONTCONFIG_PATH = FONTCONFIG_DIR;
+}
+
+function fontFaceStyle() {
+  const faces = [
+    ['500', 'Montserrat-Medium.ttf'],
+    ['600', 'Montserrat-SemiBold.ttf'],
+    ['700', 'Montserrat-Bold.ttf'],
+    ['800', 'Montserrat-Bold.ttf'],
+  ].map(([weight, fileName]) => {
+    const url = pathToFileURL(path.join(FONT_DIR, fileName)).href;
+    return `@font-face{font-family:Montserrat;src:url('${url}') format('truetype');font-weight:${weight};font-style:normal;}`;
+  }).join('');
+  return `<style type="text/css"><![CDATA[${faces} text{font-family:Montserrat,Arial,Helvetica,sans-serif;}]]></style>`;
 }
 
 function clamp(value, min, max) {
@@ -241,6 +272,7 @@ function mainOverlaySvg(t) {
   return `
   <svg width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" xmlns="http://www.w3.org/2000/svg">
     <defs>
+      ${fontFaceStyle()}
       <linearGradient id="bottomFade" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#000" stop-opacity="0"/>
         <stop offset="0.45" stop-color="#000" stop-opacity="0.45"/>
@@ -322,6 +354,7 @@ function duckVolumeExpression({ duration, narrationStart, narrationEnd }) {
 
 async function main() {
   await fs.mkdir(OUTPUT_DIR, { recursive: true });
+  await configureFonts();
   const logoBuffer = await fs.readFile(LOGO_PATH);
   logoDataUri = `data:image/png;base64,${logoBuffer.toString('base64')}`;
   const inputDuration = probeDuration(inputVideo);

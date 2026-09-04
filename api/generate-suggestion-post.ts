@@ -109,6 +109,15 @@ function shouldGenerateReelOnly(body: Record<string, unknown>) {
     || String(body.action || '').trim().toLowerCase() === 'reel_only';
 }
 
+function preserveGenerationTemplateOptions(options: Record<string, unknown>) {
+  const preserved: Record<string, unknown> = {};
+  for (const key of ['reelTemplate', 'template', 'publicSuggestionId']) {
+    const value = options[key];
+    if (typeof value === 'string' && value.trim()) preserved[key] = value;
+  }
+  return preserved;
+}
+
 export default async function handler(request, response) {
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
   response.setHeader('Cache-Control', 'no-store');
@@ -194,6 +203,7 @@ export default async function handler(request, response) {
         generation_finished_at: null,
         generation_error: null,
         generation_options: {
+          ...preserveGenerationTemplateOptions(savedGenerationOptions),
           ...publicationOptions,
           reelOnly,
           requestedBy: appUser.uid || appUser.email || authUser.id,

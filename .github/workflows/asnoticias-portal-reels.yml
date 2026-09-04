@@ -58,6 +58,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install AS Noticias fonts
+        run: |
+          mkdir -p ~/.local/share/fonts/asnoticias
+          cp public/fonts/Montserrat-*.ttf ~/.local/share/fonts/asnoticias/
+          if command -v fc-cache >/dev/null 2>&1; then
+            fc-cache -f ~/.local/share/fonts
+            fc-match Montserrat
+          fi
+
       - name: Verificar configuracao de reels
         run: |
           node - <<'NODE'
