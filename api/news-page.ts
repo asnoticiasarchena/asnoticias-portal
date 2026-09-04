@@ -388,8 +388,8 @@ function buildArticleJsonLd(post: SharePost, canonicalUrl: string, imageUrl: str
 
 function buildShareTags(post: SharePost | null, slug: string) {
   const canonicalUrl = post ? `${PORTAL_URL}/noticia/${post.slug}` : `${PORTAL_URL}/noticias`;
-  const title = post ? `${post.title} — AS Noticias` : 'Noticia no encontrada — AS Noticias';
-  const description = post ? truncate(post.summary || post.title) : 'Esta noticia no está disponible en AS Noticias.';
+  const title = post ? `${post.title} — AS Noticias` : 'Cargando noticia — AS Noticias';
+  const description = post ? truncate(post.summary || post.title) : 'Estamos buscando la noticia solicitada en AS Noticias.';
   const imageUrl = toShareImageUrl(post?.image_url);
   const imageWidth = post?.image_url ? '1536' : '1200';
   const imageHeight = post?.image_url ? '864' : '630';
@@ -442,10 +442,13 @@ function buildShareTags(post: SharePost | null, slug: string) {
 
 function buildFallbackArticle(post: SharePost | null, slug: string) {
   if (!post) {
-    return `<main class="seo-fallback" style="max-width:760px;margin:56px auto;padding:0 20px;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#171717">
-      <h1 style="font-size:36px;line-height:1.1;margin:0 0 16px">Noticia no encontrada</h1>
-      <p style="font-size:18px;line-height:1.6;margin:0 0 24px">La noticia solicitada no está disponible en AS Noticias.</p>
-      <a href="/noticias" style="color:#087ea4;font-weight:700">Ver últimas noticias</a>
+    return `<main class="seo-fallback" aria-busy="true" aria-label="Cargando noticia" style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#fbfaf7;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#171717">
+      <div style="display:flex;flex-direction:column;align-items:center;gap:20px;padding:32px;text-align:center">
+        <img src="/brand/asnoticias-logo-dark.png" alt="AS Noticias" style="height:56px;width:auto;max-width:180px;object-fit:contain" />
+        <span aria-hidden="true" style="display:block;width:32px;height:32px;border-radius:999px;border:2px solid #e6e0d7;border-top-color:#087ea4;animation:asnoticias-spin .8s linear infinite"></span>
+        <p style="margin:0;font-size:15px;font-weight:700;color:#6b6258">Cargando noticia...</p>
+      </div>
+      <style>@keyframes asnoticias-spin{to{transform:rotate(360deg)}}</style>
       <span hidden>${escapeHtml(slug)}</span>
     </main>`;
   }
