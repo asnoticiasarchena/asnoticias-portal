@@ -325,6 +325,7 @@ const manualCategoryOptions = [
   'educacion',
   'tecnologia',
   'juegos',
+  'curiosidade',
 ];
 
 const manualTerritoryOptions = [
@@ -368,6 +369,10 @@ const categoryChoiceMap = new Map([
   ['educación', 'educacion'],
   ['tecnología', 'tecnologia'],
   ['suceso', 'sucesos'],
+  ['curiosidad', 'curiosidade'],
+  ['curiosidade', 'curiosidade'],
+  ['curiosidades', 'curiosidade'],
+  ['curioso', 'curiosidade'],
 ]);
 
 const territoryChoiceMap = new Map(manualTerritoryOptions.map((territory) => [normalizedChoiceKey(territory), territory] as const));

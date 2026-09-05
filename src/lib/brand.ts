@@ -35,6 +35,7 @@ export const FORM_CATEGORY_LABELS: Record<NewsItem['category'], string> = {
   educacion: 'Educación',
   tecnologia: 'Tecnología',
   juegos: 'Juegos',
+  curiosidade: 'Curiosidad',
 };
 
 export const FORM_CATEGORY_DESCRIPTIONS: Record<NewsItem['category'], string> = {
@@ -57,6 +58,7 @@ export const FORM_CATEGORY_DESCRIPTIONS: Record<NewsItem['category'], string> = 
   educacion: 'Colegios, formación, universidad, juventud y vida educativa',
   tecnologia: 'Innovación, ciencia, tecnología y transformación digital cercana',
   juegos: 'Juegos, ocio interactivo, campeonatos y cultura gaming',
+  curiosidade: 'Historias, datos y preguntas curiosas con contexto local o regional',
 };
 
 export const FORM_CATEGORY_ICONS: Record<NewsItem['category'], string> = {
@@ -79,6 +81,7 @@ export const FORM_CATEGORY_ICONS: Record<NewsItem['category'], string> = {
   educacion: 'ri-graduation-cap-line',
   tecnologia: 'ri-cpu-line',
   juegos: 'ri-gamepad-line',
+  curiosidade: 'ri-questionnaire-line',
 };
 
 export function getFormCategoryLabel(category: string) {

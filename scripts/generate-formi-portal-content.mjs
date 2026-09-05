@@ -1652,7 +1652,7 @@ function mapTopicToDbCategory(topic) {
     .toLowerCase();
 
   const startsWithTopic = (topicName) => normalized === topicName || normalized.startsWith(`${topicName} `);
-  const declaredTopic = ['noticias', 'deporte', 'salud', 'comercio', 'fiestas', 'opinion', 'politica', 'sucesos', 'cultura', 'educacion', 'tecnologia', 'juegos']
+  const declaredTopic = ['noticias', 'deporte', 'salud', 'comercio', 'fiestas', 'opinion', 'politica', 'sucesos', 'cultura', 'educacion', 'tecnologia', 'juegos', 'curiosidad', 'curiosidade', 'curiosidades']
     .find((topicName) => startsWithTopic(topicName));
   const signalText = declaredTopic ? normalized.slice(declaredTopic.length).trim() : normalized;
 
@@ -1667,6 +1667,7 @@ function mapTopicToDbCategory(topic) {
   const educationMatches = countSignalMatches(/\b(educacion|colegio|instituto|escuela|universidad|alumno|profesor|absentismo|formacion)\b/gi);
   const techMatches = countSignalMatches(/\b(tecnologia|innovacion|digital|ciber|ia|inteligencia artificial|app|software)\b/gi);
   const gamesMatches = countSignalMatches(/\b(juego|juegos|gaming|videojuego|e-?sports|ajedrez)\b/gi);
+  const curiosityMatches = countSignalMatches(/\b(curiosidad|curiosidade|curiosidades|curioso|origen|nombre|toponimia|historia local|sabias que|sabias)\b/gi);
   const opinionMatches = countSignalMatches(/\b(opinion|columna|analisis|articulo)\b/gi);
 
   const scores = {
@@ -1680,6 +1681,7 @@ function mapTopicToDbCategory(topic) {
     educacion: educationMatches * 16,
     tecnologia: techMatches * 16,
     juegos: gamesMatches * 16,
+    curiosidade: curiosityMatches * 18,
     opinion: opinionMatches * 12,
   };
   if (declaredTopic === 'opinion') scores.opinion += 24;
@@ -1696,6 +1698,9 @@ function mapTopicToDbCategory(topic) {
     educacion: 'educacion',
     tecnologia: 'tecnologia',
     juegos: 'juegos',
+    curiosidad: 'curiosidade',
+    curiosidade: 'curiosidade',
+    curiosidades: 'curiosidade',
   }[declaredTopic];
   if (declaredCategory) scores[declaredCategory] += 24;
 

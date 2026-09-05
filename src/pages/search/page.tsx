@@ -32,9 +32,11 @@ const CATEGORY_BADGES: Record<string, string> = {
   politica: 'bg-red-50 text-red-700',
   sucesos: 'bg-rose-50 text-rose-700',
   cultura: 'bg-violet-50 text-violet-700',
+  musica: 'bg-fuchsia-50 text-fuchsia-700',
   educacion: 'bg-blue-50 text-blue-700',
   tecnologia: 'bg-teal-50 text-teal-700',
   juegos: 'bg-amber-50 text-amber-700',
+  curiosidade: 'bg-cyan-50 text-cyan-700',
 };
 
 const CATEGORY_NAMES: Record<string, string> = {
@@ -57,6 +59,7 @@ const CATEGORY_NAMES: Record<string, string> = {
   educacion: getFormCategoryLabel('educacion'),
   tecnologia: getFormCategoryLabel('tecnologia'),
   juegos: getFormCategoryLabel('juegos'),
+  curiosidade: getFormCategoryLabel('curiosidade'),
 };
 
 export default function SearchPage() {

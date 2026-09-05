@@ -19,7 +19,8 @@ type NewsCategory =
   | 'musica'
   | 'educacion'
   | 'tecnologia'
-  | 'juegos';
+  | 'juegos'
+  | 'curiosidade';
 
 export interface NewsSourceLink {
   name: string;
@@ -114,6 +115,7 @@ export const categories: CategoryInfo[] = ([
   'educacion',
   'tecnologia',
   'juegos',
+  'curiosidade',
 ] as NewsCategory[]).map((slug) => ({
   slug,
   name: FORM_CATEGORY_LABELS[slug],

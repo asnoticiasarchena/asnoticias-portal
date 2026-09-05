@@ -42,7 +42,8 @@ type PostCategory =
   | 'musica'
   | 'educacion'
   | 'tecnologia'
-  | 'juegos';
+  | 'juegos'
+  | 'curiosidade';
 type SortKey = 'title' | 'category' | 'status' | 'published_at' | 'author_name';
 type SortDirection = 'asc' | 'desc';
 type SaveAction = 'primary' | 'draft';
@@ -597,6 +598,7 @@ const categoryLabels: Record<PostCategory, string> = {
   educacion: getFormCategoryLabel('educacion'),
   tecnologia: getFormCategoryLabel('tecnologia'),
   juegos: getFormCategoryLabel('juegos'),
+  curiosidade: getFormCategoryLabel('curiosidade'),
 };
 
 const editableCategoryOptions: PostCategory[] = [
@@ -613,6 +615,7 @@ const editableCategoryOptions: PostCategory[] = [
   'educacion',
   'tecnologia',
   'juegos',
+  'curiosidade',
 ];
 
 const defaultInviteAllowedCategories = [...editableCategoryOptions];
@@ -8986,7 +8989,7 @@ export default function EditorialPage() {
 		                                              )}
 		                                              {generatedReelHref && (
 		                                                <a href={generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c]">
-		                                                  <i className={item.generatedReelProviderUrl && /instagram\.com/i.test(item.generatedReelProviderUrl) ? 'ri-instagram-line' : 'ri-play-circle-line'} />
+		                                                  <i className="ri-play-circle-line" />
 		                                                  Ver vídeo
 		                                                </a>
 		                                              )}
@@ -9133,7 +9136,6 @@ export default function EditorialPage() {
 				                                const isGenerating = !isGenerated && workflowRunning;
 			                                const generatedPostHref = suggestionArticleHref(item);
 			                                const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
-			                                const generatedReelIsInstagramPost = Boolean(item.generatedReelProviderUrl && /instagram\.com/i.test(item.generatedReelProviderUrl));
 			                                const effectiveContentKind = effectiveSuggestionContentKind(item);
 			                                const isArticleReels = effectiveContentKind === 'article_reels';
 			                                const articleDone = Boolean(generatedPostHref);
@@ -9224,7 +9226,7 @@ export default function EditorialPage() {
 	                                            )}
 		                                            {generatedReelHref && (
 		                                              <a href={generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c]">
-		                                                <i className={generatedReelIsInstagramPost ? 'ri-instagram-line' : 'ri-play-circle-line'} />
+		                                                <i className="ri-play-circle-line" />
 		                                                Ver vídeo
 		                                              </a>
 		                                            )}

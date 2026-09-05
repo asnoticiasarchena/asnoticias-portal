@@ -46,6 +46,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   educacion: getFormCategoryLabel('educacion'),
   tecnologia: getFormCategoryLabel('tecnologia'),
   juegos: getFormCategoryLabel('juegos'),
+  curiosidade: getFormCategoryLabel('curiosidade'),
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -67,6 +68,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   educacion: 'bg-blue-50 text-blue-700',
   tecnologia: 'bg-teal-50 text-teal-700',
   juegos: 'bg-amber-50 text-amber-700',
+  curiosidade: 'bg-cyan-50 text-cyan-700',
 };
 
 interface PublicAuthorProfile {
