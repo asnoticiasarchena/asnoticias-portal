@@ -197,6 +197,35 @@ function extractFirstUrl(value: unknown) {
   return normalizeUrl(match?.[0] || '');
 }
 
+function extractPromptUrls(value: unknown) {
+  const raw = String(value || '');
+  const matches = raw.match(/https?:\/\/[^\s<>"')]+/gi) || [];
+  return Array.from(new Set(matches.map(normalizeUrl).filter(Boolean)));
+}
+
+function promptSourceUrlScore(value: string) {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.replace(/^www\./i, '').toLowerCase();
+    const pathName = `${url.pathname}${url.search}`.toLowerCase();
+    let score = 40;
+    if (/asnoticias\.es$|supabase\.co$/.test(host)) score -= 80;
+    if (/\.(mp4|mov|m4v|webm|jpe?g|png|webp|avif|gif|pdf)(?:[?#]|$)/i.test(pathName)) score -= 20;
+    if (/(instagram|facebook|x\.com|twitter|tiktok|youtube|youtu\.be)/i.test(host)) score -= 10;
+    if (/(gob\.es|boe\.es|carm\.es|regiondemurcia\.es|murciasalud\.es|112rmurcia|guardia.?civil|policia|interior|ayuntamiento|sede)/i.test(`${host} ${pathName}`)) score += 80;
+    if (/(europapress|efe|laverdad|la7tv|cope|larazon|elpais|elmundo|rtve|orm|murciaplaza)/i.test(host)) score += 35;
+    return score;
+  } catch {
+    return 0;
+  }
+}
+
+function extractBestPromptSourceUrl(value: unknown) {
+  const urls = extractPromptUrls(value);
+  if (!urls.length) return extractFirstUrl(value);
+  return urls.sort((a, b) => promptSourceUrlScore(b) - promptSourceUrlScore(a))[0] || '';
+}
+
 function titleFromPrompt(prompt: string) {
   const firstSentence = prompt
     .split(/\n|(?<=[.!?])\s+/)
@@ -1008,16 +1037,16 @@ export default async function handler(request, response) {
 
       const prompt = cleanText(request.body?.prompt, 3000);
       const title = cleanText(request.body?.title, 180) || titleFromPrompt(prompt);
-      const referenceUrl = normalizeUrl(request.body?.referenceUrl);
+      const referenceUrl = normalizeUrl(request.body?.referenceUrl || request.body?.reference_url);
       const attachmentUrl = normalizeUrl(request.body?.attachmentUrl);
       const attachmentUrls = normalizeStringArray(request.body?.attachmentUrls)
         .map(normalizeUrl)
         .filter(Boolean);
       const attachmentNames = normalizeStringArray(request.body?.attachmentNames, 12);
       const attachmentKinds = normalizeStringArray(request.body?.attachmentKinds, 12);
-      const promptUrl = extractFirstUrl(request.body?.prompt);
+      const promptUrl = extractBestPromptSourceUrl(request.body?.prompt);
       const firstAttachmentUrl = attachmentUrls[0] || attachmentUrl;
-      const sourceUrl = referenceUrl || firstAttachmentUrl || promptUrl || `https://asnoticias.es/editorial/studio/pauta-${randomUUID()}`;
+      const sourceUrl = referenceUrl || promptUrl || firstAttachmentUrl || `https://asnoticias.es/editorial/studio/pauta-${randomUUID()}`;
       const attachmentKind = cleanText(request.body?.attachmentKind, 40);
       const contentKind = normalizeContentKind(request.body?.contentKind);
       const publicationOptions = normalizePublicationOptions(request.body || {});
@@ -1039,7 +1068,7 @@ export default async function handler(request, response) {
         attachmentUrl ? `Material adjunto para análisis editorial: ${attachmentUrl}` : '',
         attachmentUrls.length ? `Materiales adjuntos para análisis editorial:\n${attachmentUrls.map((url, index) => `${index + 1}. ${url}`).join('\n')}` : '',
         referenceUrl ? `Referencia principal: ${referenceUrl}` : '',
-        !referenceUrl && !firstAttachmentUrl && promptUrl ? `Referencia detectada en el prompt: ${promptUrl}` : '',
+        !referenceUrl && promptUrl ? `Referencia detectada en el prompt: ${promptUrl}` : '',
         !firstAttachmentUrl && !referenceUrl ? 'Pauta manual enviada solo con prompt. El generador debe investigar fuentes secundarias recientes y verificar hechos antes de publicar.' : '',
       ].filter(Boolean).join('\n\n').slice(0, 4000);
 

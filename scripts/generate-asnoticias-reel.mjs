@@ -37,6 +37,10 @@ const THREADS_PUBLISH_URL = normalizeConfiguredUrl(
   readEnv('ASNOTICIAS_THREADS_PUBLISH_URL', 'THREADS_PUBLISH_URL'),
   'https://app.oformi.com.br/api/external/as-noticias/threads/publish',
 );
+const FACEBOOK_PUBLISH_URL = normalizeConfiguredUrl(
+  readEnv('ASNOTICIAS_FACEBOOK_PUBLISH_URL', 'FACEBOOK_PUBLISH_URL'),
+  'https://app.oformi.com.br/api/external/as-noticias/facebook/publish',
+);
 const X_TWITTER_PUBLISH_URL = normalizeConfiguredUrl(
   readEnv(
     'ASNOTICIAS_X_PUBLISH_URL',
@@ -416,7 +420,7 @@ async function downloadMedia(url, index) {
     : (/png/i.test(contentType) || /\.png(\?|$)/i.test(url) ? 'png' : /webp/i.test(contentType) || /\.webp(\?|$)/i.test(url) ? 'webp' : 'jpg');
   const file = path.join(OUTPUT_DIR, `input-${String(index + 1).padStart(2, '0')}.${extension}`);
   await fs.writeFile(file, Buffer.from(await response.arrayBuffer()));
-  return { file, kind: isVideo ? 'video' : 'image' };
+  return { file, kind: isVideo ? 'video' : 'image', url };
 }
 
 function probeDuration(file) {
@@ -510,6 +514,21 @@ async function createMontage(items) {
   const args = ['-y', ...inputArgs, '-filter_complex', montageFilter(items), '-map', '[v]', '-map', '[a]', '-t', String(TARGET_SECONDS), '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-r', '30', '-b:v', '7000k', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', output];
   run(FFMPEG, args, 'ffmpeg montage');
   return output;
+}
+
+function selectMediaItemsForMontage(items) {
+  const videos = items.filter((item) => item.kind === 'video');
+  const images = items.filter((item) => item.kind === 'image');
+  if (!videos.length) return images.slice(0, 8);
+  const videoDuration = videos.reduce((total, item) => {
+    try {
+      return total + probeDuration(item.file);
+    } catch {
+      return total;
+    }
+  }, 0);
+  if (videoDuration >= TARGET_SECONDS - 0.5) return videos.slice(0, 8);
+  return [...videos, ...images].slice(0, 8);
 }
 
 async function generateReelBrief(suggestion, prompt) {
@@ -969,18 +988,20 @@ function getSuggestionChannels(suggestion) {
       tiktok: false,
       linkedin: false,
       threads: false,
+      facebook: false,
     };
   }
   const channels = options.channels && typeof options.channels === 'object' && !Array.isArray(options.channels)
     ? options.channels
     : {};
   return {
-    instagram: channels.instagram_feed !== false,
+    instagram: channels.instagram_reel === true || channels.instagram_feed === true,
     xTwitter: channels.x_twitter === true,
     youtube: channels.youtube === true,
     tiktok: channels.tiktok === true,
     linkedin: channels.linkedin === true,
     threads: channels.threads === true,
+    facebook: channels.facebook === true,
   };
 }
 
@@ -1229,16 +1250,20 @@ async function main() {
   });
   let suggestion = null;
   try {
+    suggestion = await loadSuggestion(supabase);
+    const originalGenerationError = String(suggestion?.generation_error || '').trim();
     await markSuggestion(supabase, {
       generation_status: 'running',
       generation_started_at: new Date().toISOString(),
       generation_finished_at: null,
-      generation_error: null,
+      generation_error: String(suggestion?.content_kind || '').trim() === 'article_reels' && !suggestion?.generated_post_id && originalGenerationError
+        ? originalGenerationError
+        : null,
     });
-    suggestion = await loadSuggestion(supabase);
     const generatedPost = await loadGeneratedPost(supabase, suggestion);
+    const articleReelsWithoutArticle = String(suggestion?.content_kind || '').trim() === 'article_reels' && !generatedPost;
     suggestion = suggestionForReel(suggestion, generatedPost);
-    if (String(suggestion?.generation_options?.mode || '').trim().toLowerCase() === 'review') {
+    if (String(suggestion?.generation_options?.mode || '').trim().toLowerCase() === 'review' || articleReelsWithoutArticle) {
       DRY_RUN = true;
     }
     await markReelProgress(supabase, suggestion, 'preparing', 'Preparando vídeo', 5);
@@ -1258,7 +1283,9 @@ async function main() {
     await markReelProgress(supabase, suggestion, 'brief', 'Escribiendo guion', 26);
     const brief = await generateReelBrief(suggestion, prompt);
     await markReelProgress(supabase, suggestion, 'montage', 'Montando escenas', 42);
-    const normalizedMediaItems = mediaItems.slice(0, 8).map((item, index) => normalizeReelVideo(item, index));
+    const selectedMediaItems = selectMediaItemsForMontage(mediaItems);
+    if (!selectedMediaItems.length) throw new Error('reel_missing_valid_video_attachments');
+    const normalizedMediaItems = selectedMediaItems.map((item, index) => normalizeReelVideo(item, index));
     const montage = await createMontage(normalizedMediaItems);
     await markReelProgress(supabase, suggestion, 'narration', 'Generando narración', 58);
     const narration = await generateNarration(brief.narration, suggestion);
@@ -1266,11 +1293,15 @@ async function main() {
     const rendered = await renderTemplate(montage, narration, brief);
     await markReelProgress(supabase, suggestion, 'uploading', 'Subiendo vídeo', 88);
     const publicUrl = await uploadVideo(supabase, rendered, brief.headline);
+    const articleMissingError = articleReelsWithoutArticle
+      ? (originalGenerationError || 'article_reels_missing_article')
+      : '';
+    const finalReelStatus = articleReelsWithoutArticle ? 'failed' : 'completed';
     await markSuggestion(supabase, {
       status: 'accepted',
-      generation_status: 'completed',
+      generation_status: finalReelStatus,
       generation_finished_at: new Date().toISOString(),
-      generation_error: null,
+      generation_error: articleMissingError || null,
       generated_reel_url: String(publicUrl || ''),
       generated_reel_provider_url: null,
       generated_reel_provider_id: null,
@@ -1309,6 +1340,14 @@ async function main() {
     const threads = !DRY_RUN && channels.threads
       ? await publishReelChannel('threads', () => publishFormiExternalNetwork(THREADS_PUBLISH_URL, publicUrl, brief, 'Threads'))
       : { skipped: DRY_RUN ? 'review_mode' : 'threads_disabled' };
+    const facebook = !DRY_RUN && channels.facebook
+      ? await publishReelChannel('facebook', () => publishFormiExternalNetwork(FACEBOOK_PUBLISH_URL, publicUrl, brief, 'Facebook'))
+      : { skipped: DRY_RUN ? 'review_mode' : 'facebook_disabled' };
+    const socialGenerationError = [publish, youtube, tiktok, xTwitter, linkedIn, threads, facebook]
+      .filter((item) => item?.status === 'failed')
+      .map((item) => item.error)
+      .filter(Boolean)
+      .join(' | ');
     const generationOptions = withReelSocialStatus(suggestion, {
       instagram_reel: publish?.skipped ? publish : { ...publish, mediaUrl: publicUrl },
       youtube_video: youtube?.skipped ? youtube : { ...youtube, mediaUrl: publicUrl },
@@ -1316,19 +1355,16 @@ async function main() {
       x_twitter: xTwitter?.skipped ? xTwitter : { ...xTwitter, mediaUrl: publicUrl },
       linkedin: linkedIn?.skipped ? linkedIn : { ...linkedIn, mediaUrl: publicUrl },
       threads: threads?.skipped ? threads : { ...threads, mediaUrl: publicUrl },
+      facebook: facebook?.skipped ? facebook : { ...facebook, mediaUrl: publicUrl },
     });
     generationOptions.reelTitle = brief.headline;
     generationOptions.reelCaption = brief.caption;
 
     await markSuggestion(supabase, {
       status: 'accepted',
-      generation_status: 'completed',
+      generation_status: finalReelStatus,
       generation_finished_at: new Date().toISOString(),
-      generation_error: [publish, youtube, tiktok, xTwitter, linkedIn, threads]
-        .filter((item) => item?.status === 'failed')
-        .map((item) => item.error)
-        .filter(Boolean)
-        .join(' | ') || null,
+      generation_error: [articleMissingError, socialGenerationError].filter(Boolean).join(' | ') || null,
       generated_reel_url: String(publicUrl || ''),
       generated_reel_provider_url: String(publish?.postUrl || publish?.url || ''),
       generated_reel_provider_id: String(publish?.postId || publish?.scheduleUid || publish?.id || ''),
@@ -1347,6 +1383,7 @@ async function main() {
       xTwitterUrl: xTwitter?.tweetUrl || xTwitter?.postUrl || xTwitter?.url || '',
       linkedInUrl: linkedIn?.postUrl || linkedIn?.url || linkedIn?.providerUrl || '',
       threadsUrl: threads?.postUrl || threads?.url || threads?.providerUrl || '',
+      facebookUrl: facebook?.postUrl || facebook?.url || facebook?.providerUrl || '',
       title: brief.headline,
     }, null, 2));
   } catch (error) {

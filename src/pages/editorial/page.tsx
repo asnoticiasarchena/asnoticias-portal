@@ -1072,11 +1072,6 @@ function suggestionHasReel(item: EditorialSuggestion) {
 }
 
 function effectiveSuggestionContentKind(item: EditorialSuggestion): EditorialSuggestion['contentKind'] {
-  const hasArticleLink = Boolean(suggestionArticleHref(item));
-  const hasReelLink = Boolean(suggestionReelHref(item));
-  if (item.contentKind === 'article_reels' && item.generationStatus === 'completed' && hasReelLink && !hasArticleLink) {
-    return 'reels';
-  }
   return item.contentKind;
 }
 
@@ -4838,7 +4833,7 @@ export default function EditorialPage() {
     setStudioScheduleDialog(dialogState);
   }, [studioPublicationSettings.scheduledAt]);
 
-  const dispatchGeneratePostFromSuggestion = useCallback(async (suggestion: EditorialSuggestion, publicationSettings: StudioPublicationSettings, options?: { reelOnly?: boolean }) => {
+  const dispatchGeneratePostFromSuggestion = useCallback(async (suggestion: EditorialSuggestion, publicationSettings: StudioPublicationSettings, options?: { reelOnly?: boolean; articleOnly?: boolean }) => {
     if (!suggestion.id || generatingSuggestionIds.includes(suggestion.id)) return;
     const effectivePublicationSettings = publicationSettingsForSuggestion(suggestion, publicationSettings);
     setGeneratingSuggestionIds((current) => [...new Set([...current, suggestion.id])]);
@@ -4865,12 +4860,13 @@ export default function EditorialPage() {
           scheduledAt: effectivePublicationSettings.scheduledAt,
           channels: effectivePublicationSettings.channels,
           reelOnly: options?.reelOnly === true,
+          articleOnly: options?.articleOnly === true,
         }),
       });
       const payload = await response.json().catch(() => null) as { ok?: boolean; post?: DatabasePost; error?: string } | null;
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'No se pudo enviar la pauta al generador.');
 
-      showToast(options?.reelOnly ? 'Vídeo enviado al generador. El enlace aparecerá aquí al terminar.' : 'Pauta enviada al generador. El enlace aparecerá aquí al terminar.', 'success');
+      showToast(options?.reelOnly ? 'Vídeo enviado al generador. El enlace aparecerá aquí al terminar.' : options?.articleOnly ? 'Artículo enviado al generador. El enlace aparecerá aquí al terminar.' : 'Pauta enviada al generador. El enlace aparecerá aquí al terminar.', 'success');
       await loadEditorialMetrics();
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No se pudo enviar la pauta al generador.';
@@ -4895,6 +4891,10 @@ export default function EditorialPage() {
 
   const requestGenerateReelFromSuggestion = useCallback((suggestion: EditorialSuggestion) => {
     void dispatchGeneratePostFromSuggestion(suggestion, publicationSettingsForSuggestion(suggestion, studioPublicationSettings), { reelOnly: true });
+  }, [dispatchGeneratePostFromSuggestion, studioPublicationSettings]);
+
+  const requestGenerateArticleFromSuggestion = useCallback((suggestion: EditorialSuggestion) => {
+    void dispatchGeneratePostFromSuggestion(suggestion, publicationSettingsForSuggestion(suggestion, studioPublicationSettings), { articleOnly: true });
   }, [dispatchGeneratePostFromSuggestion, studioPublicationSettings]);
 
   const createManualSuggestion = useCallback(async (publicationSettings: StudioPublicationSettings) => {
@@ -8932,6 +8932,8 @@ export default function EditorialPage() {
 			                                  const articleDone = Boolean(generatedPostHref);
 			                                  const reelDone = Boolean(generatedReelHref);
 			                                  const reelFailed = effectiveSuggestionHasReel(item) && item.generationStatus === 'failed' && !reelDone;
+			                                  const articleRetryAvailable = isArticleReels && !articleDone && !workflowRunning && (reelDone || item.generationStatus === 'failed');
+			                                  const reelRetryAvailable = isArticleReels && !reelDone && !workflowRunning && (articleDone || item.generationStatus === 'failed');
 		                                  const reelProgress = item.generationProgress?.percent || 0;
 		                                  return (
 	                                    <article key={item.id} className="flex min-h-[260px] flex-col rounded-lg border border-background-200 bg-white p-4 shadow-sm">
@@ -8975,10 +8977,32 @@ export default function EditorialPage() {
 	                                            Rechazar
 	                                          </button>
 		                                          {generatedPostHref || generatedReelHref ? (
-		                                            <a href={generatedPostHref || generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
-		                                              <i className="ri-external-link-line" />
-		                                              {generatedReelHref && !generatedPostHref ? 'Ver vídeo' : item.generatedPostStatus === 'published' ? 'Ver noticia' : 'Ver preview'}
-		                                            </a>
+		                                            <>
+		                                              {generatedPostHref && (
+		                                                <a href={generatedPostHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
+		                                                  <i className="ri-external-link-line" />
+		                                                  {item.generatedPostStatus === 'published' ? 'Ver noticia' : 'Ver preview'}
+		                                                </a>
+		                                              )}
+		                                              {generatedReelHref && (
+		                                                <a href={generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c]">
+		                                                  <i className={item.generatedReelProviderUrl && /instagram\.com/i.test(item.generatedReelProviderUrl) ? 'ri-instagram-line' : 'ri-play-circle-line'} />
+		                                                  Ver vídeo
+		                                                </a>
+		                                              )}
+		                                              {articleRetryAvailable && (
+		                                                <button type="button" onClick={() => requestGenerateArticleFromSuggestion(item)} disabled={isGenerating || isDraftReady} className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-700 transition hover:border-accent-300 hover:bg-accent-50 hover:text-accent-800 disabled:cursor-not-allowed disabled:opacity-60">
+		                                                  <i className="ri-article-line" />
+		                                                  Reintentar artículo
+		                                                </button>
+		                                              )}
+		                                              {reelRetryAvailable && (
+		                                                <button type="button" onClick={() => requestGenerateReelFromSuggestion(item)} disabled={isGenerating || isDraftReady} className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-700 transition hover:border-accent-300 hover:bg-accent-50 hover:text-accent-800 disabled:cursor-not-allowed disabled:opacity-60">
+		                                                  <i className="ri-film-line" />
+		                                                  Reintentar vídeo
+		                                                </button>
+		                                              )}
+		                                            </>
 		                                          ) : (
 	                                            <button type="button" onClick={() => requestGeneratePostFromSuggestion(item)} disabled={isGenerating || isDraftReady} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
 	                                              <i className={isGenerating || isDraftReady ? 'ri-loader-4-line animate-spin' : 'ri-draft-line'} />
@@ -9109,11 +9133,14 @@ export default function EditorialPage() {
 				                                const isGenerating = !isGenerated && workflowRunning;
 			                                const generatedPostHref = suggestionArticleHref(item);
 			                                const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
+			                                const generatedReelIsInstagramPost = Boolean(item.generatedReelProviderUrl && /instagram\.com/i.test(item.generatedReelProviderUrl));
 			                                const effectiveContentKind = effectiveSuggestionContentKind(item);
 			                                const isArticleReels = effectiveContentKind === 'article_reels';
 			                                const articleDone = Boolean(generatedPostHref);
 			                                const reelDone = Boolean(generatedReelHref);
 			                                const reelFailed = effectiveSuggestionHasReel(item) && item.generationStatus === 'failed' && !reelDone;
+			                                const articleRetryAvailable = isArticleReels && !articleDone && !workflowRunning && (reelDone || item.generationStatus === 'failed');
+			                                const reelRetryAvailable = isArticleReels && !reelDone && !workflowRunning && (articleDone || item.generationStatus === 'failed');
 		                                const reelProgress = item.generationProgress?.percent || 0;
 		                                const reelProgressLabel = item.generationProgress?.label || 'Generando vídeo';
 		                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
@@ -9167,9 +9194,12 @@ export default function EditorialPage() {
 		                                      ) : generatedPostHref || generatedReelHref ? (
 		                                        <div className="flex flex-col gap-3">
 		                                          <div>
-		                                            <p className="text-sm font-bold text-emerald-700">{generatedReelHref && !generatedPostHref ? 'Vídeo publicado' : generatedPostHref && generatedReelHref ? 'Artículo y vídeo publicados' : 'Noticia publicada'}</p>
+		                                            <p className="text-sm font-bold text-emerald-700">{isArticleReels && generatedReelHref && !generatedPostHref ? 'Vídeo listo; falta el artículo' : generatedReelHref && !generatedPostHref ? 'Vídeo listo' : generatedPostHref && generatedReelHref ? 'Artículo y vídeo listos' : 'Noticia lista'}</p>
 		                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generatedPostTitle || item.title}</p>
 		                                          </div>
+		                                          {item.generationStatus === 'failed' && item.generationError && (
+		                                            <p className="rounded-md bg-red-50 px-3 py-2 text-xs font-semibold leading-relaxed text-red-700">{friendlyGenerationError(item.generationError)}</p>
+		                                          )}
 		                                          {reelFailed && (
 		                                            <div className="rounded-md bg-red-50 px-3 py-2 text-sm leading-relaxed text-red-700">
 		                                              <p className="font-bold">Vídeo con error</p>
@@ -9194,9 +9224,21 @@ export default function EditorialPage() {
 	                                            )}
 		                                            {generatedReelHref && (
 		                                              <a href={generatedReelHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c]">
-		                                                <i className="ri-instagram-line" />
+		                                                <i className={generatedReelIsInstagramPost ? 'ri-instagram-line' : 'ri-play-circle-line'} />
 		                                                Ver vídeo
 		                                              </a>
+		                                            )}
+		                                            {articleRetryAvailable && (
+		                                              <button type="button" onClick={() => requestGenerateArticleFromSuggestion(item)} disabled={manualSuggestionSaving || generatingSuggestionIds.includes(item.id)} className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-700 transition hover:border-accent-300 hover:bg-accent-50 hover:text-accent-800 disabled:cursor-not-allowed disabled:opacity-60">
+		                                                <i className="ri-article-line" />
+		                                                Reintentar artículo
+		                                              </button>
+		                                            )}
+		                                            {reelRetryAvailable && (
+		                                              <button type="button" onClick={() => requestGenerateReelFromSuggestion(item)} disabled={manualSuggestionSaving || generatingSuggestionIds.includes(item.id)} className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-700 transition hover:border-accent-300 hover:bg-accent-50 hover:text-accent-800 disabled:cursor-not-allowed disabled:opacity-60">
+		                                                <i className="ri-film-line" />
+		                                                Reintentar vídeo
+		                                              </button>
 		                                            )}
 		                                          </div>
 		                                        </div>

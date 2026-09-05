@@ -109,11 +109,18 @@ function shouldGenerateReelOnly(body: Record<string, unknown>) {
     || String(body.action || '').trim().toLowerCase() === 'reel_only';
 }
 
+function shouldGenerateArticleOnly(body: Record<string, unknown>) {
+  return body.articleOnly === true
+    || body.article_only === true
+    || String(body.action || '').trim().toLowerCase() === 'article_only';
+}
+
 function preserveGenerationTemplateOptions(options: Record<string, unknown>) {
   const preserved: Record<string, unknown> = {};
-  for (const key of ['reelTemplate', 'template', 'publicSuggestionId', 'reelNarrationOverride']) {
+  for (const key of ['reelTemplate', 'template', 'publicSuggestionId', 'reelNarrationOverride', 'reelTitle', 'reelCaption', 'reelSocial', 'reelProgress']) {
     const value = options[key];
     if (typeof value === 'string' && value.trim()) preserved[key] = value;
+    else if (value && typeof value === 'object' && !Array.isArray(value)) preserved[key] = value;
   }
   return preserved;
 }
@@ -195,6 +202,7 @@ export default async function handler(request, response) {
       ? normalizePublicationOptions({ publicationMode: 'review' })
       : normalizePublicationOptions(body);
     const reelOnly = shouldGenerateReelOnly(body);
+    const articleOnly = shouldGenerateArticleOnly(body);
     const { error: markError } = await service
       .from('editorial_suggestions')
       .update({
@@ -206,6 +214,7 @@ export default async function handler(request, response) {
           ...preserveGenerationTemplateOptions(savedGenerationOptions),
           ...publicationOptions,
           reelOnly,
+          articleOnly,
           requestedBy: appUser.uid || appUser.email || authUser.id,
           requestedAt: new Date().toISOString(),
         },
@@ -218,7 +227,9 @@ export default async function handler(request, response) {
     }
 
     const contentKind = String(suggestion.content_kind || 'article').trim().toLowerCase();
-    const workflow = reelOnly
+    const workflow = articleOnly
+      ? githubWorkflowId
+      : reelOnly
       ? githubReelsWorkflowId
       : contentKind === 'reels'
       ? githubReelsWorkflowId

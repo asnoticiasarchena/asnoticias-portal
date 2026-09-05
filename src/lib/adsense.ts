@@ -4,7 +4,7 @@ function envString(name: string, fallback = '') {
   return String(env[name] || fallback).trim();
 }
 
-const rawAdSenseClient = envString('VITE_GOOGLE_ADSENSE_CLIENT', 'ca-pub-3731220612136965');
+const rawAdSenseClient = envString('VITE_GOOGLE_ADSENSE_CLIENT', 'ca-pub-4428928155454465');
 
 export const GOOGLE_ADSENSE_CLIENT = /^ca-pub-\d{8,}$/.test(rawAdSenseClient) ? rawAdSenseClient : '';
 
