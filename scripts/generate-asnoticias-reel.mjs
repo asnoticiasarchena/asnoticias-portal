@@ -301,10 +301,32 @@ function categoryChipFor(suggestion, brief, prompt) {
     noticias: ['Noticia', '#087ea4'],
     reels: ['Noticia', '#087ea4'],
     musica: ['Música', '#c026d3'],
+    opinion: ['Opinión', '#7c2d12'],
+    curiosidade: ['Curiosidad', '#7c3aed'],
+    curiosidad: ['Curiosidad', '#7c3aed'],
   }[explicitCategory];
   if (categoryByName) return { label: categoryByName[0], color: categoryByName[1] };
   const match = CATEGORY_CHIPS.find(([, , pattern]) => pattern.test(text));
   return { label: match[0], color: match[1] };
+}
+
+function hasExplicitCategoryChip(suggestion) {
+  const explicitCategory = normalizeText(suggestion?.category || '');
+  return new Set([
+    'sucesos',
+    'deporte',
+    'salud',
+    'comercio',
+    'cultura',
+    'entretenimiento',
+    'politica',
+    'noticias',
+    'reels',
+    'musica',
+    'opinion',
+    'curiosidade',
+    'curiosidad',
+  ]).has(explicitCategory);
 }
 
 function sanitizeReelChips(brief, suggestion, prompt) {
@@ -327,7 +349,7 @@ function sanitizeReelChips(brief, suggestion, prompt) {
     || /\b(última hora|ultima hora|urgente|alerta inmediata)\b/i.test(`${suggestion?.title || ''} ${prompt || ''}`);
   const chips = [];
   if (isBreaking) chips.push({ label: 'Última hora', color: '#e11d48' });
-  chips.push(generatedCategory || categoryChip);
+  chips.push(hasExplicitCategoryChip(suggestion) ? categoryChip : (generatedCategory || categoryChip));
   if (territoryChip) chips.push(territoryChip);
   const seen = new Set();
   return chips.filter((chip) => {
