@@ -7752,11 +7752,6 @@ export default function EditorialPage() {
           .as-editorial-shell {
             --account-viewport-height: 100vh;
           }
-          @supports (height: 100lvh) {
-            .as-editorial-shell {
-              --account-viewport-height: 100lvh;
-            }
-          }
           .as-editorial-shell.as-editorial-mobile-viewport,
           .as-editorial-shell .as-editorial-mobile-viewport {
             height: var(--account-viewport-height);
