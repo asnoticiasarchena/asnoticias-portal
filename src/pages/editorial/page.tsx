@@ -7602,9 +7602,40 @@ export default function EditorialPage() {
 	                <aside className={`min-h-0 flex-1 border-t border-background-200 lg:flex lg:h-full lg:flex-col lg:overflow-hidden lg:border-l lg:border-t-0 lg:border-background-200 ${mobilePostFormTab === 'settings' ? 'flex flex-col overflow-hidden' : 'hidden'}`}>
 	                  <div className="min-h-0 flex-1 lg:overflow-y-auto">
 	                  <section className="border-b border-background-200 px-4 py-5 md:px-6">
-	                    <div className="mb-4 flex items-center gap-2">
-                      <i className="ri-settings-3-line text-accent-600" />
-                      <h3 className="text-sm font-bold text-foreground-950">Publicación</h3>
+	                    <div className="mb-4 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <i className="ri-settings-3-line text-accent-600" />
+                        <h3 className="text-sm font-bold text-foreground-950">Publicación</h3>
+                      </div>
+                      {(currentEditingPost?.status === 'published' || (editing.id && isAdmin)) && (
+                        <div className="flex items-center gap-1">
+                          {currentEditingPost?.status === 'published' && (
+                            <Link
+                              to={getPostPath(currentEditingPost)}
+                              target="_blank"
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-background-200 text-foreground-600 hover:border-accent-300 hover:text-accent-700"
+                              aria-label="Ver post"
+                              title="Ver post"
+                            >
+                              <i className="ri-eye-line" />
+                            </Link>
+                          )}
+                          {editing.id && isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const post = currentEditingPost || posts.find((item) => item.id === editing.id);
+                                if (post) confirmDeletePost(post);
+                              }}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-red-100 text-red-600 hover:bg-red-50"
+                              aria-label="Apagar post"
+                              title="Apagar post"
+                            >
+                              <i className="ri-delete-bin-line" />
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className={`grid gap-3 ${editing.id && canPublish ? 'grid-cols-2' : 'grid-cols-1'}`}>
                     <label className="block">
@@ -7838,29 +7869,6 @@ export default function EditorialPage() {
 	                  </section>
 	                  </div>
 	                  <section className="sticky bottom-0 z-20 shrink-0 space-y-2 border-t border-background-200 bg-background-50 px-4 py-5 md:px-6">
-	                    {(currentEditingPost?.status === 'published' || (editing.id && isAdmin)) && (
-	                      <div className={`grid gap-2 ${currentEditingPost?.status === 'published' && editing.id && isAdmin ? 'grid-cols-2' : 'grid-cols-1'}`}>
-	                        {currentEditingPost?.status === 'published' && (
-	                          <Link to={getPostPath(currentEditingPost)} target="_blank" className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-3 text-sm font-bold text-foreground-700 hover:border-accent-300 hover:text-accent-700">
-	                            <i className="ri-eye-line" />
-	                            Ver post
-	                          </Link>
-	                        )}
-	                        {editing.id && isAdmin && (
-	                          <button
-	                            type="button"
-	                            onClick={() => {
-	                              const post = currentEditingPost || posts.find((item) => item.id === editing.id);
-	                              if (post) confirmDeletePost(post);
-	                            }}
-	                            className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-red-200 px-3 text-sm font-bold text-red-700 hover:bg-red-50"
-	                          >
-	                            <i className="ri-delete-bin-line" />
-	                            Apagar
-	                          </button>
-	                        )}
-	                      </div>
-	                    )}
 	                    <button disabled={saving || uploading} className="w-full rounded-md bg-accent-500 text-background-50 px-4 py-3 text-sm font-bold hover:bg-accent-600 disabled:opacity-60">
 	                      <span className="inline-flex items-center justify-center gap-2">
 	                        {saving && <i className="ri-loader-4-line animate-spin" />}
