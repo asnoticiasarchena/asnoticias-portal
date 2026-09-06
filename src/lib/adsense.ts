@@ -1,28 +1,25 @@
-const env = import.meta.env as Record<string, string | undefined>;
-
 function envString(name: string, fallback = '') {
+  const env = import.meta.env as Record<string, string | undefined>;
   return String(env[name] || fallback).trim();
 }
 
-const rawAdSenseClient = envString('VITE_GOOGLE_ADSENSE_CLIENT', 'ca-pub-4428928155454465');
-
-export const GOOGLE_ADSENSE_CLIENT = /^ca-pub-\d{8,}$/.test(rawAdSenseClient) ? rawAdSenseClient : '';
+export const GOOGLE_ADSENSE_CLIENT = 'ca-pub-4428928155454465';
 
 export const ADSENSE_ENABLED = Boolean(GOOGLE_ADSENSE_CLIENT);
 
-const displaySlot = envString('VITE_GOOGLE_ADSENSE_SLOT_DISPLAY', '1977921878');
-const inArticleSlot = envString('VITE_GOOGLE_ADSENSE_SLOT_IN_ARTICLE', '4548244896');
-const inFeedSlot = envString('VITE_GOOGLE_ADSENSE_SLOT_IN_FEED', '3643086287');
+const displaySlot = '2100221128';
+const inArticleSlot = '1674996516';
+const inFeedSlot = '6524727462';
 
 export const ADSENSE_SLOTS = {
   display: displaySlot,
   inArticle: inArticleSlot,
   inFeed: inFeedSlot,
-  homeFeed: envString('VITE_GOOGLE_ADSENSE_SLOT_HOME_FEED', inFeedSlot),
-  homeSidebar: envString('VITE_GOOGLE_ADSENSE_SLOT_HOME_SIDEBAR', displaySlot),
-  articleTop: envString('VITE_GOOGLE_ADSENSE_SLOT_ARTICLE_TOP', displaySlot),
-  articleMid: envString('VITE_GOOGLE_ADSENSE_SLOT_ARTICLE_MID', displaySlot),
-  articleSidebar: envString('VITE_GOOGLE_ADSENSE_SLOT_ARTICLE_SIDEBAR', displaySlot),
+  homeFeed: inFeedSlot,
+  homeSidebar: displaySlot,
+  articleTop: inArticleSlot,
+  articleMid: inArticleSlot,
+  articleSidebar: displaySlot,
 };
 
 export const ADSENSE_LAYOUT_KEYS = {

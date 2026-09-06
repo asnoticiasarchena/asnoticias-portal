@@ -16,7 +16,7 @@ import CommentsSection from '@/components/feature/CommentsSection';
 import { getNewsAccessPath } from '@/lib/premium';
 import BreakingNewsBadge from '@/components/feature/BreakingNewsBadge';
 import { AdSenseUnit } from '@/components/feature/AdSense';
-import { ADSENSE_LAYOUT_KEYS, ADSENSE_SLOTS } from '@/lib/adsense';
+import { ADSENSE_SLOTS } from '@/lib/adsense';
 import NewsImage from '@/components/feature/NewsImage';
 import { SponsorSidebarStack } from '@/components/feature/SponsorPlacements';
 import { BRAND, getFormCategoryLabel } from '@/lib/brand';
@@ -1593,11 +1593,13 @@ export default function NewsDetail() {
                   </div>
 
                   <AdSenseUnit
-                    slot={ADSENSE_SLOTS.display}
+                    slot={ADSENSE_SLOTS.articleTop}
                     className="mb-10"
                     adClassName="w-full rounded-xl"
-                    format="horizontal"
-                    responsive
+                    format="fluid"
+                    layout="in-article"
+                    responsive={false}
+                    textAlign="center"
                   />
 
                   {articleLead && (
@@ -1637,12 +1639,13 @@ export default function NewsDetail() {
                               )}
                             {index === 2 && (
                               <AdSenseUnit
-                                slot={ADSENSE_SLOTS.homeFeed}
+                                slot={ADSENSE_SLOTS.articleMid}
                                 className="my-10"
                                 adClassName="w-full rounded-xl"
                                 format="fluid"
-                                layoutKey={ADSENSE_LAYOUT_KEYS.inFeed}
+                                layout="in-article"
                                 responsive={false}
+                                textAlign="center"
                               />
                             )}
                             </div>
@@ -1716,10 +1719,11 @@ export default function NewsDetail() {
                   <div className="sticky top-28">
                     <AdSenseUnit
                       slot={ADSENSE_SLOTS.articleSidebar}
-                      className="mb-8"
-                      adClassName="aspect-square rounded-xl"
-                      format="rectangle"
+                      className="mb-8 text-center"
+                      adClassName="mx-auto"
+                      format={null}
                       responsive={false}
+                      style={{ display: 'inline-block', width: 320, height: 320, minHeight: 320 }}
                     />
                     <SponsorSidebarStack className="mb-8" />
                     <h3 className="text-base font-bold text-foreground-950 font-heading mb-5">

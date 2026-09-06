@@ -381,15 +381,15 @@ const publisherPostTableColumnWidths: Record<PostTableColumnKey, number> = {
 };
 
 const mobilePublisherPostTableColumnWidths: Record<PostTableColumnKey, number> = {
-  news: 18,
-  category: 9,
+  news: 20,
+  category: 10,
   status: 10,
   publication: 12,
-  author: 8,
+  author: 9,
   metrics: 13,
-  breaking: 9,
-  featured: 9,
-  actions: 12,
+  breaking: 8,
+  featured: 8,
+  actions: 10,
 };
 
 const standardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
@@ -405,15 +405,15 @@ const standardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
 };
 
 const mobileStandardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
-  news: 20,
-  category: 10,
+  news: 22,
+  category: 11,
   status: 12,
   publication: 14,
-  author: 12,
+  author: 13,
   metrics: 0,
   breaking: 10,
-  featured: 10,
-  actions: 12,
+  featured: 8,
+  actions: 10,
 };
 
 const postTableColumnMinWidths: Record<PostTableColumnKey, number> = {
@@ -5876,6 +5876,7 @@ export default function EditorialPage() {
     let startLeft = 0;
     let startTop = 0;
     let lockedAxis: 'x' | 'y' | null = null;
+    let animationFrame = 0;
     const lockThreshold = 8;
 
     const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -5904,17 +5905,20 @@ export default function EditorialPage() {
         lockedAxis = Math.abs(deltaX) > Math.abs(deltaY) * 1.1 ? 'x' : 'y';
       }
 
-      event.preventDefault();
       if (lockedAxis === 'x') {
+        event.preventDefault();
         const maxLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
         scroller.scrollLeft = clamp(startLeft - deltaX, 0, maxLeft);
         scroller.scrollTop = startTop;
         return;
       }
 
-      const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-      scroller.scrollTop = clamp(startTop - deltaY, 0, maxTop);
-      scroller.scrollLeft = startLeft;
+      if (!animationFrame) {
+        animationFrame = window.requestAnimationFrame(() => {
+          scroller.scrollLeft = startLeft;
+          animationFrame = 0;
+        });
+      }
     };
 
     const clearLock = () => {
@@ -5927,6 +5931,7 @@ export default function EditorialPage() {
     scroller.addEventListener('touchcancel', clearLock);
 
     return () => {
+      if (animationFrame) window.cancelAnimationFrame(animationFrame);
       scroller.removeEventListener('touchstart', handleTouchStart);
       scroller.removeEventListener('touchmove', handleTouchMove);
       scroller.removeEventListener('touchend', clearLock);
@@ -7771,7 +7776,7 @@ export default function EditorialPage() {
           .as-editorial-shell .post-table-scroll {
             overscroll-behavior: none;
             scrollbar-gutter: stable;
-            touch-action: none;
+            touch-action: pan-x pan-y;
             -webkit-overflow-scrolling: touch;
           }
         }
@@ -8190,7 +8195,7 @@ export default function EditorialPage() {
             )}
           </section>
 			        ) : (
-				          <section className="flex min-h-[calc(100vh-6.75rem)] w-full max-w-full flex-col overflow-hidden bg-background-50 md:h-full md:min-h-0">
+          <section className="flex h-full min-h-0 w-full max-w-full flex-col overflow-hidden bg-background-50 md:h-full md:min-h-0">
                 {(activeTab === 'posts' || activeTab === 'review') && (
 	                  <div className="shrink-0 border-b border-background-200 bg-background-50 px-4 py-3 md:px-6">
 	                    <div className="flex w-full items-center gap-2">
@@ -9883,8 +9888,8 @@ export default function EditorialPage() {
 	                      </div>
 	                    </div>
 	                  ) : (
-                    <div ref={postTableScrollRef} className="post-table-scroll h-[calc(100dvh-8.5rem)] w-full max-w-full overflow-auto bg-background-50 md:h-full md:overflow-x-hidden md:overflow-y-auto">
-	                      <table ref={postTableRef} className="w-[820px] table-fixed border-separate border-spacing-0 text-sm md:w-full md:min-w-0">
+                    <div ref={postTableScrollRef} className="post-table-scroll min-h-0 flex-1 w-full max-w-full overflow-auto bg-background-50 md:h-full md:overflow-x-hidden md:overflow-y-auto">
+	                      <table ref={postTableRef} className="w-[980px] table-fixed border-separate border-spacing-0 text-sm md:w-full md:min-w-0">
 	                        {renderPostTableColgroup()}
 	                        <thead className="bg-background-100 text-foreground-500">
 	                          <tr>
@@ -9934,7 +9939,7 @@ export default function EditorialPage() {
 	                              Destacado
 	                              {renderPostTableResizeHandle('featured')}
 	                            </th>
-	                            <th className="sticky right-0 top-0 z-30 border-b border-background-200 bg-background-100 px-2 py-3 text-center font-semibold">Acciones</th>
+	                            <th className="sticky right-0 top-0 z-30 border-b border-l border-background-200 bg-background-100 px-2 py-3 text-center font-semibold">Acciones</th>
 	                          </tr>
 	                        </thead>
 	                        <tbody className="divide-y divide-background-200">
@@ -10005,7 +10010,7 @@ export default function EditorialPage() {
                                     <span className={`inline-block h-5 w-5 transform rounded-full bg-background-50 shadow transition-transform ${post.is_featured ? 'translate-x-6' : 'translate-x-1'}`} />
                                   </button>
                                 </td>
-                                <td className="sticky right-0 z-10 bg-background-50 px-2 py-4 text-center">
+                                <td className="sticky right-0 z-10 border-l border-background-200 bg-background-50 px-2 py-4 text-center">
                                   <PostActionsMenu
                                     post={post}
                                     canPublish={canPublish}

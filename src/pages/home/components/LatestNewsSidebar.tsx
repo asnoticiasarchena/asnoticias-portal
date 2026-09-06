@@ -101,7 +101,14 @@ export default function LatestNewsSidebar() {
   return (
     <aside className="w-full shrink-0 lg:w-[320px] xl:w-[340px]" aria-label="Noticias destacadas">
       <div className="lg:sticky lg:top-24">
-        <AdSenseUnit slot={ADSENSE_SLOTS.homeSidebar} className="mb-6" />
+        <AdSenseUnit
+          slot={ADSENSE_SLOTS.homeSidebar}
+          className="mb-6 text-center"
+          adClassName="mx-auto"
+          format={null}
+          responsive={false}
+          style={{ display: 'inline-block', width: 320, height: 320, minHeight: 320 }}
+        />
         <StoryList title="Noticias más leídas de la semana" stories={weekStories} />
         <Link
           to="/noticias"

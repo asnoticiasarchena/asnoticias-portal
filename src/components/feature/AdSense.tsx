@@ -12,10 +12,11 @@ interface AdSenseUnitProps {
   slot?: string;
   className?: string;
   adClassName?: string;
-  format?: string;
+  format?: string | null;
   layout?: string;
   layoutKey?: string;
   responsive?: boolean;
+  style?: CSSProperties;
   textAlign?: CSSProperties['textAlign'];
 }
 
@@ -51,13 +52,14 @@ export function AdSenseUnit({
   layout,
   layoutKey,
   responsive = true,
+  style,
   textAlign,
 }: AdSenseUnitProps) {
   const rootRef = useRef<HTMLElement | null>(null);
   const pushedRef = useRef(false);
   const [shouldLoad, setShouldLoad] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const adStyle: CSSProperties = { display: 'block', width: '100%' };
+  const adStyle: CSSProperties = { display: 'block', width: '100%', ...style };
   if (!adStyle.minHeight) adStyle.minHeight = layout || format === 'horizontal' ? 96 : 120;
 
   if (textAlign) adStyle.textAlign = textAlign;
@@ -131,7 +133,7 @@ export function AdSenseUnit({
       <ins
         className={`adsbygoogle block w-full overflow-hidden ${adClassName}`}
         data-ad-client={GOOGLE_ADSENSE_CLIENT}
-        data-ad-format={format}
+        data-ad-format={format || undefined}
         data-ad-layout={layout}
         data-ad-layout-key={layoutKey}
         data-ad-slot={slot}
