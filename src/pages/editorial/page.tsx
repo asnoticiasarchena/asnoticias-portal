@@ -7696,17 +7696,9 @@ export default function EditorialPage() {
             display: block;
             height: 10rem;
           }
-          .as-editorial-shell .post-table-x-scroll {
-            overscroll-behavior-x: contain;
-            overscroll-behavior-y: none;
+          .as-editorial-shell .post-table-scroll {
+            overscroll-behavior: contain;
             scrollbar-gutter: stable;
-            -webkit-overflow-scrolling: touch;
-          }
-          .as-editorial-shell .post-table-body-scroll {
-            overscroll-behavior-y: contain;
-            overscroll-behavior-x: none;
-            scrollbar-gutter: stable;
-            touch-action: pan-y;
             -webkit-overflow-scrolling: touch;
           }
         }
@@ -9817,67 +9809,61 @@ export default function EditorialPage() {
 	                      </div>
 	                    </div>
 	                  ) : (
-			                    <div className="h-[calc(100dvh-8.5rem)] w-full max-w-full overflow-hidden bg-background-50 md:h-full">
-		                      <div className="post-table-x-scroll h-full min-h-0 w-full max-w-full overflow-x-auto overflow-y-hidden">
-		                        <div className="flex h-full min-w-[720px] flex-col md:min-w-0">
-		                          <table ref={postTableRef} className="w-full shrink-0 table-fixed border-separate border-spacing-0 text-sm">
-		                            {renderPostTableColgroup()}
+		                    <div className="post-table-scroll h-[calc(100dvh-8.5rem)] w-full max-w-full overflow-auto bg-background-50 md:h-full md:overflow-x-hidden md:overflow-y-auto">
+	                      <table ref={postTableRef} className="min-w-[900px] table-fixed border-separate border-spacing-0 text-sm md:w-full md:min-w-0">
+	                        {renderPostTableColgroup()}
 	                        <thead className="bg-background-100 text-foreground-500">
 	                          <tr>
-	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
 	                              <button onClick={() => handleSort('title')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
 	                                Noticia <i className={sortIcon('title')} />
 	                              </button>
 	                              {renderPostTableResizeHandle('news')}
 	                            </th>
-	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
 	                              <button onClick={() => handleSort('category')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
 	                                Categoría <i className={sortIcon('category')} />
 	                              </button>
 	                              {renderPostTableResizeHandle('category')}
 	                            </th>
-	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
 	                              <button onClick={() => handleSort('status')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
 	                                Estado <i className={sortIcon('status')} />
 	                              </button>
 	                              {renderPostTableResizeHandle('status')}
 	                            </th>
-	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
 	                              <button onClick={() => handleSort('published_at')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
 	                                Publicación <i className={sortIcon('published_at')} />
 	                              </button>
 	                              {renderPostTableResizeHandle('publication')}
 	                            </th>
-	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
 	                              <button onClick={() => handleSort('author_name')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
 	                                Autor <i className={sortIcon('author_name')} />
 	                              </button>
 	                              {renderPostTableResizeHandle('author')}
 	                            </th>
 	                            {isAdmin && (
-	                              <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                              <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
 	                                <button onClick={() => handleSort('views')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700" title="Ordenar por views">
 	                                  Métricas <i className={sortIcon('views')} />
 	                                </button>
 	                                {renderPostTableResizeHandle('metrics')}
 	                              </th>
 	                            )}
-	                            <th className="relative z-20 whitespace-nowrap border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                            <th className="sticky top-0 z-20 whitespace-nowrap border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
 	                              Breaking
 	                              {renderPostTableResizeHandle('breaking')}
 	                            </th>
-	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
 	                              Destacado
 	                              {renderPostTableResizeHandle('featured')}
 	                            </th>
-	                            <th className="sticky right-0 z-30 border-b border-background-200 bg-background-100 px-2 py-3 text-center font-semibold">Acciones</th>
+	                            <th className="sticky right-0 top-0 z-30 border-b border-background-200 bg-background-100 px-2 py-3 text-center font-semibold">Acciones</th>
 	                          </tr>
 	                        </thead>
-		                          </table>
-		                          <div className="post-table-body-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-		                            <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
-		                              {renderPostTableColgroup()}
-		                        <tbody className="divide-y divide-background-200">
+	                        <tbody className="divide-y divide-background-200">
 	                          {tablePosts.map((post) => {
 	                            const metrics = postMetrics[post.slug] || { views: 0, likes: 0, comments: 0 };
 	                            const authorLabel = displayPostAuthor(post);
@@ -9964,13 +9950,10 @@ export default function EditorialPage() {
                               </tr>
                             );
 	                          })}
-		                              </tbody>
-		                            </table>
-		                          </div>
-		                        </div>
-		                      </div>
-		                    </div>
-		                  )}
+	                        </tbody>
+	                      </table>
+	                    </div>
+	                  )}
 	                </div>
 	          </section>
         )}
