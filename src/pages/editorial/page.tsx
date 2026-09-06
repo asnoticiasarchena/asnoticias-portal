@@ -9225,7 +9225,7 @@ export default function EditorialPage() {
 	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 pb-56 md:p-5 md:pb-64">
+	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 pb-4 md:p-5 md:pb-64">
 	                            <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-2">
 		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 				                                const isGenerated = suggestionIsFullyGenerated(item);
@@ -9380,10 +9380,10 @@ export default function EditorialPage() {
 	                              <div ref={manualSuggestionEndRef} className="h-px" aria-hidden="true" />
 	                            </div>
 	                          </div>
-	                          <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-[2147483645] px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-20 md:absolute md:px-5 md:pb-4 md:pt-24">
+	                          <footer className="pointer-events-none z-[2147483645] shrink-0 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-2 md:absolute md:inset-x-0 md:bottom-0 md:px-5 md:pb-4 md:pt-24">
                               <div
                                 aria-hidden="true"
-                                className="absolute inset-x-0 bottom-0 h-80"
+                                className="absolute inset-x-0 bottom-0 hidden h-80 md:block"
                                 style={{
                                   backgroundImage: 'linear-gradient(to bottom, oklch(var(--background-50) / 0) 0%, oklch(var(--background-50) / 0.04) 18%, oklch(var(--background-50) / 0.12) 34%, oklch(var(--background-50) / 0.28) 50%, oklch(var(--background-50) / 0.58) 72%, oklch(var(--background-50) / 0.98) 100%)',
                                   backdropFilter: 'blur(2.5px)',
@@ -9392,7 +9392,7 @@ export default function EditorialPage() {
                                   WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 0.12) 22%, rgb(0 0 0 / 0.34) 45%, rgb(0 0 0 / 0.72) 74%, black 100%)',
                                 }}
                               />
-                            <div className="pointer-events-auto relative mx-auto max-w-4xl rounded-2xl border border-background-200 bg-white p-2">
+                            <div className="pointer-events-auto relative mx-auto w-full max-w-4xl rounded-2xl border border-background-200 bg-white p-2">
 	                              {(manualSuggestionPendingUploads.length > 0 || manualSuggestionForm.attachments.length > 0) && (
 	                                <div className="-mx-2 mb-2 overflow-x-auto px-2 pb-1">
 	                                  <div className="flex w-max min-w-full gap-2">
@@ -9474,7 +9474,7 @@ export default function EditorialPage() {
 	                                  <i className={studioPublishMenuOpen ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
 	                                </button>
 	                                {studioPublishMenuOpen && (
-	                                  <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] right-3 z-[2147483647] max-h-[calc(100dvh-6rem)] w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-xl border border-background-200 bg-white p-4 text-left shadow-2xl sm:right-[max(1rem,calc((100vw-56rem)/2+0.5rem))] sm:w-[380px]">
+	                                  <div className="absolute bottom-12 right-0 z-[2147483647] max-h-[min(72dvh,560px)] w-[min(calc(100vw-24px),380px)] overflow-y-auto overscroll-contain rounded-xl border border-background-200 bg-white p-4 text-left shadow-2xl">
 	                                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-background-100 p-1">
 	                                      {[
 	                                        ['now', 'Ahora'],

@@ -2624,7 +2624,7 @@ async function claimDueItemsSupabase(limit: number, postId?: string, platform?: 
   return claimed;
 }
 
-async function enqueueManualSocialPublication(postId: string, platform: string) {
+async function enqueueManualSocialPublication(postId: string, platform: string, options: { force?: boolean } = {}) {
   const supabase = getSupabaseAdmin();
   if (!supabase) throw new Error('Supabase admin nao configurado.');
   if (!allowedManualSocialPlatforms.has(platform)) throw new Error('Canal social no válido.');
@@ -2644,7 +2644,7 @@ async function enqueueManualSocialPublication(postId: string, platform: string) 
     .eq('platform', platform)
     .maybeSingle();
   if (existingError) throw existingError;
-  if (existing?.status === 'published' || existing?.status === 'publishing') {
+  if (existing?.status === 'publishing' || (!options.force && existing?.status === 'published')) {
     return { item: existing, status: existing.status, alreadyHandled: true };
   }
 
@@ -2914,7 +2914,7 @@ export default async function handler(request, response) {
         response.status(400).json({ success: false, error: 'Post o canal ausente.' });
         return;
       }
-      const enqueued = await enqueueManualSocialPublication(postId, platform);
+      const enqueued = await enqueueManualSocialPublication(postId, platform, { force: true });
       if (enqueued.alreadyHandled) {
         response.status(200).json({
           success: true,
@@ -2956,8 +2956,9 @@ export default async function handler(request, response) {
         return;
       }
       const results = [];
+      const force = body.force === true || body.force === 'true';
       for (const platform of platforms) {
-        const enqueued = await enqueueManualSocialPublication(postId, platform);
+        const enqueued = await enqueueManualSocialPublication(postId, platform, { force });
         results.push({
           id: enqueued.item?.id || null,
           platform,
