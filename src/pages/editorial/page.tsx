@@ -4289,6 +4289,7 @@ export default function EditorialPage() {
   const profileAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const manualSuggestionFileRef = useRef<HTMLInputElement | null>(null);
   const manualSuggestionListRef = useRef<HTMLDivElement | null>(null);
+  const manualSuggestionComposerRef = useRef<HTMLElement | null>(null);
   const manualSuggestionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const manualSuggestionPollsRef = useRef<Record<string, number>>({});
   const studioPublishMenuRef = useRef<HTMLDivElement | null>(null);
@@ -5091,6 +5092,33 @@ export default function EditorialPage() {
     latestManualSuggestion?.generatedPostSlug,
     latestManualSuggestion?.generatedReelUrl,
     latestManualSuggestion?.generationFinishedAt,
+  ]);
+
+  useEffect(() => {
+    if (activeTab !== 'studio' || radarPanelTab !== 'manual') return;
+    const composer = manualSuggestionComposerRef.current;
+    const form = composer?.closest('.manual-generator-form') as HTMLElement | null;
+    if (!composer || !form) return;
+
+    const updateComposerHeight = () => {
+      const height = Math.ceil(composer.getBoundingClientRect().height || 128);
+      form.style.setProperty('--manual-composer-height', `${height}px`);
+    };
+
+    updateComposerHeight();
+    const observer = new ResizeObserver(updateComposerHeight);
+    observer.observe(composer);
+    window.addEventListener('resize', updateComposerHeight);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateComposerHeight);
+    };
+  }, [
+    activeTab,
+    radarPanelTab,
+    manualSuggestionForm.prompt,
+    manualSuggestionForm.attachments.length,
+    manualSuggestionPendingUploads.length,
   ]);
 
   useEffect(() => {
@@ -7574,13 +7602,31 @@ export default function EditorialPage() {
   };
 
 	  return (
-    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'h-[100dvh] overflow-y-auto overscroll-contain' : usesLockedPanelScroll ? 'flex h-[100dvh] min-h-0 flex-col overflow-hidden' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
+    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'h-[100dvh] overflow-y-auto overscroll-contain' : usesLockedPanelScroll ? 'flex h-[100dvh] min-h-0 flex-col overflow-hidden' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} overflow-x-hidden bg-background-50 text-foreground-950`}>
       <style>{`
         @media (max-width: 767px) {
           .as-editorial-shell input:not([type="checkbox"]):not([type="radio"]),
           .as-editorial-shell textarea,
           .as-editorial-shell select {
             font-size: 16px;
+          }
+          .as-editorial-shell .manual-generator-form {
+            --manual-composer-height: 128px;
+            height: 100%;
+            min-height: 0;
+            overflow: hidden;
+          }
+          .as-editorial-shell .manual-generator-list {
+            min-height: 0;
+            overflow-y: auto;
+            padding-bottom: calc(var(--manual-composer-height, 128px) + env(safe-area-inset-bottom) + 0.75rem);
+            touch-action: pan-y;
+            -webkit-overflow-scrolling: touch;
+          }
+          .as-editorial-shell .manual-generator-footer {
+            position: fixed;
+            inset-inline: 0;
+            bottom: 0;
           }
         }
       `}</style>
@@ -7661,7 +7707,7 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'h-[100dvh] w-full overflow-hidden' : 'min-h-0 flex-1'} bg-background-50`}>
+      <div className={`${isFormRoute ? 'h-[100dvh] w-full overflow-hidden' : usesLockedPanelScroll ? 'flex min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1'} bg-background-50`}>
         {isFormRoute ? (
           <section className="flex h-[100dvh] flex-col overflow-hidden bg-background-50">
 	            {editing ? (
@@ -8924,7 +8970,7 @@ export default function EditorialPage() {
                       )}
                     </div>
 	                  ) : activeTab === 'studio' ? (
-	                    <div className="flex h-full min-h-0 flex-col bg-background-50">
+	                    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background-50">
 	                      <header className="flex shrink-0 flex-col gap-2 border-b border-background-200 bg-white px-3 py-2 md:gap-3 md:px-5 md:py-4 lg:flex-row lg:items-center lg:justify-between">
 	                        <div className="hidden md:block">
 	                          <h2 className="font-heading text-xl font-bold text-foreground-950">Generador de contenido</h2>
@@ -9017,9 +9063,9 @@ export default function EditorialPage() {
 	                              </div>
 	                            </div>
 	                          </div>
-	                          <div className="min-h-0 flex-1 overflow-auto p-5">
+	                          <div className="min-h-0 flex-1 overflow-auto overflow-x-hidden p-5">
 	                            {filteredEditorialSuggestions.length ? (
-	                              <div className="grid gap-3 xl:grid-cols-2">
+	                              <div className="grid min-w-0 max-w-full gap-3 xl:grid-cols-2">
 			                                {filteredEditorialSuggestions.map((item) => {
 				                                  const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
 				                                  const isGenerating = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
@@ -9036,7 +9082,7 @@ export default function EditorialPage() {
 			                                  const reelRetryAvailable = isArticleReels && !reelDone && !workflowRunning && (articleDone || item.generationStatus === 'failed');
 		                                  const reelProgress = item.generationProgress?.percent || 0;
 		                                  return (
-	                                    <article key={item.id} className="flex min-h-[260px] flex-col rounded-lg border border-background-200 bg-white p-4 shadow-sm">
+	                                    <article key={item.id} className="flex min-h-[260px] min-w-0 max-w-full flex-col overflow-hidden rounded-lg border border-background-200 bg-white p-4 shadow-sm">
 	                                      <div className="mb-3 flex items-start justify-between gap-3">
 	                                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-foreground-500">
 	                                          <span className="rounded-full bg-accent-50 px-2.5 py-1 text-accent-700">Score {item.score}/100</span>
@@ -9147,15 +9193,15 @@ export default function EditorialPage() {
 	                              ))}
 	                            </div>
 	                          </div>
-	                          <div className="min-h-0 flex-1 overflow-auto p-3 md:p-5">
+	                          <div className="min-h-0 flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
 	                          {filteredPublicNewsSuggestions.length ? (
-	                            <div className="grid gap-3 xl:grid-cols-2">
+	                            <div className="grid min-w-0 max-w-full gap-3 xl:grid-cols-2">
 	                              {filteredPublicNewsSuggestions.map((item) => {
 	                                const expanded = expandedPublicSuggestionIds.includes(item.id);
 	                                const busy = publicSuggestionActionIds.includes(item.id);
 	                                const publishedHref = item.publishedPostSlug ? `/noticia/${item.publishedPostSlug}` : '';
 	                                return (
-	                                  <article key={item.id} className="flex min-h-[240px] flex-col rounded-lg border border-background-200 bg-white p-4 shadow-sm">
+	                                  <article key={item.id} className="flex min-h-[240px] min-w-0 max-w-full flex-col overflow-hidden rounded-lg border border-background-200 bg-white p-4 shadow-sm">
 	                                    <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px] font-bold">
 	                                      <span className={`rounded-full px-2.5 py-1 ${item.status === 'published' ? 'bg-emerald-50 text-emerald-700' : item.status === 'accepted' ? 'bg-sky-50 text-sky-700' : item.status === 'rejected' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
 	                                        {item.status === 'published' ? 'Publicada' : item.status === 'accepted' ? 'Aceptada' : item.status === 'rejected' ? 'Rechazada' : 'Nueva'}
@@ -9172,9 +9218,9 @@ export default function EditorialPage() {
 	                                      </button>
 	                                    )}
 	                                    {item.attachmentUrls.length > 0 && (
-	                                      <div className="mt-3 flex max-w-full gap-2 overflow-x-auto pb-1">
+	                                      <div className="mt-3 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-1">
 	                                        {item.attachmentUrls.map((url, index) => (
-	                                          <a key={`${item.id}-public-attachment-${url}`} href={url} target="_blank" rel="noreferrer" className="inline-flex h-9 max-w-[240px] shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 text-xs font-bold text-foreground-700 hover:bg-background-200">
+	                                          <a key={`${item.id}-public-attachment-${url}`} href={url} target="_blank" rel="noreferrer" className="inline-flex h-9 max-w-[min(240px,72vw)] min-w-0 shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 text-xs font-bold text-foreground-700 hover:bg-background-200">
 	                                            <i className={item.attachmentKinds[index]?.startsWith('video/') ? 'ri-video-line text-accent-700' : 'ri-image-line text-accent-700'} />
 	                                            <span className="truncate">{item.attachmentNames[index] || `Anexo ${index + 1}`}</span>
 	                                          </a>
@@ -9224,9 +9270,9 @@ export default function EditorialPage() {
 	                          </div>
 	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
-	                        <form onSubmit={submitManualSuggestion} className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
-	                            <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+	                        <form onSubmit={submitManualSuggestion} className="manual-generator-form relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-background-50">
+	                          <div ref={manualSuggestionListRef} className="manual-generator-list flex min-h-0 w-full flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
+	                            <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-5">
 		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 				                                const isGenerated = suggestionIsFullyGenerated(item);
 				                                const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
@@ -9244,26 +9290,30 @@ export default function EditorialPage() {
 		                                const reelProgressLabel = item.generationProgress?.label || 'Generando vídeo';
 		                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
 	                                return (
-	                                  <div key={item.id} className="flex flex-col gap-3">
-	                                    <article className="ml-auto max-w-[82%] rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
+	                                  <div key={item.id} className="flex min-w-0 max-w-full flex-col gap-3 overflow-hidden">
+	                                    <article className="ml-auto w-fit max-w-[min(82%,calc(100vw-2rem))] min-w-0 overflow-hidden rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
 	                                      <span className="mb-2 inline-flex rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white">
 		                                        {effectiveContentKind === 'reels' ? 'Vídeo' : effectiveContentKind === 'article_reels' ? 'Artículo + vídeo' : 'Artículo'}
 	                                      </span>
 	                                      <p className="whitespace-pre-wrap text-sm leading-relaxed">{promptText}</p>
-	                                      {item.attachmentUrls.map((url, index) => (
-	                                        <a key={`${item.id}-attachment-${url}`} href={url} target="_blank" rel="noreferrer" className="mt-3 mr-2 inline-flex max-w-full items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20">
-	                                          <i className="ri-attachment-2" />
-	                                          <span className="truncate">{item.attachmentNames[index] || `Anexo ${index + 1}`}</span>
-	                                        </a>
-	                                      ))}
+	                                      {item.attachmentUrls.length > 0 && (
+	                                        <div className="mt-3 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-1">
+	                                          {item.attachmentUrls.map((url, index) => (
+	                                            <a key={`${item.id}-attachment-${url}`} href={url} target="_blank" rel="noreferrer" className="inline-flex max-w-[min(220px,70vw)] min-w-0 shrink-0 items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20">
+	                                              <i className="ri-attachment-2 shrink-0" />
+	                                              <span className="min-w-0 truncate">{item.attachmentNames[index] || `Anexo ${index + 1}`}</span>
+	                                            </a>
+	                                          ))}
+	                                        </div>
+	                                      )}
 	                                      {!item.attachmentUrls.length && item.sourceUrl && (
-	                                        <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="mt-3 mr-2 inline-flex max-w-full items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20">
-	                                          <i className="ri-link" />
-	                                          <span className="truncate">{sourceTitleFromUrl(item.sourceUrl) || 'Referencia'}</span>
+	                                        <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex max-w-full min-w-0 items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20">
+	                                          <i className="ri-link shrink-0" />
+	                                          <span className="min-w-0 truncate">{sourceTitleFromUrl(item.sourceUrl) || 'Referencia'}</span>
 	                                        </a>
 	                                      )}
 	                                    </article>
-		                                    <article className="mr-auto max-w-[82%] rounded-2xl border border-background-200 bg-white px-4 py-3 text-foreground-800 shadow-sm">
+		                                    <article className="mr-auto w-fit max-w-[min(82%,calc(100vw-2rem))] min-w-0 overflow-hidden rounded-2xl border border-background-200 bg-white px-4 py-3 text-foreground-800 shadow-sm">
 		                                      {isArticleReels && (
 		                                        <div className="mb-3 flex flex-wrap gap-2 text-[11px] font-bold">
 		                                          <span className={`rounded-full px-2.5 py-1 ${articleDone ? 'bg-emerald-50 text-emerald-700' : isGenerating ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
@@ -9379,7 +9429,7 @@ export default function EditorialPage() {
 	                              )}
 	                            </div>
 	                          </div>
-	                          <footer className="pointer-events-none z-[2147483645] shrink-0 border-t border-background-200 bg-background-50 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-2 md:border-0 md:px-5 md:pb-4">
+	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-t border-background-200 bg-background-50 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-2 md:border-0 md:px-5 md:pb-4">
                               <div
                                 aria-hidden="true"
                                 className="absolute inset-x-0 bottom-0 hidden h-80 md:block"
@@ -9391,14 +9441,14 @@ export default function EditorialPage() {
                                   WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 0.12) 22%, rgb(0 0 0 / 0.34) 45%, rgb(0 0 0 / 0.72) 74%, black 100%)',
                                 }}
                               />
-                            <div className="pointer-events-auto relative mx-auto w-full max-w-4xl rounded-2xl border border-background-200 bg-white p-2">
+                            <div className="pointer-events-auto relative mx-auto w-full min-w-0 max-w-4xl rounded-2xl border border-background-200 bg-white p-2">
 	                              {(manualSuggestionPendingUploads.length > 0 || manualSuggestionForm.attachments.length > 0) && (
-	                                <div className="-mx-2 mb-2 overflow-x-auto px-2 pb-1">
-	                                  <div className="flex w-max min-w-full gap-2">
+	                                <div className="-mx-2 mb-2 max-w-full overflow-x-auto overscroll-x-contain px-2 pb-1">
+	                                  <div className="flex w-max min-w-full max-w-full gap-2">
 	                                    {manualSuggestionPendingUploads.map((attachment) => (
 	                                      <span
 	                                        key={attachment.id}
-	                                        className={`flex max-w-[320px] shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold ring-1 ${
+	                                        className={`flex max-w-[min(320px,76vw)] min-w-0 shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold ring-1 ${
 	                                          attachment.status === 'error'
 	                                            ? 'bg-red-50 text-red-800 ring-red-100'
 	                                            : 'bg-accent-50 text-accent-800 ring-accent-100'
@@ -9422,7 +9472,7 @@ export default function EditorialPage() {
 	                                      </span>
 	                                    ))}
 	                                    {manualSuggestionForm.attachments.map((attachment, index) => (
-	                                      <span key={`${attachment.url}-${index}`} className="flex max-w-[260px] shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 py-1.5 text-sm font-semibold text-foreground-700">
+	                                      <span key={`${attachment.url}-${index}`} className="flex max-w-[min(260px,72vw)] min-w-0 shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 py-1.5 text-sm font-semibold text-foreground-700">
 	                                        <i className={attachment.kind.startsWith('video/') ? 'ri-video-line text-accent-700' : 'ri-attachment-2 text-accent-700'} />
 	                                        <span className="min-w-0 truncate">{attachment.name}</span>
 	                                        <button type="button" onClick={() => void removeManualSuggestionAttachment(index)} disabled={manualSuggestionBusy || manualSuggestionRemovingUrls.includes(attachment.url)} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-foreground-500 hover:bg-white hover:text-red-600 disabled:opacity-50" aria-label="Quitar anexo">
