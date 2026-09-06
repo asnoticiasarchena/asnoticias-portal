@@ -4289,7 +4289,6 @@ export default function EditorialPage() {
   const profileAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const manualSuggestionFileRef = useRef<HTMLInputElement | null>(null);
   const manualSuggestionListRef = useRef<HTMLDivElement | null>(null);
-  const manualSuggestionEndRef = useRef<HTMLDivElement | null>(null);
   const manualSuggestionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const manualSuggestionPollsRef = useRef<Record<string, number>>({});
   const studioPublishMenuRef = useRef<HTMLDivElement | null>(null);
@@ -5081,7 +5080,8 @@ export default function EditorialPage() {
   useEffect(() => {
     if (activeTab !== 'studio' || radarPanelTab !== 'manual') return;
     window.requestAnimationFrame(() => {
-      manualSuggestionEndRef.current?.scrollIntoView({ block: 'end' });
+      const scroller = manualSuggestionListRef.current;
+      if (scroller) scroller.scrollTop = 0;
     });
   }, [
     activeTab,
@@ -7574,7 +7574,7 @@ export default function EditorialPage() {
   };
 
 	  return (
-    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'h-[100dvh] overflow-y-auto overscroll-contain' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
+    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'h-[100dvh] overflow-y-auto overscroll-contain' : usesLockedPanelScroll ? 'flex h-[100dvh] min-h-0 flex-col overflow-hidden' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
       <style>{`
         @media (max-width: 767px) {
           .as-editorial-shell input:not([type="checkbox"]):not([type="radio"]),
@@ -7661,7 +7661,7 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'h-[100dvh] w-full overflow-hidden' : 'flex-1 md:min-h-0'} bg-background-50`}>
+      <div className={`${isFormRoute ? 'h-[100dvh] w-full overflow-hidden' : 'min-h-0 flex-1'} bg-background-50`}>
         {isFormRoute ? (
           <section className="flex h-[100dvh] flex-col overflow-hidden bg-background-50">
 	            {editing ? (
@@ -9224,9 +9224,9 @@ export default function EditorialPage() {
 	                          </div>
 	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
-	                        <form onSubmit={submitManualSuggestion} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 pb-4 md:p-5 md:pb-64">
-	                            <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-2">
+	                        <form onSubmit={submitManualSuggestion} className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
+	                          <div ref={manualSuggestionListRef} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
+	                            <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
 		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 				                                const isGenerated = suggestionIsFullyGenerated(item);
 				                                const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
@@ -9377,10 +9377,9 @@ export default function EditorialPage() {
 	                              }) : (
 	                                <div className="min-h-[360px]" aria-label="Sin pautas manuales todavía" />
 	                              )}
-	                              <div ref={manualSuggestionEndRef} className="h-px" aria-hidden="true" />
 	                            </div>
 	                          </div>
-	                          <footer className="pointer-events-none z-[2147483645] shrink-0 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-2 md:absolute md:inset-x-0 md:bottom-0 md:px-5 md:pb-4 md:pt-24">
+	                          <footer className="pointer-events-none z-[2147483645] shrink-0 border-t border-background-200 bg-background-50 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-2 md:border-0 md:px-5 md:pb-4">
                               <div
                                 aria-hidden="true"
                                 className="absolute inset-x-0 bottom-0 hidden h-80 md:block"
@@ -9434,7 +9433,7 @@ export default function EditorialPage() {
 	                                  </div>
 	                                </div>
 	                              )}
-	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[200px] min-h-8 w-full resize-none rounded-xl bg-white px-3 py-2 text-base leading-6 outline-none disabled:cursor-not-allowed disabled:text-foreground-400 md:text-sm md:leading-5" required />
+	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[200px] min-h-8 w-full resize-none rounded-xl bg-white px-3 py-2 text-[16px] leading-6 outline-none disabled:cursor-not-allowed disabled:text-foreground-400 md:text-sm md:leading-5" required />
 	                              <div className="mt-1 flex items-center justify-between gap-2">
 	                                <div className="flex min-w-0 flex-wrap items-center gap-2">
 	                                  <input ref={manualSuggestionFileRef} type="file" multiple accept="image/*,.heic,.heif,video/*,.mkv,.avi,.mpeg,.mpg,.3gp,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; files.forEach((file) => void uploadManualSuggestionAttachment(file)); }} />

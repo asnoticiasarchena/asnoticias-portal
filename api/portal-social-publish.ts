@@ -170,6 +170,7 @@ function canAccessPromotionKit(value: unknown) {
 
 const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'x_twitter', 'youtube_video', 'tiktok_video', 'linkedin', 'threads', 'facebook']);
 const allowedReelSocialPlatforms = new Set(['instagram_story', 'instagram_reel', 'x_twitter', 'youtube_video', 'tiktok_video', 'linkedin', 'threads', 'facebook']);
+const articleReelQueueSyncPlatforms = new Set(['youtube_video', 'tiktok_video']);
 
 function parseLimit(value: unknown) {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -1001,7 +1002,8 @@ async function requestXMediaV1(
   const text = await response.text();
   const data = text ? JSON.parse(text) : {};
   if (!response.ok || data?.errors?.length) {
-    throw new Error(data?.errors?.[0]?.message || data?.error || data?.message || `X media ${options.label} ${response.status}`);
+    const message = data?.errors?.[0]?.message || data?.error || data?.message || `HTTP ${response.status}`;
+    throw new Error(`X media ${options.label}: ${message}`);
   }
   return data;
 }
@@ -1128,7 +1130,7 @@ async function uploadXMediaSimpleV2WithOAuth1(buffer: Buffer, mimeType: string) 
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.errors?.length) {
     const message = data?.errors?.[0]?.detail || data?.errors?.[0]?.message || data?.error || data?.message || `X media upload ${response.status}`;
-    throw new Error(message);
+    throw new Error(`X media upload v2 OAuth1: ${message}`);
   }
   const mediaId = String(data?.data?.id || data?.id || data?.media_id_string || data?.media_id || '');
   if (!mediaId) throw new Error('X media upload sem media_id.');
@@ -1255,11 +1257,50 @@ async function publishWhatsAppChannel(item: any) {
   };
 }
 
-async function publishXTwitterArticle(item: any) {
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error || '');
+}
+
+function isXMediaAuthenticationError(error: unknown) {
+  const message = errorMessage(error).toLowerCase();
+  return /could not authenticate|invalid or expired token|bad authentication data|oauth|unauthorized|not authorized|\b32\b|\b89\b/.test(message);
+}
+
+async function resolveXArticleMediaIds(item: any) {
   const media = xTwitterMediaForPost(item.post);
-  const mediaIds = media?.url
-    ? [await uploadXMediaFromUrl(media.url, media.mimeType)]
-    : [];
+  if (!media?.url) return { mediaIds: [] as string[], assetUrl: '' };
+
+  try {
+    return {
+      mediaIds: [await uploadXMediaFromUrl(media.url, media.mimeType)],
+      assetUrl: media.url,
+    };
+  } catch (error) {
+    if (!isXMediaAuthenticationError(error)) throw error;
+
+    const coverUrl = absolutePortalUrl(item.post?.image_url);
+    const canTryCover = media.mimeType.startsWith('video/') && coverUrl && coverUrl !== media.url;
+    if (canTryCover) {
+      try {
+        return {
+          mediaIds: [await uploadXMediaFromUrl(coverUrl, inferMediaMimeType(coverUrl, 'image/jpeg'))],
+          assetUrl: coverUrl,
+        };
+      } catch (coverError) {
+        if (!isXMediaAuthenticationError(coverError)) throw coverError;
+      }
+    }
+
+    console.warn('x twitter media upload auth failed; publishing text only', {
+      postId: item.post?.id,
+      mediaType: media.mimeType,
+    });
+    return { mediaIds: [] as string[], assetUrl: '' };
+  }
+}
+
+async function publishXTwitterArticle(item: any) {
+  const { mediaIds, assetUrl } = await resolveXArticleMediaIds(item);
   const payload: Record<string, unknown> = {
     description: xTwitterPostDescription(item.post),
   };
@@ -1270,7 +1311,7 @@ async function publishXTwitterArticle(item: any) {
   return {
     providerId: String(data?.tweetId || data?.postId || data?.id || data?.publicationId || ''),
     providerUrl: String(data?.tweetUrl || data?.postUrl || data?.url || data?.permalink || ''),
-    assetUrl: media?.url || '',
+    assetUrl,
     message: 'Post publicado en X/Twitter.',
   };
 }
@@ -1906,7 +1947,18 @@ async function publishGeneratedReelToYouTube(suggestion: any, captionOverride?: 
 async function publishGeneratedReelToXTwitter(suggestion: any, captionOverride?: unknown) {
   const mediaUrl = compactText(suggestion?.generated_reel_url);
   if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en X/Twitter.');
-  const mediaIds = [await uploadXMediaFromUrl(mediaUrl, 'video/mp4')];
+  let assetUrl = mediaUrl;
+  let mediaIds: string[] = [];
+  try {
+    mediaIds = [await uploadXMediaFromUrl(mediaUrl, 'video/mp4')];
+  } catch (error) {
+    if (!isXMediaAuthenticationError(error)) throw error;
+    console.warn('x twitter reel video upload auth failed; publishing text only', {
+      suggestionId: suggestion?.id,
+      error: errorMessage(error).slice(0, 160),
+    });
+    assetUrl = '';
+  }
   const payload: Record<string, unknown> = { description: compactXTwitterText([resolveReelCaption(suggestion, captionOverride).replace(/\n+\s*#asnoticias[\s\S]*$/i, ''), 'Sigue AS Noticias para más vídeos y actualidad local.']) };
   if (mediaIds.length) {
     payload.mediaIds = mediaIds;
@@ -1915,7 +1967,7 @@ async function publishGeneratedReelToXTwitter(suggestion: any, captionOverride?:
   return {
     providerId: String(data?.tweetId || data?.postId || data?.id || data?.publicationId || ''),
     providerUrl: String(data?.tweetUrl || data?.postUrl || data?.url || data?.permalink || ''),
-    assetUrl: mediaUrl,
+    assetUrl,
   };
 }
 
@@ -1948,6 +2000,46 @@ async function publishGeneratedReelToPlatform(suggestion: any, platform: string,
   if (platform === 'threads') return publishGeneratedReelToExternalNetwork(suggestion, threadsExternalPublishUrl, 'Threads', captionOverride);
   if (platform === 'facebook') return publishGeneratedReelToExternalNetwork(suggestion, facebookExternalPublishUrl, 'Facebook', captionOverride);
   throw new PermanentSocialPublishError(`Plataforma de reel desconhecida: ${platform}`);
+}
+
+async function syncArticleVideoQueueForGeneratedReel(suggestion: any, platform: string, result: any) {
+  if (!articleReelQueueSyncPlatforms.has(platform)) return;
+  const postId = compactText(suggestion?.generated_post_id || suggestion?.generatedPostId);
+  if (!postId) return;
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return;
+  const now = new Date().toISOString();
+  const payload = {
+    post_id: postId,
+    platform,
+    status: 'published',
+    attempts: 0,
+    provider_id: compactText(result?.providerId) || null,
+    provider_url: compactText(result?.providerUrl) || null,
+    asset_url: compactText(result?.assetUrl || suggestion?.generated_reel_url) || null,
+    published_at: now,
+    last_error: null,
+    next_attempt_at: now,
+    updated_at: now,
+  };
+
+  const { data: existing, error: existingError } = await supabase
+    .from('portal_social_publications')
+    .select('id')
+    .eq('post_id', postId)
+    .eq('platform', platform)
+    .maybeSingle();
+  if (existingError) {
+    console.warn('sync article video queue lookup failed', { postId, platform, error: existingError.message });
+    return;
+  }
+
+  const { error } = existing?.id
+    ? await supabase.from('portal_social_publications').update(payload).eq('id', existing.id)
+    : await supabase.from('portal_social_publications').insert(payload);
+  if (error) {
+    console.warn('sync article video queue failed', { postId, platform, error: error.message });
+  }
 }
 
 async function handleRepublishReel(request, response) {
@@ -2037,6 +2129,7 @@ async function handleRepublishReel(request, response) {
     .select('*')
     .maybeSingle();
   if (updateError) throw updateError;
+  await syncArticleVideoQueueForGeneratedReel(updated || suggestion, platform, result);
   response.status(200).json({
     success: true,
     result,
@@ -2205,6 +2298,7 @@ async function processDueScheduledReelsSupabase(limit = 5) {
           generation_error: null,
           ...providerUpdates,
         });
+        await syncArticleVideoQueueForGeneratedReel(suggestion, platform, result);
         results.push({ suggestionId: suggestion.id, platform, status: 'published', providerUrl: result.providerUrl || '', providerId: result.providerId || '' });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'No se pudo publicar el reel agendado.';
@@ -2700,6 +2794,60 @@ async function markPublishedSupabase(item: any, result: any) {
   if (error) throw error;
 }
 
+async function syncGeneratedReelStateFromArticleVideo(item: any, result: any) {
+  const platform = compactText(item?.platform);
+  if (!articleReelQueueSyncPlatforms.has(platform)) return;
+  const postId = compactText(item?.post_id || item?.post?.id);
+  const postVideoUrl = compactText(getPostVideoUrl(item?.post));
+  const assetUrl = compactText(result?.assetUrl);
+  if (!postId || !postVideoUrl || assetUrl !== postVideoUrl) return;
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return;
+  const { data: suggestions, error } = await supabase
+    .from('editorial_suggestions')
+    .select('id,generation_options,generated_reel_url,generated_reel_provider_url,generated_reel_provider_id')
+    .eq('generated_post_id', postId)
+    .not('generated_reel_url', 'is', null)
+    .limit(10);
+  if (error) {
+    console.warn('sync generated reel state lookup failed', { postId, platform, error: error.message });
+    return;
+  }
+
+  for (const suggestion of suggestions || []) {
+    const suggestionReelUrl = compactText(suggestion.generated_reel_url);
+    if (suggestionReelUrl && suggestionReelUrl !== postVideoUrl) continue;
+    const generationOptions = parseJsonObject(suggestion.generation_options);
+    const reelSocial = parseJsonObject(generationOptions.reelSocial);
+    const previous = parseJsonObject(reelSocial[platform]);
+    const now = new Date().toISOString();
+    reelSocial[platform] = {
+      ...previous,
+      status: 'published',
+      publishedAt: now,
+      providerUrl: compactText(result?.providerUrl),
+      providerId: compactText(result?.providerId),
+      assetUrl: assetUrl || postVideoUrl,
+      lastError: '',
+      updatedAt: now,
+    };
+    generationOptions.reelSocial = reelSocial;
+    const { error: updateError } = await supabase
+      .from('editorial_suggestions')
+      .update({
+        generation_options: generationOptions,
+        generation_error: null,
+        generation_finished_at: now,
+        updated_at: now,
+      })
+      .eq('id', suggestion.id);
+    if (updateError) {
+      console.warn('sync generated reel state failed', { suggestionId: suggestion.id, platform, error: updateError.message });
+    }
+  }
+}
+
 async function markFailedSupabase(item: any, error: unknown) {
   const supabase = getSupabaseAdmin();
   if (!supabase) throw new Error('Supabase admin nao configurado.');
@@ -2789,11 +2937,13 @@ async function processItem(client: pg.PoolClient, claimedItem: any) {
   if (item.platform === 'youtube_video') {
     const result = await publishYouTubeVideo(item);
     await markPublished(client, item, result);
+    await syncGeneratedReelStateFromArticleVideo(item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
   }
   if (item.platform === 'tiktok_video') {
     const result = await publishTikTokVideo(item);
     await markPublished(client, item, result);
+    await syncGeneratedReelStateFromArticleVideo(item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
   }
   if (item.platform === 'linkedin') {
@@ -2841,11 +2991,13 @@ async function processItemSupabase(item: any) {
   if (item.platform === 'youtube_video') {
     const result = await publishYouTubeVideo(item);
     await markPublishedSupabase(item, result);
+    await syncGeneratedReelStateFromArticleVideo(item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
   }
   if (item.platform === 'tiktok_video') {
     const result = await publishTikTokVideo(item);
     await markPublishedSupabase(item, result);
+    await syncGeneratedReelStateFromArticleVideo(item, result);
     return { id: item.id, platform: item.platform, status: 'published', providerId: result.providerId, providerUrl: result.providerUrl };
   }
   if (item.platform === 'linkedin') {

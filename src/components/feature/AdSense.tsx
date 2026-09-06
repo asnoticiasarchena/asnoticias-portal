@@ -26,8 +26,13 @@ function hasAdSenseScript() {
   );
 }
 
+function isAccountRoute() {
+  if (typeof window === 'undefined') return false;
+  return window.location.pathname.startsWith('/conta') || window.location.pathname.startsWith('/editorial');
+}
+
 function loadAdSenseScript() {
-  if (!ADSENSE_ENABLED || hasAdSenseScript()) return;
+  if (!ADSENSE_ENABLED || isAccountRoute() || hasAdSenseScript()) return;
 
   const script = document.createElement('script');
   script.async = true;
@@ -115,7 +120,7 @@ export function AdSenseUnit({
     return () => observer.disconnect();
   }, [shouldLoad]);
 
-  if (!ADSENSE_ENABLED || !slot) return null;
+  if (!ADSENSE_ENABLED || !slot || isAccountRoute()) return null;
 
   return (
     <aside
