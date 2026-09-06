@@ -46,16 +46,45 @@ function isFreshPublication(value: unknown) {
   return age >= 0 && age <= MAX_NOTIFICATION_AGE_MS;
 }
 
-function getNewsletterAsmGroupId() {
-  const parsed = Number(Deno.env.get("SENDGRID_ASM_NEWSLETTER_GROUP_ID"));
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+function normalizeEmail(value: unknown) {
+  return String(value || "").trim().toLowerCase();
 }
 
-function sendgridUnsubscribeTracking() {
+async function hmacSha256Hex(message: string, secret: string) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
+  return Array.from(new Uint8Array(signature))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function createUnsubscribeUrl(email: string, type = "newsletter") {
+  const secret = Deno.env.get("NEWSLETTER_UNSUBSCRIBE_SECRET")
+    || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
+    || Deno.env.get("SENDGRID_API_KEY")
+    || "asnoticias-newsletter-unsubscribe";
+  const normalizedEmail = normalizeEmail(email);
+  const token = await hmacSha256Hex(`${normalizedEmail}:${type}`, secret);
+  const url = new URL(`${SITE_URL}/api/newsletter-unsubscribe`);
+  url.searchParams.set("email", normalizedEmail);
+  url.searchParams.set("type", type);
+  url.searchParams.set("token", token);
+  return url.toString();
+}
+
+function sendgridUnsubscribeTracking(unsubscribeUrl: string) {
+  const escapedUrl = unsubscribeUrl.replace(/"/g, "%22");
   return {
     enable: true,
-    text: "Recibes este email porque estás suscrito a AS Noticias. Para darte de baja: <%asm_group_unsubscribe_raw_url%>",
-    html: '<p style="margin:24px 0 0;padding:16px 0 0;border-top:1px solid #e5e7eb;color:#6b7280;font-family:Arial,sans-serif;font-size:12px;line-height:18px;text-align:center;">Recibes este email porque estás suscrito a AS Noticias.<br><a href="<%asm_group_unsubscribe_raw_url%>" style="color:#087ea4;text-decoration:underline;">Darte de baja de estos emails</a></p>',
+    text: `Recibes este email porque estás suscrito a AS Noticias. Para darte de baja, entra en ${unsubscribeUrl}`,
+    html: `<p style="margin:24px 0 0;padding:16px 0 0;border-top:1px solid #e5e7eb;color:#6b7280;font-family:Arial,sans-serif;font-size:12px;line-height:18px;text-align:center;">Recibes este email porque estás suscrito a AS Noticias.<br><a href="${escapedUrl}" style="color:#087ea4;text-decoration:underline;">Darte de baja de estos emails</a></p>`,
   };
 }
 
@@ -94,11 +123,11 @@ async function assertAuthorized(req: Request, supabase: any, anonKey: string, se
 async function sendEmail(email: string, post: any) {
   const sendgridKey = Deno.env.get("SENDGRID_API_KEY");
   const templateId = Deno.env.get("SENDGRID_TEMPLATE_NEW_POST");
-  const asmGroupId = getNewsletterAsmGroupId();
   if (!sendgridKey) throw new Error("SENDGRID_API_KEY no configurada");
   if (!templateId) throw new Error("SENDGRID_TEMPLATE_NEW_POST no configurado");
 
   const postUrl = `${SITE_URL}/noticia/${post.slug}`;
+  const unsubscribeUrl = await createUnsubscribeUrl(email, "newsletter");
   const imageUrl = absolutePortalUrl(post.image_url);
   const publishedAt = post.published_at
     ? new Date(post.published_at).toLocaleString("es-ES", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Madrid" })
@@ -111,6 +140,10 @@ async function sendEmail(email: string, post: any) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
+      headers: {
+        "List-Unsubscribe": `<${unsubscribeUrl}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
       personalizations: [{
         to: [{ email }],
         dynamic_template_data: {
@@ -126,15 +159,15 @@ async function sendEmail(email: string, post: any) {
           published_at: publishedAt,
           button_label: "Leer en AS Noticias",
           site_url: SITE_URL,
+          unsubscribe_url: unsubscribeUrl,
         },
       }],
       from: { email: FROM_EMAIL, name: FROM_NAME },
       template_id: templateId,
-      ...(asmGroupId ? { asm: { group_id: asmGroupId, groups_to_display: [asmGroupId] } } : {}),
       tracking_settings: {
         click_tracking: { enable: false, enable_text: false },
         open_tracking: { enable: false },
-        subscription_tracking: sendgridUnsubscribeTracking(),
+        subscription_tracking: sendgridUnsubscribeTracking(unsubscribeUrl),
       },
     }),
   });
