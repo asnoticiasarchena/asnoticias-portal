@@ -4318,6 +4318,7 @@ export default function EditorialPage() {
   const manualSuggestionFileRef = useRef<HTMLInputElement | null>(null);
   const postTableScrollRef = useRef<HTMLDivElement | null>(null);
   const manualSuggestionListRef = useRef<HTMLDivElement | null>(null);
+  const manualSuggestionEndRef = useRef<HTMLDivElement | null>(null);
   const manualSuggestionComposerRef = useRef<HTMLElement | null>(null);
   const manualSuggestionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const manualSuggestionPollsRef = useRef<Record<string, number>>({});
@@ -4455,6 +4456,34 @@ export default function EditorialPage() {
     || (latestManualSuggestion.generationStatus === 'draft_ready' && !suggestionIsFullyGenerated(latestManualSuggestion))
   ));
   const manualSuggestionBusy = manualSuggestionSaving || manualSuggestionPendingUploads.some((item) => item.status === 'pending') || latestManualSuggestionBusy;
+
+  const scrollManualSuggestionToLatest = useCallback(() => {
+    const scroller = manualSuggestionListRef.current;
+    if (!scroller) return;
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
+    scroller.scrollTop = scroller.scrollHeight;
+  }, []);
+
+  const scheduleManualSuggestionScrollToLatest = useCallback(() => {
+    if (typeof window === 'undefined') return undefined;
+
+    const timeouts: number[] = [];
+    const frames: number[] = [];
+    const run = () => scrollManualSuggestionToLatest();
+
+    run();
+    frames.push(window.requestAnimationFrame(() => {
+      run();
+      frames.push(window.requestAnimationFrame(run));
+    }));
+    timeouts.push(window.setTimeout(run, 80));
+    timeouts.push(window.setTimeout(run, 240));
+
+    return () => {
+      frames.forEach((frame) => window.cancelAnimationFrame(frame));
+      timeouts.forEach((timeout) => window.clearTimeout(timeout));
+    };
+  }, [scrollManualSuggestionToLatest]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -5134,18 +5163,17 @@ export default function EditorialPage() {
 
   useEffect(() => {
     if (activeTab !== 'studio' || radarPanelTab !== 'manual') return;
-    window.requestAnimationFrame(() => {
-      const scroller = manualSuggestionListRef.current;
-      if (scroller) scroller.scrollTop = 0;
-    });
+    return scheduleManualSuggestionScrollToLatest();
   }, [
     activeTab,
     radarPanelTab,
     manualSuggestionThreads.length,
+    latestManualSuggestion?.id,
     latestManualSuggestion?.generationStatus,
     latestManualSuggestion?.generatedPostSlug,
     latestManualSuggestion?.generatedReelUrl,
     latestManualSuggestion?.generationFinishedAt,
+    scheduleManualSuggestionScrollToLatest,
   ]);
 
   useEffect(() => {
@@ -5153,14 +5181,13 @@ export default function EditorialPage() {
     const composer = manualSuggestionComposerRef.current;
     const form = composer?.closest('.manual-generator-form') as HTMLElement | null;
     if (!composer || !form) return;
+    let cancelScheduledScroll: (() => void) | undefined;
 
     const updateComposerHeight = () => {
       const height = Math.ceil(composer.getBoundingClientRect().height || 128);
       form.style.setProperty('--manual-composer-height', `${height}px`);
-      window.requestAnimationFrame(() => {
-        const scroller = manualSuggestionListRef.current;
-        if (scroller) scroller.scrollTop = 0;
-      });
+      cancelScheduledScroll?.();
+      cancelScheduledScroll = scheduleManualSuggestionScrollToLatest();
     };
 
     updateComposerHeight();
@@ -5168,6 +5195,7 @@ export default function EditorialPage() {
     observer.observe(composer);
     window.addEventListener('resize', updateComposerHeight);
     return () => {
+      cancelScheduledScroll?.();
       observer.disconnect();
       window.removeEventListener('resize', updateComposerHeight);
     };
@@ -5177,6 +5205,7 @@ export default function EditorialPage() {
     manualSuggestionForm.prompt,
     manualSuggestionForm.attachments.length,
     manualSuggestionPendingUploads.length,
+    scheduleManualSuggestionScrollToLatest,
   ]);
 
   useEffect(() => {
@@ -7776,13 +7805,14 @@ export default function EditorialPage() {
           }
 	          .as-editorial-shell .manual-generator-list {
 	            min-height: 0;
+	            overflow-anchor: none;
 	            overflow-y: auto;
 	            padding-bottom: 0.75rem;
 	            touch-action: pan-y;
 	            -webkit-overflow-scrolling: touch;
 	          }
 	          .as-editorial-shell .manual-generator-end-spacer {
-	            height: var(--manual-composer-height, 128px);
+	            height: calc(var(--manual-composer-height, 128px) + 20px);
 	          }
           .as-editorial-shell .manual-generator-footer {
             background: transparent;
@@ -9449,9 +9479,8 @@ export default function EditorialPage() {
 	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="manual-generator-form relative flex h-full min-h-0 w-full max-w-full flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="manual-generator-list flex min-h-0 w-full flex-1 flex-col-reverse gap-5 overflow-x-hidden overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
-		                            <div className="manual-generator-end-spacer h-5 shrink-0" aria-hidden="true" />
-		                              {manualSuggestionThreads.length ? manualSuggestionThreads.slice().reverse().map((item) => {
+	                          <div ref={manualSuggestionListRef} className="manual-generator-list flex min-h-0 w-full flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
+		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 				                                const isGenerated = suggestionIsFullyGenerated(item);
 				                                const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
 				                                const isGenerating = !isGenerated && workflowRunning;
@@ -9607,6 +9636,7 @@ export default function EditorialPage() {
 		                              }) : (
 		                                <div className="mx-auto min-h-[360px] w-full max-w-4xl" aria-label="Sin pautas manuales todavía" />
 		                              )}
+		                            <div ref={manualSuggestionEndRef} className="manual-generator-end-spacer h-5 shrink-0" aria-hidden="true" />
 		                          </div>
 	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-0 bg-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+0.125rem)] pt-2 md:px-5 md:pb-4">
                               <div
