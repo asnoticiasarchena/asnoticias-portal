@@ -50,6 +50,12 @@ type SaveAction = 'primary' | 'draft';
 type PostTableColumnKey = 'news' | 'category' | 'status' | 'publication' | 'author' | 'metrics' | 'breaking' | 'featured' | 'actions';
 
 const SOCIAL_REPUBLISH_TIMEOUT_MS = 70000;
+const GENERATION_STATUS_POLL_TIMEOUT_MS = 15 * 60 * 1000;
+const GENERATION_STATUS_MAX_DELAY_MS = 12000;
+
+function wait(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
 
 interface EditorialProfile {
   id: string;
@@ -3765,7 +3771,7 @@ const MarkdownVisualEditor = forwardRef<MarkdownVisualEditorHandle, MarkdownVisu
 	    <>
 	    <div className="overflow-visible rounded-lg border border-background-200 bg-white">
 	      <div ref={toolbarSentinelRef} className="h-px" aria-hidden="true" />
-	      <div className={`sticky top-0 z-30 flex flex-wrap items-center gap-1 border-b border-background-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur transition-[border-radius] ${toolbarSticky ? 'rounded-b-lg' : 'rounded-lg'}`}>
+	      <div className={`sticky top-0 z-30 flex flex-wrap items-center gap-1 border-b border-background-200 bg-white/95 px-3 py-2 backdrop-blur transition-[border-radius] ${toolbarSticky ? 'rounded-b-lg max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:rounded-none max-md:border-x-0 max-md:px-4' : 'rounded-lg'}`}>
         <EditorIconButton label="Texto" icon="ri-text" onClick={() => runCommand('formatBlock', 'p')} />
         <EditorIconButton label="Intertítulo" icon="ri-heading" onClick={() => runCommand('formatBlock', 'h2')} />
         <EditorIconButton label="Subtítulo interno" icon="ri-h-3" onClick={() => runCommand('formatBlock', 'h3')} />
@@ -4283,7 +4289,9 @@ export default function EditorialPage() {
   const profileAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const manualSuggestionFileRef = useRef<HTMLInputElement | null>(null);
   const manualSuggestionListRef = useRef<HTMLDivElement | null>(null);
+  const manualSuggestionEndRef = useRef<HTMLDivElement | null>(null);
   const manualSuggestionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const manualSuggestionPollsRef = useRef<Record<string, number>>({});
   const studioPublishMenuRef = useRef<HTMLDivElement | null>(null);
   const initialAccountUrlRef = useRef({ pathname: location.pathname, search: location.search });
 
@@ -4562,6 +4570,25 @@ export default function EditorialPage() {
     }
   }, [isAdmin, overviewDays, radarDateFilter, radarGenerationFilter]);
 
+  const fetchEditorialSuggestionById = useCallback(async (suggestionId: string) => {
+    if (!isAdmin || !/^[0-9a-f-]{36}$/i.test(suggestionId)) return null;
+    const { data } = await supabase.auth.getSession();
+    const accessToken = data.session?.access_token;
+    if (!accessToken) return null;
+
+    const params = new URLSearchParams({ suggestionId });
+    const response = await fetch(`/api/asnoticias-editorial-analytics?${params.toString()}`, {
+      cache: 'no-store',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+    if (!response.ok) return null;
+
+    const payload = await response.json() as { suggestion?: Record<string, unknown> | null };
+    return payload.suggestion ? mapEditorialSuggestion(payload.suggestion) : null;
+  }, [isAdmin]);
+
   const loadTeamMembers = useCallback(async () => {
     if (!isAdmin) {
       setTeamMembers([]);
@@ -4783,6 +4810,49 @@ export default function EditorialPage() {
     }
   }, [showToast]);
 
+  const trackSuggestionGeneration = useCallback((suggestionId: string) => {
+    if (!/^[0-9a-f-]{36}$/i.test(suggestionId) || manualSuggestionPollsRef.current[suggestionId]) return;
+
+    const token = Date.now();
+    const startedAt = Date.now();
+    manualSuggestionPollsRef.current[suggestionId] = token;
+
+    const poll = async (attempt: number) => {
+      await wait(Math.min(GENERATION_STATUS_MAX_DELAY_MS, 3500 + attempt * 1500));
+      if (manualSuggestionPollsRef.current[suggestionId] !== token) return;
+
+      const updatedSuggestion = await fetchEditorialSuggestionById(suggestionId).catch(() => null);
+      if (manualSuggestionPollsRef.current[suggestionId] !== token) return;
+
+      if (updatedSuggestion) {
+        setEditorialSuggestions((current) => [
+          updatedSuggestion,
+          ...current.filter((item) => item.id !== updatedSuggestion.id),
+        ]);
+
+        const stillRunning = updatedSuggestion.generationStatus === 'running' || updatedSuggestion.generationStatus === 'draft_ready';
+        const finished = !stillRunning || suggestionIsFullyGenerated(updatedSuggestion);
+        if (finished) {
+          delete manualSuggestionPollsRef.current[suggestionId];
+          if (updatedSuggestion.generatedPostSlug) {
+            void loadPosts(profileRef.current, { silent: true });
+          }
+          void loadEditorialMetrics();
+          return;
+        }
+      }
+
+      if (Date.now() - startedAt >= GENERATION_STATUS_POLL_TIMEOUT_MS) {
+        delete manualSuggestionPollsRef.current[suggestionId];
+        return;
+      }
+
+      void poll(attempt + 1);
+    };
+
+    void poll(0);
+  }, [fetchEditorialSuggestionById, loadEditorialMetrics, loadPosts]);
+
   const scheduleReelSocialChannels = useCallback(async (suggestion: EditorialSuggestion, platforms: ReelSocialPlatform[], caption: string, scheduledAt: string) => {
     const uniquePlatforms = reelSocialChannels
       .map((channel) => channel.platform)
@@ -4875,6 +4945,7 @@ export default function EditorialPage() {
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'No se pudo enviar la pauta al generador.');
 
       showToast(options?.reelOnly ? 'Vídeo enviado al generador. El enlace aparecerá aquí al terminar.' : options?.articleOnly ? 'Artículo enviado al generador. El enlace aparecerá aquí al terminar.' : 'Pauta enviada al generador. El enlace aparecerá aquí al terminar.', 'success');
+      trackSuggestionGeneration(suggestion.id);
       await loadEditorialMetrics();
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No se pudo enviar la pauta al generador.';
@@ -4885,7 +4956,7 @@ export default function EditorialPage() {
     } finally {
       setGeneratingSuggestionIds((current) => current.filter((id) => id !== suggestion.id));
     }
-  }, [generatingSuggestionIds, loadEditorialMetrics, showToast]);
+  }, [generatingSuggestionIds, loadEditorialMetrics, showToast, trackSuggestionGeneration]);
 
   const requestGeneratePostFromSuggestion = useCallback((suggestion: EditorialSuggestion) => {
     const savedSettings = savedStudioPublicationSettings(suggestion);
@@ -5009,10 +5080,31 @@ export default function EditorialPage() {
 
   useEffect(() => {
     if (activeTab !== 'studio' || radarPanelTab !== 'manual') return;
-    const element = manualSuggestionListRef.current;
-    if (!element) return;
-    element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' });
-  }, [activeTab, radarPanelTab, manualSuggestionThreads.length, latestManualSuggestion?.generationStatus, latestManualSuggestion?.generatedPostSlug]);
+    window.requestAnimationFrame(() => {
+      manualSuggestionEndRef.current?.scrollIntoView({ block: 'end' });
+    });
+  }, [
+    activeTab,
+    radarPanelTab,
+    manualSuggestionThreads.length,
+    latestManualSuggestion?.generationStatus,
+    latestManualSuggestion?.generatedPostSlug,
+    latestManualSuggestion?.generatedReelUrl,
+    latestManualSuggestion?.generationFinishedAt,
+  ]);
+
+  useEffect(() => {
+    if (activeTab !== 'studio' || radarPanelTab !== 'manual') return;
+    manualSuggestionThreads.forEach((item) => {
+      const stillWaiting = item.generationStatus === 'running'
+        || (item.generationStatus === 'draft_ready' && !suggestionIsFullyGenerated(item));
+      if (stillWaiting) trackSuggestionGeneration(item.id);
+    });
+  }, [activeTab, manualSuggestionThreads, radarPanelTab, trackSuggestionGeneration]);
+
+  useEffect(() => () => {
+    manualSuggestionPollsRef.current = {};
+  }, []);
 
   useEffect(() => {
     const textarea = manualSuggestionTextareaRef.current;
@@ -5680,6 +5772,17 @@ export default function EditorialPage() {
     void loadEditorialMetrics();
     void loadTeamMembers();
   }, [loadEditorialMetrics, loadTeamMembers, otpVerified, profile, showToast]);
+
+  useEffect(() => {
+    if (isFormRoute || loading || !otpVerified || !profile) return;
+    if (activeTab === 'posts' || activeTab === 'review') {
+      void loadPosts(profile, { silent: true });
+      return;
+    }
+    if (activeTab === 'studio' || activeTab === 'analytics') {
+      void loadEditorialMetrics();
+    }
+  }, [activeTab, isFormRoute, loadEditorialMetrics, loadPosts, loading, otpVerified, profile]);
 
   useEffect(() => {
     if (!otpVerified || !authUser) return;
@@ -7471,7 +7574,16 @@ export default function EditorialPage() {
   };
 
 	  return (
-    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`${isFormRoute ? 'h-[100dvh] overflow-y-auto overscroll-contain' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
+    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'h-[100dvh] overflow-y-auto overscroll-contain' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
+      <style>{`
+        @media (max-width: 767px) {
+          .as-editorial-shell input:not([type="checkbox"]):not([type="radio"]),
+          .as-editorial-shell textarea,
+          .as-editorial-shell select {
+            font-size: 16px;
+          }
+        }
+      `}</style>
 	      <header ref={accountHeaderRef} className={`${isFormRoute ? 'relative' : 'sticky top-0'} z-30 shrink-0 border-b border-background-200 bg-background-50/95 backdrop-blur`}>
 	        <div className="mx-auto flex h-16 max-w-[1500px] items-center gap-5 px-4 md:px-6">
 	          <Link to="/conta" className="group flex shrink-0 items-center" aria-label="Mi cuenta AS Noticias">
@@ -7556,10 +7668,10 @@ export default function EditorialPage() {
               <form onSubmit={confirmSavePost} className="mx-auto flex h-full min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_380px]">
                 <div className="sticky top-0 z-20 flex shrink-0 border-b border-background-200 bg-background-50 p-2 md:hidden">
                   <div className="grid w-full grid-cols-2 rounded-lg border border-background-200 bg-background-100 p-1">
-                    <button type="button" onClick={() => setMobilePostFormTab('content')} className={`h-9 rounded-md text-sm font-semibold ${mobilePostFormTab === 'content' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500'}`}>
+                    <button type="button" onClick={() => setMobilePostFormTab('content')} className={`h-9 rounded-md text-sm font-semibold ${mobilePostFormTab === 'content' ? 'bg-white text-foreground-950' : 'text-foreground-500'}`}>
                       Contenido
                     </button>
-                    <button type="button" onClick={() => setMobilePostFormTab('settings')} className={`h-9 rounded-md text-sm font-semibold ${mobilePostFormTab === 'settings' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500'}`}>
+                    <button type="button" onClick={() => setMobilePostFormTab('settings')} className={`h-9 rounded-md text-sm font-semibold ${mobilePostFormTab === 'settings' ? 'bg-white text-foreground-950' : 'text-foreground-500'}`}>
                       Ajustes
                     </button>
                   </div>
@@ -7599,8 +7711,8 @@ export default function EditorialPage() {
                   </div>
                   </div>
                 </div>
-	                <aside className={`min-h-0 flex-1 border-t border-background-200 lg:flex lg:h-full lg:flex-col lg:overflow-hidden lg:border-l lg:border-t-0 lg:border-background-200 ${mobilePostFormTab === 'settings' ? 'flex flex-col overflow-hidden' : 'hidden'}`}>
-	                  <div className="min-h-0 flex-1 lg:overflow-y-auto">
+	                <aside className={`min-h-0 flex-1 lg:flex lg:h-full lg:flex-col lg:overflow-hidden lg:border-l lg:border-background-200 ${mobilePostFormTab === 'settings' ? 'flex flex-col overflow-hidden' : 'hidden'}`}>
+	                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
 	                  <section className="border-b border-background-200 px-4 py-5 md:px-6">
 	                    <div className="mb-4 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
@@ -7763,7 +7875,7 @@ export default function EditorialPage() {
                         <button
                           type="button"
 	                          onClick={confirmClearEditingImage}
-                          className="absolute right-3 top-3 w-9 h-9 rounded-full bg-background-50/95 text-red-600 shadow-lg flex items-center justify-center hover:bg-red-50"
+                          className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-background-50/95 text-red-600 hover:bg-red-50"
                           aria-label="Apagar imagem"
                           title="Apagar imagem"
                         >
@@ -9113,7 +9225,7 @@ export default function EditorialPage() {
 	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-auto p-3 pb-56 md:p-5 md:pb-64">
+	                          <div ref={manualSuggestionListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 pb-56 md:p-5 md:pb-64">
 	                            <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-2">
 		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 				                                const isGenerated = suggestionIsFullyGenerated(item);
@@ -9265,6 +9377,7 @@ export default function EditorialPage() {
 	                              }) : (
 	                                <div className="min-h-[360px]" aria-label="Sin pautas manuales todavía" />
 	                              )}
+	                              <div ref={manualSuggestionEndRef} className="h-px" aria-hidden="true" />
 	                            </div>
 	                          </div>
 	                          <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-[2147483645] px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-20 md:absolute md:px-5 md:pb-4 md:pt-24">
@@ -9279,7 +9392,7 @@ export default function EditorialPage() {
                                   WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 0.12) 22%, rgb(0 0 0 / 0.34) 45%, rgb(0 0 0 / 0.72) 74%, black 100%)',
                                 }}
                               />
-                            <div className="pointer-events-auto relative mx-auto max-w-4xl rounded-2xl border border-background-200 bg-white p-2 shadow-sm">
+                            <div className="pointer-events-auto relative mx-auto max-w-4xl rounded-2xl border border-background-200 bg-white p-2">
 	                              {(manualSuggestionPendingUploads.length > 0 || manualSuggestionForm.attachments.length > 0) && (
 	                                <div className="-mx-2 mb-2 overflow-x-auto px-2 pb-1">
 	                                  <div className="flex w-max min-w-full gap-2">
@@ -9321,7 +9434,7 @@ export default function EditorialPage() {
 	                                  </div>
 	                                </div>
 	                              )}
-	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[200px] min-h-8 w-full resize-none rounded-xl bg-white px-3 py-2 text-sm leading-5 outline-none disabled:cursor-not-allowed disabled:text-foreground-400" required />
+	                              <textarea ref={manualSuggestionTextareaRef} value={manualSuggestionForm.prompt} onChange={(event) => updateManualSuggestionPrompt(event.target.value)} rows={1} placeholder={manualSuggestionBusy ? 'Studio está generando la pauta anterior...' : 'Escribe el prompt de la pauta...'} disabled={manualSuggestionBusy} className="max-h-[200px] min-h-8 w-full resize-none rounded-xl bg-white px-3 py-2 text-base leading-6 outline-none disabled:cursor-not-allowed disabled:text-foreground-400 md:text-sm md:leading-5" required />
 	                              <div className="mt-1 flex items-center justify-between gap-2">
 	                                <div className="flex min-w-0 flex-wrap items-center gap-2">
 	                                  <input ref={manualSuggestionFileRef} type="file" multiple accept="image/*,.heic,.heif,video/*,.mkv,.avi,.mpeg,.mpg,.3gp,application/pdf,text/plain,.doc,.docx,.rtf" className="hidden" onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; files.forEach((file) => void uploadManualSuggestionAttachment(file)); }} />

@@ -114,15 +114,15 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
       is_favorite,
       discovered_at,
       updated_at,
-      generated_post_id
-      ,generation_options
-      ,content_kind
-      ,attachment_urls
-      ,attachment_names
-      ,attachment_kinds
-      ,generated_reel_url
-      ,generated_reel_provider_url
-      ,generated_reel_provider_id
+      generated_post_id,
+      generation_options,
+      content_kind,
+      attachment_urls,
+      attachment_names,
+      attachment_kinds,
+      generated_reel_url,
+      generated_reel_provider_url,
+      generated_reel_provider_id
     `)
     .neq('territory', 'Sin territorio')
     .order('discovered_at', { ascending: false })
@@ -205,6 +205,73 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
 
       return toTime(b.discovered_at) - toTime(a.discovered_at);
     });
+}
+
+async function loadEditorialSuggestionById(suggestionId: string) {
+  if (!supabaseAdmin) return null;
+
+  const { data: suggestion, error } = await supabaseAdmin
+    .from('editorial_suggestions')
+    .select(`
+      id,
+      title,
+      summary,
+      category,
+      source_name,
+      source_url,
+      source_published_at,
+      territory,
+      score,
+      status,
+      generation_status,
+      generation_started_at,
+      generation_finished_at,
+      generation_error,
+      reason,
+      tags,
+      is_favorite,
+      discovered_at,
+      updated_at,
+      generated_post_id
+      ,generation_options
+      ,content_kind
+      ,attachment_urls
+      ,attachment_names
+      ,attachment_kinds
+      ,generated_reel_url
+      ,generated_reel_provider_url
+      ,generated_reel_provider_id
+    `)
+    .eq('id', suggestionId)
+    .maybeSingle();
+
+  if (error) {
+    console.error('asnoticias-editorial-analytics single suggestion error', error);
+    throw error;
+  }
+  if (!suggestion) return null;
+
+  let generatedPost: any = null;
+  if (suggestion.generated_post_id) {
+    const { data: post, error: postError } = await supabaseAdmin
+      .from('posts')
+      .select('id, slug, title, status, created_at, published_at')
+      .eq('id', suggestion.generated_post_id)
+      .maybeSingle();
+    if (postError) {
+      console.error('asnoticias-editorial-analytics single generated post error', postError);
+    } else {
+      generatedPost = post;
+    }
+  }
+
+  return {
+    ...suggestion,
+    generated_post_slug: generatedPost?.slug || '',
+    generated_post_title: generatedPost?.title || '',
+    generated_post_status: generatedPost?.status || '',
+    generated_post_time: generatedPost ? toTime(generatedPost.published_at || generatedPost.created_at) : 0,
+  };
 }
 
 async function loadPublicNewsSuggestions() {
@@ -312,6 +379,13 @@ export default async function handler(request, response) {
     const editorialUser = await findAsNoticiasUser(auth.authUser);
     if (!isAdminRole(editorialUser?.role)) {
       response.status(403).json({ error: 'Apenas administradores do AS Noticias podem ver analytics.' });
+      return;
+    }
+
+    const suggestionId = String(request.query?.suggestionId || request.query?.suggestion_id || '').trim();
+    if (/^[0-9a-f-]{36}$/i.test(suggestionId)) {
+      const suggestion = await loadEditorialSuggestionById(suggestionId);
+      response.status(200).json({ suggestion });
       return;
     }
 
