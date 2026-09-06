@@ -7747,16 +7747,16 @@ export default function EditorialPage() {
   };
 
 	  return (
-    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'as-editorial-mobile-viewport overflow-y-auto overscroll-contain md:h-screen' : usesLockedPanelScroll ? 'as-editorial-mobile-viewport flex min-h-0 flex-col overflow-hidden md:h-screen' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} w-full max-w-[100vw] overflow-x-hidden bg-background-50 text-foreground-950`}>
+    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'as-editorial-mobile-viewport overflow-y-auto overscroll-contain md:h-screen' : usesLockedPanelScroll ? 'flex min-h-screen flex-col md:h-screen md:min-h-0 md:overflow-hidden' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} w-full max-w-[100vw] overflow-x-hidden bg-background-50 text-foreground-950`}>
       <style>{`
         @media (max-width: 767px) {
           .as-editorial-shell {
             --account-viewport-height: 100vh;
+            --account-header-height: 6.75rem;
           }
-          @supports (height: 100lvh) {
-            .as-editorial-shell {
-              --account-viewport-height: 100lvh;
-            }
+          .as-editorial-shell .as-editorial-panel-fill {
+            height: calc(100vh - var(--account-header-height));
+            min-height: calc(100vh - var(--account-header-height));
           }
           .as-editorial-shell.as-editorial-mobile-viewport,
           .as-editorial-shell .as-editorial-mobile-viewport {
@@ -7795,10 +7795,15 @@ export default function EditorialPage() {
 	            display: block;
 	            height: 10rem;
 	          }
+          .as-editorial-shell .account-scroll-safe {
+            padding-bottom: calc(env(safe-area-inset-bottom) + 7rem);
+            scroll-padding-bottom: calc(env(safe-area-inset-bottom) + 7rem);
+          }
 	          .as-editorial-shell .post-table-scroll {
 	            overscroll-behavior: none;
 	            scrollbar-gutter: stable;
-	            padding-bottom: calc(env(safe-area-inset-bottom) + 5rem);
+	            padding-bottom: calc(env(safe-area-inset-bottom) + 7rem);
+	            scroll-padding-bottom: calc(env(safe-area-inset-bottom) + 7rem);
 	            touch-action: pan-x pan-y;
 	            -webkit-overflow-scrolling: touch;
 	          }
@@ -7881,7 +7886,7 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'as-editorial-mobile-viewport w-full overflow-hidden md:h-screen' : usesLockedPanelScroll ? 'flex min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1'} w-full max-w-[100vw] overflow-x-hidden bg-background-50`}>
+      <div className={`${isFormRoute ? 'as-editorial-mobile-viewport w-full overflow-hidden md:h-screen' : usesLockedPanelScroll ? 'as-editorial-panel-fill flex min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1'} w-full max-w-[100vw] overflow-x-hidden bg-background-50`}>
         {isFormRoute ? (
           <section className="as-editorial-mobile-viewport flex flex-col overflow-hidden bg-background-50 md:h-screen">
 	            {editing ? (
@@ -9237,7 +9242,7 @@ export default function EditorialPage() {
 	                              </div>
 	                            </div>
 	                          </div>
-		                          <div className="min-h-0 max-w-full flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
+		                          <div className="account-scroll-safe min-h-0 max-w-full flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
 	                            {filteredEditorialSuggestions.length ? (
 	                              <div className="grid min-w-0 max-w-full gap-3 xl:grid-cols-2">
 			                                {filteredEditorialSuggestions.map((item) => {
@@ -9369,7 +9374,7 @@ export default function EditorialPage() {
 	                              </div>
 	                            </div>
 	                          </div>
-	                          <div className="min-h-0 flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
+	                          <div className="account-scroll-safe min-h-0 flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
 	                          {filteredPublicNewsSuggestions.length ? (
 	                            <div className="grid min-w-0 max-w-full gap-3 xl:grid-cols-2">
 	                              {filteredPublicNewsSuggestions.map((item) => {
@@ -9767,7 +9772,7 @@ export default function EditorialPage() {
 	                          </footer>
 	                        </form>
 	                      ) : (
-		                        <div className="min-h-0 flex-1 overflow-auto bg-background-50 p-5">
+		                        <div className="account-scroll-safe min-h-0 flex-1 overflow-auto bg-background-50 p-5">
 	                          {generatedReelSuggestions.length ? (
 	                            <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-7">
                               {generatedReelSuggestions.map((item) => {
