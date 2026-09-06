@@ -381,15 +381,15 @@ const publisherPostTableColumnWidths: Record<PostTableColumnKey, number> = {
 };
 
 const mobilePublisherPostTableColumnWidths: Record<PostTableColumnKey, number> = {
-  news: 20,
-  category: 10,
+  news: 18,
+  category: 9,
   status: 10,
   publication: 12,
-  author: 9,
+  author: 8,
   metrics: 13,
-  breaking: 8,
-  featured: 8,
-  actions: 10,
+  breaking: 9,
+  featured: 9,
+  actions: 12,
 };
 
 const standardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
@@ -405,15 +405,15 @@ const standardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
 };
 
 const mobileStandardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
-  news: 22,
-  category: 11,
+  news: 20,
+  category: 10,
   status: 12,
   publication: 14,
-  author: 13,
+  author: 12,
   metrics: 0,
   breaking: 10,
-  featured: 8,
-  actions: 10,
+  featured: 10,
+  actions: 12,
 };
 
 const postTableColumnMinWidths: Record<PostTableColumnKey, number> = {
@@ -1689,7 +1689,7 @@ function PostListImagePreview({ post }: { post: DatabasePost }) {
   const showImage = hasUsableNewsImage(imageUrl) && !failed;
 
   return (
-    <div className="relative h-10 w-[72px] shrink-0 overflow-hidden rounded-md border border-background-200 bg-background-100 md:h-[54px] md:w-24">
+    <div className="relative h-9 w-16 shrink-0 overflow-hidden rounded-md border border-background-200 bg-background-100 md:h-[54px] md:w-24">
       {showImage ? (
         <NewsImage
           src={imageUrl}
@@ -4315,6 +4315,7 @@ export default function EditorialPage() {
   const postsRef = useRef<DatabasePost[]>([]);
   const profileAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const manualSuggestionFileRef = useRef<HTMLInputElement | null>(null);
+  const postTableScrollRef = useRef<HTMLDivElement | null>(null);
   const manualSuggestionListRef = useRef<HTMLDivElement | null>(null);
   const manualSuggestionComposerRef = useRef<HTMLElement | null>(null);
   const manualSuggestionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -5864,6 +5865,74 @@ export default function EditorialPage() {
     if (!otpVerified || !authUser) return;
     void loadNotificationPreferences(authUser);
   }, [authUser, loadNotificationPreferences, otpVerified]);
+
+  useEffect(() => {
+    if (!isMobileViewport || (activeTab !== 'posts' && activeTab !== 'review')) return;
+    const scroller = postTableScrollRef.current;
+    if (!scroller) return;
+
+    let startX = 0;
+    let startY = 0;
+    let startLeft = 0;
+    let startTop = 0;
+    let lockedAxis: 'x' | 'y' | null = null;
+    const lockThreshold = 8;
+
+    const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+
+    const handleTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) {
+        lockedAxis = null;
+        return;
+      }
+      const touch = event.touches[0];
+      startX = touch.clientX;
+      startY = touch.clientY;
+      startLeft = scroller.scrollLeft;
+      startTop = scroller.scrollTop;
+      lockedAxis = null;
+    };
+
+    const handleTouchMove = (event: TouchEvent) => {
+      if (event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      const deltaX = touch.clientX - startX;
+      const deltaY = touch.clientY - startY;
+
+      if (!lockedAxis) {
+        if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) < lockThreshold) return;
+        lockedAxis = Math.abs(deltaX) > Math.abs(deltaY) * 1.1 ? 'x' : 'y';
+      }
+
+      event.preventDefault();
+      if (lockedAxis === 'x') {
+        const maxLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+        scroller.scrollLeft = clamp(startLeft - deltaX, 0, maxLeft);
+        scroller.scrollTop = startTop;
+        return;
+      }
+
+      const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      scroller.scrollTop = clamp(startTop - deltaY, 0, maxTop);
+      scroller.scrollLeft = startLeft;
+    };
+
+    const clearLock = () => {
+      lockedAxis = null;
+    };
+
+    scroller.addEventListener('touchstart', handleTouchStart, { passive: true });
+    scroller.addEventListener('touchmove', handleTouchMove, { passive: false });
+    scroller.addEventListener('touchend', clearLock);
+    scroller.addEventListener('touchcancel', clearLock);
+
+    return () => {
+      scroller.removeEventListener('touchstart', handleTouchStart);
+      scroller.removeEventListener('touchmove', handleTouchMove);
+      scroller.removeEventListener('touchend', clearLock);
+      scroller.removeEventListener('touchcancel', clearLock);
+    };
+  }, [activeTab, filteredPosts.length, isMobileViewport, loading, pendingReviewPosts.length]);
 
   useEffect(() => {
     if (!otpVerified || loading) return;
@@ -7700,8 +7769,9 @@ export default function EditorialPage() {
             height: 10rem;
           }
           .as-editorial-shell .post-table-scroll {
-            overscroll-behavior: contain;
+            overscroll-behavior: none;
             scrollbar-gutter: stable;
+            touch-action: none;
             -webkit-overflow-scrolling: touch;
           }
         }
@@ -9813,8 +9883,8 @@ export default function EditorialPage() {
 	                      </div>
 	                    </div>
 	                  ) : (
-		                    <div className="post-table-scroll h-[calc(100dvh-8.5rem)] w-full max-w-full overflow-auto bg-background-50 md:h-full md:overflow-x-hidden md:overflow-y-auto">
-	                      <table ref={postTableRef} className="min-w-[900px] table-fixed border-separate border-spacing-0 text-sm md:w-full md:min-w-0">
+                    <div ref={postTableScrollRef} className="post-table-scroll h-[calc(100dvh-8.5rem)] w-full max-w-full overflow-auto bg-background-50 md:h-full md:overflow-x-hidden md:overflow-y-auto">
+	                      <table ref={postTableRef} className="w-[820px] table-fixed border-separate border-spacing-0 text-sm md:w-full md:min-w-0">
 	                        {renderPostTableColgroup()}
 	                        <thead className="bg-background-100 text-foreground-500">
 	                          <tr>
@@ -9875,7 +9945,7 @@ export default function EditorialPage() {
 	                            return (
                               <tr key={post.id} className="align-middle">
                                 <td className="overflow-hidden px-3 py-4">
-                                  <div className="flex min-w-0 items-center gap-3">
+                                  <div className="flex min-w-0 items-center gap-2 md:gap-3">
                                     <PostListImagePreview post={post} />
                                     <div className="min-w-0">
                                       <p className="flex items-center gap-2 font-semibold text-foreground-950 line-clamp-1">
