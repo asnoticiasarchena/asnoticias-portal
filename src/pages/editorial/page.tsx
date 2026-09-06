@@ -7782,7 +7782,7 @@ export default function EditorialPage() {
 	            -webkit-overflow-scrolling: touch;
 	          }
 	          .as-editorial-shell .manual-generator-end-spacer {
-	            height: calc(var(--manual-composer-height, 128px) + 20px);
+	            height: var(--manual-composer-height, 128px);
 	          }
           .as-editorial-shell .manual-generator-footer {
             background: transparent;
@@ -9449,9 +9449,9 @@ export default function EditorialPage() {
 	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="manual-generator-form relative flex h-full min-h-0 w-full max-w-full flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="manual-generator-list flex min-h-0 w-full flex-1 flex-col-reverse overflow-x-hidden overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
-	                            <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-5">
-		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
+	                          <div ref={manualSuggestionListRef} className="manual-generator-list flex min-h-0 w-full flex-1 flex-col-reverse gap-5 overflow-x-hidden overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
+		                            <div className="manual-generator-end-spacer h-5 shrink-0" aria-hidden="true" />
+		                              {manualSuggestionThreads.length ? manualSuggestionThreads.slice().reverse().map((item) => {
 				                                const isGenerated = suggestionIsFullyGenerated(item);
 				                                const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
 				                                const isGenerating = !isGenerated && workflowRunning;
@@ -9468,7 +9468,7 @@ export default function EditorialPage() {
 		                                const reelProgressLabel = item.generationProgress?.label || 'Generando vídeo';
 		                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
 	                                return (
-	                                  <div key={item.id} className="flex min-w-0 max-w-full flex-col gap-3 overflow-hidden">
+		                                  <div key={item.id} className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-3 overflow-hidden">
 	                                    <article className="ml-auto max-w-[82%] min-w-0 overflow-hidden rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
 	                                      <span className="mb-2 inline-flex rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white">
 		                                        {effectiveContentKind === 'reels' ? 'Vídeo' : effectiveContentKind === 'article_reels' ? 'Artículo + vídeo' : 'Artículo'}
@@ -9605,10 +9605,8 @@ export default function EditorialPage() {
 	                                  </div>
 	                                );
 		                              }) : (
-		                                <div className="min-h-[360px]" aria-label="Sin pautas manuales todavía" />
+		                                <div className="mx-auto min-h-[360px] w-full max-w-4xl" aria-label="Sin pautas manuales todavía" />
 		                              )}
-		                              <div className="manual-generator-end-spacer h-5 shrink-0" aria-hidden="true" />
-		                            </div>
 		                          </div>
 	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-0 bg-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+0.125rem)] pt-2 md:px-5 md:pb-4">
                               <div
