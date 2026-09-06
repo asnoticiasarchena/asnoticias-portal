@@ -7726,30 +7726,6 @@ export default function EditorialPage() {
     || activeTab === 'analytics'
     || activeTab === 'team';
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const shell = accountMainRef.current;
-    const header = accountHeaderRef.current;
-    if (!shell || !header) return;
-
-    const updateAccountHeaderHeight = () => {
-      shell.style.setProperty('--account-header-height', `${Math.ceil(header.getBoundingClientRect().height)}px`);
-    };
-
-    updateAccountHeaderHeight();
-    let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(updateAccountHeaderHeight);
-      observer.observe(header);
-    }
-    window.addEventListener('resize', updateAccountHeaderHeight);
-
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', updateAccountHeaderHeight);
-    };
-  }, [activeTab, isFormRoute]);
-
   const handleFormWheelCapture = (event: React.WheelEvent<HTMLElement>) => {
     if (!isFormRoute || event.deltaY <= 0) return;
     const scroller = accountMainRef.current;
