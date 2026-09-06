@@ -5081,7 +5081,7 @@ export default function EditorialPage() {
     if (activeTab !== 'studio' || radarPanelTab !== 'manual') return;
     window.requestAnimationFrame(() => {
       const scroller = manualSuggestionListRef.current;
-      if (scroller) scroller.scrollTop = 0;
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
     });
   }, [
     activeTab,
@@ -9225,7 +9225,7 @@ export default function EditorialPage() {
 	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
+	                          <div ref={manualSuggestionListRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
 	                            <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
 		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 				                                const isGenerated = suggestionIsFullyGenerated(item);
