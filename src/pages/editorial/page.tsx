@@ -381,15 +381,15 @@ const publisherPostTableColumnWidths: Record<PostTableColumnKey, number> = {
 };
 
 const mobilePublisherPostTableColumnWidths: Record<PostTableColumnKey, number> = {
-  news: 19,
-  category: 11,
+  news: 20,
+  category: 10,
   status: 10,
   publication: 12,
   author: 9,
-  metrics: 16,
-  breaking: 7,
+  metrics: 13,
+  breaking: 8,
   featured: 8,
-  actions: 8,
+  actions: 10,
 };
 
 const standardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
@@ -405,15 +405,15 @@ const standardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
 };
 
 const mobileStandardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
-  news: 24,
-  category: 12,
+  news: 22,
+  category: 11,
   status: 12,
   publication: 14,
   author: 13,
   metrics: 0,
-  breaking: 9,
+  breaking: 10,
   featured: 8,
-  actions: 8,
+  actions: 10,
 };
 
 const postTableColumnMinWidths: Record<PostTableColumnKey, number> = {
@@ -1689,7 +1689,7 @@ function PostListImagePreview({ post }: { post: DatabasePost }) {
   const showImage = hasUsableNewsImage(imageUrl) && !failed;
 
   return (
-    <div className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded-md border border-background-200 bg-background-100">
+    <div className="relative h-10 w-[72px] shrink-0 overflow-hidden rounded-md border border-background-200 bg-background-100 md:h-[54px] md:w-24">
       {showImage ? (
         <NewsImage
           src={imageUrl}
@@ -7508,7 +7508,21 @@ export default function EditorialPage() {
 	    navigate(getAccountTabUrl(tab));
 	  };
 	  const tablePosts = activeTab === 'review' ? pendingReviewPosts : filteredPosts;
+	  const renderPostTableColgroup = () => (
+	    <colgroup>
+	      <col style={{ width: `${activePostTableColumnWidths.news}%` }} />
+	      <col style={{ width: `${activePostTableColumnWidths.category}%` }} />
+	      <col style={{ width: `${activePostTableColumnWidths.status}%` }} />
+	      <col style={{ width: `${activePostTableColumnWidths.publication}%` }} />
+	      <col style={{ width: `${activePostTableColumnWidths.author}%` }} />
+	      {isAdmin && <col style={{ width: `${activePostTableColumnWidths.metrics}%` }} />}
+	      <col style={{ width: `${activePostTableColumnWidths.breaking}%` }} />
+	      <col style={{ width: `${activePostTableColumnWidths.featured}%` }} />
+	      <col style={{ width: `${activePostTableColumnWidths.actions}%` }} />
+	    </colgroup>
+	  );
 	  const renderPostTableResizeHandle = (columnKey: PostTableColumnKey) => {
+	    if (isMobileViewport) return null;
 	    const columnIndex = visiblePostTableColumns.indexOf(columnKey);
 	    if (columnIndex < 0 || columnIndex >= visiblePostTableColumns.length - 1) return null;
 
@@ -7667,7 +7681,7 @@ export default function EditorialPage() {
           .as-editorial-shell .manual-generator-list {
             min-height: 0;
             overflow-y: auto;
-            padding-bottom: calc(var(--manual-composer-height, 128px) + env(safe-area-inset-bottom) + 1.25rem);
+            padding-bottom: calc(var(--manual-composer-height, 128px) + env(safe-area-inset-bottom) + 2rem);
             touch-action: pan-y;
             -webkit-overflow-scrolling: touch;
           }
@@ -7682,9 +7696,18 @@ export default function EditorialPage() {
             display: block;
             height: 10rem;
           }
-          .as-editorial-shell .post-table-scroll {
-            overscroll-behavior: contain;
+          .as-editorial-shell .post-table-x-scroll {
+            overscroll-behavior-x: contain;
+            overscroll-behavior-y: none;
             scrollbar-gutter: stable;
+            -webkit-overflow-scrolling: touch;
+          }
+          .as-editorial-shell .post-table-body-scroll {
+            overscroll-behavior-y: contain;
+            overscroll-behavior-x: none;
+            scrollbar-gutter: stable;
+            touch-action: pan-y;
+            -webkit-overflow-scrolling: touch;
           }
         }
       `}</style>
@@ -9230,8 +9253,9 @@ export default function EditorialPage() {
 	                        </>
 	                      ) : radarPanelTab === 'public' ? (
 	                        <div className="flex min-h-0 max-w-full flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div className="shrink-0 border-b border-background-200 bg-white px-3 py-2 md:px-5 md:py-3">
-	                            <div className="flex max-w-full gap-2 overflow-x-auto overscroll-x-contain">
+	                          <div className="max-w-full shrink-0 overflow-hidden border-b border-background-200 bg-white py-2 md:py-3">
+	                            <div className="max-w-full overflow-x-auto overscroll-x-contain px-3 md:px-5">
+	                              <div className="flex w-max min-w-full">
 	                              {[
 	                                ['active', 'Activas'],
 	                                ['new', 'Nuevas'],
@@ -9244,11 +9268,12 @@ export default function EditorialPage() {
 	                                  key={value}
 	                                  type="button"
 	                                  onClick={() => setPublicSuggestionStatusFilter(value as PublicSuggestionStatusFilter)}
-	                                  className={`inline-flex h-9 shrink-0 items-center rounded-md px-3 text-sm font-semibold transition ${publicSuggestionStatusFilter === value ? 'bg-accent-500 text-white' : 'bg-background-100 text-foreground-600 hover:bg-background-200 hover:text-foreground-900'}`}
+	                                  className={`mr-2 inline-flex h-9 shrink-0 items-center rounded-md px-3 text-sm font-semibold transition last:mr-0 ${publicSuggestionStatusFilter === value ? 'bg-accent-500 text-white' : 'bg-background-100 text-foreground-600 hover:bg-background-200 hover:text-foreground-900'}`}
 	                                >
 	                                  {label}
 	                                </button>
 	                              ))}
+	                              </div>
 	                            </div>
 	                          </div>
 	                          <div className="min-h-0 flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
@@ -9276,13 +9301,15 @@ export default function EditorialPage() {
 	                                      </button>
 	                                    )}
 	                                    {item.attachmentUrls.length > 0 && (
-	                                      <div className="mt-3 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-1">
+	                                      <div className="-mx-4 mt-3 max-w-none overflow-x-auto overscroll-x-contain px-4 pb-1">
+	                                        <div className="flex w-max min-w-full">
 	                                        {item.attachmentUrls.map((url, index) => (
-	                                          <a key={`${item.id}-public-attachment-${url}`} href={url} target="_blank" rel="noreferrer" className="inline-flex h-9 max-w-[min(240px,72vw)] min-w-0 shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 text-xs font-bold text-foreground-700 hover:bg-background-200">
+	                                          <a key={`${item.id}-public-attachment-${url}`} href={url} target="_blank" rel="noreferrer" className="mr-2 inline-flex h-9 max-w-[min(240px,72vw)] min-w-0 shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 text-xs font-bold text-foreground-700 hover:bg-background-200 last:mr-0">
 	                                            <i className={item.attachmentKinds[index]?.startsWith('video/') ? 'ri-video-line text-accent-700' : 'ri-image-line text-accent-700'} />
 	                                            <span className="truncate">{item.attachmentNames[index] || `Anexo ${index + 1}`}</span>
 	                                          </a>
 	                                        ))}
+	                                        </div>
 	                                      </div>
 	                                    )}
 	                                    <div className="mt-auto flex min-w-0 flex-col gap-3 pt-4 sm:flex-row sm:items-end sm:justify-between">
@@ -9355,13 +9382,15 @@ export default function EditorialPage() {
 	                                      </span>
 	                                      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]">{promptText}</p>
 	                                      {item.attachmentUrls.length > 0 && (
-	                                        <div className="mt-3 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-1">
+	                                        <div className="-mx-4 mt-3 max-w-none overflow-x-auto overscroll-x-contain px-4 pb-1">
+	                                          <div className="flex w-max min-w-full">
 	                                          {item.attachmentUrls.map((url, index) => (
-	                                            <a key={`${item.id}-attachment-${url}`} href={url} target="_blank" rel="noreferrer" className="inline-flex max-w-[min(220px,70vw)] min-w-0 shrink-0 items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20">
+	                                            <a key={`${item.id}-attachment-${url}`} href={url} target="_blank" rel="noreferrer" className="mr-2 inline-flex max-w-[min(220px,70vw)] min-w-0 shrink-0 items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20 last:mr-0">
 	                                              <i className="ri-attachment-2 shrink-0" />
 	                                              <span className="min-w-0 truncate">{item.attachmentNames[index] || `Anexo ${index + 1}`}</span>
 	                                            </a>
 	                                          ))}
+	                                          </div>
 	                                        </div>
 	                                      )}
 	                                      {!item.attachmentUrls.length && item.sourceUrl && (
@@ -9487,7 +9516,7 @@ export default function EditorialPage() {
 	                              )}
 	                            </div>
 	                          </div>
-	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-0 bg-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-2 md:px-5 md:pb-4">
+	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-0 bg-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+0.25rem)] pt-2 md:px-5 md:pb-4">
                               <div
                                 aria-hidden="true"
                                 className="manual-generator-fade absolute inset-x-0 bottom-0 hidden h-80 md:block"
@@ -9501,12 +9530,12 @@ export default function EditorialPage() {
                               />
                             <div className="pointer-events-auto relative mx-auto w-full min-w-0 max-w-4xl rounded-2xl border border-background-200 bg-white p-2">
 	                              {(manualSuggestionPendingUploads.length > 0 || manualSuggestionForm.attachments.length > 0) && (
-	                                <div className="-mx-2 mb-2 max-w-full overflow-x-auto overscroll-x-contain px-2 pb-1">
-	                                  <div className="flex w-max min-w-full max-w-full gap-2">
+	                                <div className="-mx-2 mb-2 max-w-none overflow-x-auto overscroll-x-contain px-2 pb-1">
+	                                  <div className="flex w-max min-w-full">
 	                                    {manualSuggestionPendingUploads.map((attachment) => (
 	                                      <span
 	                                        key={attachment.id}
-	                                        className={`flex max-w-[min(320px,76vw)] min-w-0 shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold ring-1 ${
+	                                        className={`mr-2 flex max-w-[min(320px,76vw)] min-w-0 shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold ring-1 last:mr-0 ${
 	                                          attachment.status === 'error'
 	                                            ? 'bg-red-50 text-red-800 ring-red-100'
 	                                            : 'bg-accent-50 text-accent-800 ring-accent-100'
@@ -9530,7 +9559,7 @@ export default function EditorialPage() {
 	                                      </span>
 	                                    ))}
 	                                    {manualSuggestionForm.attachments.map((attachment, index) => (
-	                                      <span key={`${attachment.url}-${index}`} className="flex max-w-[min(260px,72vw)] min-w-0 shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 py-1.5 text-sm font-semibold text-foreground-700">
+	                                      <span key={`${attachment.url}-${index}`} className="mr-2 flex max-w-[min(260px,72vw)] min-w-0 shrink-0 items-center gap-2 rounded-full bg-background-100 px-3 py-1.5 text-sm font-semibold text-foreground-700 last:mr-0">
 	                                        <i className={attachment.kind.startsWith('video/') ? 'ri-video-line text-accent-700' : 'ri-attachment-2 text-accent-700'} />
 	                                        <span className="min-w-0 truncate">{attachment.name}</span>
 	                                        <button type="button" onClick={() => void removeManualSuggestionAttachment(index)} disabled={manualSuggestionBusy || manualSuggestionRemovingUrls.includes(attachment.url)} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-foreground-500 hover:bg-white hover:text-red-600 disabled:opacity-50" aria-label="Quitar anexo">
@@ -9788,71 +9817,67 @@ export default function EditorialPage() {
 	                      </div>
 	                    </div>
 	                  ) : (
-		                    <div className="post-table-scroll h-[calc(100dvh-8.5rem)] w-full max-w-full overflow-auto overscroll-contain bg-background-50 md:h-full md:overflow-x-hidden md:overflow-y-auto">
-	                      <table ref={postTableRef} className="min-w-[820px] table-fixed border-separate border-spacing-0 text-sm md:w-full md:min-w-0">
-	                        <colgroup>
-	                          <col style={{ width: `${activePostTableColumnWidths.news}%` }} />
-	                          <col style={{ width: `${activePostTableColumnWidths.category}%` }} />
-	                          <col style={{ width: `${activePostTableColumnWidths.status}%` }} />
-	                          <col style={{ width: `${activePostTableColumnWidths.publication}%` }} />
-	                          <col style={{ width: `${activePostTableColumnWidths.author}%` }} />
-	                          {isAdmin && <col style={{ width: `${activePostTableColumnWidths.metrics}%` }} />}
-	                          <col style={{ width: `${activePostTableColumnWidths.breaking}%` }} />
-	                          <col style={{ width: `${activePostTableColumnWidths.featured}%` }} />
-	                          <col style={{ width: `${activePostTableColumnWidths.actions}%` }} />
-	                        </colgroup>
-                        <thead className="bg-background-100 text-foreground-500">
-                          <tr>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
-                              <button onClick={() => handleSort('title')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
-                                Noticia <i className={sortIcon('title')} />
-                              </button>
-                              {renderPostTableResizeHandle('news')}
-                            </th>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
-                              <button onClick={() => handleSort('category')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
-                                Categoría <i className={sortIcon('category')} />
-                              </button>
-                              {renderPostTableResizeHandle('category')}
-                            </th>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
-                              <button onClick={() => handleSort('status')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
-                                Estado <i className={sortIcon('status')} />
-                              </button>
-                              {renderPostTableResizeHandle('status')}
-                            </th>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
-                              <button onClick={() => handleSort('published_at')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
-                                Publicación <i className={sortIcon('published_at')} />
-                              </button>
-                              {renderPostTableResizeHandle('publication')}
-                            </th>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
-                              <button onClick={() => handleSort('author_name')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
-                                Autor <i className={sortIcon('author_name')} />
-                              </button>
-                              {renderPostTableResizeHandle('author')}
-                            </th>
-                            {isAdmin && (
-                              <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
-                                <button onClick={() => handleSort('views')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700" title="Ordenar por views">
-                                  Métricas <i className={sortIcon('views')} />
-                                </button>
-                                {renderPostTableResizeHandle('metrics')}
-                              </th>
-                            )}
-                            <th className="sticky top-0 z-20 whitespace-nowrap border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
-                              Breaking
-                              {renderPostTableResizeHandle('breaking')}
-                            </th>
-                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
-                              Destacado
-                              {renderPostTableResizeHandle('featured')}
-                            </th>
-                            <th className="sticky right-0 top-0 z-30 border-b border-background-200 bg-background-100 px-2 py-3 text-center font-semibold">Acciones</th>
-                          </tr>
-                        </thead>
-	                        <tbody className="divide-y divide-background-200">
+			                    <div className="h-[calc(100dvh-8.5rem)] w-full max-w-full overflow-hidden bg-background-50 md:h-full">
+		                      <div className="post-table-x-scroll h-full min-h-0 w-full max-w-full overflow-x-auto overflow-y-hidden">
+		                        <div className="flex h-full min-w-[720px] flex-col md:min-w-0">
+		                          <table ref={postTableRef} className="w-full shrink-0 table-fixed border-separate border-spacing-0 text-sm">
+		                            {renderPostTableColgroup()}
+	                        <thead className="bg-background-100 text-foreground-500">
+	                          <tr>
+	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                              <button onClick={() => handleSort('title')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
+	                                Noticia <i className={sortIcon('title')} />
+	                              </button>
+	                              {renderPostTableResizeHandle('news')}
+	                            </th>
+	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                              <button onClick={() => handleSort('category')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
+	                                Categoría <i className={sortIcon('category')} />
+	                              </button>
+	                              {renderPostTableResizeHandle('category')}
+	                            </th>
+	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                              <button onClick={() => handleSort('status')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
+	                                Estado <i className={sortIcon('status')} />
+	                              </button>
+	                              {renderPostTableResizeHandle('status')}
+	                            </th>
+	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                              <button onClick={() => handleSort('published_at')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
+	                                Publicación <i className={sortIcon('published_at')} />
+	                              </button>
+	                              {renderPostTableResizeHandle('publication')}
+	                            </th>
+	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                              <button onClick={() => handleSort('author_name')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700">
+	                                Autor <i className={sortIcon('author_name')} />
+	                              </button>
+	                              {renderPostTableResizeHandle('author')}
+	                            </th>
+	                            {isAdmin && (
+	                              <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                                <button onClick={() => handleSort('views')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700" title="Ordenar por views">
+	                                  Métricas <i className={sortIcon('views')} />
+	                                </button>
+	                                {renderPostTableResizeHandle('metrics')}
+	                              </th>
+	                            )}
+	                            <th className="relative z-20 whitespace-nowrap border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                              Breaking
+	                              {renderPostTableResizeHandle('breaking')}
+	                            </th>
+	                            <th className="relative z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                              Destacado
+	                              {renderPostTableResizeHandle('featured')}
+	                            </th>
+	                            <th className="sticky right-0 z-30 border-b border-background-200 bg-background-100 px-2 py-3 text-center font-semibold">Acciones</th>
+	                          </tr>
+	                        </thead>
+		                          </table>
+		                          <div className="post-table-body-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+		                            <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
+		                              {renderPostTableColgroup()}
+		                        <tbody className="divide-y divide-background-200">
 	                          {tablePosts.map((post) => {
 	                            const metrics = postMetrics[post.slug] || { views: 0, likes: 0, comments: 0 };
 	                            const authorLabel = displayPostAuthor(post);
@@ -9939,10 +9964,13 @@ export default function EditorialPage() {
                               </tr>
                             );
 	                          })}
-                        </tbody>
-                      </table>
-                    </div>
-	                  )}
+		                              </tbody>
+		                            </table>
+		                          </div>
+		                        </div>
+		                      </div>
+		                    </div>
+		                  )}
 	                </div>
 	          </section>
         )}
