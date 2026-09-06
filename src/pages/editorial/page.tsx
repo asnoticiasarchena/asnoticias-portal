@@ -7755,7 +7755,7 @@ export default function EditorialPage() {
             --account-header-height: 6.75rem;
           }
           .as-editorial-shell .as-editorial-panel-fill {
-            height: calc(100vh - var(--account-header-height));
+            height: auto;
             min-height: calc(100vh - var(--account-header-height));
           }
           .as-editorial-shell.as-editorial-mobile-viewport,
@@ -7881,7 +7881,7 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'as-editorial-mobile-viewport w-full overflow-hidden md:h-screen' : usesLockedPanelScroll ? 'as-editorial-panel-fill flex min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1'} w-full max-w-[100vw] overflow-x-hidden bg-background-50`}>
+      <div className={`${isFormRoute ? 'as-editorial-mobile-viewport w-full overflow-hidden md:h-screen' : usesLockedPanelScroll ? 'as-editorial-panel-fill flex min-h-0 flex-1 md:overflow-hidden' : 'min-h-0 flex-1'} w-full max-w-[100vw] overflow-x-hidden bg-background-50`}>
         {isFormRoute ? (
           <section className="as-editorial-mobile-viewport flex flex-col overflow-hidden bg-background-50 md:h-screen">
 	            {editing ? (
