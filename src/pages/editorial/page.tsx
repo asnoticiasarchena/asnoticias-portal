@@ -7746,9 +7746,22 @@ export default function EditorialPage() {
   };
 
 	  return (
-    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'h-[100dvh] overflow-y-auto overscroll-contain' : usesLockedPanelScroll ? 'flex h-[100dvh] min-h-0 flex-col overflow-hidden' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} w-full max-w-[100vw] overflow-x-hidden bg-background-50 text-foreground-950`}>
+    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'as-editorial-mobile-viewport overflow-y-auto overscroll-contain md:h-screen' : usesLockedPanelScroll ? 'as-editorial-mobile-viewport flex min-h-0 flex-col overflow-hidden md:h-screen' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} w-full max-w-[100vw] overflow-x-hidden bg-background-50 text-foreground-950`}>
       <style>{`
         @media (max-width: 767px) {
+          .as-editorial-shell {
+            --account-viewport-height: 100vh;
+          }
+          @supports (height: 100lvh) {
+            .as-editorial-shell {
+              --account-viewport-height: 100lvh;
+            }
+          }
+          .as-editorial-shell.as-editorial-mobile-viewport,
+          .as-editorial-shell .as-editorial-mobile-viewport {
+            height: var(--account-viewport-height);
+            min-height: var(--account-viewport-height);
+          }
           .as-editorial-shell input:not([type="checkbox"]):not([type="radio"]),
           .as-editorial-shell textarea,
           .as-editorial-shell select {
@@ -7784,6 +7797,7 @@ export default function EditorialPage() {
           .as-editorial-shell .post-table-scroll {
             overscroll-behavior: none;
             scrollbar-gutter: stable;
+            padding-bottom: calc(env(safe-area-inset-bottom) + 5rem);
             touch-action: pan-x pan-y;
             -webkit-overflow-scrolling: touch;
           }
@@ -7866,9 +7880,9 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'h-[100dvh] w-full overflow-hidden' : usesLockedPanelScroll ? 'flex min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1'} w-full max-w-[100vw] overflow-x-hidden bg-background-50`}>
+      <div className={`${isFormRoute ? 'as-editorial-mobile-viewport w-full overflow-hidden md:h-screen' : usesLockedPanelScroll ? 'flex min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1'} w-full max-w-[100vw] overflow-x-hidden bg-background-50`}>
         {isFormRoute ? (
-          <section className="flex h-[100dvh] flex-col overflow-hidden bg-background-50">
+          <section className="as-editorial-mobile-viewport flex flex-col overflow-hidden bg-background-50 md:h-screen">
 	            {editing ? (
               <form onSubmit={confirmSavePost} className="mx-auto flex h-full min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_380px]">
                 <div className="sticky top-0 z-20 flex shrink-0 border-b border-background-200 bg-background-50 p-2 md:hidden">
