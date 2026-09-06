@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Navigate, Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
@@ -4502,9 +4502,11 @@ export default function EditorialPage() {
 
   const scrollManualSuggestionToLatest = useCallback(() => {
     const scroller = manualSuggestionListRef.current;
+    const marker = manualSuggestionEndRef.current;
     if (!scroller) return;
-    scroller.scrollTo({ top: 0, behavior: 'auto' });
-    scroller.scrollTop = 0;
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
+    marker?.scrollIntoView({ block: 'end', inline: 'nearest', behavior: 'auto' });
+    scroller.scrollTop = scroller.scrollHeight;
   }, []);
 
   const scheduleManualSuggestionScrollToLatest = useCallback(() => {
@@ -4521,6 +4523,8 @@ export default function EditorialPage() {
     }));
     timeouts.push(window.setTimeout(run, 80));
     timeouts.push(window.setTimeout(run, 240));
+    timeouts.push(window.setTimeout(run, 600));
+    timeouts.push(window.setTimeout(run, 1000));
 
     return () => {
       frames.forEach((frame) => window.cancelAnimationFrame(frame));
@@ -5204,7 +5208,7 @@ export default function EditorialPage() {
     void dispatchGeneratePostFromSuggestion(studioScheduleDialog.suggestion, publicationSettings);
   }, [createManualSuggestion, dispatchGeneratePostFromSuggestion, scheduleReelSocialChannels, studioPublicationSettings, studioScheduleDialog, studioScheduleDraftAt]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (activeTab !== 'studio' || radarPanelTab !== 'manual') return;
     return scheduleManualSuggestionScrollToLatest();
   }, [
@@ -9530,9 +9534,8 @@ export default function EditorialPage() {
 	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="manual-generator-form relative flex h-full min-h-0 w-full max-w-full flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="manual-generator-list flex min-h-0 w-full flex-1 flex-col-reverse gap-5 overflow-x-hidden overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
-		                            <div ref={manualSuggestionEndRef} className="manual-generator-end-spacer h-5 shrink-0" aria-hidden="true" />
-		                              {manualSuggestionThreads.length ? manualSuggestionThreads.slice().reverse().map((item) => {
+	                          <div ref={manualSuggestionListRef} className="manual-generator-list flex min-h-0 w-full flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
+		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 				                                const isGenerated = suggestionIsFullyGenerated(item);
 				                                const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
 				                                const isGenerating = !isGenerated && workflowRunning;
@@ -9688,6 +9691,7 @@ export default function EditorialPage() {
 		                              }) : (
 		                                <div className="mx-auto min-h-[360px] w-full max-w-4xl" aria-label="Sin pautas manuales todavía" />
 		                              )}
+		                            <div ref={manualSuggestionEndRef} className="manual-generator-end-spacer h-5 shrink-0" aria-hidden="true" />
 		                          </div>
 	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-0 bg-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+0.125rem)] pt-2 md:px-5 md:pb-4">
                               <div
