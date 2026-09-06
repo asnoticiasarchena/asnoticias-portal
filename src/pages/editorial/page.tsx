@@ -4205,6 +4205,8 @@ export default function EditorialPage() {
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [postTableColumnWidths, setPostTableColumnWidths] = useState<Record<PostTableColumnKey, number>>(publisherPostTableColumnWidths);
   const [editing, setEditing] = useState<FormState | null>(null);
+  const editingRef = useRef<FormState | null>(null);
+  const formHydrationKeyRef = useRef('');
   const contentEditorRef = useRef<MarkdownVisualEditorHandle | null>(null);
   const accountMainRef = useRef<HTMLElement | null>(null);
   const accountHeaderRef = useRef<HTMLElement | null>(null);
@@ -4303,6 +4305,10 @@ export default function EditorialPage() {
   const visiblePostTableColumns = useMemo(() => (isAdmin ? postTableColumnsWithMetrics : postTableColumnsWithoutMetrics), [isAdmin]);
   const isPartner = profile?.role === 'partner';
   const pendingReviewPosts = posts.filter((post) => post.status === 'pending_review');
+
+  useEffect(() => {
+    editingRef.current = editing;
+  }, [editing]);
 
   useEffect(() => {
     setPostTableColumnWidths(isAdmin ? publisherPostTableColumnWidths : standardPostTableColumnWidths);
@@ -5003,7 +5009,7 @@ export default function EditorialPage() {
   }, [createManualSuggestion, dispatchGeneratePostFromSuggestion, scheduleReelSocialChannels, studioPublicationSettings, studioScheduleDialog, studioScheduleDraftAt]);
 
   useEffect(() => {
-    if (activeTab !== 'studio') return undefined;
+    if (isFormRoute || activeTab !== 'studio') return undefined;
     const hasRunningSuggestion = editorialSuggestions.some((item) => item.generationStatus === 'running')
       || generatingSuggestionIds.length > 0;
     if (!hasRunningSuggestion) return undefined;
@@ -5012,10 +5018,10 @@ export default function EditorialPage() {
       void loadPosts();
     }, 10000);
     return () => window.clearInterval(interval);
-  }, [activeTab, editorialSuggestions, generatingSuggestionIds.length, loadEditorialMetrics, loadPosts]);
+  }, [activeTab, editorialSuggestions, generatingSuggestionIds.length, isFormRoute, loadEditorialMetrics, loadPosts]);
 
   useEffect(() => {
-    if (!otpVerified || !profile || profile.role === 'reader') return undefined;
+    if (!otpVerified || !profile || profile.role === 'reader' || isFormRoute) return undefined;
     const refreshAccountData = () => {
       void loadPosts(profileRef.current, { silent: true });
       if (canPublish) void loadEditorialMetrics();
@@ -5040,7 +5046,7 @@ export default function EditorialPage() {
       document.removeEventListener('visibilitychange', onVisible);
       void supabase.removeChannel(channel);
     };
-  }, [canPublish, loadEditorialMetrics, loadPosts, otpVerified, profile]);
+  }, [canPublish, isFormRoute, loadEditorialMetrics, loadPosts, otpVerified, profile]);
 
   useEffect(() => {
     if (activeTab !== 'studio' || radarPanelTab !== 'manual') return;
@@ -5723,8 +5729,14 @@ export default function EditorialPage() {
 
   useEffect(() => {
     if (!otpVerified || loading) return;
+    const formHydrationKey = isCreatingPost ? 'new' : postId ? `post:${postId}` : '';
+
+    if (formHydrationKey && formHydrationKeyRef.current === formHydrationKey && editingRef.current) {
+      return;
+    }
 
     if (isCreatingPost) {
+      formHydrationKeyRef.current = formHydrationKey;
       setEditing({
         ...emptyForm,
         authorName: profile?.display_name || emptyForm.authorName,
@@ -5736,6 +5748,7 @@ export default function EditorialPage() {
       setLastSavedPost(null);
       setToast(null);
       setMessage('');
+      setMobilePostFormTab('content');
       return;
     }
 
@@ -5743,11 +5756,13 @@ export default function EditorialPage() {
       if (saving) return;
       const post = posts.find((item) => item.id === postId || item.slug === postId);
       if (post) {
+        formHydrationKeyRef.current = formHydrationKey;
         setEditing(postToForm(post));
         setFormSocialPublish(formSocialPublishFromPost(post));
         setLastSavedPost(null);
         setToast(null);
         setMessage('');
+        setMobilePostFormTab('content');
         return;
       }
       let cancelled = false;
@@ -5763,13 +5778,16 @@ export default function EditorialPage() {
         if (cancelled) return;
         if (data) {
           const loadedPost = data as DatabasePost;
+          formHydrationKeyRef.current = formHydrationKey;
           setEditing(postToForm(loadedPost));
           setFormSocialPublish(formSocialPublishFromPost(loadedPost));
           setLastSavedPost(null);
           setToast(null);
           setMessage('');
+          setMobilePostFormTab('content');
           return;
         }
+        formHydrationKeyRef.current = '';
         setEditing(null);
         setLastSavedPost(null);
         setToast(null);
@@ -5778,6 +5796,7 @@ export default function EditorialPage() {
       return () => { cancelled = true; };
     }
 
+    formHydrationKeyRef.current = '';
     setEditing(null);
     setFormSocialPublish(defaultFormSocialPublish);
     setLastSavedPost(null);
@@ -7478,7 +7497,7 @@ export default function EditorialPage() {
     const headerHeight = accountHeaderRef.current?.offsetHeight || 0;
     const mastheadHeight = accountFormMastheadRef.current?.offsetHeight || 0;
     const initialChromeHeight = headerHeight + mastheadHeight;
-    if (!scroller || !initialChromeHeight) return;
+    if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 1 || !initialChromeHeight) return;
     if (scroller.scrollTop < initialChromeHeight - 1) {
       scroller.scrollTop = Math.min(initialChromeHeight, scroller.scrollTop + event.deltaY);
       event.preventDefault();
@@ -7487,7 +7506,7 @@ export default function EditorialPage() {
   };
 
 	  return (
-    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} className={`${isFormRoute ? 'h-screen overflow-y-auto' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
+    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} className={`${isFormRoute ? 'flex h-[100dvh] flex-col overflow-hidden' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
 	      <header ref={accountHeaderRef} className={`${isFormRoute ? 'relative' : 'sticky top-0'} z-30 shrink-0 border-b border-background-200 bg-background-50/95 backdrop-blur`}>
 	        <div className="mx-auto flex h-16 max-w-[1500px] items-center gap-5 px-4 md:px-6">
 	          <Link to="/conta" className="group flex shrink-0 items-center" aria-label="Mi cuenta AS Noticias">
@@ -7565,9 +7584,9 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'min-h-screen w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
+      <div className={`${isFormRoute ? 'flex min-h-0 flex-1 w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
         {isFormRoute ? (
-          <section className="flex min-h-screen flex-col bg-background-50">
+          <section className="flex min-h-0 flex-1 flex-col bg-background-50">
             <div ref={accountFormMastheadRef} className="hidden shrink-0 border-b border-background-200 bg-background-50 md:block">
               <div className="mx-auto flex max-w-[1500px] flex-col gap-3 px-4 py-5 md:flex-row md:items-center md:justify-between md:px-6">
                 <div>
@@ -7599,7 +7618,7 @@ export default function EditorialPage() {
             </div>
 
 	            {editing ? (
-              <form onSubmit={confirmSavePost} className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-hidden lg:grid lg:h-screen lg:grid-cols-[minmax(0,1fr)_380px]">
+              <form onSubmit={confirmSavePost} className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_380px]">
                 <div className="sticky top-0 z-20 flex shrink-0 border-b border-background-200 bg-background-50 p-2 md:hidden">
                   <div className="grid w-full grid-cols-2 rounded-lg border border-background-200 bg-background-100 p-1">
                     <button type="button" onClick={() => setMobilePostFormTab('content')} className={`h-9 rounded-md text-sm font-semibold ${mobilePostFormTab === 'content' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500'}`}>
@@ -7610,7 +7629,7 @@ export default function EditorialPage() {
                     </button>
                   </div>
                 </div>
-                <div className={`min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-0 md:px-6 lg:block lg:overflow-y-auto lg:pr-8 ${mobilePostFormTab === 'content' ? 'block' : 'hidden'}`}>
+                <div className={`min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-0 md:px-6 lg:block lg:h-full lg:overflow-y-auto lg:pr-8 ${mobilePostFormTab === 'content' ? 'block' : 'hidden'}`}>
                   <div className="space-y-4 pt-6">
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-foreground-600">Título</span>
@@ -7645,7 +7664,7 @@ export default function EditorialPage() {
                   </div>
                   </div>
                 </div>
-	                <aside className={`min-h-0 flex-1 border-t border-background-200 lg:flex lg:flex-col lg:overflow-hidden lg:border-l lg:border-t-0 lg:border-background-200 ${mobilePostFormTab === 'settings' ? 'flex flex-col overflow-hidden' : 'hidden'}`}>
+	                <aside className={`min-h-0 flex-1 border-t border-background-200 lg:flex lg:h-full lg:flex-col lg:overflow-hidden lg:border-l lg:border-t-0 lg:border-background-200 ${mobilePostFormTab === 'settings' ? 'flex flex-col overflow-hidden' : 'hidden'}`}>
 	                  <div className="min-h-0 flex-1 lg:overflow-y-auto">
 	                  <section className="border-b border-background-200 px-4 py-5 md:px-6">
 	                    <div className="mb-4 flex items-center gap-2">
@@ -7883,7 +7902,7 @@ export default function EditorialPage() {
                     />
                   </section>
 	                  </div>
-	                  <section className="shrink-0 space-y-2 border-t border-background-200 bg-background-50 px-4 py-5 md:px-6">
+	                  <section className="sticky bottom-0 z-20 shrink-0 space-y-2 border-t border-background-200 bg-background-50 px-4 py-5 shadow-[0_-12px_28px_rgba(15,23,42,0.06)] md:px-6">
 	                    <button disabled={saving || uploading} className="w-full rounded-md bg-accent-500 text-background-50 px-4 py-3 text-sm font-bold hover:bg-accent-600 disabled:opacity-60">
 	                      <span className="inline-flex items-center justify-center gap-2">
 	                        {saving && <i className="ri-loader-4-line animate-spin" />}
