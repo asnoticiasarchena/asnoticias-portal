@@ -7678,13 +7678,16 @@ export default function EditorialPage() {
             min-height: 0;
             overflow: hidden;
           }
-          .as-editorial-shell .manual-generator-list {
-            min-height: 0;
-            overflow-y: auto;
-            padding-bottom: calc(var(--manual-composer-height, 128px) + env(safe-area-inset-bottom) + 2rem);
-            touch-action: pan-y;
-            -webkit-overflow-scrolling: touch;
-          }
+	          .as-editorial-shell .manual-generator-list {
+	            min-height: 0;
+	            overflow-y: auto;
+	            padding-bottom: 0.75rem;
+	            touch-action: pan-y;
+	            -webkit-overflow-scrolling: touch;
+	          }
+	          .as-editorial-shell .manual-generator-end-spacer {
+	            height: calc(var(--manual-composer-height, 128px) + env(safe-area-inset-bottom) + 2rem);
+	          }
           .as-editorial-shell .manual-generator-footer {
             background: transparent;
             border-top: 0;
@@ -9503,11 +9506,12 @@ export default function EditorialPage() {
 	                                    </article>
 	                                  </div>
 	                                );
-	                              }) : (
-	                                <div className="min-h-[360px]" aria-label="Sin pautas manuales todavía" />
-	                              )}
-	                            </div>
-	                          </div>
+		                              }) : (
+		                                <div className="min-h-[360px]" aria-label="Sin pautas manuales todavía" />
+		                              )}
+		                              <div className="manual-generator-end-spacer shrink-0" aria-hidden="true" />
+		                            </div>
+		                          </div>
 	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-0 bg-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+0.25rem)] pt-2 md:px-5 md:pb-4">
                               <div
                                 aria-hidden="true"
