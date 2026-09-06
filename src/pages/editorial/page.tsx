@@ -280,6 +280,7 @@ interface InviteFormState {
 
 type EditorialUserAction = 'update_role' | 'revoke_access' | 'restore_access' | 'delete_account';
 type EditorialTab = 'posts' | 'studio' | 'review' | 'analytics' | 'team' | 'profile' | 'subscriptions' | 'notifications' | 'security';
+type StudioPanelTab = 'suggestions' | 'public' | 'manual' | 'reels';
 type ToastVariant = 'success' | 'error' | 'info';
 
 interface EditorialTabItem {
@@ -329,6 +330,27 @@ const accountTabSlugMap: Record<string, EditorialTab> = {
   security: 'security',
 };
 
+const studioPanelSlugMap: Record<string, StudioPanelTab> = {
+  sugerencias: 'suggestions',
+  suggestions: 'suggestions',
+  pautas: 'suggestions',
+  publico: 'public',
+  public: 'public',
+  publicas: 'public',
+  generator: 'manual',
+  generador: 'manual',
+  manual: 'manual',
+  videos: 'reels',
+  reels: 'reels',
+};
+
+const studioPanelUrlSlugs: Record<StudioPanelTab, string> = {
+  suggestions: 'sugerencias',
+  public: 'publico',
+  manual: 'generator',
+  reels: 'videos',
+};
+
 function normalizeAccountTabSlug(value: string) {
   return value
     .normalize('NFD')
@@ -338,6 +360,11 @@ function normalizeAccountTabSlug(value: string) {
 }
 
 function getAccountTabFromUrl(pathname: string, search: string): EditorialTab | null {
+  const pathParts = pathname.split('/').filter(Boolean).map(normalizeAccountTabSlug);
+  if ((pathParts[0] === 'conta' || pathParts[0] === 'editorial') && pathParts[1]) {
+    const pathTab = accountTabSlugMap[pathParts[1]];
+    if (pathTab) return pathTab;
+  }
   const rawTabParam = new URLSearchParams(search).get('tab');
   const tabParam = rawTabParam ? normalizeAccountTabSlug(rawTabParam) : '';
   return tabParam ? accountTabSlugMap[tabParam] || null : null;
@@ -345,6 +372,22 @@ function getAccountTabFromUrl(pathname: string, search: string): EditorialTab | 
 
 function getAccountTabUrl(tab: EditorialTab) {
   return `/conta?tab=${accountTabUrlSlugs[tab]}`;
+}
+
+function getStudioPanelTabFromUrl(pathname: string, search: string): StudioPanelTab | null {
+  const pathParts = pathname.split('/').filter(Boolean).map(normalizeAccountTabSlug);
+  if (pathParts[0] === 'conta' && pathParts[1] === 'studio' && pathParts[2]) {
+    return studioPanelSlugMap[pathParts[2]] || null;
+  }
+
+  const params = new URLSearchParams(search);
+  const rawPanel = params.get('panel') || params.get('subtab') || params.get('studio');
+  const panel = rawPanel ? normalizeAccountTabSlug(rawPanel) : '';
+  return panel ? studioPanelSlugMap[panel] || null : null;
+}
+
+function getStudioPanelTabUrl(tab: StudioPanelTab) {
+  return `/conta/studio/${studioPanelUrlSlugs[tab]}`;
 }
 
 function getLoginUrlForCurrentPage(location: ReturnType<typeof useLocation>) {
@@ -4264,7 +4307,7 @@ export default function EditorialPage() {
   const [radarGenerationFilter, setRadarGenerationFilter] = useState<'active' | 'generated' | 'failed' | 'all'>('active');
   const [radarDateFilter, setRadarDateFilter] = useState(() => getMadridDateKey());
   const [radarFavoritesOnly, setRadarFavoritesOnly] = useState(false);
-  const [radarPanelTab, setRadarPanelTab] = useState<'suggestions' | 'public' | 'manual' | 'reels'>('suggestions');
+  const [radarPanelTab, setRadarPanelTab] = useState<StudioPanelTab>(getStudioPanelTabFromUrl(location.pathname, location.search) || 'suggestions');
   const [studioPublicationSettings, setStudioPublicationSettings] = useState<StudioPublicationSettings>(defaultStudioPublicationSettings);
   const [studioPublishMenuOpen, setStudioPublishMenuOpen] = useState(false);
   const [studioScheduleDialog, setStudioScheduleDialog] = useState<StudioScheduleDialogState | null>(null);
@@ -4460,8 +4503,8 @@ export default function EditorialPage() {
   const scrollManualSuggestionToLatest = useCallback(() => {
     const scroller = manualSuggestionListRef.current;
     if (!scroller) return;
-    scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
-    scroller.scrollTop = scroller.scrollHeight;
+    scroller.scrollTo({ top: 0, behavior: 'auto' });
+    scroller.scrollTop = 0;
   }, []);
 
   const scheduleManualSuggestionScrollToLatest = useCallback(() => {
@@ -5873,10 +5916,14 @@ export default function EditorialPage() {
   useEffect(() => {
     if (isFormRoute || !profile) return;
     const requestedTab = getAccountTabFromUrl(location.pathname, location.search);
+    const requestedStudioPanel = getStudioPanelTabFromUrl(location.pathname, location.search);
     const fallbackTab = getDefaultAccountTab(profile);
     const nextTab = requestedTab && canAccessAccountTab(requestedTab, profile) ? requestedTab : fallbackTab;
 
     setActiveTab((currentTab) => (currentTab === nextTab ? currentTab : nextTab));
+    if (nextTab === 'studio' && requestedStudioPanel) {
+      setRadarPanelTab((currentPanel) => (currentPanel === requestedStudioPanel ? currentPanel : requestedStudioPanel));
+    }
     if (requestedTab && nextTab !== requestedTab) {
       navigate(getAccountTabUrl(nextTab), { replace: true });
     }
@@ -7619,6 +7666,10 @@ export default function EditorialPage() {
 	    setActiveTab(tab);
 	    navigate(getAccountTabUrl(tab));
 	  };
+	  const handleStudioPanelTabChange = (tab: StudioPanelTab) => {
+	    setRadarPanelTab(tab);
+	    navigate(getStudioPanelTabUrl(tab));
+	  };
 	  const tablePosts = activeTab === 'review' ? pendingReviewPosts : filteredPosts;
 	  const renderPostTableColgroup = () => (
 	    <colgroup>
@@ -9194,16 +9245,16 @@ export default function EditorialPage() {
 	                        </div>
 	                        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 lg:w-auto">
 	                          <div className="grid w-full min-w-0 max-w-full grid-cols-4 overflow-hidden rounded-lg border border-background-200 bg-background-100 p-1 md:inline-flex md:w-auto">
-	                            <button type="button" onClick={() => setRadarPanelTab('suggestions')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'suggestions' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                            <button type="button" onClick={() => handleStudioPanelTabChange('suggestions')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'suggestions' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Sugerencias
 	                            </button>
-	                            <button type="button" onClick={() => setRadarPanelTab('public')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'public' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                            <button type="button" onClick={() => handleStudioPanelTabChange('public')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'public' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Público
 	                            </button>
-	                            <button type="button" onClick={() => setRadarPanelTab('manual')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'manual' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                            <button type="button" onClick={() => handleStudioPanelTabChange('manual')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'manual' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Generador
 	                            </button>
-	                            <button type="button" onClick={() => setRadarPanelTab('reels')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'reels' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                            <button type="button" onClick={() => handleStudioPanelTabChange('reels')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'reels' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Vídeos
 	                            </button>
 	                          </div>
@@ -9479,8 +9530,9 @@ export default function EditorialPage() {
 	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
 	                        <form onSubmit={submitManualSuggestion} className="manual-generator-form relative flex h-full min-h-0 w-full max-w-full flex-1 flex-col overflow-hidden bg-background-50">
-	                          <div ref={manualSuggestionListRef} className="manual-generator-list flex min-h-0 w-full flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
-		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
+	                          <div ref={manualSuggestionListRef} className="manual-generator-list flex min-h-0 w-full flex-1 flex-col-reverse gap-5 overflow-x-hidden overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
+		                            <div ref={manualSuggestionEndRef} className="manual-generator-end-spacer h-5 shrink-0" aria-hidden="true" />
+		                              {manualSuggestionThreads.length ? manualSuggestionThreads.slice().reverse().map((item) => {
 				                                const isGenerated = suggestionIsFullyGenerated(item);
 				                                const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
 				                                const isGenerating = !isGenerated && workflowRunning;
@@ -9636,7 +9688,6 @@ export default function EditorialPage() {
 		                              }) : (
 		                                <div className="mx-auto min-h-[360px] w-full max-w-4xl" aria-label="Sin pautas manuales todavía" />
 		                              )}
-		                            <div ref={manualSuggestionEndRef} className="manual-generator-end-spacer h-5 shrink-0" aria-hidden="true" />
 		                          </div>
 	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-0 bg-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+0.125rem)] pt-2 md:px-5 md:pb-4">
                               <div

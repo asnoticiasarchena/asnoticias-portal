@@ -106,6 +106,14 @@ const routes: RouteObject[] = [
     element: <EditorialPage />,
   },
   {
+    path: "/conta/studio",
+    element: <EditorialPage />,
+  },
+  {
+    path: "/conta/studio/:studioPanel",
+    element: <EditorialPage />,
+  },
+  {
     path: "/conta/monitor-institucional",
     element: <Navigate to="/conta" replace />,
   },
