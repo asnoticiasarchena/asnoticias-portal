@@ -5147,6 +5147,10 @@ export default function EditorialPage() {
     const updateComposerHeight = () => {
       const height = Math.ceil(composer.getBoundingClientRect().height || 128);
       form.style.setProperty('--manual-composer-height', `${height}px`);
+      window.requestAnimationFrame(() => {
+        const scroller = manualSuggestionListRef.current;
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      });
     };
 
     updateComposerHeight();
@@ -7646,7 +7650,7 @@ export default function EditorialPage() {
   };
 
 	  return (
-    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'h-[100dvh] overflow-y-auto overscroll-contain' : usesLockedPanelScroll ? 'flex h-[100dvh] min-h-0 flex-col overflow-hidden' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} overflow-x-hidden bg-background-50 text-foreground-950`}>
+    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'h-[100dvh] overflow-y-auto overscroll-contain' : usesLockedPanelScroll ? 'flex h-[100dvh] min-h-0 flex-col overflow-hidden' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} w-full max-w-[100vw] overflow-x-hidden bg-background-50 text-foreground-950`}>
       <style>{`
         @media (max-width: 767px) {
           .as-editorial-shell input:not([type="checkbox"]):not([type="radio"]),
@@ -7663,7 +7667,7 @@ export default function EditorialPage() {
           .as-editorial-shell .manual-generator-list {
             min-height: 0;
             overflow-y: auto;
-            padding-bottom: calc(var(--manual-composer-height, 128px) + env(safe-area-inset-bottom) + 0.75rem);
+            padding-bottom: calc(var(--manual-composer-height, 128px) + env(safe-area-inset-bottom) + 1.25rem);
             touch-action: pan-y;
             -webkit-overflow-scrolling: touch;
           }
@@ -7761,7 +7765,7 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'h-[100dvh] w-full overflow-hidden' : usesLockedPanelScroll ? 'flex min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1'} bg-background-50`}>
+      <div className={`${isFormRoute ? 'h-[100dvh] w-full overflow-hidden' : usesLockedPanelScroll ? 'flex min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1'} w-full max-w-[100vw] overflow-x-hidden bg-background-50`}>
         {isFormRoute ? (
           <section className="flex h-[100dvh] flex-col overflow-hidden bg-background-50">
 	            {editing ? (
@@ -8098,7 +8102,7 @@ export default function EditorialPage() {
             )}
           </section>
 			        ) : (
-				          <section className="flex min-h-[calc(100vh-6.75rem)] flex-col bg-background-50 md:h-full md:min-h-0">
+				          <section className="flex min-h-[calc(100vh-6.75rem)] w-full max-w-full flex-col overflow-hidden bg-background-50 md:h-full md:min-h-0">
                 {(activeTab === 'posts' || activeTab === 'review') && (
 	                  <div className="shrink-0 border-b border-background-200 bg-background-50 px-4 py-3 md:px-6">
 	                    <div className="flex w-full items-center gap-2">
@@ -9062,7 +9066,7 @@ export default function EditorialPage() {
 
 	                      {radarPanelTab === 'suggestions' ? (
 	                        <>
-	                          <div className="shrink-0 border-b border-background-200 bg-white px-3 py-2 md:px-5 md:py-3">
+	                          <div className="max-w-full shrink-0 overflow-hidden border-b border-background-200 bg-white px-3 py-2 md:px-5 md:py-3">
 	                            <div className="flex gap-2 lg:items-center">
 	                              <label className="relative min-w-0 flex-1">
 	                                <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" />
@@ -9281,7 +9285,7 @@ export default function EditorialPage() {
 	                                        ))}
 	                                      </div>
 	                                    )}
-	                                    <div className="mt-auto flex flex-col gap-3 pt-4 sm:flex-row sm:items-end sm:justify-between">
+	                                    <div className="mt-auto flex min-w-0 flex-col gap-3 pt-4 sm:flex-row sm:items-end sm:justify-between">
 	                                      {item.referenceUrl ? (
 	                                        <a href={item.referenceUrl} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 text-sm font-bold text-accent-700 hover:text-accent-900">
 	                                          <i className="ri-external-link-line shrink-0" />
@@ -9290,21 +9294,21 @@ export default function EditorialPage() {
 	                                      ) : (
 	                                        <span className="text-sm font-semibold text-foreground-400">Sin link de referencia</span>
 	                                      )}
-	                                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+	                                      <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
 	                                        {publishedHref && (
-	                                          <a href={publishedHref} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700">
+	                                          <a href={publishedHref} target="_blank" rel="noreferrer" className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700 sm:w-auto">
 	                                            <i className="ri-external-link-line" />
 	                                            Ver noticia
 	                                          </a>
 	                                        )}
-	                                        <button type="button" onClick={() => void updatePublicSuggestion(item, 'reject_public_suggestion')} disabled={busy || item.status === 'rejected' || item.status === 'published'} className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-60">
+	                                        <button type="button" onClick={() => void updatePublicSuggestion(item, 'reject_public_suggestion')} disabled={busy || item.status === 'rejected' || item.status === 'published'} className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md border border-background-200 px-4 text-sm font-bold text-foreground-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto">
 	                                          <i className={busy ? 'ri-loader-4-line animate-spin' : 'ri-close-circle-line'} />
 	                                          Rechazar
 	                                        </button>
-	                                        <button type="button" onClick={() => void updatePublicSuggestion(item, 'delete_public_suggestion')} disabled={busy} aria-label="Eliminar sugerencia" title="Eliminar sugerencia" className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-red-100 text-red-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-60">
+	                                        <button type="button" onClick={() => void updatePublicSuggestion(item, 'delete_public_suggestion')} disabled={busy} aria-label="Eliminar sugerencia" title="Eliminar sugerencia" className="inline-flex h-10 w-full items-center justify-center rounded-md border border-red-100 text-red-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-10">
 	                                          <i className={busy ? 'ri-loader-4-line animate-spin' : 'ri-delete-bin-line'} />
 	                                        </button>
-	                                        <button type="button" onClick={() => void updatePublicSuggestion(item, 'accept_public_suggestion')} disabled={busy || item.status === 'accepted' || item.status === 'published'} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60">
+	                                        <button type="button" onClick={() => void updatePublicSuggestion(item, 'accept_public_suggestion')} disabled={busy || item.status === 'accepted' || item.status === 'published'} className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#087ea4] px-4 text-sm font-bold text-white transition hover:bg-[#066a8c] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto">
 	                                          <i className={busy ? 'ri-loader-4-line animate-spin' : 'ri-check-line'} />
 	                                          Aceptar pauta
 	                                        </button>
