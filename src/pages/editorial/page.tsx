@@ -7791,22 +7791,17 @@ export default function EditorialPage() {
             inset-inline: 0;
             bottom: 0;
           }
-	          .as-editorial-shell .manual-generator-fade {
-	            display: block;
-	            height: 10rem;
-	          }
-          .as-editorial-shell .account-scroll-safe {
-            padding-bottom: calc(env(safe-area-inset-bottom) + 7rem);
-            scroll-padding-bottom: calc(env(safe-area-inset-bottom) + 7rem);
+          .as-editorial-shell .manual-generator-fade {
+            display: block;
+            height: 10rem;
           }
-	          .as-editorial-shell .post-table-scroll {
-	            overscroll-behavior: none;
-	            scrollbar-gutter: stable;
-	            padding-bottom: calc(env(safe-area-inset-bottom) + 7rem);
-	            scroll-padding-bottom: calc(env(safe-area-inset-bottom) + 7rem);
-	            touch-action: pan-x pan-y;
-	            -webkit-overflow-scrolling: touch;
-	          }
+          .as-editorial-shell .post-table-scroll {
+            overscroll-behavior: none;
+            scrollbar-gutter: stable;
+            padding-bottom: calc(env(safe-area-inset-bottom) + 5rem);
+            touch-action: pan-x pan-y;
+            -webkit-overflow-scrolling: touch;
+          }
         }
       `}</style>
 	      <header ref={accountHeaderRef} className={`${isFormRoute ? 'relative' : 'sticky top-0'} z-30 shrink-0 border-b border-background-200 bg-background-50/95 backdrop-blur`}>
@@ -9242,7 +9237,7 @@ export default function EditorialPage() {
 	                              </div>
 	                            </div>
 	                          </div>
-		                          <div className="account-scroll-safe min-h-0 max-w-full flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
+	                          <div className="min-h-0 max-w-full flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
 	                            {filteredEditorialSuggestions.length ? (
 	                              <div className="grid min-w-0 max-w-full gap-3 xl:grid-cols-2">
 			                                {filteredEditorialSuggestions.map((item) => {
@@ -9374,7 +9369,7 @@ export default function EditorialPage() {
 	                              </div>
 	                            </div>
 	                          </div>
-	                          <div className="account-scroll-safe min-h-0 flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
+	                          <div className="min-h-0 flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
 	                          {filteredPublicNewsSuggestions.length ? (
 	                            <div className="grid min-w-0 max-w-full gap-3 xl:grid-cols-2">
 	                              {filteredPublicNewsSuggestions.map((item) => {
@@ -9772,7 +9767,7 @@ export default function EditorialPage() {
 	                          </footer>
 	                        </form>
 	                      ) : (
-		                        <div className="account-scroll-safe min-h-0 flex-1 overflow-auto bg-background-50 p-5">
+	                        <div className="min-h-0 flex-1 overflow-auto bg-background-50 p-5">
 	                          {generatedReelSuggestions.length ? (
 	                            <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-7">
                               {generatedReelSuggestions.map((item) => {
