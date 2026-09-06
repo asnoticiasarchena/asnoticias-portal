@@ -44,7 +44,7 @@ type PostCategory =
   | 'tecnologia'
   | 'juegos'
   | 'curiosidade';
-type SortKey = 'title' | 'category' | 'status' | 'published_at' | 'author_name';
+type SortKey = 'title' | 'category' | 'status' | 'published_at' | 'author_name' | 'views';
 type SortDirection = 'asc' | 'desc';
 type SaveAction = 'primary' | 'draft';
 type PostTableColumnKey = 'news' | 'category' | 'status' | 'publication' | 'author' | 'metrics' | 'breaking' | 'featured' | 'actions';
@@ -380,6 +380,18 @@ const publisherPostTableColumnWidths: Record<PostTableColumnKey, number> = {
   actions: 7,
 };
 
+const mobilePublisherPostTableColumnWidths: Record<PostTableColumnKey, number> = {
+  news: 19,
+  category: 11,
+  status: 10,
+  publication: 12,
+  author: 9,
+  metrics: 16,
+  breaking: 7,
+  featured: 8,
+  actions: 8,
+};
+
 const standardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
   news: 31,
   category: 11,
@@ -390,6 +402,18 @@ const standardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
   breaking: 8,
   featured: 8,
   actions: 6,
+};
+
+const mobileStandardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
+  news: 24,
+  category: 12,
+  status: 12,
+  publication: 14,
+  author: 13,
+  metrics: 0,
+  breaking: 9,
+  featured: 8,
+  actions: 8,
 };
 
 const postTableColumnMinWidths: Record<PostTableColumnKey, number> = {
@@ -4210,6 +4234,9 @@ export default function EditorialPage() {
   const [sortKey, setSortKey] = useState<SortKey>('published_at');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [postTableColumnWidths, setPostTableColumnWidths] = useState<Record<PostTableColumnKey, number>>(publisherPostTableColumnWidths);
+  const [isMobileViewport, setIsMobileViewport] = useState(() => (
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
+  ));
   const [editing, setEditing] = useState<FormState | null>(null);
   const editingRef = useRef<FormState | null>(null);
   const formHydrationKeyRef = useRef('');
@@ -4310,6 +4337,9 @@ export default function EditorialPage() {
   const hasEditorialAccess = Boolean(profile && profile.role !== 'reader');
   const canPublish = Boolean(profile && (isAdmin || (profile.can_publish_direct === true && profile.requires_approval === false)));
   const visiblePostTableColumns = useMemo(() => (isAdmin ? postTableColumnsWithMetrics : postTableColumnsWithoutMetrics), [isAdmin]);
+  const activePostTableColumnWidths = isMobileViewport
+    ? (isAdmin ? mobilePublisherPostTableColumnWidths : mobileStandardPostTableColumnWidths)
+    : postTableColumnWidths;
   const isPartner = profile?.role === 'partner';
   const pendingReviewPosts = posts.filter((post) => post.status === 'pending_review');
 
@@ -4320,6 +4350,15 @@ export default function EditorialPage() {
   useEffect(() => {
     setPostTableColumnWidths(isAdmin ? publisherPostTableColumnWidths : standardPostTableColumnWidths);
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mediaQuery = window.matchMedia('(max-width: 767px)');
+    const updateViewport = () => setIsMobileViewport(mediaQuery.matches);
+    updateViewport();
+    mediaQuery.addEventListener('change', updateViewport);
+    return () => mediaQuery.removeEventListener('change', updateViewport);
+  }, []);
 
   const filteredPosts = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -4336,11 +4375,16 @@ export default function EditorialPage() {
         const bTime = b.published_at ? new Date(b.published_at).getTime() : 0;
         return (aTime - bTime) * direction;
       }
+      if (sortKey === 'views') {
+        const aViews = postMetrics[a.slug]?.views || 0;
+        const bViews = postMetrics[b.slug]?.views || 0;
+        return (aViews - bViews) * direction;
+      }
       const aValue = sortKey === 'category' ? categoryLabels[a.category] : String(a[sortKey] || '');
       const bValue = sortKey === 'category' ? categoryLabels[b.category] : String(b[sortKey] || '');
       return aValue.localeCompare(bValue, 'es-ES', { sensitivity: 'base' }) * direction;
     });
-  }, [posts, query, sortDirection, sortKey, statusFilter]);
+  }, [postMetrics, posts, query, sortDirection, sortKey, statusFilter]);
 
   const radarSourceSuggestions = useMemo(() => (
     editorialSuggestions.filter((item) => !isManualEditorialSuggestion(item))
@@ -4415,7 +4459,7 @@ export default function EditorialPage() {
       return;
     }
     setSortKey(key);
-    setSortDirection(key === 'published_at' ? 'desc' : 'asc');
+    setSortDirection(key === 'published_at' || key === 'views' ? 'desc' : 'asc');
   };
 
   const sortIcon = (key: SortKey) => {
@@ -7624,9 +7668,19 @@ export default function EditorialPage() {
             -webkit-overflow-scrolling: touch;
           }
           .as-editorial-shell .manual-generator-footer {
+            background: transparent;
+            border-top: 0;
             position: fixed;
             inset-inline: 0;
             bottom: 0;
+          }
+          .as-editorial-shell .manual-generator-fade {
+            display: block;
+            height: 10rem;
+          }
+          .as-editorial-shell .post-table-scroll {
+            overscroll-behavior: contain;
+            scrollbar-gutter: stable;
           }
         }
       `}</style>
@@ -8970,8 +9024,8 @@ export default function EditorialPage() {
                       )}
                     </div>
 	                  ) : activeTab === 'studio' ? (
-	                    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background-50">
-	                      <header className="flex shrink-0 flex-col gap-2 border-b border-background-200 bg-white px-3 py-2 md:gap-3 md:px-5 md:py-4 lg:flex-row lg:items-center lg:justify-between">
+	                    <div className="flex h-full min-h-0 w-full max-w-full flex-col overflow-hidden bg-background-50">
+	                      <header className="flex min-w-0 max-w-full shrink-0 flex-col gap-2 overflow-hidden border-b border-background-200 bg-white px-3 py-2 md:gap-3 md:px-5 md:py-4 lg:flex-row lg:items-center lg:justify-between">
 	                        <div className="hidden md:block">
 	                          <h2 className="font-heading text-xl font-bold text-foreground-950">Generador de contenido</h2>
 	                          {radarPanelTab === 'suggestions' && (
@@ -8988,18 +9042,18 @@ export default function EditorialPage() {
 	                            <p className="mt-1 text-sm text-foreground-500">{filteredPublicNewsSuggestions.length} de {publicNewsSuggestions.length} sugerencias del público</p>
 	                          )}
 	                        </div>
-	                        <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
-	                          <div className="grid w-full grid-cols-4 rounded-lg border border-background-200 bg-background-100 p-1 md:inline-flex md:w-auto">
-	                            <button type="button" onClick={() => setRadarPanelTab('suggestions')} className={`h-8 rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'suggestions' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 lg:w-auto">
+	                          <div className="grid w-full min-w-0 max-w-full grid-cols-4 overflow-hidden rounded-lg border border-background-200 bg-background-100 p-1 md:inline-flex md:w-auto">
+	                            <button type="button" onClick={() => setRadarPanelTab('suggestions')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'suggestions' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Sugerencias
 	                            </button>
-	                            <button type="button" onClick={() => setRadarPanelTab('public')} className={`h-8 rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'public' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                            <button type="button" onClick={() => setRadarPanelTab('public')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'public' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Público
 	                            </button>
-	                            <button type="button" onClick={() => setRadarPanelTab('manual')} className={`h-8 rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'manual' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                            <button type="button" onClick={() => setRadarPanelTab('manual')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'manual' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Generador
 	                            </button>
-	                            <button type="button" onClick={() => setRadarPanelTab('reels')} className={`h-8 rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'reels' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
+	                            <button type="button" onClick={() => setRadarPanelTab('reels')} className={`h-8 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-2 text-xs font-medium transition md:h-9 md:px-3 md:text-sm ${radarPanelTab === 'reels' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500 hover:text-foreground-850'}`}>
 	                              Vídeos
 	                            </button>
 	                          </div>
@@ -9063,7 +9117,7 @@ export default function EditorialPage() {
 	                              </div>
 	                            </div>
 	                          </div>
-	                          <div className="min-h-0 flex-1 overflow-auto overflow-x-hidden p-5">
+	                          <div className="min-h-0 max-w-full flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
 	                            {filteredEditorialSuggestions.length ? (
 	                              <div className="grid min-w-0 max-w-full gap-3 xl:grid-cols-2">
 			                                {filteredEditorialSuggestions.map((item) => {
@@ -9109,8 +9163,8 @@ export default function EditorialPage() {
 	                                          <i className={favoritingSuggestionId === item.id ? 'ri-loader-4-line animate-spin' : item.isFavorite ? 'ri-star-fill' : 'ri-star-line'} />
 	                                        </button>
 	                                      </div>
-	                                      <h3 className="text-base font-bold leading-snug text-foreground-950">{item.title}</h3>
-	                                      <p className="mt-2 text-sm leading-relaxed text-foreground-500">{item.summary}</p>
+	                                      <h3 className="break-words text-base font-bold leading-snug text-foreground-950 [overflow-wrap:anywhere]">{item.title}</h3>
+	                                      <p className="mt-2 break-words text-sm leading-relaxed text-foreground-500 [overflow-wrap:anywhere]">{item.summary}</p>
 	                                      {item.generationStatus === 'failed' && item.generationError && <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs font-semibold leading-relaxed text-red-700">{friendlyGenerationError(item.generationError)}</p>}
 	                                      <div className="mt-auto flex flex-col gap-3 pt-4 sm:flex-row sm:items-end sm:justify-between">
 	                                        <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 text-sm font-bold text-accent-700 hover:text-accent-900">
@@ -9171,9 +9225,9 @@ export default function EditorialPage() {
 	                          </div>
 	                        </>
 	                      ) : radarPanelTab === 'public' ? (
-	                        <div className="flex min-h-0 flex-1 flex-col bg-background-50">
+	                        <div className="flex min-h-0 max-w-full flex-1 flex-col overflow-hidden bg-background-50">
 	                          <div className="shrink-0 border-b border-background-200 bg-white px-3 py-2 md:px-5 md:py-3">
-	                            <div className="flex max-w-full gap-2 overflow-x-auto">
+	                            <div className="flex max-w-full gap-2 overflow-x-auto overscroll-x-contain">
 	                              {[
 	                                ['active', 'Activas'],
 	                                ['new', 'Nuevas'],
@@ -9209,8 +9263,8 @@ export default function EditorialPage() {
 	                                      <span className="rounded-full bg-background-100 px-2.5 py-1 text-foreground-500">{formatRadarDate(item.createdAt)}</span>
 	                                      {item.isAnonymous ? <span className="rounded-full bg-background-100 px-2.5 py-1 text-foreground-500">Anónima</span> : item.contact && <span className="rounded-full bg-background-100 px-2.5 py-1 text-foreground-500">{item.contact}</span>}
 	                                    </div>
-	                                    <h3 className="text-base font-bold leading-snug text-foreground-950">{item.isAnonymous ? 'Sugerencia anónima' : item.name || 'Sugerencia enviada por lector'}</h3>
-	                                    <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground-600">{publicSuggestionPreviewText(item.message, expanded)}</p>
+	                                    <h3 className="break-words text-base font-bold leading-snug text-foreground-950 [overflow-wrap:anywhere]">{item.isAnonymous ? 'Sugerencia anónima' : item.name || 'Sugerencia enviada por lector'}</h3>
+	                                    <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground-600 [overflow-wrap:anywhere]">{publicSuggestionPreviewText(item.message, expanded)}</p>
 	                                    {item.message.length > 220 && (
 	                                      <button type="button" onClick={() => togglePublicSuggestionExpanded(item.id)} className="mt-2 inline-flex w-fit items-center gap-1 text-sm font-bold text-[#087ea4] hover:text-[#066a8c]">
 	                                        {expanded ? 'Leer menos' : 'Leer más'}
@@ -9270,7 +9324,7 @@ export default function EditorialPage() {
 	                          </div>
 	                        </div>
 	                      ) : radarPanelTab === 'manual' ? (
-	                        <form onSubmit={submitManualSuggestion} className="manual-generator-form relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-background-50">
+	                        <form onSubmit={submitManualSuggestion} className="manual-generator-form relative flex h-full min-h-0 w-full max-w-full flex-1 flex-col overflow-hidden bg-background-50">
 	                          <div ref={manualSuggestionListRef} className="manual-generator-list flex min-h-0 w-full flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
 	                            <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-5">
 		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
@@ -9291,11 +9345,11 @@ export default function EditorialPage() {
 		                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
 	                                return (
 	                                  <div key={item.id} className="flex min-w-0 max-w-full flex-col gap-3 overflow-hidden">
-	                                    <article className="ml-auto w-fit max-w-[min(82%,calc(100vw-2rem))] min-w-0 overflow-hidden rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
+	                                    <article className="ml-auto max-w-[82%] min-w-0 overflow-hidden rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
 	                                      <span className="mb-2 inline-flex rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white">
 		                                        {effectiveContentKind === 'reels' ? 'Vídeo' : effectiveContentKind === 'article_reels' ? 'Artículo + vídeo' : 'Artículo'}
 	                                      </span>
-	                                      <p className="whitespace-pre-wrap text-sm leading-relaxed">{promptText}</p>
+	                                      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]">{promptText}</p>
 	                                      {item.attachmentUrls.length > 0 && (
 	                                        <div className="mt-3 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-1">
 	                                          {item.attachmentUrls.map((url, index) => (
@@ -9313,7 +9367,7 @@ export default function EditorialPage() {
 	                                        </a>
 	                                      )}
 	                                    </article>
-		                                    <article className="mr-auto w-fit max-w-[min(82%,calc(100vw-2rem))] min-w-0 overflow-hidden rounded-2xl border border-background-200 bg-white px-4 py-3 text-foreground-800 shadow-sm">
+		                                    <article className="mr-auto max-w-[82%] min-w-0 overflow-hidden rounded-2xl border border-background-200 bg-white px-4 py-3 text-foreground-800 shadow-sm">
 		                                      {isArticleReels && (
 		                                        <div className="mb-3 flex flex-wrap gap-2 text-[11px] font-bold">
 		                                          <span className={`rounded-full px-2.5 py-1 ${articleDone ? 'bg-emerald-50 text-emerald-700' : isGenerating ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>
@@ -9344,7 +9398,7 @@ export default function EditorialPage() {
 		                                        <div className="flex flex-col gap-3">
 		                                          <div>
 		                                            <p className="text-sm font-bold text-emerald-700">{isArticleReels && generatedReelHref && !generatedPostHref ? 'Vídeo listo; falta el artículo' : generatedReelHref && !generatedPostHref ? 'Vídeo listo' : generatedPostHref && generatedReelHref ? 'Artículo y vídeo listos' : 'Noticia lista'}</p>
-		                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{item.generatedPostTitle || item.title}</p>
+		                                            <p className="mt-1 break-words text-sm leading-relaxed text-foreground-600 [overflow-wrap:anywhere]">{item.generatedPostTitle || item.title}</p>
 		                                          </div>
 		                                          {item.generationStatus === 'failed' && item.generationError && (
 		                                            <p className="rounded-md bg-red-50 px-3 py-2 text-xs font-semibold leading-relaxed text-red-700">{friendlyGenerationError(item.generationError)}</p>
@@ -9398,7 +9452,7 @@ export default function EditorialPage() {
 	                                          </span>
 	                                          <div className="min-w-0 flex-1">
 	                                            <p className="text-sm font-bold text-red-700">No se pudo generar</p>
-	                                            <p className="mt-1 text-sm leading-relaxed text-foreground-600">{friendlyGenerationError(item.generationError || '')}</p>
+	                                            <p className="mt-1 break-words text-sm leading-relaxed text-foreground-600 [overflow-wrap:anywhere]">{friendlyGenerationError(item.generationError || '')}</p>
 	                                            <button
 	                                              type="button"
 	                                              onClick={() => requestGeneratePostFromSuggestion(item)}
@@ -9429,10 +9483,10 @@ export default function EditorialPage() {
 	                              )}
 	                            </div>
 	                          </div>
-	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-t border-background-200 bg-background-50 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-2 md:border-0 md:px-5 md:pb-4">
+	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-0 bg-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-2 md:px-5 md:pb-4">
                               <div
                                 aria-hidden="true"
-                                className="absolute inset-x-0 bottom-0 hidden h-80 md:block"
+                                className="manual-generator-fade absolute inset-x-0 bottom-0 hidden h-80 md:block"
                                 style={{
                                   backgroundImage: 'linear-gradient(to bottom, oklch(var(--background-50) / 0) 0%, oklch(var(--background-50) / 0.04) 18%, oklch(var(--background-50) / 0.12) 34%, oklch(var(--background-50) / 0.28) 50%, oklch(var(--background-50) / 0.58) 72%, oklch(var(--background-50) / 0.98) 100%)',
                                   backdropFilter: 'blur(2.5px)',
@@ -9730,18 +9784,18 @@ export default function EditorialPage() {
 	                      </div>
 	                    </div>
 	                  ) : (
-		                    <div className="h-[calc(100dvh-8.5rem)] overflow-auto bg-background-50 md:h-full md:overflow-x-hidden md:overflow-y-auto">
-	                      <table ref={postTableRef} className="min-w-[980px] table-fixed border-separate border-spacing-0 text-sm md:w-full md:min-w-0">
+		                    <div className="post-table-scroll h-[calc(100dvh-8.5rem)] w-full max-w-full overflow-auto overscroll-contain bg-background-50 md:h-full md:overflow-x-hidden md:overflow-y-auto">
+	                      <table ref={postTableRef} className="min-w-[820px] table-fixed border-separate border-spacing-0 text-sm md:w-full md:min-w-0">
 	                        <colgroup>
-	                          <col style={{ width: `${postTableColumnWidths.news}%` }} />
-	                          <col style={{ width: `${postTableColumnWidths.category}%` }} />
-	                          <col style={{ width: `${postTableColumnWidths.status}%` }} />
-	                          <col style={{ width: `${postTableColumnWidths.publication}%` }} />
-	                          <col style={{ width: `${postTableColumnWidths.author}%` }} />
-	                          {isAdmin && <col style={{ width: `${postTableColumnWidths.metrics}%` }} />}
-	                          <col style={{ width: `${postTableColumnWidths.breaking}%` }} />
-	                          <col style={{ width: `${postTableColumnWidths.featured}%` }} />
-	                          <col style={{ width: `${postTableColumnWidths.actions}%` }} />
+	                          <col style={{ width: `${activePostTableColumnWidths.news}%` }} />
+	                          <col style={{ width: `${activePostTableColumnWidths.category}%` }} />
+	                          <col style={{ width: `${activePostTableColumnWidths.status}%` }} />
+	                          <col style={{ width: `${activePostTableColumnWidths.publication}%` }} />
+	                          <col style={{ width: `${activePostTableColumnWidths.author}%` }} />
+	                          {isAdmin && <col style={{ width: `${activePostTableColumnWidths.metrics}%` }} />}
+	                          <col style={{ width: `${activePostTableColumnWidths.breaking}%` }} />
+	                          <col style={{ width: `${activePostTableColumnWidths.featured}%` }} />
+	                          <col style={{ width: `${activePostTableColumnWidths.actions}%` }} />
 	                        </colgroup>
                         <thead className="bg-background-100 text-foreground-500">
                           <tr>
@@ -9777,7 +9831,9 @@ export default function EditorialPage() {
                             </th>
                             {isAdmin && (
                               <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
-                                Métricas
+                                <button onClick={() => handleSort('views')} className="inline-flex max-w-full items-center gap-1 hover:text-accent-700" title="Ordenar por views">
+                                  Métricas <i className={sortIcon('views')} />
+                                </button>
                                 {renderPostTableResizeHandle('metrics')}
                               </th>
                             )}
