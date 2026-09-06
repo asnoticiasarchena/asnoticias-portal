@@ -7725,6 +7725,31 @@ export default function EditorialPage() {
     || activeTab === 'studio'
     || activeTab === 'analytics'
     || activeTab === 'team';
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const shell = accountMainRef.current;
+    const header = accountHeaderRef.current;
+    if (!shell || !header) return;
+
+    const updateAccountHeaderHeight = () => {
+      shell.style.setProperty('--account-header-height', `${Math.ceil(header.getBoundingClientRect().height)}px`);
+    };
+
+    updateAccountHeaderHeight();
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateAccountHeaderHeight);
+      observer.observe(header);
+    }
+    window.addEventListener('resize', updateAccountHeaderHeight);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateAccountHeaderHeight);
+    };
+  }, [activeTab, isFormRoute]);
+
   const handleFormWheelCapture = (event: React.WheelEvent<HTMLElement>) => {
     if (!isFormRoute || event.deltaY <= 0) return;
     const scroller = accountMainRef.current;
@@ -7746,11 +7771,16 @@ export default function EditorialPage() {
   };
 
 	  return (
-    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'as-editorial-mobile-viewport overflow-y-auto overscroll-contain md:h-screen' : usesLockedPanelScroll ? 'as-editorial-mobile-viewport flex min-h-0 flex-col overflow-hidden md:h-screen' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} w-full max-w-[100vw] overflow-x-hidden bg-background-50 text-foreground-950`}>
+    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'as-editorial-mobile-viewport overflow-y-auto overscroll-contain md:h-screen' : usesLockedPanelScroll ? 'flex min-h-screen flex-col md:h-screen md:min-h-0 md:overflow-hidden' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} w-full max-w-[100vw] overflow-x-hidden bg-background-50 text-foreground-950`}>
       <style>{`
         @media (max-width: 767px) {
           .as-editorial-shell {
             --account-viewport-height: 100vh;
+            --account-header-height: 6.75rem;
+          }
+          .as-editorial-shell .as-editorial-panel-fill {
+            height: calc(100vh - var(--account-header-height));
+            min-height: calc(100vh - var(--account-header-height));
           }
           .as-editorial-shell.as-editorial-mobile-viewport,
           .as-editorial-shell .as-editorial-mobile-viewport {
@@ -7875,7 +7905,7 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'as-editorial-mobile-viewport w-full overflow-hidden md:h-screen' : usesLockedPanelScroll ? 'flex min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1'} w-full max-w-[100vw] overflow-x-hidden bg-background-50`}>
+      <div className={`${isFormRoute ? 'as-editorial-mobile-viewport w-full overflow-hidden md:h-screen' : usesLockedPanelScroll ? 'as-editorial-panel-fill flex min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1'} w-full max-w-[100vw] overflow-x-hidden bg-background-50`}>
         {isFormRoute ? (
           <section className="as-editorial-mobile-viewport flex flex-col overflow-hidden bg-background-50 md:h-screen">
 	            {editing ? (

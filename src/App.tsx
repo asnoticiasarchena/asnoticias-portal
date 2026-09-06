@@ -83,6 +83,12 @@ function RouteScopedServices() {
   return (
     <>
       <style>{`
+        body.asnoticias-account-route,
+        body.asnoticias-account-route #root {
+          min-height: 100vh;
+          background: oklch(var(--background-50));
+        }
+
         body.asnoticias-account-route .asnoticias-adsense-unit,
         body.asnoticias-account-route ins.adsbygoogle,
         body.asnoticias-account-route .google-auto-placed,
