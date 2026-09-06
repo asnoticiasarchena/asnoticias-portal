@@ -385,10 +385,10 @@ const mobilePublisherPostTableColumnWidths: Record<PostTableColumnKey, number> =
   category: 10,
   status: 10,
   publication: 12,
-  author: 9,
-  metrics: 13,
-  breaking: 8,
-  featured: 8,
+  author: 8,
+  metrics: 10,
+  breaking: 10,
+  featured: 10,
   actions: 10,
 };
 
@@ -407,25 +407,25 @@ const standardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
 const mobileStandardPostTableColumnWidths: Record<PostTableColumnKey, number> = {
   news: 22,
   category: 11,
-  status: 12,
-  publication: 14,
-  author: 13,
+  status: 11,
+  publication: 13,
+  author: 9,
   metrics: 0,
-  breaking: 10,
-  featured: 8,
+  breaking: 12,
+  featured: 12,
   actions: 10,
 };
 
 const postTableColumnMinWidths: Record<PostTableColumnKey, number> = {
   news: 18,
-  category: 7,
-  status: 8,
-  publication: 9,
+  category: 9,
+  status: 9,
+  publication: 10,
   author: 8,
-  metrics: 8,
-  breaking: 5,
-  featured: 6,
-  actions: 5,
+  metrics: 9,
+  breaking: 9,
+  featured: 9,
+  actions: 8,
 };
 
 interface PostTableColumnResizeState {
@@ -4234,6 +4234,7 @@ export default function EditorialPage() {
   const [sortKey, setSortKey] = useState<SortKey>('published_at');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [postTableColumnWidths, setPostTableColumnWidths] = useState<Record<PostTableColumnKey, number>>(publisherPostTableColumnWidths);
+  const [mobilePostTableColumnWidths, setMobilePostTableColumnWidths] = useState<Record<PostTableColumnKey, number>>(mobilePublisherPostTableColumnWidths);
   const [isMobileViewport, setIsMobileViewport] = useState(() => (
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
   ));
@@ -4339,7 +4340,7 @@ export default function EditorialPage() {
   const canPublish = Boolean(profile && (isAdmin || (profile.can_publish_direct === true && profile.requires_approval === false)));
   const visiblePostTableColumns = useMemo(() => (isAdmin ? postTableColumnsWithMetrics : postTableColumnsWithoutMetrics), [isAdmin]);
   const activePostTableColumnWidths = isMobileViewport
-    ? (isAdmin ? mobilePublisherPostTableColumnWidths : mobileStandardPostTableColumnWidths)
+    ? mobilePostTableColumnWidths
     : postTableColumnWidths;
   const isPartner = profile?.role === 'partner';
   const pendingReviewPosts = posts.filter((post) => post.status === 'pending_review');
@@ -4350,6 +4351,7 @@ export default function EditorialPage() {
 
   useEffect(() => {
     setPostTableColumnWidths(isAdmin ? publisherPostTableColumnWidths : standardPostTableColumnWidths);
+    setMobilePostTableColumnWidths(isAdmin ? mobilePublisherPostTableColumnWidths : mobileStandardPostTableColumnWidths);
   }, [isAdmin]);
 
   useEffect(() => {
@@ -4472,6 +4474,7 @@ export default function EditorialPage() {
     const columnIndex = visiblePostTableColumns.indexOf(columnKey);
     const nextColumnKey = visiblePostTableColumns[columnIndex + 1];
     const tableWidth = postTableRef.current?.getBoundingClientRect().width || 0;
+    const resizeColumnWidths = isMobileViewport ? mobilePostTableColumnWidths : postTableColumnWidths;
     if (!nextColumnKey || tableWidth <= 0) return;
 
     event.preventDefault();
@@ -4482,8 +4485,8 @@ export default function EditorialPage() {
       tableWidth,
       currentColumnKey: columnKey,
       nextColumnKey,
-      initialCurrentWidth: postTableColumnWidths[columnKey],
-      initialNextWidth: postTableColumnWidths[nextColumnKey],
+      initialCurrentWidth: resizeColumnWidths[columnKey],
+      initialNextWidth: resizeColumnWidths[nextColumnKey],
     };
 
     const originalCursor = document.body.style.cursor;
@@ -4501,11 +4504,17 @@ export default function EditorialPage() {
       const maxDelta = resizeState.initialNextWidth - postTableColumnMinWidths[resizeState.nextColumnKey];
       const limitedDelta = Math.min(Math.max(rawDelta, minDelta), maxDelta);
 
-      setPostTableColumnWidths((currentWidths) => ({
+      const resizeUpdater = (currentWidths: Record<PostTableColumnKey, number>) => ({
         ...currentWidths,
         [resizeState.currentColumnKey]: Number((resizeState.initialCurrentWidth + limitedDelta).toFixed(2)),
         [resizeState.nextColumnKey]: Number((resizeState.initialNextWidth - limitedDelta).toFixed(2)),
-      }));
+      });
+
+      if (isMobileViewport) {
+        setMobilePostTableColumnWidths(resizeUpdater);
+      } else {
+        setPostTableColumnWidths(resizeUpdater);
+      }
     };
 
     const finishResize = () => {
@@ -4520,7 +4529,7 @@ export default function EditorialPage() {
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', finishResize);
     window.addEventListener('pointercancel', finishResize);
-  }, [postTableColumnWidths, visiblePostTableColumns]);
+  }, [isMobileViewport, mobilePostTableColumnWidths, postTableColumnWidths, visiblePostTableColumns]);
 
   const getPostPath = useCallback((post: Pick<DatabasePost, 'slug' | 'title'>) => `/noticia/${post.slug || slugifyNewsTitle(post.title)}`, []);
   const showToast = useCallback((text: string, variant: ToastVariant = 'success', post?: DatabasePost | null) => {
@@ -7596,7 +7605,6 @@ export default function EditorialPage() {
 	    </colgroup>
 	  );
 	  const renderPostTableResizeHandle = (columnKey: PostTableColumnKey) => {
-	    if (isMobileViewport) return null;
 	    const columnIndex = visiblePostTableColumns.indexOf(columnKey);
 	    if (columnIndex < 0 || columnIndex >= visiblePostTableColumns.length - 1) return null;
 
@@ -7604,7 +7612,7 @@ export default function EditorialPage() {
 	      <button
 	        type="button"
 	        onPointerDown={(event) => handlePostTableColumnResizeStart(event, columnKey)}
-	        className="absolute right-0 top-0 z-40 h-full w-2 translate-x-1/2 cursor-col-resize touch-none bg-transparent after:absolute after:right-1/2 after:top-0 after:h-full after:w-px after:translate-x-1/2 after:bg-background-300 after:transition hover:after:w-0.5 hover:after:bg-accent-500 focus-visible:outline-none focus-visible:after:w-0.5 focus-visible:after:bg-accent-600"
+	        className="absolute right-0 top-0 z-40 h-full w-3 translate-x-1/2 cursor-col-resize touch-none bg-transparent after:absolute after:right-1/2 after:top-0 after:h-full after:w-px after:translate-x-1/2 after:bg-background-300 after:transition hover:after:w-0.5 hover:after:bg-accent-500 focus-visible:outline-none focus-visible:after:w-0.5 focus-visible:after:bg-accent-600 md:w-2"
 	        aria-label="Ajustar ancho de columna"
 	        title="Arrastrar para ajustar columna"
 	      />
@@ -7712,9 +7720,9 @@ export default function EditorialPage() {
     setStudioScheduleDraftAt(nextScheduledAt);
     confirmStudioSchedule(nextScheduledAt);
   };
-  const usesLockedPanelScroll = activeTab === 'posts'
+  const usesPostTableScroll = activeTab === 'posts' || activeTab === 'review';
+  const usesLockedPanelScroll = usesPostTableScroll
     || activeTab === 'studio'
-    || activeTab === 'review'
     || activeTab === 'analytics'
     || activeTab === 'team';
   const handleFormWheelCapture = (event: React.WheelEvent<HTMLElement>) => {
@@ -7760,7 +7768,7 @@ export default function EditorialPage() {
 	            -webkit-overflow-scrolling: touch;
 	          }
 	          .as-editorial-shell .manual-generator-end-spacer {
-	            height: calc(var(--manual-composer-height, 128px) + env(safe-area-inset-bottom) + 2rem);
+	            height: calc(var(--manual-composer-height, 128px) + env(safe-area-inset-bottom) + 2.75rem);
 	          }
           .as-editorial-shell .manual-generator-footer {
             background: transparent;
@@ -8196,7 +8204,7 @@ export default function EditorialPage() {
           </section>
 			        ) : (
           <section className="flex h-full min-h-0 w-full max-w-full flex-col overflow-hidden bg-background-50 md:h-full md:min-h-0">
-                {(activeTab === 'posts' || activeTab === 'review') && (
+                {usesPostTableScroll && (
 	                  <div className="shrink-0 border-b border-background-200 bg-background-50 px-4 py-3 md:px-6">
 	                    <div className="flex w-full items-center gap-2">
 	                      <label className="relative block w-full sm:min-w-0 sm:flex-1">
@@ -8263,7 +8271,7 @@ export default function EditorialPage() {
                   </div>
                 )}
 
-			                <div className={`flex-1 min-h-0 ${usesLockedPanelScroll ? 'overflow-hidden' : activeTab === 'profile' || activeTab === 'security' || activeTab === 'subscriptions' || activeTab === 'notifications' ? 'md:overflow-hidden' : 'overflow-auto px-4 py-5 md:px-6'}`}>
+			                <div className={`min-h-0 flex-1 ${usesPostTableScroll ? 'flex flex-col overflow-hidden' : usesLockedPanelScroll ? 'overflow-hidden' : activeTab === 'profile' || activeTab === 'security' || activeTab === 'subscriptions' || activeTab === 'notifications' ? 'md:overflow-hidden' : 'overflow-auto px-4 py-5 md:px-6'}`}>
 		                  {activeTab === 'analytics' && isAdmin ? (
 		                    <div className="h-full min-h-0 overflow-auto bg-background-50">
 		                      <section className="overflow-x-auto border-b border-background-200 bg-background-50 scrollbar-hide">
@@ -9587,7 +9595,7 @@ export default function EditorialPage() {
 		                              <div className="manual-generator-end-spacer shrink-0" aria-hidden="true" />
 		                            </div>
 		                          </div>
-	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-0 bg-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+0.25rem)] pt-2 md:px-5 md:pb-4">
+	                          <footer ref={manualSuggestionComposerRef} className="manual-generator-footer pointer-events-none z-[2147483645] shrink-0 border-0 bg-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+0.125rem)] pt-2 md:px-5 md:pb-4">
                               <div
                                 aria-hidden="true"
                                 className="manual-generator-fade absolute inset-x-0 bottom-0 hidden h-80 md:block"
@@ -9889,7 +9897,7 @@ export default function EditorialPage() {
 	                    </div>
 	                  ) : (
                     <div ref={postTableScrollRef} className="post-table-scroll min-h-0 flex-1 w-full max-w-full overflow-auto bg-background-50 md:h-full md:overflow-x-hidden md:overflow-y-auto">
-	                      <table ref={postTableRef} className="w-[980px] table-fixed border-separate border-spacing-0 text-sm md:w-full md:min-w-0">
+	                      <table ref={postTableRef} className="w-[1060px] table-fixed border-separate border-spacing-0 text-sm md:w-full md:min-w-0">
 	                        {renderPostTableColgroup()}
 	                        <thead className="bg-background-100 text-foreground-500">
 	                          <tr>
@@ -9935,7 +9943,7 @@ export default function EditorialPage() {
 	                              Breaking
 	                              {renderPostTableResizeHandle('breaking')}
 	                            </th>
-	                            <th className="sticky top-0 z-20 border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
+	                            <th className="sticky top-0 z-20 whitespace-nowrap border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
 	                              Destacado
 	                              {renderPostTableResizeHandle('featured')}
 	                            </th>
