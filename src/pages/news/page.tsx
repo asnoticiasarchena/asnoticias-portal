@@ -1083,7 +1083,7 @@ function isGenericInlineImageCaption(value: string) {
 export default function NewsDetail() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
-  const { newsItems, loading, refresh } = useNewsItems();
+  const { newsItems, loading } = useNewsItems();
   const [heroImageLoaded, setHeroImageLoaded] = useState(false);
   const [pageReady, setPageReady] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -1091,13 +1091,18 @@ export default function NewsDetail() {
   const [previewNews, setPreviewNews] = useState<NewsItem | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState('');
-  const [missingLookup, setMissingLookup] = useState({ key: '', settled: false });
+  const [directNews, setDirectNews] = useState<NewsItem | null>(null);
+  const [directLookup, setDirectLookup] = useState({ key: '', settled: false });
 
   const isPreviewMode = location.pathname.startsWith('/preview/');
-  const news: NewsItem | undefined = isPreviewMode ? previewNews || undefined : resolveNewsByParam(newsItems, id);
   const lookupKey = `${isPreviewMode ? 'preview' : 'news'}:${id || ''}`;
-  const missingLookupSettled = missingLookup.key === lookupKey && missingLookup.settled;
-  const resolvingMissingNews = Boolean(!isPreviewMode && id && !news && !missingLookupSettled);
+  const feedNews = isPreviewMode ? undefined : resolveNewsByParam(newsItems, id);
+  const directNewsForRoute = !isPreviewMode && directLookup.key === lookupKey ? directNews : null;
+  const news: NewsItem | undefined = isPreviewMode ? previewNews || undefined : feedNews || directNewsForRoute || undefined;
+  const directLookupSettled = directLookup.key === lookupKey && directLookup.settled;
+  const resolvingPreviewNews = Boolean(isPreviewMode && id && !previewNews && !previewError);
+  const resolvingPublicNews = Boolean(!isPreviewMode && id && !news && (loading || !directLookupSettled));
+  const resolvingNews = resolvingPreviewNews || resolvingPublicNews;
   const canonicalPath = news ? getNewsPath(news) : '';
   const shouldRedirectToCanonical = Boolean(!isPreviewMode && news && id && canonicalPath !== `/noticia/${id}`);
   const articleDate = news?.publishedAt || new Date().toISOString();
@@ -1147,30 +1152,51 @@ export default function NewsDetail() {
   }, [id, isPreviewMode]);
 
   useEffect(() => {
-    if (isPreviewMode || !id || news) {
-      setMissingLookup((current) => (
-        current.key === lookupKey && current.settled === Boolean(news)
+    if (isPreviewMode || !id) {
+      setDirectNews(null);
+      setDirectLookup({ key: '', settled: false });
+      return undefined;
+    }
+
+    if (feedNews) {
+      setDirectNews(null);
+      setDirectLookup((current) => (
+        current.key === lookupKey && current.settled
           ? current
-          : { key: lookupKey, settled: Boolean(news) }
+          : { key: lookupKey, settled: true }
       ));
       return undefined;
     }
 
     let active = true;
-    const settle = () => {
-      if (active) setMissingLookup({ key: lookupKey, settled: true });
+    const controller = new AbortController();
+    setDirectNews(null);
+    setDirectLookup({ key: lookupKey, settled: false });
+
+    const loadDirectNews = async () => {
+      try {
+        const response = await fetch(`/api/public-posts?slug=${encodeURIComponent(id)}&limit=1&fresh=${Date.now()}`, {
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || `Post ${response.status}`);
+        const post = Array.isArray(payload.posts) ? payload.posts[0] : null;
+        if (active && post) setDirectNews(postToNewsItem(post as DatabasePost));
+      } catch (error) {
+        if (!controller.signal.aborted) console.warn('Falha ao buscar noticia por slug.', error);
+      } finally {
+        if (active) setDirectLookup({ key: lookupKey, settled: true });
+      }
     };
-    setMissingLookup({ key: lookupKey, settled: false });
-    const fallbackTimeout = window.setTimeout(settle, 10000);
-    void refresh().finally(() => {
-      window.clearTimeout(fallbackTimeout);
-      settle();
-    });
+
+    void loadDirectNews();
+
     return () => {
       active = false;
-      window.clearTimeout(fallbackTimeout);
+      controller.abort();
     };
-  }, [id, isPreviewMode, lookupKey, news, refresh]);
+  }, [feedNews, id, isPreviewMode, lookupKey]);
 
   useEffect(() => {
     setHeroImageLoaded(false);
@@ -1217,11 +1243,11 @@ export default function NewsDetail() {
   // SEO for the article
   const articleDescription = news
     ? getArticleMetaDescription(news)
-    : resolvingMissingNews
+    : resolvingNews
       ? 'Cargando noticia en AS Noticias.'
       : 'La noticia que buscas no está disponible en AS Noticias.';
   useSEO({
-    title: news ? news.title : resolvingMissingNews ? 'Cargando noticia' : 'Noticia no encontrada',
+    title: news ? news.title : resolvingNews ? 'Cargando noticia' : 'Noticia no encontrada',
     description: articleDescription,
     keywords: news ? getCategoryKeywords(news.category) : 'AS Noticias, noticias, Archena',
     canonicalUrl: news ? (isPreviewMode ? `${BRAND.portalUrl}/preview/${news.slug || id}` : getNewsUrl(news)) : `${BRAND.portalUrl}/`,
@@ -1293,7 +1319,7 @@ export default function NewsDetail() {
   }, [newsSlugForTracking, isPreviewMode]);
 
   // 404 state
-  if (!news && (loading || previewLoading || resolvingMissingNews)) {
+  if (!news && (loading || previewLoading || resolvingNews)) {
     return (
       <PageLoader label={isPreviewMode ? 'Cargando vista previa' : 'Cargando noticia'} />
     );

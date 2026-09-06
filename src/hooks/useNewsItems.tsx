@@ -31,8 +31,6 @@ const NewsItemsContext = createContext<NewsItemsContextValue>({
 
 const NEWS_FEED_CACHE_KEY = 'asnoticias.portal.news-feed.v3';
 const LEGACY_NEWS_FEED_CACHE_KEYS = ['formi.portal.news-feed.v1', 'asnoticias.portal.news-feed.v1', 'asnoticias.portal.news-feed.v2'];
-const NEWS_FEED_REFRESH_INTERVAL_MS = 90 * 1000;
-const NEWS_FEED_LIVE_INTERVAL_MS = 30 * 1000;
 const NEWS_FEED_FETCH_TIMEOUT_MS = 9000;
 let memoryNewsFeed: CachedNewsFeed | null = null;
 
@@ -82,7 +80,6 @@ export function NewsItemsProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(() => !initialCache.current?.items.length);
   const [source, setSource] = useState<NewsFeedSource>(() => initialCache.current?.items.length ? 'cache' : 'empty');
   const itemsRef = useRef<NewsItem[]>(initialCache.current?.items || []);
-  const lastRefreshRef = useRef(initialCache.current?.savedAt || 0);
 
   useEffect(() => {
     itemsRef.current = items;
@@ -114,13 +111,11 @@ export function NewsItemsProvider({ children }: { children: ReactNode }) {
     const sorted = sortNews(mapped);
     if (!sorted.length && itemsRef.current.length) {
       setSource('cache');
-      lastRefreshRef.current = Date.now();
       return;
     }
     setItems(sorted);
     setSource(sorted.length ? nextSource : 'empty');
     if (sorted.length) writeCachedNewsFeed(sorted, nextSource);
-    lastRefreshRef.current = Date.now();
   }, []);
 
   const load = useCallback(async ({ background = false }: { background?: boolean } = {}) => {
@@ -148,32 +143,6 @@ export function NewsItemsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void load({ background: Boolean(itemsRef.current.length) });
-
-    const { data: listener } = supabase.auth.onAuthStateChange(() => {
-      void load({ background: true });
-    });
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      if (Date.now() - lastRefreshRef.current < NEWS_FEED_REFRESH_INTERVAL_MS) return;
-      void load({ background: true });
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    const interval = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      void load({ background: true });
-    }, NEWS_FEED_LIVE_INTERVAL_MS);
-    const channel = supabase
-      .channel('public-posts-feed-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, () => {
-        void load({ background: true });
-      })
-      .subscribe();
-    return () => {
-      listener.subscription.unsubscribe();
-      document.removeEventListener('visibilitychange', onVisible);
-      window.clearInterval(interval);
-      void supabase.removeChannel(channel);
-    };
   }, [load]);
 
   const value = useMemo(() => ({

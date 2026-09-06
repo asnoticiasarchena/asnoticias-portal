@@ -25,11 +25,22 @@ const pool = (() => {
   }
 })();
 
+const publicPostSelectFields = 'id, legacy_id, slug, title, subtitle, summary, content, category, tags, image_url, image_alt, image_caption, author_name, author_id, source_kind, status, is_breaking, is_featured, published_at, created_at, updated_at, deleted_at, editorial_meta';
+
+function toSingleValue(value: string | string[] | undefined) {
+  const rawValue = Array.isArray(value) ? value[0] : value;
+  return String(rawValue || '').trim();
+}
+
 function toLimit(value: string | string[] | undefined) {
   const rawValue = Array.isArray(value) ? value[0] : value;
   const parsed = Number.parseInt(rawValue || '120', 10);
   if (!Number.isFinite(parsed)) return 120;
   return Math.max(1, Math.min(parsed, 200));
+}
+
+function escapeSupabaseOrValue(value: string) {
+  return value.replace(/[(),]/g, '');
 }
 
 export default async function handler(request, response) {
@@ -43,19 +54,31 @@ export default async function handler(request, response) {
 
   try {
     const limit = toLimit(request.query?.limit);
+    const lookup = toSingleValue(request.query?.slug || request.query?.id);
     if (!pool) {
       const supabase = createClient(supabaseUrl!, supabaseKey!, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
-      const { data, error } = await supabase
+      let query = supabase
         .from('posts')
-        .select('id, legacy_id, slug, title, subtitle, summary, content, category, tags, image_url, image_alt, image_caption, author_name, author_id, source_kind, status, is_breaking, is_featured, published_at, created_at, updated_at, deleted_at, editorial_meta')
+        .select(publicPostSelectFields)
         .eq('status', 'published')
         .is('deleted_at', null)
-        .or(`published_at.is.null,published_at.lte.${new Date().toISOString()}`)
-        .order('published_at', { ascending: false, nullsFirst: false })
-        .order('created_at', { ascending: false })
-        .limit(limit);
+        .or(`published_at.is.null,published_at.lte.${new Date().toISOString()}`);
+
+      if (lookup) {
+        const safeLookup = escapeSupabaseOrValue(lookup);
+        query = query
+          .or(`slug.eq.${safeLookup},id.eq.${safeLookup},legacy_id.eq.${safeLookup}`)
+          .limit(1);
+      } else {
+        query = query
+          .order('published_at', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false })
+          .limit(limit);
+      }
+
+      const { data, error } = await query;
 
       if (error) throw error;
       response.status(200).json({ posts: data || [] });
@@ -93,10 +116,11 @@ export default async function handler(request, response) {
         where status = 'published'
           and deleted_at is null
           and (published_at is null or published_at <= now())
+          ${lookup ? 'and (slug = $1 or id::text = $1 or legacy_id::text = $1)' : ''}
         order by coalesce(published_at, created_at) desc
-        limit $1
+        limit ${lookup ? '1' : '$1'}
         `,
-        [limit],
+        lookup ? [lookup] : [limit],
       );
 
       response.status(200).json({ posts: rows });
@@ -106,15 +130,26 @@ export default async function handler(request, response) {
       const supabase = createClient(supabaseUrl!, supabaseKey!, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
-      const { data, error } = await supabase
+      let query = supabase
         .from('posts')
-        .select('id, legacy_id, slug, title, subtitle, summary, content, category, tags, image_url, image_alt, image_caption, author_name, author_id, source_kind, status, is_breaking, is_featured, published_at, created_at, updated_at, deleted_at, editorial_meta')
+        .select(publicPostSelectFields)
         .eq('status', 'published')
         .is('deleted_at', null)
-        .or(`published_at.is.null,published_at.lte.${new Date().toISOString()}`)
-        .order('published_at', { ascending: false, nullsFirst: false })
-        .order('created_at', { ascending: false })
-        .limit(limit);
+        .or(`published_at.is.null,published_at.lte.${new Date().toISOString()}`);
+
+      if (lookup) {
+        const safeLookup = escapeSupabaseOrValue(lookup);
+        query = query
+          .or(`slug.eq.${safeLookup},id.eq.${safeLookup},legacy_id.eq.${safeLookup}`)
+          .limit(1);
+      } else {
+        query = query
+          .order('published_at', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false })
+          .limit(limit);
+      }
+
+      const { data, error } = await query;
 
       if (error) throw error;
       response.status(200).json({ posts: data || [] });

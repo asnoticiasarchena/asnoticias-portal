@@ -7462,9 +7462,16 @@ export default function EditorialPage() {
       event.stopPropagation();
     }
   };
+  const handleFormScroll = () => {
+    if (!isFormRoute) return;
+    const scroller = accountMainRef.current;
+    const maxScrollTop = accountHeaderRef.current?.offsetHeight || 0;
+    if (!scroller || !maxScrollTop || scroller.scrollTop <= maxScrollTop) return;
+    scroller.scrollTop = maxScrollTop;
+  };
 
 	  return (
-    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} className={`${isFormRoute ? 'h-[100dvh] overflow-y-auto' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
+    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`${isFormRoute ? 'h-[100dvh] overflow-y-auto overscroll-contain' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
 	      <header ref={accountHeaderRef} className={`${isFormRoute ? 'relative' : 'sticky top-0'} z-30 shrink-0 border-b border-background-200 bg-background-50/95 backdrop-blur`}>
 	        <div className="mx-auto flex h-16 max-w-[1500px] items-center gap-5 px-4 md:px-6">
 	          <Link to="/conta" className="group flex shrink-0 items-center" aria-label="Mi cuenta AS Noticias">
@@ -7542,11 +7549,11 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'min-h-[100dvh] w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
+      <div className={`${isFormRoute ? 'h-[100dvh] w-full overflow-hidden' : 'flex-1 md:min-h-0'} bg-background-50`}>
         {isFormRoute ? (
-          <section className="flex min-h-[100dvh] flex-col bg-background-50">
+          <section className="flex h-[100dvh] flex-col overflow-hidden bg-background-50">
 	            {editing ? (
-              <form onSubmit={confirmSavePost} className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-hidden lg:grid lg:h-[100dvh] lg:grid-cols-[minmax(0,1fr)_380px]">
+              <form onSubmit={confirmSavePost} className="mx-auto flex h-full min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_380px]">
                 <div className="sticky top-0 z-20 flex shrink-0 border-b border-background-200 bg-background-50 p-2 md:hidden">
                   <div className="grid w-full grid-cols-2 rounded-lg border border-background-200 bg-background-100 p-1">
                     <button type="button" onClick={() => setMobilePostFormTab('content')} className={`h-9 rounded-md text-sm font-semibold ${mobilePostFormTab === 'content' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500'}`}>
@@ -7830,7 +7837,7 @@ export default function EditorialPage() {
                     />
 	                  </section>
 	                  </div>
-	                  <section className="sticky bottom-0 z-20 shrink-0 space-y-2 border-t border-background-200 bg-background-50 px-4 py-5 shadow-[0_-12px_28px_rgba(15,23,42,0.06)] md:px-6">
+	                  <section className="sticky bottom-0 z-20 shrink-0 space-y-2 border-t border-background-200 bg-background-50 px-4 py-5 md:px-6">
 	                    {(currentEditingPost?.status === 'published' || (editing.id && isAdmin)) && (
 	                      <div className={`grid gap-2 ${currentEditingPost?.status === 'published' && editing.id && isAdmin ? 'grid-cols-2' : 'grid-cols-1'}`}>
 	                        {currentEditingPost?.status === 'published' && (
