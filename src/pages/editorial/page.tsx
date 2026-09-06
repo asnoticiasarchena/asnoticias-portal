@@ -4210,7 +4210,6 @@ export default function EditorialPage() {
   const contentEditorRef = useRef<MarkdownVisualEditorHandle | null>(null);
   const accountMainRef = useRef<HTMLElement | null>(null);
   const accountHeaderRef = useRef<HTMLElement | null>(null);
-  const accountFormMastheadRef = useRef<HTMLDivElement | null>(null);
   const postTableRef = useRef<HTMLTableElement | null>(null);
   const postTableResizeRef = useRef<PostTableColumnResizeState | null>(null);
   const [formSocialPublish, setFormSocialPublish] = useState<FormSocialPublishState>(defaultFormSocialPublish);
@@ -5007,46 +5006,6 @@ export default function EditorialPage() {
     }
     void dispatchGeneratePostFromSuggestion(studioScheduleDialog.suggestion, publicationSettings);
   }, [createManualSuggestion, dispatchGeneratePostFromSuggestion, scheduleReelSocialChannels, studioPublicationSettings, studioScheduleDialog, studioScheduleDraftAt]);
-
-  useEffect(() => {
-    if (isFormRoute || activeTab !== 'studio') return undefined;
-    const hasRunningSuggestion = editorialSuggestions.some((item) => item.generationStatus === 'running')
-      || generatingSuggestionIds.length > 0;
-    if (!hasRunningSuggestion) return undefined;
-    const interval = window.setInterval(() => {
-      void loadEditorialMetrics();
-      void loadPosts();
-    }, 10000);
-    return () => window.clearInterval(interval);
-  }, [activeTab, editorialSuggestions, generatingSuggestionIds.length, isFormRoute, loadEditorialMetrics, loadPosts]);
-
-  useEffect(() => {
-    if (!otpVerified || !profile || profile.role === 'reader' || isFormRoute) return undefined;
-    const refreshAccountData = () => {
-      void loadPosts(profileRef.current, { silent: true });
-      if (canPublish) void loadEditorialMetrics();
-    };
-    const interval = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      refreshAccountData();
-    }, 30000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') refreshAccountData();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    const channel = supabase
-      .channel(`editorial-live-${profile.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, refreshAccountData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'editorial_suggestions' }, refreshAccountData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'public_news_suggestions' }, refreshAccountData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_social_publications' }, refreshAccountData)
-      .subscribe();
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', onVisible);
-      void supabase.removeChannel(channel);
-    };
-  }, [canPublish, isFormRoute, loadEditorialMetrics, loadPosts, otpVerified, profile]);
 
   useEffect(() => {
     if (activeTab !== 'studio' || radarPanelTab !== 'manual') return;
@@ -7495,8 +7454,7 @@ export default function EditorialPage() {
     if (!isFormRoute || event.deltaY <= 0) return;
     const scroller = accountMainRef.current;
     const headerHeight = accountHeaderRef.current?.offsetHeight || 0;
-    const mastheadHeight = accountFormMastheadRef.current?.offsetHeight || 0;
-    const initialChromeHeight = headerHeight + mastheadHeight;
+    const initialChromeHeight = headerHeight;
     if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 1 || !initialChromeHeight) return;
     if (scroller.scrollTop < initialChromeHeight - 1) {
       scroller.scrollTop = Math.min(initialChromeHeight, scroller.scrollTop + event.deltaY);
@@ -7506,7 +7464,7 @@ export default function EditorialPage() {
   };
 
 	  return (
-    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} className={`${isFormRoute ? 'flex h-[100dvh] flex-col overflow-hidden' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
+    <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} className={`${isFormRoute ? 'h-[100dvh] overflow-y-auto' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} bg-background-50 text-foreground-950`}>
 	      <header ref={accountHeaderRef} className={`${isFormRoute ? 'relative' : 'sticky top-0'} z-30 shrink-0 border-b border-background-200 bg-background-50/95 backdrop-blur`}>
 	        <div className="mx-auto flex h-16 max-w-[1500px] items-center gap-5 px-4 md:px-6">
 	          <Link to="/conta" className="group flex shrink-0 items-center" aria-label="Mi cuenta AS Noticias">
@@ -7584,41 +7542,11 @@ export default function EditorialPage() {
 	        </nav>
       </header>
 
-      <div className={`${isFormRoute ? 'flex min-h-0 flex-1 w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
+      <div className={`${isFormRoute ? 'min-h-[100dvh] w-full' : 'flex-1 md:min-h-0'} bg-background-50`}>
         {isFormRoute ? (
-          <section className="flex min-h-0 flex-1 flex-col bg-background-50">
-            <div ref={accountFormMastheadRef} className="hidden shrink-0 border-b border-background-200 bg-background-50 md:block">
-              <div className="mx-auto flex max-w-[1500px] flex-col gap-3 px-4 py-5 md:flex-row md:items-center md:justify-between md:px-6">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-foreground-400">{editing?.id ? 'Edição' : 'Criação'}</p>
-                  <h2 className="font-heading text-2xl font-bold">{editing?.id ? 'Editar post' : 'Novo post'}</h2>
-                </div>
-              <div className="flex items-center gap-2">
-                {editing?.id && isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const post = posts.find((item) => item.id === editing.id);
-                      if (post) confirmDeletePost(post);
-                    }}
-                    className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-bold text-red-700 hover:bg-red-50"
-                  >
-                    <i className="ri-delete-bin-line" />
-                    Apagar
-                  </button>
-                )}
-                {currentEditingPost?.status === 'published' && (
-                  <Link to={getPostPath(currentEditingPost)} target="_blank" className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-bold text-foreground-600 hover:bg-background-100 hover:text-accent-700">
-                    <i className="ri-eye-line" />
-                    Ver post
-                  </Link>
-                )}
-              </div>
-              </div>
-            </div>
-
+          <section className="flex min-h-[100dvh] flex-col bg-background-50">
 	            {editing ? (
-              <form onSubmit={confirmSavePost} className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_380px]">
+              <form onSubmit={confirmSavePost} className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-hidden lg:grid lg:h-[100dvh] lg:grid-cols-[minmax(0,1fr)_380px]">
                 <div className="sticky top-0 z-20 flex shrink-0 border-b border-background-200 bg-background-50 p-2 md:hidden">
                   <div className="grid w-full grid-cols-2 rounded-lg border border-background-200 bg-background-100 p-1">
                     <button type="button" onClick={() => setMobilePostFormTab('content')} className={`h-9 rounded-md text-sm font-semibold ${mobilePostFormTab === 'content' ? 'bg-white text-foreground-950 shadow-sm' : 'text-foreground-500'}`}>
@@ -7900,9 +7828,32 @@ export default function EditorialPage() {
                       label="Destacado editorial"
                       description="Permite aparecer en áreas destacadas del portal."
                     />
-                  </section>
+	                  </section>
 	                  </div>
 	                  <section className="sticky bottom-0 z-20 shrink-0 space-y-2 border-t border-background-200 bg-background-50 px-4 py-5 shadow-[0_-12px_28px_rgba(15,23,42,0.06)] md:px-6">
+	                    {(currentEditingPost?.status === 'published' || (editing.id && isAdmin)) && (
+	                      <div className={`grid gap-2 ${currentEditingPost?.status === 'published' && editing.id && isAdmin ? 'grid-cols-2' : 'grid-cols-1'}`}>
+	                        {currentEditingPost?.status === 'published' && (
+	                          <Link to={getPostPath(currentEditingPost)} target="_blank" className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 px-3 text-sm font-bold text-foreground-700 hover:border-accent-300 hover:text-accent-700">
+	                            <i className="ri-eye-line" />
+	                            Ver post
+	                          </Link>
+	                        )}
+	                        {editing.id && isAdmin && (
+	                          <button
+	                            type="button"
+	                            onClick={() => {
+	                              const post = currentEditingPost || posts.find((item) => item.id === editing.id);
+	                              if (post) confirmDeletePost(post);
+	                            }}
+	                            className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-red-200 px-3 text-sm font-bold text-red-700 hover:bg-red-50"
+	                          >
+	                            <i className="ri-delete-bin-line" />
+	                            Apagar
+	                          </button>
+	                        )}
+	                      </div>
+	                    )}
 	                    <button disabled={saving || uploading} className="w-full rounded-md bg-accent-500 text-background-50 px-4 py-3 text-sm font-bold hover:bg-accent-600 disabled:opacity-60">
 	                      <span className="inline-flex items-center justify-center gap-2">
 	                        {saving && <i className="ri-loader-4-line animate-spin" />}
