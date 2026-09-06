@@ -9552,7 +9552,7 @@ export default function EditorialPage() {
 		                                const reelProgressLabel = item.generationProgress?.label || 'Generando vídeo';
 		                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
 	                                return (
-		                                  <div key={item.id} className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-3 overflow-hidden">
+		                                  <div key={item.id} className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-3 overflow-hidden md:shrink-0 md:overflow-visible">
 	                                    <article className="ml-auto max-w-[82%] min-w-0 overflow-hidden rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">
 	                                      <span className="mb-2 inline-flex rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white">
 		                                        {effectiveContentKind === 'reels' ? 'Vídeo' : effectiveContentKind === 'article_reels' ? 'Artículo + vídeo' : 'Artículo'}
