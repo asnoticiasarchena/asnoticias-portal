@@ -97,7 +97,7 @@ export function AdSenseUnit({
       window.adsbygoogle.push({});
       pushedRef.current = true;
     } catch {
-      // Ad blockers and previews can block AdSense without affecting the portal.
+      setIsCollapsed(true);
     }
   }, [shouldLoad, slot]);
 
@@ -109,17 +109,33 @@ export function AdSenseUnit({
 
     const syncAdState = () => {
       const adStatus = adNode.getAttribute('data-ad-status');
-      setIsCollapsed(adStatus === 'unfilled');
+      if (adStatus === 'filled' || adNode.querySelector('iframe')) {
+        setIsCollapsed(false);
+        return;
+      }
+      if (adStatus === 'unfilled') setIsCollapsed(true);
     };
 
     syncAdState();
+    const fallback = window.setTimeout(() => {
+      const adStatus = adNode.getAttribute('data-ad-status');
+      if (adStatus !== 'filled' && !adNode.querySelector('iframe')) {
+        setIsCollapsed(true);
+      }
+    }, 3000);
+
     const observer = new MutationObserver(syncAdState);
     observer.observe(adNode, {
       attributes: true,
-      attributeFilter: ['data-ad-status'],
+      attributeFilter: ['data-ad-status', 'data-adtest'],
+      childList: true,
+      subtree: true,
     });
 
-    return () => observer.disconnect();
+    return () => {
+      window.clearTimeout(fallback);
+      observer.disconnect();
+    };
   }, [shouldLoad]);
 
   if (!ADSENSE_ENABLED || !slot || isAccountRoute()) return null;
@@ -127,19 +143,22 @@ export function AdSenseUnit({
   return (
     <aside
       ref={rootRef}
-      className={`asnoticias-adsense-unit w-full min-h-[96px] overflow-hidden rounded-xl ${isCollapsed ? 'hidden' : ''} ${className}`}
+      className={`asnoticias-adsense-unit w-full min-h-[96px] overflow-hidden rounded-xl ${isCollapsed ? 'hidden' : shouldLoad ? '' : 'h-px !min-h-0 opacity-0 pointer-events-none'} ${className}`}
       aria-label="Publicidad"
+      aria-hidden={!shouldLoad || isCollapsed}
     >
-      <ins
-        className={`adsbygoogle block w-full overflow-hidden ${adClassName}`}
-        data-ad-client={GOOGLE_ADSENSE_CLIENT}
-        data-ad-format={format || undefined}
-        data-ad-layout={layout}
-        data-ad-layout-key={layoutKey}
-        data-ad-slot={slot}
-        data-full-width-responsive={responsive ? 'true' : undefined}
-        style={adStyle}
-      />
+      {shouldLoad && !isCollapsed && (
+        <ins
+          className={`adsbygoogle block w-full overflow-hidden ${adClassName}`}
+          data-ad-client={GOOGLE_ADSENSE_CLIENT}
+          data-ad-format={format || undefined}
+          data-ad-layout={layout}
+          data-ad-layout-key={layoutKey}
+          data-ad-slot={slot}
+          data-full-width-responsive={responsive ? 'true' : undefined}
+          style={adStyle}
+        />
+      )}
     </aside>
   );
 }

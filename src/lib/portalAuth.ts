@@ -1,6 +1,5 @@
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
-import { buildPortalUrl } from '@/lib/brand';
 
 interface FormiAuthBasics {
   displayName: string;
@@ -22,26 +21,27 @@ export async function createFormiPortalReaderWithEmail(input: {
   name: string;
   email: string;
   password: string;
-  phone?: string;
-  country?: string;
+  phoneCountryCode?: string;
+  phoneCountryName?: string;
+  phoneCountryIso?: string;
+  phoneNumber?: string;
+  phoneAreaCode?: string;
 }) {
-  const { data, error } = await supabase.auth.signUp({
-    email: input.email,
-    password: input.password,
-    options: {
-      emailRedirectTo: buildPortalUrl('/auth/callback'),
-      data: {
-        display_name: input.name,
-        name: input.name,
-        phone: input.phone,
-        country: input.country,
-        portal_role: 'reader',
-      },
+  const { data, error } = await supabase.functions.invoke('create-reader-account', {
+    body: {
+      name: input.name,
+      email: input.email,
+      password: input.password,
+      phone_country_code: input.phoneCountryCode,
+      phone_country_name: input.phoneCountryName,
+      phone_country_iso: input.phoneCountryIso,
+      phone_number: input.phoneNumber,
+      phone_area_code: input.phoneAreaCode,
     },
   });
   if (error) throw new Error(error.message || 'No se pudo crear la cuenta ahora.');
-  if (data.user) await ensureFormiReaderAccount(data.user);
-  return { success: true, user: data.user };
+  if (data?.success === false) throw new Error(data.error || 'No se pudo crear la cuenta ahora.');
+  return { success: true };
 }
 
 export async function ensurePortalSupabaseSessionFromFormiApp(options: { force?: boolean } = {}) {

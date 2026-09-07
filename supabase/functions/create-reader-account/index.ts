@@ -1,6 +1,10 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+const SITE_URL = (Deno.env.get("SITE_URL") || "https://asnoticias.es").replace(/\/+$/, "");
+const FROM_EMAIL = Deno.env.get("SENDGRID_FROM_EMAIL") || "news@asnoticias.es";
+const FROM_NAME = Deno.env.get("SENDGRID_FROM_NAME") || "AS Noticias";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -84,6 +88,166 @@ async function sha256(value: string) {
   return Array.from(new Uint8Array(buffer)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function hmacSha256Hex(message: string, secret: string) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
+  return Array.from(new Uint8Array(signature))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function createUnsubscribeUrl(email: string, type = "marketing") {
+  const secret = Deno.env.get("NEWSLETTER_UNSUBSCRIBE_SECRET")
+    || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
+    || Deno.env.get("SENDGRID_API_KEY")
+    || "asnoticias-newsletter-unsubscribe";
+  const normalizedEmail = normalizeEmail(email);
+  const token = await hmacSha256Hex(`${normalizedEmail}:${type}`, secret);
+  const url = new URL(`${SITE_URL}/api/newsletter-unsubscribe`);
+  url.searchParams.set("email", normalizedEmail);
+  url.searchParams.set("type", type);
+  url.searchParams.set("token", token);
+  return url.toString();
+}
+
+function sendgridUnsubscribeTracking(unsubscribeUrl: string) {
+  const escapedUrl = unsubscribeUrl.replace(/"/g, "%22");
+  return {
+    enable: true,
+    text: `Recibes este email porque has creado una cuenta en AS Noticias. Para gestionar tus correos, entra en ${unsubscribeUrl}`,
+    html: `<p style="margin:24px 0 0;padding:16px 0 0;border-top:1px solid #e5e7eb;color:#6b7280;font-family:Arial,sans-serif;font-size:12px;line-height:18px;text-align:center;">Recibes este email porque has creado una cuenta en AS Noticias.<br><a href="${escapedUrl}" style="color:#087ea4;text-decoration:underline;">Gestionar estos emails</a></p>`,
+  };
+}
+
+function escapeHtml(value: unknown) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function readerWelcomeHtml(displayName: string, unsubscribeUrl: string) {
+  const firstName = escapeHtml(splitName(displayName).firstName || displayName);
+  const unsubscribe = escapeHtml(unsubscribeUrl);
+  return `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tu cuenta AS Noticias está lista</title>
+</head>
+<body style="margin:0;background:#f5f7f8;color:#111827;font-family:Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f7f8;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;">
+          <tr>
+            <td style="padding:26px 28px 14px;">
+              <img src="${SITE_URL}/brand/asnoticias-logo-dark.png" width="156" alt="AS Noticias" style="display:block;width:156px;height:auto;">
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:10px 28px 30px;">
+              <p style="margin:0 0 10px;color:#087ea4;font-size:13px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;">Cuenta creada</p>
+              <h1 style="margin:0;color:#0f172a;font-size:28px;line-height:34px;font-weight:800;">Ya puedes participar en AS Noticias</h1>
+              <p style="margin:18px 0 0;color:#374151;font-size:16px;line-height:25px;">Hola, ${firstName}. Tu cuenta está lista para comentar, responder y guardar tu actividad dentro del portal.</p>
+              <p style="margin:14px 0 0;color:#4b5563;font-size:15px;line-height:24px;">Este correo se ha enviado con el diseño oficial de AS Noticias. No necesitas confirmar nada en Supabase.</p>
+              <a href="${SITE_URL}/conta" style="display:inline-block;margin:24px 0 0;border-radius:10px;background:#087ea4;color:#ffffff;font-size:15px;font-weight:800;text-decoration:none;padding:13px 18px;">Ir a mi cuenta</a>
+              <p style="margin:26px 0 0;padding-top:18px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:12px;line-height:18px;text-align:center;">Puedes gestionar correos informativos de AS Noticias desde <a href="${unsubscribe}" style="color:#087ea4;text-decoration:underline;">este enlace</a>.</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+async function sendReaderWelcomeEmail(email: string, displayName: string) {
+  const apiKey = Deno.env.get("SENDGRID_API_KEY");
+  if (!apiKey) {
+    console.warn("SENDGRID_API_KEY no configurada; no se envió email de bienvenida");
+    return false;
+  }
+
+  const templateId = Deno.env.get("SENDGRID_TEMPLATE_READER_WELCOME");
+  const unsubscribeUrl = await createUnsubscribeUrl(email, "marketing");
+  const firstName = splitName(displayName).firstName || "";
+  const templateData = {
+    subject: "Tu cuenta AS Noticias está lista",
+    preheader: "Ya puedes comentar y participar en AS Noticias.",
+    first_name: firstName,
+    display_name: displayName,
+    site_url: SITE_URL,
+    account_url: `${SITE_URL}/conta`,
+    unsubscribe_url: unsubscribeUrl,
+  };
+  const payload = templateId
+    ? {
+      headers: {
+        "List-Unsubscribe": `<${unsubscribeUrl}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+      personalizations: [{
+        to: [{ email }],
+        dynamic_template_data: templateData,
+      }],
+      from: { email: FROM_EMAIL, name: FROM_NAME },
+      template_id: templateId,
+      tracking_settings: {
+        click_tracking: { enable: false, enable_text: false },
+        open_tracking: { enable: false },
+        subscription_tracking: sendgridUnsubscribeTracking(unsubscribeUrl),
+      },
+    }
+    : {
+      headers: {
+        "List-Unsubscribe": `<${unsubscribeUrl}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+      personalizations: [{
+        to: [{ email }],
+        subject: "Tu cuenta AS Noticias está lista",
+      }],
+      from: { email: FROM_EMAIL, name: FROM_NAME },
+      content: [
+        {
+          type: "text/html",
+          value: readerWelcomeHtml(displayName, unsubscribeUrl),
+        },
+        {
+          type: "text/plain",
+          value: `Tu cuenta AS Noticias está lista. Entra en ${SITE_URL}/conta\n\nGestionar correos: ${unsubscribeUrl}`,
+        },
+      ],
+      tracking_settings: {
+        click_tracking: { enable: false, enable_text: false },
+        open_tracking: { enable: false },
+        subscription_tracking: sendgridUnsubscribeTracking(unsubscribeUrl),
+      },
+    };
+
+  const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error(`SendGrid ${response.status}: ${await response.text()}`);
+  return true;
+}
+
 function getClientIp(req: Request) {
   return (
     req.headers.get("cf-connecting-ip")
@@ -128,7 +292,7 @@ async function enforceSignupRateLimit(
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (req.method !== "POST") return json({ success: false, error: "Method not allowed" }, 405);
+  if (req.method !== "POST") return json({ success: false, error: "Método no permitido" }, 405);
 
   try {
     const body = await req.json().catch(() => ({}));
@@ -144,10 +308,10 @@ Deno.serve(async (req) => {
     const phoneNumber = onlyDigits(body.phone_number, 20);
     const avatarUrl = cleanImageUrl(body.avatar_url || body.picture || body.photo_url);
 
-    if (!displayName) return json({ success: false, error: "Nome obrigatório" }, 400);
-    if (!isValidEmail(email)) return json({ success: false, error: "Email inválido" }, 400);
-    if (password.length < 8) return json({ success: false, error: "A senha deve ter pelo menos 8 caracteres" }, 400);
-    if (!phoneCountryCode || phoneNumber.length < 8) return json({ success: false, error: "Telefone obrigatório" }, 400);
+    if (!displayName) return json({ success: false, error: "Nombre obligatorio" }, 400);
+    if (!isValidEmail(email)) return json({ success: false, error: "Email no válido" }, 400);
+    if (password.length < 8) return json({ success: false, error: "La contraseña debe tener al menos 8 caracteres" }, 400);
+    if (!phoneCountryCode || phoneNumber.length < 8) return json({ success: false, error: "Teléfono obligatorio" }, 400);
 
     const { firstName, lastName } = splitName(displayName);
     const baseSlug = publicSlug(email.split("@")[0] || displayName);
@@ -158,7 +322,7 @@ Deno.serve(async (req) => {
 
     const rateLimit = await enforceSignupRateLimit(supabase, req, email);
     if (!rateLimit.allowed) {
-      return json({ success: false, error: "Muitas tentativas. Tente novamente em alguns minutos." }, 429);
+      return json({ success: false, error: "Demasiados intentos. Inténtalo de nuevo dentro de unos minutos." }, 429);
     }
 
     const { data: created, error: createError } = await supabase.auth.admin.createUser({
@@ -181,9 +345,9 @@ Deno.serve(async (req) => {
 
     if (createError || !created.user) {
       if (looksLikeExistingUser(createError)) {
-        return json({ success: false, error: "Essa conta já existe. Entre com email e senha." }, 409);
+        return json({ success: false, error: "Esta cuenta ya existe. Entra con email y contraseña." }, 409);
       }
-      throw createError || new Error("Usuário não criado");
+      throw createError || new Error("Usuario no creado");
     }
 
     let resolvedSlug = baseSlug;
@@ -296,9 +460,16 @@ Deno.serve(async (req) => {
       .eq("success", false)
       .gte("created_at", new Date(Date.now() - 5 * 60 * 1000).toISOString());
 
-    return json({ success: true });
+    let welcomeEmailSent = false;
+    try {
+      welcomeEmailSent = await sendReaderWelcomeEmail(email, displayName);
+    } catch (emailError) {
+      console.error("reader welcome email error", emailError);
+    }
+
+    return json({ success: true, welcomeEmailSent });
   } catch (error) {
     console.error("create-reader-account error", error);
-    return json({ success: false, error: "Não foi possível criar a conta agora" }, 500);
+    return json({ success: false, error: "No se pudo crear la cuenta ahora" }, 500);
   }
 });

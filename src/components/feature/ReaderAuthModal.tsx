@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { supabase } from '@/lib/supabase';
-import { countries, getPhoneMinDigits, maskPhone, onlyDigits, type CountryOption } from '@/lib/phoneCountries';
+import type { User } from '@supabase/supabase-js';
+import { countries, getPhoneMinDigits, maskPhone, onlyDigits, phonePlaceholder, type CountryOption } from '@/lib/phoneCountries';
 import {
   createFormiPortalReaderWithEmail,
   ensureFormiReaderAccount,
@@ -22,14 +22,17 @@ interface ReaderAuthModalProps {
   open: boolean;
   onClose: () => void;
   initialMode?: AuthMode;
+  onAuthenticated?: (user: User) => void;
 }
+
+const defaultCountry = countries.find((item) => item.iso === 'ES') || countries[0];
 
 function isValidEmail(email: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
 }
 
 function isExistingAccountError(message: string) {
-  return /já existe|already|registered|exists|duplicate|email_exists|conflict/i.test(message);
+  return /já existe|already|registered|exists|duplicate|email_exists|conflict|cuenta ya existe/i.test(message);
 }
 
 function inputClass(hasError: boolean, extra = '') {
@@ -40,21 +43,44 @@ function inputClass(hasError: boolean, extra = '') {
   }`;
 }
 
-export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }: ReaderAuthModalProps) {
+function countryMatches(country: CountryOption, query: string) {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return true;
+  return [
+    country.name,
+    country.iso,
+    country.dial,
+    country.dial.replace(/\D/g, ''),
+  ].some((value) => String(value || '').toLowerCase().includes(normalized));
+}
+
+export default function ReaderAuthModal({
+  open,
+  onClose,
+  initialMode = 'login',
+  onAuthenticated,
+}: ReaderAuthModalProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [country, setCountry] = useState<CountryOption>(countries[0]);
+  const [country, setCountry] = useState<CountryOption>(defaultCountry);
+  const [countryOpen, setCountryOpen] = useState(false);
+  const [countrySearch, setCountrySearch] = useState('');
   const [phone, setPhone] = useState('');
   const [companyAlt, setCompanyAlt] = useState('');
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
   const [toast, setToast] = useState<AuthToast | null>(null);
   const [loading, setLoading] = useState(false);
+  const countryMenuRef = useRef<HTMLDivElement | null>(null);
   const phoneDigits = useMemo(() => onlyDigits(phone, country.maxDigits), [country.maxDigits, phone]);
   const maskedPhone = useMemo(() => maskPhone(phoneDigits, country), [country, phoneDigits]);
+  const filteredCountries = useMemo(
+    () => countries.filter((item) => countryMatches(item, countrySearch)).slice(0, 240),
+    [countrySearch],
+  );
 
   useEffect(() => {
     if (open) setMode(initialMode);
@@ -66,12 +92,31 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
+  useEffect(() => {
+    if (!countryOpen) return undefined;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!countryMenuRef.current?.contains(event.target as Node)) setCountryOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setCountryOpen(false);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [countryOpen]);
+
   if (!open) return null;
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
     setError('');
     setFieldErrors({});
+    setToast(null);
   };
 
   const clearFieldError = (field: AuthField) => {
@@ -83,10 +128,19 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
     });
   };
 
+  const selectCountry = (nextCountry: CountryOption) => {
+    setCountry(nextCountry);
+    setPhone(onlyDigits(phone, nextCountry.maxDigits));
+    setCountryOpen(false);
+    setCountrySearch('');
+    clearFieldError('phone');
+  };
+
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError('');
     setFieldErrors({});
+    setToast(null);
 
     const normalizedEmail = email.trim().toLowerCase();
     const nextErrors: AuthFieldErrors = {};
@@ -108,85 +162,65 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
     }
 
     setLoading(true);
-    if (companyAlt.trim()) {
-      setLoading(false);
-      onClose();
-      return;
-    }
+    try {
+      if (companyAlt.trim()) {
+        setToast({ text: 'Cuenta creada correctamente.', variant: 'success' });
+        window.setTimeout(onClose, 500);
+        return;
+      }
 
-    if (mode === 'signup') {
-      const cleanName = name.trim();
+      let authenticatedUser: User | null = null;
 
-      try {
+      if (mode === 'signup') {
         await createFormiPortalReaderWithEmail({
-          name: cleanName,
+          name: name.trim(),
           email: normalizedEmail,
           password,
-          phone: `${country.dial}${phoneDigits}`.replace(/\D/g, ''),
-          country: country.name,
+          phoneCountryCode: country.dial,
+          phoneCountryName: country.name,
+          phoneCountryIso: country.iso,
+          phoneNumber: phoneDigits,
         });
-      } catch (createError) {
-        const errorMessage = createError instanceof Error ? createError.message : 'No se pudo crear la cuenta ahora.';
-        if (isExistingAccountError(errorMessage)) {
-          setFieldErrors({ email: 'Ya existe una cuenta con este email. Usa Acceso o recupera tu contraseña.' });
-          setToast({ text: 'Ya existe una cuenta con este email.', variant: 'error' });
-        } else if (/first_access/i.test(errorMessage)) {
-          setFieldErrors({ email: 'Esta cuenta ya existe. Active el primer acceso desde el login de AS Noticias.' });
-          setToast({ text: 'Esta cuenta ya existe. Usa Acceso o recupera el acceso.', variant: 'error' });
-        } else {
-          setError(errorMessage);
-        }
-        setLoading(false);
-        return;
-      }
-    } else {
-      try {
-        await signInWithFormiAppEmail(normalizedEmail, password);
-      } catch {
-        setLoading(false);
-        setFieldErrors({
-          email: 'Revisa el email indicado.',
-          password: 'Revisa la contraseña indicada.',
-        });
-        setError('Email o contraseña no válidos.');
-        return;
-      }
-    }
 
-    let syncedUser = await ensurePortalSupabaseSessionFromFormiApp({ force: true });
-    if (!syncedUser) {
-      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
-        email: normalizedEmail,
-        password,
-      });
-
-      if (signInError) {
-        setLoading(false);
-        onClose();
-        window.location.reload();
-        return;
+        const result = await signInWithFormiAppEmail(normalizedEmail, password);
+        authenticatedUser = result.user;
+      } else {
+        const result = await signInWithFormiAppEmail(normalizedEmail, password);
+        authenticatedUser = result.user;
       }
 
-      syncedUser = signInData.user || null;
-    }
+      const syncedUser = await ensurePortalSupabaseSessionFromFormiApp({ force: true }) || authenticatedUser;
+      if (!syncedUser) {
+        throw new Error('No se pudo iniciar sesión automáticamente. Inténtalo de nuevo.');
+      }
 
-    setLoading(false);
-    if (syncedUser) {
       await ensureFormiReaderAccount(syncedUser);
+      onAuthenticated?.(syncedUser);
+      setToast({ text: mode === 'signup' ? 'Cuenta creada. Ya estás dentro.' : 'Sesión iniciada.', variant: 'success' });
+      window.setTimeout(onClose, 650);
+    } catch (submitError) {
+      const errorMessage = submitError instanceof Error ? submitError.message : 'No se pudo completar el acceso ahora.';
+      if (mode === 'signup' && isExistingAccountError(errorMessage)) {
+        setFieldErrors({ email: 'Ya existe una cuenta con este email. Usa Acceso o recupera tu contraseña.' });
+        setToast({ text: 'Ya existe una cuenta con este email.', variant: 'error' });
+      } else {
+        setError(errorMessage);
+        setToast({ text: errorMessage, variant: 'error' });
+      }
+    } finally {
+      setLoading(false);
     }
-
-    onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-[80] bg-black/55 flex items-center justify-center px-4">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 px-4">
       <section className="max-h-[92vh] w-full max-w-[480px] overflow-y-auto rounded-xl border border-background-200 bg-background-50 p-6 shadow-2xl">
-        <div className="flex items-start justify-between gap-4 mb-4">
+        <div className="mb-4 flex items-start justify-between gap-4">
           <div>
             <h2 className="font-heading text-xl font-bold text-foreground-950">Accede a tu cuenta de AS Noticias</h2>
-            <p className="text-sm text-foreground-500 mt-1">Entra o crea tu cuenta para comentar, responder, dar me gusta y seguir tu actividad.</p>
+            <p className="mt-1 text-sm text-foreground-500">Entra o crea tu cuenta para comentar, responder, dar me gusta y seguir tu actividad.</p>
           </div>
-          <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-background-100 text-foreground-500" aria-label="Cerrar">
+          <button onClick={onClose} className="h-8 w-8 rounded-full text-foreground-500 hover:bg-background-100" aria-label="Cerrar">
             <i className="ri-close-line" />
           </button>
         </div>
@@ -247,23 +281,49 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
             <label className="block">
               <span className="mb-1 block text-xs font-semibold text-foreground-600">Teléfono</span>
               <div className={`flex rounded-lg border bg-background-100 transition-colors ${fieldErrors.phone ? 'border-red-500' : 'border-background-200 focus-within:border-accent-500'}`}>
-                <select
-                  value={country.iso}
-                  onChange={(event) => {
-                    const selected = countries.find((item) => item.iso === event.target.value) || countries[0];
-                    setCountry(selected);
-                    setPhone(onlyDigits(phone, selected.maxDigits));
-                    clearFieldError('phone');
-                  }}
-                  aria-label="País del teléfono"
-                  className="w-[136px] rounded-l-lg border-0 bg-transparent px-3 py-2.5 text-sm outline-none sm:w-[168px]"
-                >
-                  {countries.map((item) => (
-                    <option key={item.iso} value={item.iso}>
-                      {item.flag} {item.name} {item.dial}
-                    </option>
-                  ))}
-                </select>
+                <div ref={countryMenuRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setCountryOpen((current) => !current)}
+                    className="flex h-full min-h-[42px] w-[92px] items-center justify-center gap-1 rounded-l-lg border-r border-background-200 bg-white px-2 text-sm font-bold text-foreground-900 outline-none hover:bg-background-50"
+                    aria-label="Seleccionar país del teléfono"
+                    aria-expanded={countryOpen}
+                  >
+                    <span>{country.dial}</span>
+                    <i className="ri-arrow-down-s-line text-foreground-400" aria-hidden="true" />
+                  </button>
+                  {countryOpen && (
+                    <div className="absolute left-0 top-[calc(100%+6px)] z-[95] w-[320px] max-w-[calc(100vw-48px)] overflow-hidden rounded-lg border border-background-200 bg-white shadow-2xl">
+                      <div className="border-b border-background-200 p-2">
+                        <input
+                          value={countrySearch}
+                          onChange={(event) => setCountrySearch(event.target.value)}
+                          placeholder="Buscar país o prefijo"
+                          className="h-9 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500"
+                          autoFocus
+                        />
+                      </div>
+                      <div className="max-h-64 overflow-y-auto py-1">
+                        {filteredCountries.length ? filteredCountries.map((item) => (
+                          <button
+                            key={item.iso}
+                            type="button"
+                            onClick={() => selectCountry(item)}
+                            className={`flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm ${item.iso === country.iso ? 'bg-accent-50 text-accent-800' : 'text-foreground-800 hover:bg-background-100'}`}
+                          >
+                            <span className="min-w-0 truncate">
+                              <span className="mr-2">{item.flag}</span>
+                              {item.name}
+                            </span>
+                            <span className="shrink-0 font-bold text-foreground-500">{item.dial}</span>
+                          </button>
+                        )) : (
+                          <p className="px-3 py-4 text-sm text-foreground-500">No se encontró ningún país.</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
                 <input
                   inputMode="numeric"
                   value={maskedPhone}
@@ -271,8 +331,8 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
                     setPhone(onlyDigits(event.target.value, country.maxDigits));
                     clearFieldError('phone');
                   }}
-                  placeholder={country.iso === 'BR' ? '(11) 99999-9999' : '(999) 999-9999'}
-                  className={`min-w-0 flex-1 rounded-r-lg border-0 border-l bg-transparent px-3 py-2.5 text-sm outline-none ${fieldErrors.phone ? 'border-red-300' : 'border-background-200'}`}
+                  placeholder={phonePlaceholder(country)}
+                  className={`min-w-0 flex-1 rounded-r-lg border-0 bg-transparent px-3 py-2.5 text-sm outline-none ${fieldErrors.phone ? 'border-red-300' : 'border-background-200'}`}
                   required
                 />
               </div>
@@ -306,8 +366,9 @@ export default function ReaderAuthModal({ open, onClose, initialMode = 'login' }
             </div>
             {fieldErrors.password && <span className="mt-1 block text-xs font-semibold text-red-600">{fieldErrors.password}</span>}
           </label>
-          {error && <p className="text-sm text-red-600">{error}</p>}
-          <button disabled={loading} className="w-full rounded-lg bg-foreground-950 text-background-50 px-4 py-3 text-sm font-bold disabled:opacity-60">
+          {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
+          <button disabled={loading} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-foreground-950 px-4 py-3 text-sm font-bold text-background-50 disabled:opacity-60">
+            {loading && <i className="ri-loader-4-line animate-spin" aria-hidden="true" />}
             {loading ? 'Espera...' : mode === 'signup' ? 'Crear cuenta y acceder' : 'Acceder'}
           </button>
           <Link to="/login" onClick={onClose} className="block text-center text-sm text-foreground-500 hover:text-accent-700">

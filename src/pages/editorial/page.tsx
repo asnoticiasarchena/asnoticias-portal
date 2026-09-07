@@ -137,6 +137,23 @@ interface EditorialOverview {
   weekAdClicks: number;
   monthAdClicks: number;
   totalAdClicks: number;
+  readerAccountsToday: number;
+  readerAccountsWeek: number;
+  readerAccountsMonth: number;
+  readerAccountsTotal: number;
+  editorialAccountsTotal: number;
+  editorialAccountsActive: number;
+  newsletterToday: number;
+  newsletterWeek: number;
+  newsletterMonth: number;
+  newsletterActive: number;
+  newsletterTotal: number;
+  newsletterUnsubscribed: number;
+  pushToday: number;
+  pushWeek: number;
+  pushMonth: number;
+  pushActive: number;
+  pushTotal: number;
 }
 
 interface DailyViewPoint {
@@ -147,6 +164,11 @@ interface DailyViewPoint {
 interface AdClickSource {
   source: string;
   clicks: number;
+}
+
+interface AccountTypeMetric {
+  label: string;
+  total: number;
 }
 
 interface EditorialSuggestion {
@@ -4295,6 +4317,7 @@ export default function EditorialPage() {
   const [overview, setOverview] = useState<EditorialOverview | null>(null);
   const [dailyViews, setDailyViews] = useState<DailyViewPoint[]>([]);
   const [adClickSources, setAdClickSources] = useState<AdClickSource[]>([]);
+  const [accountTypes, setAccountTypes] = useState<AccountTypeMetric[]>([]);
   const [editorialSuggestions, setEditorialSuggestions] = useState<EditorialSuggestion[]>([]);
   const [publicNewsSuggestions, setPublicNewsSuggestions] = useState<PublicNewsSuggestion[]>([]);
   const [expandedPublicSuggestionIds, setExpandedPublicSuggestionIds] = useState<string[]>([]);
@@ -4625,6 +4648,7 @@ export default function EditorialPage() {
       setOverview(null);
       setDailyViews([]);
       setAdClickSources([]);
+      setAccountTypes([]);
       setEditorialSuggestions([]);
       setPublicNewsSuggestions([]);
       return;
@@ -4654,6 +4678,7 @@ export default function EditorialPage() {
         overview?: Record<string, number> | null;
         dailyViews?: Array<Record<string, unknown>>;
         adClickSources?: Array<Record<string, unknown>>;
+        accountTypes?: Array<Record<string, unknown>>;
         suggestions?: Array<Record<string, unknown>>;
         publicSuggestions?: Array<Record<string, unknown>>;
       };
@@ -4681,12 +4706,33 @@ export default function EditorialPage() {
         weekAdClicks: Number(row.week_ad_clicks || 0),
         monthAdClicks: Number(row.month_ad_clicks || 0),
         totalAdClicks: Number(row.total_ad_clicks || 0),
+        readerAccountsToday: Number(row.reader_accounts_today || 0),
+        readerAccountsWeek: Number(row.reader_accounts_week || 0),
+        readerAccountsMonth: Number(row.reader_accounts_month || 0),
+        readerAccountsTotal: Number(row.reader_accounts_total || 0),
+        editorialAccountsTotal: Number(row.editorial_accounts_total || 0),
+        editorialAccountsActive: Number(row.editorial_accounts_active || 0),
+        newsletterToday: Number(row.newsletter_today || 0),
+        newsletterWeek: Number(row.newsletter_week || 0),
+        newsletterMonth: Number(row.newsletter_month || 0),
+        newsletterActive: Number(row.newsletter_active || 0),
+        newsletterTotal: Number(row.newsletter_total || 0),
+        newsletterUnsubscribed: Number(row.newsletter_unsubscribed || 0),
+        pushToday: Number(row.push_today || 0),
+        pushWeek: Number(row.push_week || 0),
+        pushMonth: Number(row.push_month || 0),
+        pushActive: Number(row.push_active || 0),
+        pushTotal: Number(row.push_total || 0),
       } : null);
 
       setDailyViews(aggregateDailyViewRows(payload.dailyViews || []));
       setAdClickSources((payload.adClickSources || []).map((item) => ({
         source: String(item.source || 'sem_origem'),
         clicks: Number(item.clicks || 0),
+      })));
+      setAccountTypes((payload.accountTypes || []).map((item) => ({
+        label: String(item.label || 'Cuenta'),
+        total: Number(item.total || 0),
       })));
       setEditorialSuggestions((payload.suggestions || []).map(mapEditorialSuggestion));
       setPublicNewsSuggestions((payload.publicSuggestions || []).map(mapPublicNewsSuggestion));
@@ -4695,6 +4741,7 @@ export default function EditorialPage() {
       setOverview(null);
       setDailyViews([]);
       setAdClickSources([]);
+      setAccountTypes([]);
       setEditorialSuggestions([]);
       setPublicNewsSuggestions([]);
     }
@@ -7713,6 +7760,7 @@ export default function EditorialPage() {
   const averageViewsPerPost = overview?.publishedPosts ? Math.round((overview.totalViews || 0) / overview.publishedPosts) : 0;
   const engagementRate = overview?.totalViews ? (totalEngagement / overview.totalViews) * 100 : 0;
   const maxAdClickSource = Math.max(1, ...adClickSources.map((item) => item.clicks));
+  const maxAccountTypeCount = Math.max(1, ...accountTypes.map((item) => item.total));
   const recentSevenViews = dailyViewSeries.slice(-7).reduce((sum, point) => sum + point.views, 0);
   const previousSevenViews = dailyViewSeries.slice(-14, -7).reduce((sum, point) => sum + point.views, 0);
   const weeklyTrend = previousSevenViews ? ((recentSevenViews - previousSevenViews) / previousSevenViews) * 100 : 0;
@@ -8382,6 +8430,9 @@ export default function EditorialPage() {
 			                            ['Mes', overview?.monthViews, 'ri-calendar-2-line', 'views'],
 			                            ['Total', overview?.totalViews, 'ri-eye-line', 'views'],
 			                            ['Clics en anuncios', overview?.monthAdClicks, 'ri-cursor-line', `${formatNumber(overview?.todayAdClicks || 0)} hoy · ${formatNumber(overview?.weekAdClicks || 0)} 7d`],
+			                            ['Cuentas', overview?.readerAccountsMonth, 'ri-user-add-line', `${formatNumber(overview?.readerAccountsToday || 0)} hoy · ${formatNumber(overview?.readerAccountsTotal || 0)} total`],
+			                            ['Push', overview?.pushActive, 'ri-notification-3-line', `${formatNumber(overview?.pushToday || 0)} hoy · ${formatNumber(overview?.pushTotal || 0)} total`],
+			                            ['Newsletter', overview?.newsletterActive, 'ri-mail-line', `${formatNumber(overview?.newsletterToday || 0)} hoy · ${formatNumber(overview?.newsletterTotal || 0)} total`],
 			                            ['Interacción', totalEngagement, 'ri-pulse-line', `${engagementRate.toFixed(1)}% por view`],
 			                            ['Media/post', averageViewsPerPost, 'ri-news-line', 'views por post'],
 			                            ['Tendencia', previousSevenViews ? weeklyTrend : null, 'ri-line-chart-line', 'últimos 7 días'],
@@ -8544,6 +8595,44 @@ export default function EditorialPage() {
 			                                  );
 			                                }) : (
 			                                  <p className="px-5 py-6 text-sm text-foreground-500">Sin clics registrados en el periodo.</p>
+			                                )}
+			                              </div>
+			                            </div>
+
+			                            <div className="border-b border-background-200">
+			                              <div className="px-5 py-5">
+			                                <h3 className="font-heading text-xl font-bold">Comunidad</h3>
+			                                <p className="mt-1 text-sm text-foreground-500">Cuentas creadas, altas de newsletter y push del portal.</p>
+			                              </div>
+			                              <div className="grid grid-cols-3 border-y border-background-200">
+			                                {[
+			                                  ['Cuentas', overview?.readerAccountsTotal, `${formatNumber(overview?.readerAccountsMonth || 0)} mes`],
+			                                  ['Newsletter', overview?.newsletterActive, `${formatNumber(overview?.newsletterUnsubscribed || 0)} bajas`],
+			                                  ['Push', overview?.pushActive, `${formatNumber(overview?.pushMonth || 0)} mes`],
+			                                ].map(([label, value, helper], index) => (
+			                                  <div key={label as string} className={`px-4 py-4 ${index < 2 ? 'border-r border-background-200' : ''}`}>
+			                                    <p className="text-xs font-bold uppercase tracking-wide text-foreground-400">{label as string}</p>
+			                                    <p className="mt-1 font-heading text-2xl font-bold text-foreground-950">{formatNumber(Number(value || 0))}</p>
+			                                    <p className="mt-1 text-xs text-foreground-500">{helper as string}</p>
+			                                  </div>
+			                                ))}
+			                              </div>
+			                              <div className="divide-y divide-background-200">
+			                                {accountTypes.length ? accountTypes.map((item) => {
+			                                  const share = (item.total / maxAccountTypeCount) * 100;
+			                                  return (
+			                                    <div key={item.label} className="px-5 py-4">
+			                                      <div className="flex items-center justify-between gap-3 text-sm">
+			                                        <span className="min-w-0 truncate font-bold text-foreground-800">{item.label}</span>
+			                                        <span className="shrink-0 text-xs font-bold text-foreground-500">{formatNumber(item.total)}</span>
+			                                      </div>
+			                                      <span className="mt-2 block h-2 bg-background-100">
+			                                        <span className="block h-full bg-accent-500" style={{ width: `${Math.max(6, Math.min(100, share))}%` }} />
+			                                      </span>
+			                                    </div>
+			                                  );
+			                                }) : (
+			                                  <p className="px-5 py-6 text-sm text-foreground-500">Sin cuentas registradas todavía.</p>
 			                                )}
 			                              </div>
 			                            </div>

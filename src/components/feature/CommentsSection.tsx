@@ -252,7 +252,7 @@ export default function CommentsSection({ news }: CommentsSectionProps) {
             Crear cuenta gratuita
           </button>
         </div>
-        <ReaderAuthModal open={authOpen} onClose={() => setAuthOpen(false)} initialMode={authInitialMode} />
+        <ReaderAuthModal open={authOpen} onClose={() => setAuthOpen(false)} initialMode={authInitialMode} onAuthenticated={(nextUser) => setUser(nextUser)} />
       </section>
     );
   }
@@ -287,7 +287,7 @@ export default function CommentsSection({ news }: CommentsSectionProps) {
       ) : (
         <p className="text-sm text-foreground-400 mt-6">Sé el primero en comentar.</p>
       )}
-      <ReaderAuthModal open={authOpen} onClose={() => setAuthOpen(false)} initialMode={authInitialMode} />
+      <ReaderAuthModal open={authOpen} onClose={() => setAuthOpen(false)} initialMode={authInitialMode} onAuthenticated={(nextUser) => setUser(nextUser)} />
     </section>
   );
 }

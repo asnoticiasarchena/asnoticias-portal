@@ -392,7 +392,7 @@ export default async function handler(request, response) {
     const days = clampDays(request.query?.days);
     const radarDate = normalizeDateKey(request.query?.radarDate);
     const includeSuggestionHistory = shouldLoadAllSuggestions(request.query?.suggestionScope);
-    const [metrics, overview, dailyViews, adClickSources, suggestions, publicSuggestions] = await Promise.all([
+    const [metrics, overview, dailyViews, accountTypes, adClickSources, suggestions, publicSuggestions] = await Promise.all([
       pool.query(`
         select
           post.slug as post_slug,
@@ -423,7 +423,7 @@ export default async function handler(request, response) {
       `),
       pool.query(`
         with today as (
-          select (now() at time zone 'America/Sao_Paulo')::date as day
+          select (now() at time zone 'Europe/Madrid')::date as day
         )
         select
           (select coalesce(sum(view_count), 0)::bigint from public.post_view_daily where viewed_on = today.day) as today_views,
@@ -434,16 +434,33 @@ export default async function handler(request, response) {
           (select count(*)::bigint from public.post_comments where status = 'active') as total_comments,
           (select count(*)::bigint from public.posts where status = 'published' and deleted_at is null and (published_at is null or published_at <= now())) as published_posts,
           (select count(*)::bigint from public.posts where status = 'scheduled' and deleted_at is null) as scheduled_posts,
-          (select count(*)::bigint from public.ad_click_events where (created_at at time zone 'America/Sao_Paulo')::date = today.day) as today_ad_clicks,
+          (select count(*)::bigint from public.ad_click_events where (created_at at time zone 'Europe/Madrid')::date = today.day) as today_ad_clicks,
           (select count(*)::bigint from public.ad_click_events where created_at >= now() - interval '7 days') as week_ad_clicks,
           (select count(*)::bigint from public.ad_click_events where created_at >= now() - interval '30 days') as month_ad_clicks,
-          (select count(*)::bigint from public.ad_click_events) as total_ad_clicks
+          (select count(*)::bigint from public.ad_click_events) as total_ad_clicks,
+          (select count(*)::bigint from public.reader_profiles where (created_at at time zone 'Europe/Madrid')::date = today.day) as reader_accounts_today,
+          (select count(*)::bigint from public.reader_profiles where created_at >= now() - interval '7 days') as reader_accounts_week,
+          (select count(*)::bigint from public.reader_profiles where created_at >= now() - interval '30 days') as reader_accounts_month,
+          (select count(*)::bigint from public.reader_profiles) as reader_accounts_total,
+          (select count(*)::bigint from public.editorial_profiles) as editorial_accounts_total,
+          (select count(*)::bigint from public.editorial_profiles where active = true) as editorial_accounts_active,
+          (select count(*)::bigint from public.newsletter_subscribers where (created_at at time zone 'Europe/Madrid')::date = today.day) as newsletter_today,
+          (select count(*)::bigint from public.newsletter_subscribers where created_at >= now() - interval '7 days') as newsletter_week,
+          (select count(*)::bigint from public.newsletter_subscribers where created_at >= now() - interval '30 days') as newsletter_month,
+          (select count(*)::bigint from public.newsletter_subscribers where status = 'active') as newsletter_active,
+          (select count(*)::bigint from public.newsletter_subscribers) as newsletter_total,
+          (select count(*)::bigint from public.newsletter_subscribers where status = 'unsubscribed') as newsletter_unsubscribed,
+          (select count(*)::bigint from public.push_subscriptions where (created_at at time zone 'Europe/Madrid')::date = today.day) as push_today,
+          (select count(*)::bigint from public.push_subscriptions where created_at >= now() - interval '7 days') as push_week,
+          (select count(*)::bigint from public.push_subscriptions where created_at >= now() - interval '30 days') as push_month,
+          (select count(*)::bigint from public.push_subscriptions where status = 'active') as push_active,
+          (select count(*)::bigint from public.push_subscriptions) as push_total
         from today
       `),
       pool.query(
         `
         with bounds as (
-          select (now() at time zone 'America/Sao_Paulo')::date as today
+          select (now() at time zone 'Europe/Madrid')::date as today
         ),
         days as (
           select generate_series(bounds.today - ($1::int - 1), bounds.today, interval '1 day')::date as viewed_on
@@ -459,6 +476,31 @@ export default async function handler(request, response) {
         `,
         [days],
       ),
+      pool.query(`
+        select label, total
+        from (
+          select 'Lectores'::text as label, count(*)::bigint as total, 1 as sort_order
+          from public.reader_profiles
+          union all
+          select 'Equipo activo'::text as label, count(*)::bigint as total, 2 as sort_order
+          from public.editorial_profiles
+          where active = true
+          union all
+          select 'Administradores'::text as label, count(*)::bigint as total, 3 as sort_order
+          from public.editorial_profiles
+          where active = true and lower(role::text) in ('admin', 'administrator', 'owner', 'super_admin')
+          union all
+          select 'Colaboradores'::text as label, count(*)::bigint as total, 4 as sort_order
+          from public.editorial_profiles
+          where active = true and lower(role::text) not in ('admin', 'administrator', 'owner', 'super_admin')
+          union all
+          select 'Equipo inactivo'::text as label, count(*)::bigint as total, 5 as sort_order
+          from public.editorial_profiles
+          where active = false
+        ) account_types
+        where total > 0
+        order by sort_order asc
+      `),
       pool.query(
         `
         select
@@ -481,6 +523,7 @@ export default async function handler(request, response) {
       overview: overview.rows[0] || null,
       dailyViews: dailyViews.rows,
       adClickSources: adClickSources.rows,
+      accountTypes: accountTypes.rows,
       suggestions,
       publicSuggestions,
     });
