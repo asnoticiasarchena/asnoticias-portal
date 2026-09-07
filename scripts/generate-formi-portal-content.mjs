@@ -2446,7 +2446,7 @@ Território e foco factual:
 - Capa: não use prints de tela, capturas com interface, imagens cheias de texto, posters recortados, frames de baixa resolução ou thumbnails ruins como capa final. Use foto real informativa quando existir; se não existir imagem válida, gere uma capa limpa sem inventar pessoas reais.
 
 Regras obrigatórias do texto:
-- Todos os campos editoriais em espanhol precisam usar alfabeto latino/espanhol. Nunca misture caracteres de alfabetos como árabe, cirílico, grego, bengalí, devanágari, chinês, japonês ou coreano em títulos, resumo, tags, alt, legenda ou conteúdo.
+- Todos os campos editoriais em espanhol precisam usar alfabeto latino/espanhol. Nunca misture caracteres de qualquer alfabeto não latino, como árabe, cirílico, grego, georgiano, hebraico, bengalí, devanágari, chinês, japonês ou coreano em títulos, resumo, tags, alt, legenda ou conteúdo.
 - Escreva como portal de notícias. Não use fórmula de artigo de opinião, aula, consultoria ou "manual".
 - A headline precisa ser própria do AS Noticias: não copie a manchete da fonte, não traduza literalmente, não mantenha a mesma estrutura e não use a fonte como sujeito principal quando o fato puder ser contado pelo impacto local.
 - A escrita também precisa ser própria: jornalística, clara e verificável, com tom 50/50 entre formal e natural. Deve soar profissional, mas amigável para moradores e leitores locais.
@@ -2534,7 +2534,9 @@ ${recentContext}
 }
 
 const REJECTED_NEWS_TITLE_PATTERN = /(^\s*quando\b|\bplaybook\b|\bmanual\s+para\s+CMOs\b|\bCMOs\s+brasileiros\b)/i;
-const INVALID_SPANISH_TEXT_SCRIPT_PATTERN = /[\u0370-\u03FF\u0400-\u052F\u0530-\u058F\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u0800-\u08FF\u0900-\u097F\u0980-\u09FF\u0A00-\u0A7F\u0A80-\u0AFF\u0B00-\u0B7F\u0B80-\u0BFF\u0C00-\u0C7F\u0C80-\u0CFF\u0D00-\u0D7F\u0E00-\u0E7F\u0E80-\u0EFF\u0F00-\u0FFF\u1000-\u109F\u1100-\u11FF\u1780-\u17FF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uFFFD]/u;
+const INVALID_SPANISH_TEXT_SYMBOL_PATTERN = /[\uFFFD\u25A0-\u25A3]/u;
+const LETTER_PATTERN = /\p{Letter}/u;
+const LATIN_SCRIPT_LETTER_PATTERN = /\p{Script_Extensions=Latin}/u;
 
 function isRejectedNewsTitle(title) {
   return REJECTED_NEWS_TITLE_PATTERN.test(String(title || ''));
@@ -2542,15 +2544,22 @@ function isRejectedNewsTitle(title) {
 
 function findInvalidSpanishTextScript(value) {
   const text = String(value || '');
-  const match = text.match(INVALID_SPANISH_TEXT_SCRIPT_PATTERN);
-  if (!match) return null;
-  const index = match.index || 0;
-  const start = Math.max(0, index - 38);
-  const end = Math.min(text.length, index + 39);
-  return {
-    char: match[0],
-    sample: text.slice(start, end).replace(/\s+/g, ' ').trim(),
-  };
+  for (let index = 0; index < text.length;) {
+    const codePoint = text.codePointAt(index);
+    const char = String.fromCodePoint(codePoint || text.charCodeAt(index));
+    const invalidSymbol = INVALID_SPANISH_TEXT_SYMBOL_PATTERN.test(char);
+    const invalidLetter = LETTER_PATTERN.test(char) && !LATIN_SCRIPT_LETTER_PATTERN.test(char);
+    if (invalidSymbol || invalidLetter) {
+      const start = Math.max(0, index - 38);
+      const end = Math.min(text.length, index + 39);
+      return {
+        char,
+        sample: text.slice(start, end).replace(/\s+/g, ' ').trim(),
+      };
+    }
+    index += char.length;
+  }
+  return null;
 }
 
 function findArticleSpanishTextScriptIssue(article) {
@@ -2561,6 +2570,7 @@ function findArticleSpanishTextScriptIssue(article) {
     ['summary', article.summary],
     ['focusKeyword', article.focusKeyword],
     ['metaDescription', article.metaDescription],
+    ['imagePrompt', article.imagePrompt],
     ['coverImageAlt', article.coverImageAlt],
     ['coverImageCaption', article.coverImageCaption],
   ];
@@ -2651,7 +2661,7 @@ Resumo/OCR/contexto: ${researchItem.description}
 Regras:
 - Não exponha instruções internas nem diga que a pauta veio de OCR.
 - A headline deve ser própria do AS Noticias.
-- Todos os campos editoriais em espanhol precisam usar alfabeto latino/espanhol. Nunca misture caracteres de alfabetos como árabe, cirílico, grego, bengalí, devanágari, chinês, japonês ou coreano.
+- Todos os campos editoriais em espanhol precisam usar alfabeto latino/espanhol. Nunca misture caracteres de qualquer alfabeto não latino, como árabe, cirílico, grego, georgiano, hebraico, bengalí, devanágari, chinês, japonês ou coreano.
 - Mínimo 500 palavras no conteúdo final.
 - Use pelo menos 3 subtítulos H2 em Markdown.
 - Cada H2 deve ocupar um bloco sozinho, apenas com o texto do subtítulo. O parágrafo explicativo vem sempre no bloco seguinte.
@@ -2691,28 +2701,32 @@ Retorne somente JSON válido:
 }
 `;
 
-  const response = await fetchOpenAiWithRetry('texto pauta manual visual', 'https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${OPENAI_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: OPENAI_CHAT_MODEL,
-      messages: [
-        { role: 'system', content: 'Escreva como uma redação local do AS Noticias em espanhol da Espanha. Retorne apenas JSON válido.' },
-        { role: 'user', content: prompt },
-      ],
-      response_format: { type: 'json_object' },
-    }),
-  }, OPENAI_TEXT_RETRY_ATTEMPTS);
-  const payload = await response.json();
-  const article = JSON.parse(payload.choices?.[0]?.message?.content || '{}');
-  const scriptIssue = findArticleSpanishTextScriptIssue(article);
-  if (scriptIssue) {
-    throw new Error(`Texto manual visual rejeitado por caracteres no latinos em ${scriptIssue.field}: ${scriptIssue.sample}`);
+  let rejectionFeedback = '';
+  let rejectionReason = '';
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const response = await fetchOpenAiWithRetry('texto pauta manual visual', 'https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: OPENAI_CHAT_MODEL,
+        messages: [
+          { role: 'system', content: 'Escreva como uma redação local do AS Noticias em espanhol da Espanha. Retorne apenas JSON válido.' },
+          { role: 'user', content: rejectionFeedback ? `${prompt}\n\n${rejectionFeedback}` : prompt },
+        ],
+        response_format: { type: 'json_object' },
+      }),
+    }, OPENAI_TEXT_RETRY_ATTEMPTS);
+    const payload = await response.json();
+    const article = JSON.parse(payload.choices?.[0]?.message?.content || '{}');
+    const scriptIssue = findArticleSpanishTextScriptIssue(article);
+    if (!scriptIssue) return article;
+    rejectionReason = `caracteres no latinos em ${scriptIssue.field}`;
+    rejectionFeedback = `La respuesta anterior fue rechazada porque contiene caracteres incompatibles con español latino en "${scriptIssue.field}" (${scriptIssue.char}). Fragmento: "${scriptIssue.sample}". Reescribe toda la noticia usando solo alfabeto latino/español en título, subtítulo, resumen, tags, alt, leyenda y contenido.`;
   }
-  return article;
+  throw new Error(`Texto manual visual rejeitado por controle editorial: ${rejectionReason}`);
 }
 
 async function describeManualSuggestionImage(imageUrl, userPrompt = '') {
@@ -4323,6 +4337,11 @@ function evaluateSourceSupport(post, researchItems = []) {
 }
 
 async function normalizeArticle(article, researchItems, internalLinks = []) {
+  const scriptIssue = findArticleSpanishTextScriptIssue(article);
+  if (scriptIssue) {
+    throw new Error(`Texto gerado rejeitado por caracteres no latinos em ${scriptIssue.field}: ${scriptIssue.sample}`);
+  }
+
   const title = String(article.title || '').trim();
   const summary = String(article.summary || '').trim();
   const primary = researchItems.find((item) => normalizePublicUrl(item.link) === normalizePublicUrl(article.primarySourceUrl)) || researchItems[0];

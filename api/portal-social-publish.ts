@@ -179,8 +179,23 @@ function parseLimit(value: unknown) {
   return Math.max(1, Math.min(parsed, 10));
 }
 
+function decodeBasicHtmlEntities(value: unknown) {
+  return String(value || '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/gi, "'");
+}
+
 function compactText(value: unknown) {
-  return String(value || '').replace(/\s+/g, ' ').trim();
+  return decodeBasicHtmlEntities(value)
+    .normalize('NFC')
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function stripUrls(value: unknown) {
@@ -206,6 +221,53 @@ function escapeXml(value: unknown) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+const INVALID_SPANISH_TEXT_SYMBOL_PATTERN = /[\uFFFD\u25A0-\u25A3]/u;
+const LETTER_PATTERN = /\p{Letter}/u;
+const LATIN_SCRIPT_LETTER_PATTERN = /\p{Script_Extensions=Latin}/u;
+
+function findInvalidSpanishTextScript(value: unknown) {
+  const text = compactText(value);
+  for (let index = 0; index < text.length;) {
+    const codePoint = text.codePointAt(index);
+    const char = String.fromCodePoint(codePoint || text.charCodeAt(index));
+    const invalidSymbol = INVALID_SPANISH_TEXT_SYMBOL_PATTERN.test(char);
+    const invalidLetter = LETTER_PATTERN.test(char) && !LATIN_SCRIPT_LETTER_PATTERN.test(char);
+    if (invalidSymbol || invalidLetter) {
+      const start = Math.max(0, index - 38);
+      const end = Math.min(text.length, index + 39);
+      return {
+        char,
+        sample: text.slice(start, end).replace(/\s+/g, ' ').trim(),
+      };
+    }
+    index += char.length;
+  }
+  return null;
+}
+
+function findSocialPostTextIssue(post: any) {
+  const fields: Array<[string, unknown]> = [
+    ['title', post?.title],
+    ['subtitle', post?.subtitle],
+    ['summary', post?.summary],
+    ['image_alt', post?.image_alt],
+    ['image_caption', post?.image_caption],
+  ];
+  const tags = postTags(post);
+  tags.forEach((tag, index) => fields.push([`tags[${index}]`, tag]));
+  for (const [field, value] of fields) {
+    const issue = findInvalidSpanishTextScript(value);
+    if (issue) return { field, ...issue };
+  }
+  return null;
+}
+
+function assertSocialPostTextIsRenderable(post: any) {
+  const issue = findSocialPostTextIssue(post);
+  if (!issue) return;
+  throw new PermanentSocialPublishError(`Texto social contem caracteres no latinos em ${issue.field}: ${issue.sample}`);
 }
 
 function parseJsonObject(value: unknown): Record<string, any> {
@@ -721,6 +783,7 @@ function renderSocialChips(post: any, x: number, y: number) {
 }
 
 function socialDescription(post: any) {
+  assertSocialPostTextIsRenderable(post);
   const summary = truncateText(stripMarkdown(post.summary), 360);
   const relatedTags = postTags(post)
     .map(normalizeHashTag)
@@ -751,6 +814,7 @@ function fitExternalNetworkDescription(parts: string[], maxLength = 0) {
 }
 
 function externalNetworkDescription(post: any, maxLength = 0) {
+  assertSocialPostTextIsRenderable(post);
   return fitExternalNetworkDescription([
     compactText(post?.title),
     truncateText(stripMarkdown(post?.summary), 320),
@@ -1166,6 +1230,7 @@ async function uploadXMediaFromUrl(mediaUrl: string, fallbackMimeType: string) {
 }
 
 async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean } = {}) {
+  assertSocialPostTextIsRenderable(post);
   const coverUrl = absolutePortalUrl(post.image_url);
   if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
 
@@ -1222,6 +1287,7 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
 }
 
 function whatsappPromotionDescription(post: any) {
+  assertSocialPostTextIsRenderable(post);
   return [
     `🗞️ ${compactText(post.title)}`,
     truncateText(stripMarkdown(post.summary), 420),
@@ -2473,6 +2539,7 @@ function resolveLinkedInOrganizationUrn(account: any) {
 }
 
 function linkedInText(post: any) {
+  assertSocialPostTextIsRenderable(post);
   const postUrl = buildPostUrl(post);
   const parts = [
     compactText(post.title),

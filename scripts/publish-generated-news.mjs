@@ -62,6 +62,55 @@ function isSupabasePostImage(url) {
   return /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/post-images\/\S+$/i.test(String(url || '').trim());
 }
 
+const INVALID_SPANISH_TEXT_SYMBOL_PATTERN = /[\uFFFD\u25A0-\u25A3]/u;
+const LETTER_PATTERN = /\p{Letter}/u;
+const LATIN_SCRIPT_LETTER_PATTERN = /\p{Script_Extensions=Latin}/u;
+
+function findInvalidSpanishTextScript(value) {
+  const text = String(value || '');
+  for (let index = 0; index < text.length;) {
+    const codePoint = text.codePointAt(index);
+    const char = String.fromCodePoint(codePoint || text.charCodeAt(index));
+    const invalidSymbol = INVALID_SPANISH_TEXT_SYMBOL_PATTERN.test(char);
+    const invalidLetter = LETTER_PATTERN.test(char) && !LATIN_SCRIPT_LETTER_PATTERN.test(char);
+    if (invalidSymbol || invalidLetter) {
+      const start = Math.max(0, index - 38);
+      const end = Math.min(text.length, index + 39);
+      return {
+        char,
+        sample: text.slice(start, end).replace(/\s+/g, ' ').trim(),
+      };
+    }
+    index += char.length;
+  }
+  return null;
+}
+
+function findPostSpanishTextScriptIssue(post) {
+  const fields = [
+    ['title', post?.title],
+    ['subtitle', post?.subtitle],
+    ['summary', post?.summary],
+    ['image_alt', post?.image_alt],
+    ['image_caption', post?.image_caption],
+  ];
+  if (Array.isArray(post?.tags)) {
+    post.tags.forEach((tag, index) => fields.push([`tags[${index}]`, tag]));
+  } else {
+    fields.push(['tags', post?.tags]);
+  }
+  if (Array.isArray(post?.content)) {
+    post.content.forEach((block, index) => fields.push([`content[${index}]`, block]));
+  } else {
+    fields.push(['content', post?.content]);
+  }
+  for (const [field, value] of fields) {
+    const issue = findInvalidSpanishTextScript(value);
+    if (issue) return { field, ...issue };
+  }
+  return null;
+}
+
 async function imageLoads(url) {
   for (const method of ['HEAD', 'GET']) {
     const controller = new AbortController();
@@ -117,7 +166,7 @@ async function isImageCoverIn16by9(url) {
 async function loadPost(pool, id) {
   const { rows } = await pool.query(
     `
-    select id, slug, title, status, image_url, image_alt, image_caption, published_at, deleted_at
+    select id, slug, title, subtitle, summary, content, category, tags, status, image_url, image_alt, image_caption, published_at, deleted_at
     from public.posts
     where id = $1
     limit 1
@@ -131,6 +180,10 @@ async function validatePost(pool, post) {
   if (!post) throw new Error('Post gerado nao encontrado.');
   if (post.deleted_at) throw new Error('Post gerado foi removido.');
   if (!['draft', 'scheduled', 'pending_review'].includes(post.status)) throw new Error(`Status inesperado no post gerado: ${post.status}`);
+  const scriptIssue = findPostSpanishTextScriptIssue(post);
+  if (scriptIssue) {
+    throw new Error(`Texto editorial contem caracteres no latinos em ${scriptIssue.field}: ${scriptIssue.sample}`);
+  }
   if (!isSupabasePostImage(post.image_url)) {
     throw new Error('Imagem principal precisa estar no Supabase Storage em post-images.');
   }
