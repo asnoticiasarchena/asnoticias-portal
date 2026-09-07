@@ -32,6 +32,7 @@ export default function NewsGrid({ activeCategory }: NewsGridProps) {
   const limitedNews = filteredNews.slice(0, activeCategory === 'todos' ? 15 : 5);
 
   const gridNews = limitedNews;
+  const categoryLabel = activeCategory === 'todos' ? '' : getFormCategoryLabel(activeCategory);
 
   return (
     <div className="flex-1 min-w-0">
@@ -95,6 +96,18 @@ export default function NewsGrid({ activeCategory }: NewsGridProps) {
             className="inline-flex items-center gap-2 rounded-full border border-background-300 bg-background-50 px-5 py-3 text-sm font-bold text-foreground-700 transition-colors hover:border-accent-400 hover:text-accent-700"
           >
             Ver más destacados
+            <i className="ri-arrow-right-line" />
+          </Link>
+        </div>
+      )}
+
+      {activeCategory !== 'todos' && filteredNews.length > gridNews.length && (
+        <div className="mt-8 flex justify-center">
+          <Link
+            to={`/noticias?categoria=${encodeURIComponent(activeCategory)}`}
+            className="inline-flex items-center gap-2 rounded-full border border-background-300 bg-background-50 px-5 py-3 text-sm font-bold text-foreground-700 transition-colors hover:border-accent-400 hover:text-accent-700"
+          >
+            Ver más de {categoryLabel}
             <i className="ri-arrow-right-line" />
           </Link>
         </div>

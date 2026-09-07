@@ -1,20 +1,25 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import Navbar from '@/components/feature/Navbar';
 import Footer from '@/pages/home/components/Footer';
-import type { NewsItem } from '@/mocks/newsData';
+import { categories, type NewsItem } from '@/mocks/newsData';
 import { getRelativeTime, getNewsTimeScore } from '@/lib/timeUtils';
 import { useNewsItems } from '@/hooks/useNewsItems';
 import EditorialEditLink from '@/components/feature/EditorialEditLink';
 import { getNewsAccessPath, isGeneralNewsContent } from '@/lib/premium';
 import BreakingNewsBadge from '@/components/feature/BreakingNewsBadge';
 import NewsImage from '@/components/feature/NewsImage';
+import { getFormCategoryLabel } from '@/lib/brand';
 
 const ITEMS_PER_PAGE = 20;
 
 export default function AllNewsPage() {
   const { newsItems } = useNewsItems();
+  const [searchParams] = useSearchParams();
   const [currentPage, setCurrentPage] = useState(1);
+  const requestedCategory = searchParams.get('categoria') || '';
+  const selectedCategory = categories.find((category) => category.slug === requestedCategory);
+  const activeCategory = selectedCategory?.slug || 'todos';
 
   // Mantiene la lectura arriba al cambiar de página dentro de /noticias.
   useEffect(() => {
@@ -23,12 +28,24 @@ export default function AllNewsPage() {
     document.body.scrollTop = 0;
   }, [currentPage]);
 
-  const allItems = newsItems.filter(isGeneralNewsContent).sort((a, b) => getNewsTimeScore(a) - getNewsTimeScore(b));
-  const totalPages = Math.ceil(allItems.length / ITEMS_PER_PAGE);
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeCategory]);
 
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+  const allItems = newsItems
+    .filter(isGeneralNewsContent)
+    .filter((item) => activeCategory === 'todos' || item.category === activeCategory)
+    .sort((a, b) => getNewsTimeScore(a) - getNewsTimeScore(b));
+  const totalPages = Math.ceil(allItems.length / ITEMS_PER_PAGE);
+  const safeCurrentPage = Math.min(currentPage, Math.max(totalPages, 1));
+
+  const startIndex = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
   const endIndex = startIndex + ITEMS_PER_PAGE;
   const pageItems: NewsItem[] = allItems.slice(startIndex, endIndex);
+  const pageTitle = selectedCategory ? `Noticias de ${getFormCategoryLabel(selectedCategory.slug)}` : 'Todas las noticias';
+  const pageCountLabel = selectedCategory
+    ? `${allItems.length} ${allItems.length === 1 ? 'noticia' : 'noticias'} de ${getFormCategoryLabel(selectedCategory.slug)}`
+    : `${allItems.length} noticias`;
 
   const goToPage = (page: number) => {
     if (page >= 1 && page <= totalPages) {
@@ -42,11 +59,11 @@ export default function AllNewsPage() {
       for (let i = 1; i <= totalPages; i++) pages.push(i);
     } else {
       pages.push(1);
-      if (currentPage > 3) pages.push('dots');
-      const start = Math.max(2, currentPage - 1);
-      const end = Math.min(totalPages - 1, currentPage + 1);
+      if (safeCurrentPage > 3) pages.push('dots');
+      const start = Math.max(2, safeCurrentPage - 1);
+      const end = Math.min(totalPages - 1, safeCurrentPage + 1);
       for (let i = start; i <= end; i++) pages.push(i);
-      if (currentPage < totalPages - 2) pages.push('dots');
+      if (safeCurrentPage < totalPages - 2) pages.push('dots');
       pages.push(totalPages);
     }
     return pages;
@@ -61,12 +78,23 @@ export default function AllNewsPage() {
       <main className="w-full">
         <div className="max-w-[1200px] mx-auto px-4 md:px-6 py-10 md:py-14">
           {/* Page title */}
-          <div className="flex items-center justify-between mb-8">
-            <h1 className="font-heading text-2xl md:text-3xl text-foreground-950">
-              Todas las noticias
-            </h1>
+          <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h1 className="font-heading text-2xl md:text-3xl text-foreground-950">
+                {pageTitle}
+              </h1>
+              {selectedCategory && (
+                <Link
+                  to="/noticias"
+                  className="mt-2 inline-flex items-center gap-1 text-sm font-bold text-foreground-500 transition-colors hover:text-accent-700"
+                >
+                  Ver todas las noticias
+                  <i className="ri-arrow-right-line text-xs" aria-hidden="true"></i>
+                </Link>
+              )}
+            </div>
             <span className="text-sm text-foreground-400">
-              {allItems.length} noticias · Página {currentPage} de {totalPages}
+              {pageCountLabel} · Página {safeCurrentPage} de {Math.max(totalPages, 1)}
             </span>
           </div>
 
@@ -114,12 +142,21 @@ export default function AllNewsPage() {
             ))}
           </div>
 
+          {pageItems.length === 0 && (
+            <div className="rounded-xl border border-background-200 bg-white px-5 py-14 text-center">
+              <p className="text-lg font-semibold text-foreground-700">No hay noticias en esta categoría.</p>
+              <Link to="/noticias" className="mt-3 inline-flex text-sm font-bold text-accent-700 hover:text-accent-900">
+                Ver todas las noticias
+              </Link>
+            </div>
+          )}
+
           {/* Pagination */}
           {totalPages > 1 && (
             <nav className="flex items-center justify-center gap-2 mt-10" aria-label="Paginación de noticias">
               <button
-                onClick={() => goToPage(currentPage - 1)}
-                disabled={currentPage === 1}
+                onClick={() => goToPage(safeCurrentPage - 1)}
+                disabled={safeCurrentPage === 1}
                 className="w-10 h-10 rounded-lg flex items-center justify-center text-foreground-500 hover:bg-background-100 hover:text-foreground-900 transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                 aria-label="Página anterior"
               >
@@ -136,12 +173,12 @@ export default function AllNewsPage() {
                     key={page}
                     onClick={() => goToPage(page)}
                     className={`w-10 h-10 rounded-lg flex items-center justify-center text-sm font-medium transition-all cursor-pointer ${
-                      page === currentPage
+                      page === safeCurrentPage
                         ? 'bg-accent-500 text-background-50'
                         : 'text-foreground-500 hover:bg-background-100 hover:text-foreground-900'
                     }`}
                     aria-label={`Ir a la página ${page}`}
-                    aria-current={page === currentPage ? 'page' : undefined}
+                    aria-current={page === safeCurrentPage ? 'page' : undefined}
                   >
                     {page}
                   </button>
@@ -149,8 +186,8 @@ export default function AllNewsPage() {
               )}
 
               <button
-                onClick={() => goToPage(currentPage + 1)}
-                disabled={currentPage === totalPages}
+                onClick={() => goToPage(safeCurrentPage + 1)}
+                disabled={safeCurrentPage === totalPages}
                 className="w-10 h-10 rounded-lg flex items-center justify-center text-foreground-500 hover:bg-background-100 hover:text-foreground-900 transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                 aria-label="Página siguiente"
               >
