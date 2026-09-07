@@ -20,6 +20,8 @@ interface AdSenseUnitProps {
   textAlign?: CSSProperties['textAlign'];
 }
 
+type AdSenseRenderState = 'idle' | 'loading' | 'filled' | 'empty';
+
 function hasAdSenseScript() {
   return Boolean(
     document.querySelector('script[data-asnoticias-adsense="true"]')
@@ -58,7 +60,7 @@ export function AdSenseUnit({
   const rootRef = useRef<HTMLElement | null>(null);
   const pushedRef = useRef(false);
   const [shouldLoad, setShouldLoad] = useState(false);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [renderState, setRenderState] = useState<AdSenseRenderState>('idle');
   const adStyle: CSSProperties = { display: 'block', width: '100%', ...style };
   if (!adStyle.minHeight) adStyle.minHeight = layout || format === 'horizontal' ? 96 : 120;
 
@@ -91,13 +93,14 @@ export function AdSenseUnit({
   useEffect(() => {
     if (!ADSENSE_ENABLED || !slot || !shouldLoad || pushedRef.current) return;
 
+    setRenderState('loading');
     try {
       loadAdSenseScript();
       window.adsbygoogle = window.adsbygoogle || [];
       window.adsbygoogle.push({});
       pushedRef.current = true;
     } catch {
-      setIsCollapsed(true);
+      setRenderState('empty');
     }
   }, [shouldLoad, slot]);
 
@@ -109,20 +112,27 @@ export function AdSenseUnit({
 
     const syncAdState = () => {
       const adStatus = adNode.getAttribute('data-ad-status');
-      if (adStatus === 'filled' || adNode.querySelector('iframe')) {
-        setIsCollapsed(false);
+      const iframe = adNode.querySelector<HTMLIFrameElement>('iframe');
+      const iframeHeight = Number(iframe?.getAttribute('height') || iframe?.style.height?.replace('px', '') || 0);
+      const hasRenderedFrame = Boolean(iframe && (iframe.offsetHeight > 1 || iframeHeight > 1));
+      const hasRenderedContent = adNode.childElementCount > 0 && adStatus !== 'unfilled';
+
+      if (adStatus === 'unfilled') {
+        setRenderState('empty');
         return;
       }
-      if (adStatus === 'unfilled') setIsCollapsed(true);
+      if (hasRenderedFrame || (adStatus === 'filled' && hasRenderedContent)) {
+        setRenderState('filled');
+      }
     };
 
     syncAdState();
     const fallback = window.setTimeout(() => {
       const adStatus = adNode.getAttribute('data-ad-status');
       if (adStatus !== 'filled' && !adNode.querySelector('iframe')) {
-        setIsCollapsed(true);
+        setRenderState('empty');
       }
-    }, 3000);
+    }, 3200);
 
     const observer = new MutationObserver(syncAdState);
     observer.observe(adNode, {
@@ -140,14 +150,19 @@ export function AdSenseUnit({
 
   if (!ADSENSE_ENABLED || !slot || isAccountRoute()) return null;
 
+  const isVisible = shouldLoad && renderState === 'filled';
+  const isEmpty = renderState === 'empty';
+
   return (
     <aside
       ref={rootRef}
-      className={`asnoticias-adsense-unit w-full min-h-[96px] overflow-hidden rounded-xl ${isCollapsed ? 'hidden' : shouldLoad ? '' : 'h-px !min-h-0 opacity-0 pointer-events-none'} ${className}`}
+      className={`asnoticias-adsense-unit w-full overflow-hidden rounded-xl ${isEmpty ? 'hidden !m-0 !h-0 !min-h-0 !p-0' : isVisible ? 'min-h-[96px]' : 'h-px !m-0 !min-h-0 !p-0 opacity-0 pointer-events-none'} ${className}`}
       aria-label="Publicidad"
-      aria-hidden={!shouldLoad || isCollapsed}
+      aria-hidden={!isVisible}
+      data-ad-state={renderState}
+      data-ad-visible={isVisible ? 'true' : 'false'}
     >
-      {shouldLoad && !isCollapsed && (
+      {shouldLoad && !isEmpty && (
         <ins
           className={`adsbygoogle block w-full overflow-hidden ${adClassName}`}
           data-ad-client={GOOGLE_ADSENSE_CLIENT}

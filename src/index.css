@@ -103,3 +103,16 @@ html, body {
   z-index: -1;
   pointer-events: none;
 }
+
+.asnoticias-adsense-unit[data-ad-state="empty"],
+ins.adsbygoogle[data-ad-status="unfilled"],
+.google-auto-placed:empty,
+.google-auto-placed:has(ins.adsbygoogle[data-ad-status="unfilled"]),
+.google-auto-placed:has(iframe[height="0"]) {
+  display: none !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
