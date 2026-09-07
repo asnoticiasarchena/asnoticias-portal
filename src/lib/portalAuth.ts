@@ -17,6 +17,21 @@ export async function signInWithFormiAppEmail(email: string, password: string) {
   return { success: true, user: data.user };
 }
 
+async function getFunctionErrorMessage(error: unknown, fallback: string) {
+  const candidate = error as { message?: string; context?: unknown } | null;
+  const context = candidate?.context;
+  if (typeof Response !== 'undefined' && context instanceof Response) {
+    try {
+      const payload = await context.clone().json();
+      if (typeof payload?.error === 'string' && payload.error.trim()) return payload.error.trim();
+      if (typeof payload?.message === 'string' && payload.message.trim()) return payload.message.trim();
+    } catch {
+      // Fall back to the SDK message below.
+    }
+  }
+  return candidate?.message || fallback;
+}
+
 export async function createFormiPortalReaderWithEmail(input: {
   name: string;
   email: string;
@@ -39,7 +54,7 @@ export async function createFormiPortalReaderWithEmail(input: {
       phone_area_code: input.phoneAreaCode,
     },
   });
-  if (error) throw new Error(error.message || 'No se pudo crear la cuenta ahora.');
+  if (error) throw new Error(await getFunctionErrorMessage(error, 'No se pudo crear la cuenta ahora.'));
   if (data?.success === false) throw new Error(data.error || 'No se pudo crear la cuenta ahora.');
   return { success: true };
 }

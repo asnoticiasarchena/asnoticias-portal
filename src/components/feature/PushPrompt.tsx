@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react';
 import { canUsePushNotifications, requestPushNotifications } from '@/lib/pushNotifications';
 
 const PROMPT_STORAGE_KEY = 'asnoticias_portal_push_prompt_v3';
-const DISMISS_MS = 12 * 60 * 60 * 1000;
+const DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
+const DENIED_DISMISS_MS = 30 * 24 * 60 * 60 * 1000;
+
+function isAccountRoute() {
+  if (typeof window === 'undefined') return false;
+  return window.location.pathname.startsWith('/conta') || window.location.pathname.startsWith('/editorial');
+}
 
 function promptDismissedRecently() {
   try {
@@ -29,11 +35,16 @@ export default function PushPrompt() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (isAccountRoute()) return;
     if (!canUsePushNotifications()) return;
     if (Notification.permission === 'granted') {
       void requestPushNotifications().then((result) => {
         if (result.ok) storePromptState({ acceptedAt: Date.now(), syncedAt: Date.now() });
       });
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      storePromptState({ deniedAt: Date.now(), dismissedUntil: Date.now() + DENIED_DISMISS_MS });
       return;
     }
     if (promptDismissedRecently()) return;
@@ -58,7 +69,7 @@ export default function PushPrompt() {
       return;
     }
     if (result.reason === 'denied') {
-      storePromptState({ deniedAt: Date.now() });
+      storePromptState({ deniedAt: Date.now(), dismissedUntil: Date.now() + DENIED_DISMISS_MS });
       setError('El permiso fue bloqueado en el navegador. Para activarlo, permite las notificaciones en la configuración del sitio.');
       return;
     }

@@ -159,7 +159,7 @@ function readerWelcomeHtml(displayName: string, unsubscribeUrl: string) {
               <p style="margin:0 0 10px;color:#087ea4;font-size:13px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;">Cuenta creada</p>
               <h1 style="margin:0;color:#0f172a;font-size:28px;line-height:34px;font-weight:800;">Ya puedes participar en AS Noticias</h1>
               <p style="margin:18px 0 0;color:#374151;font-size:16px;line-height:25px;">Hola, ${firstName}. Tu cuenta está lista para comentar, responder y guardar tu actividad dentro del portal.</p>
-              <p style="margin:14px 0 0;color:#4b5563;font-size:15px;line-height:24px;">Este correo se ha enviado con el diseño oficial de AS Noticias. No necesitas confirmar nada en Supabase.</p>
+              <p style="margin:14px 0 0;color:#4b5563;font-size:15px;line-height:24px;">Este correo se ha enviado con el diseño oficial de AS Noticias. Tu cuenta ya está lista para participar.</p>
               <a href="${SITE_URL}/conta" style="display:inline-block;margin:24px 0 0;border-radius:10px;background:#087ea4;color:#ffffff;font-size:15px;font-weight:800;text-decoration:none;padding:13px 18px;">Ir a mi cuenta</a>
               <p style="margin:26px 0 0;padding-top:18px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:12px;line-height:18px;text-align:center;">Puedes gestionar correos informativos de AS Noticias desde <a href="${unsubscribe}" style="color:#087ea4;text-decoration:underline;">este enlace</a>.</p>
             </td>
