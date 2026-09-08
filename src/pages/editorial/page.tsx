@@ -4310,6 +4310,7 @@ export default function EditorialPage() {
   const accountMainRef = useRef<HTMLElement | null>(null);
   const accountHeaderRef = useRef<HTMLElement | null>(null);
   const postTableRef = useRef<HTMLTableElement | null>(null);
+  const radarFilterRef = useRef<HTMLDivElement | null>(null);
   const postTableResizeRef = useRef<PostTableColumnResizeState | null>(null);
   const [formSocialPublish, setFormSocialPublish] = useState<FormSocialPublishState>(defaultFormSocialPublish);
   const [lastSavedPost, setLastSavedPost] = useState<DatabasePost | null>(null);
@@ -5339,6 +5340,24 @@ export default function EditorialPage() {
       document.removeEventListener('keydown', closeFromEscape);
     };
   }, [studioPublishMenuOpen]);
+
+  useEffect(() => {
+    if (!radarFilterOpen) return undefined;
+    const closeFromOutside = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && radarFilterRef.current?.contains(target)) return;
+      setRadarFilterOpen(false);
+    };
+    const closeFromEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setRadarFilterOpen(false);
+    };
+    document.addEventListener('pointerdown', closeFromOutside, true);
+    document.addEventListener('keydown', closeFromEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeFromOutside, true);
+      document.removeEventListener('keydown', closeFromEscape);
+    };
+  }, [radarFilterOpen]);
 
   useEffect(() => {
     if (!reelActionMenuId) return undefined;
@@ -9356,22 +9375,22 @@ export default function EditorialPage() {
 
 	                      {radarPanelTab === 'suggestions' ? (
 	                        <>
-	                          <div className="max-w-full shrink-0 overflow-hidden border-b border-background-200 bg-white px-3 py-2 md:px-5 md:py-3">
-	                            <div className="flex gap-2 lg:items-center">
-	                              <label className="relative min-w-0 flex-1">
-	                                <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" />
-	                                <input type="search" value={radarQuery} onChange={(event) => setRadarQuery(event.target.value)} placeholder="Buscar pauta" className="h-9 w-full rounded-md border border-background-200 bg-background-50 pl-9 pr-3 text-sm outline-none transition focus:border-accent-500 md:h-10" />
-	                              </label>
-	                              <div className="relative flex items-center gap-2">
-	                                <button type="button" onClick={() => setRadarFavoritesOnly((current) => !current)} className={`flex h-9 w-9 items-center justify-center rounded-md border transition md:h-10 md:w-10 ${radarFavoritesOnly ? 'border-amber-300 bg-amber-50 text-amber-600' : 'border-background-200 bg-background-50 text-foreground-500 hover:border-foreground-300'}`} aria-label={radarFavoritesOnly ? 'Mostrar todas las pautas' : 'Mostrar solo favoritas'} title={radarFavoritesOnly ? 'Mostrar todas' : 'Solo favoritas'}>
-	                                  <i className={radarFavoritesOnly ? 'ri-star-fill' : 'ri-star-line'} />
-	                                </button>
-	                                <button type="button" onClick={() => setRadarFilterOpen((current) => !current)} className="flex h-9 w-9 items-center justify-center gap-2 rounded-md border border-background-200 bg-background-50 text-sm font-bold text-foreground-700 transition hover:border-foreground-300 md:h-10 md:w-auto md:px-3">
-	                                  <i className="ri-filter-3-line" />
-	                                  <span className="hidden md:inline">Filtros</span>
-	                                </button>
-	                                {radarFilterOpen && (
-	                                  <div className="absolute right-0 top-12 z-40 w-[300px] rounded-lg border border-background-200 bg-white p-3 shadow-xl max-sm:right-auto max-sm:w-[calc(100vw-56px)]">
+                          <div className="relative z-30 max-w-full shrink-0 overflow-visible border-b border-background-200 bg-white px-3 py-2 md:px-5 md:py-3">
+                            <div className="flex gap-2 lg:items-center">
+                              <label className="relative min-w-0 flex-1">
+                                <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" />
+                                <input type="search" value={radarQuery} onChange={(event) => setRadarQuery(event.target.value)} placeholder="Buscar pauta" className="h-9 w-full rounded-md border border-background-200 bg-background-50 pl-9 pr-3 text-sm outline-none transition focus:border-accent-500 md:h-10" />
+                              </label>
+                              <div ref={radarFilterRef} className="relative flex items-center gap-2" data-radar-filter-root>
+                                <button type="button" onClick={() => setRadarFavoritesOnly((current) => !current)} className={`flex h-9 w-9 items-center justify-center rounded-md border transition md:h-10 md:w-10 ${radarFavoritesOnly ? 'border-amber-300 bg-amber-50 text-amber-600' : 'border-background-200 bg-background-50 text-foreground-500 hover:border-foreground-300'}`} aria-label={radarFavoritesOnly ? 'Mostrar todas las pautas' : 'Mostrar solo favoritas'} title={radarFavoritesOnly ? 'Mostrar todas' : 'Solo favoritas'}>
+                                  <i className={radarFavoritesOnly ? 'ri-star-fill' : 'ri-star-line'} />
+                                </button>
+                                <button type="button" onClick={() => setRadarFilterOpen((current) => !current)} className="flex h-9 w-9 items-center justify-center gap-2 rounded-md border border-background-200 bg-background-50 text-sm font-bold text-foreground-700 transition hover:border-foreground-300 md:h-10 md:w-auto md:px-3" aria-expanded={radarFilterOpen} aria-label="Abrir filtros de sugerencias">
+                                  <i className="ri-filter-3-line" />
+                                  <span className="hidden md:inline">Filtros</span>
+                                </button>
+                                {radarFilterOpen && (
+                                  <div className="absolute right-0 top-12 z-[2147483646] w-[300px] rounded-lg border border-background-200 bg-white p-3 shadow-xl max-sm:fixed max-sm:inset-x-3 max-sm:top-[8.5rem] max-sm:max-h-[calc(100dvh-9.25rem)] max-sm:w-auto max-sm:overflow-y-auto">
 	                                    <label className="block">
 	                                      <span className="mb-1.5 block text-xs font-bold text-foreground-500">Fecha</span>
 	                                      <div className="flex gap-2">
