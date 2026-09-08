@@ -291,27 +291,36 @@ async function fetchIndexHtml(request) {
 
 async function fetchPost(slug: string): Promise<SharePost | null> {
   if (!slug) return null;
+  let supabaseRestError: unknown = null;
 
   if (supabaseUrl && supabaseKey) {
-    const url = new URL('/rest/v1/posts', supabaseUrl);
-    url.searchParams.set('select', 'slug,title,summary,category,tags,content,image_url,image_alt,author_name,editorial_meta,published_at,updated_at,created_at');
-    url.searchParams.set('slug', `eq.${slug}`);
-    url.searchParams.set('status', 'eq.published');
-    url.searchParams.set('deleted_at', 'is.null');
-    url.searchParams.set('limit', '1');
-    const result = await fetch(url.toString(), {
-      headers: {
-        apikey: supabaseKey,
-        Authorization: `Bearer ${supabaseKey}`,
-        Accept: 'application/json',
-      },
-    });
-    if (!result.ok) throw new Error(`Supabase REST ${result.status}: ${await result.text()}`);
-    const rows = await result.json();
-    return Array.isArray(rows) ? rows[0] || null : null;
+    try {
+      const url = new URL('/rest/v1/posts', supabaseUrl);
+      url.searchParams.set('select', 'slug,title,summary,category,tags,content,image_url,image_alt,author_name,editorial_meta,published_at,updated_at,created_at');
+      url.searchParams.set('slug', `eq.${slug}`);
+      url.searchParams.set('status', 'eq.published');
+      url.searchParams.set('deleted_at', 'is.null');
+      url.searchParams.set('limit', '1');
+      const result = await fetch(url.toString(), {
+        headers: {
+          apikey: supabaseKey,
+          Authorization: `Bearer ${supabaseKey}`,
+          Accept: 'application/json',
+        },
+      });
+      if (!result.ok) throw new Error(`Supabase REST ${result.status}: ${await result.text()}`);
+      const rows = await result.json();
+      return Array.isArray(rows) ? rows[0] || null : null;
+    } catch (error) {
+      supabaseRestError = error;
+      console.error('news-page supabase rest error', error);
+    }
   }
 
-  if (!pool) return null;
+  if (!pool) {
+    if (supabaseRestError) throw supabaseRestError;
+    return null;
+  }
   try {
     const { rows } = await pool.query(
       `
@@ -341,7 +350,8 @@ async function fetchPost(slug: string): Promise<SharePost | null> {
     return rows[0] || null;
   } catch (error) {
     console.error('news-page postgres fallback error', error);
-    return null;
+    if (supabaseRestError) throw supabaseRestError;
+    throw error;
   }
 }
 
@@ -506,7 +516,15 @@ export default async function handler(request, response) {
     response.status(post ? 200 : 404).send(injectRoot(htmlWithHead, buildFallbackArticle(post, slug)));
   } catch (error) {
     console.error('news-page meta error', error);
-    const fallback = `<!doctype html><html lang="es-ES"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>AS Noticias</title><meta name="robots" content="noindex, follow" /><meta name="googlebot" content="noindex, follow" /><meta name="googlebot-news" content="noindex, follow" /><meta property="og:image" content="${DEFAULT_SHARE_IMAGE}" /><meta name="twitter:card" content="summary_large_image" /><meta name="twitter:image" content="${DEFAULT_SHARE_IMAGE}" /></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`;
-    response.status(503).send(fallback);
+    try {
+      const indexHtml = await fetchIndexHtml(request);
+      const { tags, title } = buildShareTags(null, slug);
+      const htmlWithHead = injectHead(indexHtml, tags, title);
+      response.status(200).send(injectRoot(htmlWithHead, buildFallbackArticle(null, slug)));
+    } catch (fallbackError) {
+      console.error('news-page app shell fallback error', fallbackError);
+      const fallback = `<!doctype html><html lang="es-ES"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Cargando noticia — AS Noticias</title><meta name="robots" content="noindex, follow" /><meta name="googlebot" content="noindex, follow" /><meta name="googlebot-news" content="noindex, follow" /><meta property="og:image" content="${DEFAULT_SHARE_IMAGE}" /><meta name="twitter:card" content="summary_large_image" /><meta name="twitter:image" content="${DEFAULT_SHARE_IMAGE}" /></head><body>${buildFallbackArticle(null, slug)}</body></html>`;
+      response.status(503).send(fallback);
+    }
   }
 }
