@@ -48,6 +48,7 @@ export interface NewsItem {
   tags?: string[];
   isBreaking: boolean;
   isFeatured: boolean;
+  isReaderContribution?: boolean;
   isPremiumLocked?: boolean;
   hasOpinionAccess?: boolean;
   inlineImages?: Record<number, { url: string; alt: string; caption?: string }>;

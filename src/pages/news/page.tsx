@@ -1466,13 +1466,18 @@ export default function NewsDetail() {
                 <i className="ri-arrow-left-line"></i>
                 AS Noticias
               </Link>
-              <div className="flex items-center gap-3 mb-3">
+              <div className="mb-3 flex flex-wrap items-center gap-3">
                 <span className="bg-accent-500 text-background-50 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap">
                   {CATEGORY_LABELS[news.category]}
                 </span>
                 {news.editorialMeta?.territory && (
                   <span className={`${getTerritoryBadgeClass(news.editorialMeta.territory)} px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap shadow-sm`}>
                     {news.editorialMeta.territory}
+                  </span>
+                )}
+                {news.isReaderContribution && (
+                  <span className="rounded-full bg-background-50 px-3 py-1 text-xs font-bold text-[#087ea4] shadow-sm">
+                    Del lector
                   </span>
                 )}
                 {news.isBreaking && <BreakingNewsBadge />}

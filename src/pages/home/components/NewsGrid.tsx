@@ -102,7 +102,7 @@ export default function NewsGrid({ activeCategory }: NewsGridProps) {
       )}
 
       {activeCategory !== 'todos' && filteredNews.length > gridNews.length && (
-        <div className="mt-8 flex justify-center">
+        <div className="mb-8 mt-8 flex justify-center md:mb-10 lg:mb-12">
           <Link
             to={`/noticias?categoria=${encodeURIComponent(activeCategory)}`}
             className="inline-flex items-center gap-2 rounded-full border border-background-300 bg-background-50 px-5 py-3 text-sm font-bold text-foreground-700 transition-colors hover:border-accent-400 hover:text-accent-700"

@@ -200,6 +200,59 @@ function isPublicReferenceLabel(value: unknown) {
   return true;
 }
 
+function normalizeMarkerText(value: unknown) {
+  return decodeHtmlEntities(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function booleanLike(value: unknown) {
+  if (value === true) return true;
+  const normalized = normalizeMarkerText(value);
+  return normalized === 'true' || normalized === '1' || normalized === 'yes' || normalized === 'si';
+}
+
+function hasReaderContributionMarker(post: DatabasePost) {
+  const tagMarksReader = (post.tags || []).some((tag) => {
+    const normalized = normalizeMarkerText(tag);
+    return normalized === 'del lector'
+      || normalized === 'lector'
+      || normalized === 'voz vecinal'
+      || normalized.includes('sugerencia del lector')
+      || normalized.includes('sugerido por lector')
+      || normalized.includes('sugerido por lectores');
+  });
+  if (tagMarksReader) return true;
+
+  if (!post.editorial_meta || typeof post.editorial_meta !== 'object') return false;
+  const meta = post.editorial_meta as Record<string, unknown>;
+  if (
+    booleanLike(meta.suggestedByAudience)
+    || Boolean(meta.publicSuggestionId || meta.public_suggestion_id || meta.public_news_suggestion_id || meta.sourcePublicSuggestionId)
+  ) {
+    return true;
+  }
+
+  return [
+    meta.audienceSuggestionChip,
+    meta.audienceSuggestionText,
+    meta.sourceLabel,
+    meta.source_label,
+    meta.origin,
+    meta.source,
+  ].some((value) => {
+    const normalized = normalizeMarkerText(value);
+    return normalized === 'del lector'
+      || normalized === 'voz vecinal'
+      || normalized.includes('sugerencia enviada por lector')
+      || normalized.includes('sugerido por lector')
+      || normalized.includes('sugerido por lectores');
+  });
+}
+
 function extractSourceLinks(meta: DatabasePost['editorial_meta']): NewsSourceLink[] {
   if (!meta || typeof meta !== 'object') return [];
   const candidate = meta as Record<string, unknown>;
@@ -260,6 +313,7 @@ export function postToNewsItem(post: DatabasePost): NewsItem {
     tags: post.tags || [],
     isBreaking: post.is_breaking,
     isFeatured: post.is_featured,
+    isReaderContribution: hasReaderContributionMarker(post),
     isPremiumLocked: Boolean(post.is_premium_locked),
     hasOpinionAccess: Boolean(post.has_opinion_access),
     inlineImages: {},
