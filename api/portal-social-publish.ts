@@ -356,9 +356,8 @@ async function fetchBuffer(url: string) {
 }
 
 async function createSocialBackground(coverBuffer: Buffer, width: number, height: number) {
-  const position = await chooseSocialCropPosition(coverBuffer, width, height);
   return sharp(coverBuffer)
-    .resize(width, height, { fit: 'cover', position })
+    .resize(width, height, { fit: 'cover', position: 'center' })
     .modulate({ brightness: 0.88, saturation: 0.95 })
     .jpeg({ quality: 92 })
     .toBuffer();

@@ -396,7 +396,7 @@ export default async function handler(request, response) {
     const days = clampDays(request.query?.days);
     const radarDate = normalizeDateKey(request.query?.radarDate);
     const includeSuggestionHistory = shouldLoadAllSuggestions(request.query?.suggestionScope);
-    const [metrics, overview, dailyViews, accountTypes, adClickSources, suggestions, publicSuggestions] = await Promise.all([
+    const [metrics, overview, dailyViews, topPosts, categoryPerformance, statusBreakdown, accountTypes, adClickSources, suggestions, publicSuggestions] = await Promise.all([
       pool.query(`
         select
           post.slug as post_slug,
@@ -480,6 +480,78 @@ export default async function handler(request, response) {
         `,
         [days],
       ),
+      pool.query('select * from public.get_public_top_posts($1::integer, 10)', [days]),
+      pool.query(
+        `
+        with settings as (
+          select greatest(1, least($1::int, 180))::integer as days
+        ),
+        visible_posts as (
+          select post.id, post.slug, post.category
+          from public.posts post
+          where post.status = 'published'
+            and post.deleted_at is null
+            and post.category <> 'opiniao'::public.post_category
+            and (post.published_at is null or post.published_at <= now())
+        ),
+        views as (
+          select
+            coalesce(view_daily.post_id, slug_post.id) as post_id,
+            sum(view_daily.view_count)::bigint as views_count
+          from public.post_view_daily view_daily
+          left join public.posts slug_post on slug_post.slug = view_daily.post_slug
+          cross join settings
+          where view_daily.viewed_on >= ((now() at time zone 'Europe/Madrid')::date - (settings.days - 1))
+          group by coalesce(view_daily.post_id, slug_post.id)
+        ),
+        likes as (
+          select post_like.post_slug, count(*)::bigint as likes_count
+          from public.post_likes post_like
+          cross join settings
+          where post_like.created_at >= now() - make_interval(days => settings.days)
+          group by post_like.post_slug
+        ),
+        comments as (
+          select post_comment.post_slug, count(*)::bigint as comments_count
+          from public.post_comments post_comment
+          cross join settings
+          where post_comment.status = 'active'
+            and post_comment.created_at >= now() - make_interval(days => settings.days)
+          group by post_comment.post_slug
+        )
+        select
+          visible_posts.category,
+          count(*)::bigint as posts,
+          coalesce(sum(views.views_count), 0)::bigint as views,
+          coalesce(sum(likes.likes_count), 0)::bigint as likes,
+          coalesce(sum(comments.comments_count), 0)::bigint as comments
+        from visible_posts
+        left join views on views.post_id = visible_posts.id
+        left join likes on likes.post_slug = visible_posts.slug
+        left join comments on comments.post_slug = visible_posts.slug
+        group by visible_posts.category
+        order by views desc, likes desc, comments desc, posts desc, visible_posts.category asc
+        `,
+        [days],
+      ),
+      pool.query(`
+        select status, count(*)::bigint as count
+        from public.posts
+        where deleted_at is null
+        group by status
+        order by
+          case status
+            when 'published' then 1
+            when 'scheduled' then 2
+            when 'pending_review' then 3
+            when 'draft' then 4
+            when 'rejected' then 5
+            when 'archived' then 6
+            when 'cancelled' then 7
+            else 99
+          end,
+          status asc
+      `),
       pool.query(`
         select label, total
         from (
@@ -526,6 +598,9 @@ export default async function handler(request, response) {
       postMetrics: metrics.rows,
       overview: overview.rows[0] || null,
       dailyViews: dailyViews.rows,
+      topPosts: topPosts.rows,
+      categoryPerformance: categoryPerformance.rows,
+      statusBreakdown: statusBreakdown.rows,
       adClickSources: adClickSources.rows,
       accountTypes: accountTypes.rows,
       suggestions,

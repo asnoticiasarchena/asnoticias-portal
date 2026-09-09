@@ -1080,6 +1080,10 @@ function isGenericInlineImageCaption(value: string) {
   return /refer[êe]ncia visual p[úu]blica|imagem p[úu]blica relacionada [àa] pauta|imagem relacionada pendente|imagem editorial gerada especificamente/i.test(String(value || ''));
 }
 
+function hasArticleContentBlocks(news?: NewsItem | null) {
+  return Array.isArray(news?.content) && news.content.some((block) => String(block || '').trim().length > 0);
+}
+
 export default function NewsDetail() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
@@ -1097,8 +1101,9 @@ export default function NewsDetail() {
   const isPreviewMode = location.pathname.startsWith('/preview/');
   const lookupKey = `${isPreviewMode ? 'preview' : 'news'}:${id || ''}`;
   const feedNews = isPreviewMode ? undefined : resolveNewsByParam(newsItems, id);
+  const feedNewsHasContent = hasArticleContentBlocks(feedNews);
   const directNewsForRoute = !isPreviewMode && directLookup.key === lookupKey ? directNews : null;
-  const news: NewsItem | undefined = isPreviewMode ? previewNews || undefined : feedNews || directNewsForRoute || undefined;
+  const news: NewsItem | undefined = isPreviewMode ? previewNews || undefined : directNewsForRoute || (feedNewsHasContent ? feedNews : undefined);
   const directLookupSettled = directLookup.key === lookupKey && directLookup.settled;
   const resolvingPreviewNews = Boolean(isPreviewMode && id && !previewNews && !previewError);
   const resolvingPublicNews = Boolean(!isPreviewMode && id && !news && (loading || !directLookupSettled));
@@ -1158,7 +1163,7 @@ export default function NewsDetail() {
       return undefined;
     }
 
-    if (feedNews) {
+    if (feedNewsHasContent) {
       setDirectNews(null);
       setDirectLookup((current) => (
         current.key === lookupKey && current.settled
@@ -1196,7 +1201,7 @@ export default function NewsDetail() {
       active = false;
       controller.abort();
     };
-  }, [feedNews, id, isPreviewMode, lookupKey]);
+  }, [feedNews, feedNewsHasContent, id, isPreviewMode, lookupKey]);
 
   useEffect(() => {
     setHeroImageLoaded(false);

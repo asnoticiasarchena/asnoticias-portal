@@ -49,6 +49,9 @@ const RECENT_NEWS_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_WINDO
 const RECENT_NEWS_FALLBACK_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_FALLBACK_WINDOW_MINUTES || '1440', 10);
 const EDITORIAL_AI_TRIAGE_MAX_ITEMS = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MAX_ITEMS || '24', 10);
 const EDITORIAL_AI_TRIAGE_MIN_SCORE = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MIN_SCORE || '35', 10);
+const EDITORIAL_MIN_ARTICLE_WORDS = Number.parseInt(process.env.EDITORIAL_MIN_ARTICLE_WORDS || '500', 10);
+const EDITORIAL_TARGET_ARTICLE_WORDS = Number.parseInt(process.env.EDITORIAL_TARGET_ARTICLE_WORDS || '650', 10);
+const EDITORIAL_MAX_CONTENT_BLOCKS = Number.parseInt(process.env.EDITORIAL_MAX_CONTENT_BLOCKS || '30', 10);
 const EDITORIAL_AI_TRIAGE_DISABLED = process.env.EDITORIAL_AI_TRIAGE_DISABLED === '1';
 const EDITORIAL_AI_SEARCH_DISABLED = process.env.EDITORIAL_AI_SEARCH_DISABLED === '1';
 const MANUAL_SUGGESTION_ID = readEnv('MANUAL_SUGGESTION_ID', 'EDITORIAL_SUGGESTION_ID', 'SUGGESTION_ID');
@@ -2398,6 +2401,94 @@ Devuelve solo JSON:
   }
 }
 
+async function discoverManualAiSecondarySources(researchItem) {
+  if (EDITORIAL_AI_SEARCH_DISABLED || !OPENAI_API_KEY) return [];
+  const title = cleanMarkdownLabel(researchItem?.sourceTitle || researchItem?.title || '', '').slice(0, 220);
+  const summary = cleanMarkdownLabel(researchItem?.sourceDescription || researchItem?.description || '', '').slice(0, 600);
+  if (!title && !summary) return [];
+  const territory = normalizeTerritoryLabel(researchItem?.territory || inferItemTerritory(researchItem), '');
+  const prompt = `
+Busca fuentes públicas directas para una pauta que un editor ya pidió generar en AS Noticias.
+
+Objetivo:
+- Encontrar URL directa de fuente oficial, medio o publicación social pública que confirme exactamente el mismo hecho central.
+- No devuelvas Google News, agregadores, páginas genéricas, portadas ni resultados de tema parecido.
+- Si encuentras una sola fuente pública directa que confirma el hecho, devuélvela.
+- Si no hay fuente directa verificable, devuelve candidates vacío.
+
+Pauta obligatoria:
+Título: ${title}
+Territorio: ${territory || 'sin territorio explícito'}
+Resumen/contexto: ${summary}
+URL original recibida: ${normalizePublicUrl(researchItem?.link || researchItem?.sourceUrl)}
+
+Devuelve solo JSON:
+{
+  "candidates": [
+    {
+      "title": "titular de la fuente",
+      "url": "URL directa",
+      "sourceName": "nombre de la fuente",
+      "publishedAt": "ISO si se conoce",
+      "territory": "territorio correcto",
+      "category": "noticias|politica|sucesos|deporte|salud|comercio|cultura|educacion|tecnologia|juegos|opinion",
+      "summary": "dato confirmado por esa fuente"
+    }
+  ]
+}
+`;
+
+  try {
+    const response = await fetchOpenAiWithRetry('busca web da pauta manual', 'https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: OPENAI_CHAT_MODEL,
+        input: prompt,
+        tools: [{ type: 'web_search_preview' }],
+        tool_choice: 'auto',
+        max_output_tokens: 1200,
+      }),
+    }, OPENAI_TEXT_RETRY_ATTEMPTS);
+    const payload = await response.json();
+    const text = extractResponsesText(payload);
+    let parsed = {};
+    try {
+      parsed = JSON.parse(text || '{}');
+    } catch {
+      const jsonText = extractFirstJsonObject(text);
+      parsed = jsonText ? JSON.parse(jsonText) : {};
+    }
+    const candidates = (Array.isArray(parsed?.candidates) ? parsed.candidates : [])
+      .map(normalizeAiSearchCandidate)
+      .filter(Boolean)
+      .filter((item) => isAllowedPublicEditorialUrl(item.link));
+    const enriched = await enrichResearchItemsFromSources(candidates.slice(0, 6));
+    const matching = enriched.filter((item) => {
+      if (item?.sourceResolutionRejected) return false;
+      if (!isAllowedPublicEditorialUrl(item?.link || item?.sourceUrl)) return false;
+      return sourceDirectlyMatchesArticle(item, {
+        title,
+        subtitle: '',
+        summary,
+        categoryTopic: researchItem?.category || '',
+        tags: [territory, researchItem?.sourceName].filter(Boolean),
+      });
+    });
+    const unique = dedupeAndRankResearchItems(matching).slice(0, 4);
+    if (unique.length) {
+      console.log(`Busca GPT/web da pauta manual encontrou ${unique.length} fonte(s) direta(s): ${unique.map((item) => item.title).join(' | ').slice(0, 700)}`);
+    }
+    return unique;
+  } catch (error) {
+    console.warn(`Busca GPT/web da pauta manual indisponível: ${error.message}`);
+    return [];
+  }
+}
+
 async function fetchInternalLinkCandidates(pool) {
   if (!pool) return [];
   const { rows } = await queryWithRetry(pool,
@@ -2465,6 +2556,7 @@ Território e foco factual:
 
 Regras obrigatórias do texto:
 - Todos os campos editoriais em espanhol precisam usar alfabeto latino/espanhol. Nunca misture caracteres de qualquer alfabeto não latino, como árabe, cirílico, grego, georgiano, hebraico, bengalí, devanágari, chinês, japonês ou coreano em títulos, resumo, tags, alt, legenda ou conteúdo.
+- O corpo final precisa mirar cerca de ${EDITORIAL_TARGET_ARTICLE_WORDS} palavras reais em "content" e nunca ficar abaixo de ${EDITORIAL_MIN_ARTICLE_WORDS}, sem contar JSON, metadados, resumo, tags ou referências.
 - Escreva como portal de notícias. Não use fórmula de artigo de opinião, aula, consultoria ou "manual".
 - A headline precisa ser própria do AS Noticias: não copie a manchete da fonte, não traduza literalmente, não mantenha a mesma estrutura e não use a fonte como sujeito principal quando o fato puder ser contado pelo impacto local.
 - A escrita também precisa ser própria: jornalística, clara e verificável, com tom 50/50 entre formal e natural. Deve soar profissional, mas amigável para moradores e leitores locais.
@@ -2666,7 +2758,7 @@ async function generateExplicitSuggestionArticle(items, internalLinks = [], rece
   let rejectionFeedback = '';
   let rejectionReason = '';
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     const response = await fetchOpenAiWithRetry('texto factual forzado', 'https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -2688,6 +2780,8 @@ Mensaje anterior del sistema si existía: ${cleanMarkdownLabel(skipReason || 'si
 Reglas específicas:
 - No filtres si la pauta merece publicarse; esa decisión ya la tomó el editor al hacer clic.
 - Está prohibido devolver "skip": true por "sem pauta factual concreta", "sin pauta factual", "no_concrete", "abstract_or_non_factual", "sin prioridad editorial suficiente" o motivos equivalentes.
+- La generación explícita salta la valoración de oportunidad, pero no salta el estándar del portal: el cuerpo final debe apuntar a unas ${EDITORIAL_TARGET_ARTICLE_WORDS} palabras reales, nunca bajar de ${EDITORIAL_MIN_ARTICLE_WORDS}, incluir 3 subtítulos H2 y fuente pública directa validada.
+- primarySourceUrl y consultedSources deben contener URL pública directa de fuente oficial, medio o publicación social pública que confirme el mismo hecho central. Nunca uses Google News, un archivo interno, un anexo subido, una URL genérica ni una fuente de tema parecido.
 - Redacta una pieza cautelosa y atribuida usando el hecho central de la pauta 1.
 - Si solo hay una fuente pública válida, úsala como fuente principal y deja consultedSources con esa fuente.
 - Si hay poco contexto, prioriza claridad: qué ocurrió, dónde, cuándo, quién lo comunica y por qué importa.
@@ -2713,9 +2807,18 @@ ${rejectionFeedback}`.trim(),
       rejectionFeedback = `La respuesta anterior fue rechazada porque contiene caracteres incompatibles con español latino en "${scriptIssue.field}" (${scriptIssue.char}). Fragmento: "${scriptIssue.sample}". Reescribe todo usando solo alfabeto latino/español.`;
       continue;
     }
-    if (!isRejectedNewsTitle(article.title)) return article;
-    rejectionReason = 'título com formato editorial inadequado';
-    rejectionFeedback = `El título anterior fue rechazado por formato inadecuado: "${String(article.title || '')}". Devuelve una mancheta factual de noticia.`;
+    if (isRejectedNewsTitle(article.title)) {
+      rejectionReason = 'título com formato editorial inadequado';
+      rejectionFeedback = `El título anterior fue rechazado por formato inadecuado: "${String(article.title || '')}". Devuelve una mancheta factual de noticia.`;
+      continue;
+    }
+    const standardIssue = validateGeneratedArticleStandard(article);
+    if (standardIssue) {
+      rejectionReason = standardIssue.detail;
+      rejectionFeedback = buildArticleStandardFeedback(standardIssue);
+      continue;
+    }
+    return article;
   }
 
   throw new Error(`explicit_suggestion_article_failed:${rejectionReason || cleanMarkdownLabel(anchorItem?.title || 'sin motivo', '').slice(0, 160)}`);
@@ -2767,9 +2870,18 @@ async function generateArticle(items, internalLinks = [], recentTopics = []) {
       rejectionFeedback = `La respuesta anterior fue rechazada porque contiene caracteres incompatibles con español latino en "${scriptIssue.field}" (${scriptIssue.char}). Fragmento: "${scriptIssue.sample}". Reescribe toda la noticia usando solo alfabeto latino/español en título, subtítulo, resumen, tags, alt, leyenda y contenido.`;
       continue;
     }
-    if (!isRejectedNewsTitle(article.title)) return article;
-    rejectionReason = 'título com formato editorial inadequado';
-    rejectionFeedback = `O título anterior foi rejeitado por parecer artigo/consultoria: "${String(article.title || '')}". Gere outra matéria com manchete factual de notícia.`;
+    if (isRejectedNewsTitle(article.title)) {
+      rejectionReason = 'título com formato editorial inadequado';
+      rejectionFeedback = `O título anterior foi rejeitado por parecer artigo/consultoria: "${String(article.title || '')}". Gere outra matéria com manchete factual de notícia.`;
+      continue;
+    }
+    const standardIssue = validateGeneratedArticleStandard(article);
+    if (standardIssue) {
+      rejectionReason = standardIssue.detail;
+      rejectionFeedback = buildArticleStandardFeedback(standardIssue);
+      continue;
+    }
+    return article;
   }
 
   throw new Error(`Texto gerado rejeitado por controle editorial: ${rejectionReason}`);
@@ -2929,7 +3041,10 @@ function buildManualSecondarySearchQueries(visualDescription, researchItem) {
 
   const title = cleanMarkdownLabel(researchItem?.sourceTitle || researchItem?.title || '', '').replace(/\s*\|\s*.*$/, '');
   const territory = cleanMarkdownLabel(researchItem?.territory || '', '');
-  if (title) add(`"${title.slice(0, 100)}"`);
+  const specificTokens = getSpecificContentTokens(`${title} ${text}`).slice(0, 10);
+  if (territory && specificTokens.length >= 3) add([territory, ...specificTokens.slice(0, 6)].join(' '));
+  if (specificTokens.length >= 4) add(specificTokens.slice(0, 7).join(' '));
+  if (title && territory) add(`${territory} ${title.slice(0, 90)}`);
 
   const corePhrases = [
     ...text.matchAll(/\bCala de los [A-ZÁÉÍÓÚÑa-záéíóúñ ]{3,35}\b/g),
@@ -2956,10 +3071,6 @@ function buildManualSecondarySearchQueries(visualDescription, researchItem) {
   if (territory && (title || corePhrases.length || importantPhrases.length)) {
     add([`"${territory}"`, title ? `"${title.slice(0, 70)}"` : corePhrases.slice(0, 3).map((phrase) => `"${phrase}"`).join(' ')].filter(Boolean).join(' '));
   }
-  const specificTokens = getSpecificContentTokens(`${title} ${text}`).slice(0, 7);
-  if (territory && specificTokens.length >= 3) add([`"${territory}"`, ...specificTokens.slice(0, 5)].join(' '));
-  if (specificTokens.length >= 4) add(specificTokens.slice(0, 6).join(' '));
-
   return [...queries].slice(0, 6);
 }
 
@@ -2988,7 +3099,10 @@ function buildSecondarySearchQueriesForResearchItem(researchItem) {
     link: researchItem?.link || '',
     sourceName: researchItem?.sourceName || '',
   }) || '', '');
-  if (title) add(`"${title.slice(0, 90)}"`);
+  const specificTokens = getSpecificContentTokens(`${title} ${text}`).slice(0, 10);
+  if (territory && specificTokens.length >= 3) add([territory, ...specificTokens.slice(0, 6)].join(' '));
+  if (specificTokens.length >= 4) add(specificTokens.slice(0, 7).join(' '));
+  if (title && territory) add(`${territory} ${title.slice(0, 90)}`);
 
   const quotedPeople = [...text.matchAll(/\b[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){1,3}\b/g)]
     .map((match) => match[0])
@@ -3008,7 +3122,6 @@ function buildSecondarySearchQueriesForResearchItem(researchItem) {
   }
 
   if (territory && title) add(`${territory} ${title.slice(0, 70)}`);
-  const specificTokens = getSpecificContentTokens(`${title} ${text}`).slice(0, 7);
   if (territory && specificTokens.length >= 3) add([`"${territory}"`, ...specificTokens.slice(0, 5)].join(' '));
   if (specificTokens.length >= 4) add(specificTokens.slice(0, 6).join(' '));
   return [...queries].slice(0, 6);
@@ -3250,18 +3363,22 @@ Create a polished, premium editorial news cover in 16:9. The result must look li
 
 Hard requirements:
 - The cover must be photorealistic editorial photography, edge-to-edge filled 16:9, with no borders, no padding, no blurred side extensions, no poster collage and no letterboxing.
+- Center-safe composition is mandatory: the same image must still make editorial sense when center-cropped to 4:5 and 9:16 for social formats. Keep faces, bodies, logos, key objects and the reason for the story inside the central safe area.
+- Treat the 16:9 cover as a multi-format master: the essential subject must fit inside the central vertical Stories zone, the central Feed/WhatsApp crop and the horizontal page-hero reading band. Leave clean negative space near the far left/right edges and avoid placing the only important object in the top or bottom strips.
+- If the visual subject is a person, show a complete readable composition in the central safe area: no cropped torso-only image, no face cut off, no body sliced by the social crop, no unclear close-up.
 - Never create a generic scene.
 - Never create a conceptual cover when a concrete person, place, event, poster, official image or source visual exists.
 - Never use a poster, flyer, banner, text-heavy card, screenshot, event artwork or graphic announcement as the cover image.
 - For manual suggestions, treat attached posters/artwork as factual source material and OCR briefing only. If the attachment is a poster/flyer/banner, create a real photographic scene that represents the event/place/fact instead of reproducing the artwork.
 - For cultural tribute stories, the cover must reflect the tribute subject named in the source; do not invent another performer or show an unrelated person with a microphone.
+- For health, pregnancy, prevention or public-health campaigns, do not use anonymous cropped torsos, partial bodies, abstract clinic corners or stock pregnancy close-ups. Show a respectful, contextual, readable scene whose subject is complete enough to make sense in the center crop.
 - People stories must show/reimagine the actual people from the source reference.
 - Product stories must show/reimagine the actual product, packaging, label, logo or application from the source reference.
 - Brand/company stories must show the brand/logo/name applied in a plausible real place: wall sign, packaging, storefront, interface, campaign piece, office plaque or product use.
 - No unrelated people, no unrelated logos, no fake company names, no large title cards, no artificial news headline, no abstract gradients, no random charts, no generic office meeting, no generic phone-in-hand.
 - No readable text, no fake typography, no watermark and no made-up signage unless the visible logo/text is part of a real photographed public reference and is the subject of the story.
 - Before generating, answer the invisible reader questions implied by the article: who/what is the story about, why it matters, where it happens, and which concrete visual would make that immediately clear.
-- Compose for a 16:9 news cover crop with the essential subject centered and enough margin for responsive cropping.`;
+- Compose for a 16:9 news cover crop with the essential subject centered, enough margin for responsive cropping and no important subject matter near the edges.`;
 }
 
 async function generateImage(article, referenceImages = []) {
@@ -3393,6 +3510,9 @@ async function resolveFinalSourceUrl(url) {
   if (!normalizedUrl) return '';
   if (!/(^|\.)news\.google\.com$/i.test(new URL(normalizedUrl).hostname)) return normalizedUrl;
 
+  const decodedGoogleNewsUrl = await decodeGoogleNewsArticleUrl(normalizedUrl);
+  if (decodedGoogleNewsUrl) return decodedGoogleNewsUrl;
+
   try {
     const response = await fetchWithTimeout(normalizedUrl, 12000, {
       headers: {
@@ -3413,6 +3533,92 @@ async function resolveFinalSourceUrl(url) {
     return candidates[0] || normalizedUrl;
   } catch {
     return normalizedUrl;
+  }
+}
+
+function getGoogleNewsArticleId(value) {
+  try {
+    const url = new URL(value);
+    if (!/(^|\.)news\.google\.com$/i.test(url.hostname)) return '';
+    const parts = url.pathname.split('/').filter(Boolean);
+    const markerIndex = parts.findIndex((part) => part === 'articles' || part === 'read');
+    return markerIndex >= 0 ? parts[markerIndex + 1] || '' : '';
+  } catch {
+    return '';
+  }
+}
+
+function extractGoogleNewsDecodeParams(html) {
+  const signature = String(html || '').match(/\bdata-n-a-sg=["']([^"']+)["']/i)?.[1] || '';
+  const timestamp = String(html || '').match(/\bdata-n-a-ts=["']([^"']+)["']/i)?.[1] || '';
+  return signature && timestamp ? { signature, timestamp } : null;
+}
+
+function extractDecodedUrlFromGoogleNewsBatch(text) {
+  const raw = String(text || '').replace(/^\)\]\}'\s*/, '').trim();
+  const body = raw.includes('\n\n') ? raw.slice(raw.indexOf('\n\n') + 2).trim() : raw;
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return '';
+  }
+  if (!Array.isArray(parsed)) return '';
+  for (const entry of parsed) {
+    const payload = Array.isArray(entry) ? entry[2] : '';
+    if (typeof payload !== 'string') continue;
+    try {
+      const decoded = JSON.parse(payload)?.[1];
+      const normalized = normalizePublicUrl(decoded);
+      if (normalized && !isNewsGoogleUrl(normalized)) return normalized;
+    } catch {
+      // Keep scanning other batch entries.
+    }
+  }
+  return '';
+}
+
+async function decodeGoogleNewsArticleUrl(url) {
+  const articleId = getGoogleNewsArticleId(url);
+  if (!articleId) return '';
+  const candidatePages = [
+    `https://news.google.com/articles/${articleId}`,
+    `https://news.google.com/rss/articles/${articleId}`,
+  ];
+
+  let params = null;
+  for (const pageUrl of candidatePages) {
+    try {
+      const response = await fetchWithTimeout(pageUrl, 12000);
+      if (!response.ok) continue;
+      params = extractGoogleNewsDecodeParams(await responseTextWithCharset(response));
+      if (params) break;
+    } catch {
+      // Try the next Google News page form.
+    }
+  }
+  if (!params) return '';
+
+  try {
+    const payload = [
+      'Fbv4je',
+      `["garturlreq",[["X","X",["X","X"],null,null,1,1,"ES:es",null,1,null,null,null,null,null,0,1],"X","X",1,[1,1,1],1,1,null,0,0,null,0],"${articleId}",${params.timestamp},"${params.signature}"]`,
+    ];
+    const body = new URLSearchParams({
+      'f.req': JSON.stringify([[payload]]),
+    });
+    const response = await fetch('https://news.google.com/_/DotsSplashUi/data/batchexecute', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        'User-Agent': EDITORIAL_USER_AGENT,
+      },
+      body,
+    });
+    if (!response.ok) return '';
+    return extractDecodedUrlFromGoogleNewsBatch(await response.text());
+  } catch {
+    return '';
   }
 }
 
@@ -3573,8 +3779,15 @@ function cleanMarkdownLabel(value, fallback = 'fonte') {
 function isInternalEditorialAssetUrl(value) {
   try {
     const url = new URL(value);
-    return /(?:^|\.)supabase\.co$/i.test(url.hostname)
-      && /\/storage\/v1\/object\/public\/(?:post-videos|studio-attachments|studio-attachments-raw|post-images\/manual-suggestions)\//i.test(url.pathname);
+    if (/(?:^|\.)supabase\.co$/i.test(url.hostname)
+      && /\/storage\/v1\/object\/public\/(?:post-videos|studio-attachments|studio-attachments-raw|post-images\/manual-suggestions)\//i.test(url.pathname)) {
+      return true;
+    }
+    if (/^(?:www\.)?asnoticias\.es$/i.test(url.hostname)
+      && /^\/(?:conta|editorial|api|preview)(?:\/|$)/i.test(url.pathname)) {
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -3605,6 +3818,85 @@ function isPublicEditorialReference(name, url) {
   if (/^material\s+(?:audiovisual|adjunto|remitido|enviado)|anexo|archivo|attachment/i.test(label)) return false;
   if (/^b[uú]squeda\s+(?:secundaria|de contraste)/i.test(label)) return false;
   return true;
+}
+
+function countWords(value) {
+  return stripHtml(value)
+    .replace(/!\[[^\]]*]\([^)]+\)/g, ' ')
+    .replace(/\[([^\]]+)]\([^)]+\)/g, '$1')
+    .replace(/[#*_>`~|]+/g, ' ')
+    .split(/\s+/)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word))
+    .length;
+}
+
+function countArticleBodyWords(articleOrPost) {
+  const blocks = Array.isArray(articleOrPost?.content) ? articleOrPost.content : [];
+  return countWords(blocks.join(' '));
+}
+
+function countArticleH2Blocks(articleOrPost) {
+  const blocks = Array.isArray(articleOrPost?.content) ? articleOrPost.content : [];
+  return blocks.filter((block) => /^##\s+\S/.test(String(block || '').trim())).length;
+}
+
+function hasDirectPublicArticleReference(articleOrPost) {
+  const meta = articleOrPost?.editorial_meta && typeof articleOrPost.editorial_meta === 'object'
+    ? articleOrPost.editorial_meta
+    : {};
+  const directCandidates = [
+    { name: meta.primarySource || articleOrPost?.primarySourceName || '', url: meta.primaryUrl || articleOrPost?.primarySourceUrl || '' },
+    ...(Array.isArray(meta.consultedSources) ? meta.consultedSources : []),
+    ...(Array.isArray(articleOrPost?.consultedSources) ? articleOrPost.consultedSources : []),
+  ];
+  return directCandidates.some((source) => isPublicEditorialReference(
+    source?.name || source?.title || source?.sourceName,
+    source?.url || source?.link || source?.sourceUrl,
+  ));
+}
+
+function validateGeneratedArticleStandard(articleOrPost) {
+  const minWords = Number.isFinite(EDITORIAL_MIN_ARTICLE_WORDS) && EDITORIAL_MIN_ARTICLE_WORDS > 0
+    ? EDITORIAL_MIN_ARTICLE_WORDS
+    : 500;
+  const wordCount = countArticleBodyWords(articleOrPost);
+  if (wordCount < minWords) {
+    return {
+      reason: 'article_below_minimum_words',
+      detail: `article_below_minimum_words:${wordCount}/${minWords}`,
+      feedback: `El cuerpo generado tiene ${wordCount} palabras y el estándar mínimo del portal es ${minWords}. Reescribe ampliando contexto, impacto local/regional, datos verificados, antecedentes y próximos pasos, sin relleno y manteniendo atribución.`,
+    };
+  }
+  const h2Count = countArticleH2Blocks(articleOrPost);
+  if (h2Count < 3) {
+    return {
+      reason: 'article_missing_h2_sections',
+      detail: `article_missing_h2_sections:${h2Count}/3`,
+      feedback: 'El artículo debe incluir al menos 3 subtítulos H2 en bloques separados dentro de content. Reestructura la pieza con secciones claras y párrafos completos debajo de cada H2.',
+    };
+  }
+  if (!hasDirectPublicArticleReference(articleOrPost)) {
+    return {
+      reason: 'missing_public_reference',
+      detail: 'missing_public_reference',
+      feedback: 'Falta fuente pública directa. primarySourceUrl y consultedSources deben usar URL directa oficial, medio o publicación social pública que confirme exactamente el hecho central. No uses Google News, archivos internos, anexos subidos ni fuentes genéricas.',
+    };
+  }
+  return null;
+}
+
+function buildArticleStandardFeedback(issue) {
+  if (!issue) return '';
+  return `
+La respuesta anterior no cumple el estándar master de AS Noticias.
+Motivo técnico: ${issue.detail}.
+Corrección obligatoria:
+- ${issue.feedback}
+- Mantén la pauta 1 como asunto principal.
+- No devuelvas skip por oportunidad editorial si la generación fue solicitada manualmente.
+- No guardes ni dejes campos vacíos de fuente. Si solo hay una fuente pública directa y confirma el hecho, úsala como primarySourceUrl y también en consultedSources.
+- El resultado final debe volver como JSON completo, listo para revisión, con content, SEO, fuentes, caption y imagePrompt.
+`.trim();
 }
 
 function inferSourceNameFromUrl(url, fallback = 'Fuente consultada') {
@@ -4492,7 +4784,7 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
       .filter((item) => !/^image\s*prompt/i.test(item))
       .filter((item) => !/^imagePrompt/i.test(item))
       .filter((item) => !/^categoryTopic/i.test(item))
-      .slice(0, 12)
+      .slice(0, EDITORIAL_MAX_CONTENT_BLOCKS)
     : [summary];
   const visualReferences = await resolveVisualReferences(article, researchItems, slug);
   const coverImage = await resolveArticleCoverImage(article, researchItems, visualReferences, slug);
@@ -4583,6 +4875,68 @@ async function insertPost(pool, post) {
     'insert do post gerado',
   );
   return rows[0];
+}
+
+async function updatePendingGeneratedPost(pool, postId, post) {
+  if (!postId) return null;
+  const { rows } = await queryWithRetry(pool,
+    `
+    update public.posts
+    set title = $2,
+        subtitle = $3,
+        summary = $4,
+        content = $5::jsonb,
+        category = $6::post_category,
+        tags = $7::text[],
+        image_url = $8,
+        image_alt = $9,
+        image_caption = $10,
+        author_name = $11,
+        author_id = $12,
+        source_kind = $13::post_source_kind,
+        status = $14::post_status,
+        is_breaking = $15,
+        is_featured = $16,
+        published_at = $17,
+        editorial_meta = $18::jsonb,
+        updated_at = now()
+    where id = $1
+      and deleted_at is null
+      and status in ('draft'::public.post_status, 'pending_review'::public.post_status, 'scheduled'::public.post_status)
+    returning id, slug, title, status
+    `,
+    [
+      postId,
+      post.title,
+      post.subtitle,
+      post.summary,
+      JSON.stringify(post.content),
+      post.category,
+      post.tags,
+      post.image_url,
+      post.image_alt,
+      post.image_caption,
+      post.author_name,
+      post.author_id,
+      post.source_kind,
+      post.status,
+      post.is_breaking,
+      post.is_featured,
+      post.published_at,
+      JSON.stringify(post.editorial_meta),
+    ],
+    'atualização do post gerado pendente',
+  );
+  return rows[0] || null;
+}
+
+async function saveGeneratedPostForSuggestion(pool, suggestion, post) {
+  const existingPostId = String(suggestion?.generated_post_id || '').trim();
+  if (existingPostId) {
+    const updated = await updatePendingGeneratedPost(pool, existingPostId, post);
+    if (updated) return updated;
+  }
+  return insertPost(pool, post);
 }
 
 async function writeManifest(post) {
@@ -4783,10 +5137,19 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   }
   const needsPublicReferenceSearch = !isAllowedPublicEditorialUrl(researchItem.link)
     || (researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl))
-    || !researchItem.link.includes('/editorial/studio/pauta-');
+    || researchItem.link.includes('/editorial/studio/pauta-');
   const secondarySources = needsPublicReferenceSearch
     ? await discoverManualSecondarySources(researchItem.description, researchItem)
     : [];
+  if ((!secondarySources.length || !isAllowedPublicEditorialUrl(researchItem.link)) && forceSuggestionGeneration) {
+    const aiSecondarySources = await discoverManualAiSecondarySources(researchItem);
+    for (const source of aiSecondarySources) {
+      const url = normalizePublicUrl(source?.link || source?.sourceUrl);
+      if (!url) continue;
+      if (secondarySources.some((item) => normalizePublicUrl(item?.link || item?.sourceUrl) === url)) continue;
+      secondarySources.push(source);
+    }
+  }
   if (!isAllowedPublicEditorialUrl(researchItem.link) && secondarySources[0]?.link) {
     researchItem.link = secondarySources[0].link;
     researchItem.sourceUrl = secondarySources[0].link;
@@ -4852,24 +5215,15 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_concrete_cover_image');
     return { status: 'skipped', reason: 'manual_suggestion_missing_concrete_cover_image' };
   }
-  const hasPublicPrimaryUrl = isAllowedPublicEditorialUrl(post.editorial_meta?.primaryUrl);
-  const hasPublicConsultedSource = Array.isArray(post.editorial_meta?.consultedSources)
-    && post.editorial_meta.consultedSources.some((source) => isPublicEditorialReference(source?.name || source?.title, source?.url || source?.link));
-  if (!hasPublicPrimaryUrl && !hasPublicConsultedSource) {
-    if (!forceSuggestionGeneration) {
-      await writeSkippedManifest('manual_suggestion_missing_public_reference');
-      await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_public_reference');
-      return { status: 'skipped', reason: 'manual_suggestion_missing_public_reference' };
-    }
-    post.editorial_meta = {
-      ...post.editorial_meta,
-      referenceReviewRequired: true,
-      referenceReviewReason: 'missing_public_reference_after_forced_generation',
-    };
-    console.warn('Generación explícita sin referencia pública validada; se crea borrador para revisión editorial.');
+  const standardIssue = validateGeneratedArticleStandard(post);
+  if (standardIssue) {
+    const reason = `manual_suggestion_${standardIssue.reason}`;
+    await writeSkippedManifest(standardIssue.detail);
+    await markManualSuggestionFailed(pool, suggestionId, reason);
+    return { status: 'skipped', reason };
   }
 
-  const inserted = await insertPost(pool, post);
+  const inserted = await saveGeneratedPostForSuggestion(pool, suggestion, post);
   await markManualSuggestionAccepted(pool, suggestion.id, inserted.id, suggestion.content_kind === 'article_reels' ? 'draft_ready' : 'completed');
   await writeManifest(inserted);
   console.log(`Notícia manual gerada e publicada no Supabase: ${inserted.title} (${inserted.slug})`);
@@ -5030,9 +5384,10 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       await markAnchorFailed(lastSkipReason);
       continue;
     }
-    if (!post.editorial_meta?.primaryUrl || !post.editorial_meta?.consultedSources?.length) {
-      lastSkipReason = 'missing_public_reference';
-      console.log(`Tentativa ${attempt + 1}/${attempts} sem referência pública válida: ${post.title || 'sem titulo'}`);
+    const standardIssue = validateGeneratedArticleStandard(post);
+    if (standardIssue) {
+      lastSkipReason = standardIssue.reason;
+      console.log(`Tentativa ${attempt + 1}/${attempts} fora do padrão editorial (${standardIssue.detail}): ${post.title || 'sem titulo'}`);
       await markAnchorFailed(lastSkipReason);
       continue;
     }

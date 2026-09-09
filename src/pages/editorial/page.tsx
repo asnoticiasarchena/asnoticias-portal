@@ -188,6 +188,33 @@ interface AccountTypeMetric {
   total: number;
 }
 
+interface AnalyticsTopPost {
+  id: string;
+  slug: string;
+  title: string;
+  category: PostCategory;
+  publishedAt: string;
+  imageUrl: string;
+  imageAlt: string;
+  views: number;
+  likes: number;
+  comments: number;
+  score: number;
+}
+
+interface CategoryPerformanceMetric {
+  category: PostCategory;
+  posts: number;
+  views: number;
+  likes: number;
+  comments: number;
+}
+
+interface StatusBreakdownMetric {
+  status: PostStatus;
+  count: number;
+}
+
 interface EditorialSuggestion {
   id: string;
   title: string;
@@ -4377,6 +4404,9 @@ export default function EditorialPage() {
   const [dailyViews, setDailyViews] = useState<DailyViewPoint[]>([]);
   const [adClickSources, setAdClickSources] = useState<AdClickSource[]>([]);
   const [accountTypes, setAccountTypes] = useState<AccountTypeMetric[]>([]);
+  const [analyticsTopPosts, setAnalyticsTopPosts] = useState<AnalyticsTopPost[]>([]);
+  const [categoryPerformanceMetrics, setCategoryPerformanceMetrics] = useState<CategoryPerformanceMetric[]>([]);
+  const [statusBreakdownMetrics, setStatusBreakdownMetrics] = useState<StatusBreakdownMetric[]>([]);
   const [editorialSuggestions, setEditorialSuggestions] = useState<EditorialSuggestion[]>([]);
   const [publicNewsSuggestions, setPublicNewsSuggestions] = useState<PublicNewsSuggestion[]>([]);
   const [expandedPublicSuggestionIds, setExpandedPublicSuggestionIds] = useState<string[]>([]);
@@ -4754,6 +4784,9 @@ export default function EditorialPage() {
       setDailyViews([]);
       setAdClickSources([]);
       setAccountTypes([]);
+      setAnalyticsTopPosts([]);
+      setCategoryPerformanceMetrics([]);
+      setStatusBreakdownMetrics([]);
       setEditorialSuggestions([]);
       setPublicNewsSuggestions([]);
       return;
@@ -4782,6 +4815,9 @@ export default function EditorialPage() {
         postMetrics?: Array<{ post_slug: string; views_count: number; likes_count: number; comments_count: number }>;
         overview?: Record<string, number> | null;
         dailyViews?: Array<Record<string, unknown>>;
+        topPosts?: Array<Record<string, unknown>>;
+        categoryPerformance?: Array<Record<string, unknown>>;
+        statusBreakdown?: Array<Record<string, unknown>>;
         adClickSources?: Array<Record<string, unknown>>;
         accountTypes?: Array<Record<string, unknown>>;
         suggestions?: Array<Record<string, unknown>>;
@@ -4831,6 +4867,30 @@ export default function EditorialPage() {
       } : null);
 
       setDailyViews(aggregateDailyViewRows(payload.dailyViews || []));
+      setAnalyticsTopPosts((payload.topPosts || []).map((item) => ({
+        id: String(item.id || ''),
+        slug: String(item.slug || ''),
+        title: String(item.title || ''),
+        category: String(item.category || 'noticias') as PostCategory,
+        publishedAt: String(item.published_at || item.publishedAt || ''),
+        imageUrl: String(item.image_url || item.imageUrl || ''),
+        imageAlt: String(item.image_alt || item.imageAlt || ''),
+        views: Number(item.views_count || item.views || 0),
+        likes: Number(item.likes_count || item.likes || 0),
+        comments: Number(item.comments_count || item.comments || 0),
+        score: Number(item.score || 0),
+      })).filter((item) => item.slug && item.title));
+      setCategoryPerformanceMetrics((payload.categoryPerformance || []).map((item) => ({
+        category: String(item.category || 'noticias') as PostCategory,
+        posts: Number(item.posts || 0),
+        views: Number(item.views || 0),
+        likes: Number(item.likes || 0),
+        comments: Number(item.comments || 0),
+      })).filter((item) => item.posts > 0));
+      setStatusBreakdownMetrics((payload.statusBreakdown || []).map((item) => ({
+        status: String(item.status || 'draft') as PostStatus,
+        count: Number(item.count || 0),
+      })).filter((item) => item.count > 0));
       setAdClickSources((payload.adClickSources || []).map((item) => ({
         source: String(item.source || 'sem_origem'),
         clicks: Number(item.clicks || 0),
@@ -4847,6 +4907,9 @@ export default function EditorialPage() {
       setDailyViews([]);
       setAdClickSources([]);
       setAccountTypes([]);
+      setAnalyticsTopPosts([]);
+      setCategoryPerformanceMetrics([]);
+      setStatusBreakdownMetrics([]);
       setEditorialSuggestions([]);
       setPublicNewsSuggestions([]);
     }
@@ -7912,10 +7975,7 @@ export default function EditorialPage() {
 	  };
 	  const profileAvatarUrl = getProfileAvatarUrl(profile, profileDraft);
 	  const profilePublicSlug = normalizePublicSlug(profileDraft.slug || profile?.slug || profileDraft.display_name || profile?.display_name || 'perfil');
-	  const topMetricPosts = posts
-	    .map((post) => ({ post, metrics: postMetrics[post.slug] || { views: 0, likes: 0, comments: 0 } }))
-	    .sort((a, b) => (b.metrics.views + b.metrics.likes + b.metrics.comments) - (a.metrics.views + a.metrics.likes + a.metrics.comments))
-	    .slice(0, 8);
+	  const topMetricPosts = analyticsTopPosts.slice(0, 8);
   const totalEngagement = (overview?.totalLikes || 0) + (overview?.totalComments || 0);
   const statusFilterLabel = statusFilter === 'all' ? 'Todos los estados' : statusLabels[statusFilter];
   const averageViewsPerPost = overview?.publishedPosts ? Math.round((overview.totalViews || 0) / overview.publishedPosts) : 0;
@@ -7925,22 +7985,9 @@ export default function EditorialPage() {
   const recentSevenViews = dailyViewSeries.slice(-7).reduce((sum, point) => sum + point.views, 0);
   const previousSevenViews = dailyViewSeries.slice(-14, -7).reduce((sum, point) => sum + point.views, 0);
   const weeklyTrend = previousSevenViews ? ((recentSevenViews - previousSevenViews) / previousSevenViews) * 100 : 0;
-  const categoryPerformance = Object.entries(posts.reduce<Record<string, { posts: number; views: number; likes: number; comments: number }>>((acc, post) => {
-    const metrics = postMetrics[post.slug] || { views: 0, likes: 0, comments: 0 };
-    const current = acc[post.category] || { posts: 0, views: 0, likes: 0, comments: 0 };
-    acc[post.category] = {
-      posts: current.posts + 1,
-      views: current.views + metrics.views,
-      likes: current.likes + metrics.likes,
-      comments: current.comments + metrics.comments,
-    };
-    return acc;
-  }, {}))
-    .map(([category, stats]) => ({ category: category as PostCategory, ...stats }))
-    .sort((a, b) => b.views - a.views);
-  const statusBreakdown = (Object.keys(statusLabels) as PostStatus[])
-    .map((status) => ({ status, count: posts.filter((post) => post.status === status).length }))
-    .filter((item) => item.count > 0);
+  const categoryPerformance = categoryPerformanceMetrics;
+  const categoryPerformanceTotalViews = Math.max(1, categoryPerformance.reduce((sum, item) => sum + item.views, 0));
+  const statusBreakdown = statusBreakdownMetrics;
   const profileDisplayName = profileDraft.display_name || profile?.display_name || 'Perfil editorial';
   const profileJobTitle = profile?.role === 'reader' ? 'Lector AS Noticias' : profileDraft.job_title || roleLabels[profile?.role || 'partner'];
   const profileBio = profileDraft.bio.trim();
@@ -8682,10 +8729,10 @@ export default function EditorialPage() {
 		                              </div>
 		                              <div className="divide-y divide-background-200">
 		                                {categoryPerformance.length ? categoryPerformance.map((item) => {
-		                                  const share = overview?.totalViews ? (item.views / overview.totalViews) * 100 : 0;
+		                                  const share = (item.views / categoryPerformanceTotalViews) * 100;
 		                                  return (
 		                                    <div key={item.category} className="grid grid-cols-[130px_minmax(0,1fr)_130px] items-center gap-4 px-5 py-4 text-sm">
-		                                      <span className="font-bold text-foreground-800">{categoryLabels[item.category]}</span>
+		                                      <span className="font-bold text-foreground-800">{categoryLabel(item.category)}</span>
 		                                      <span className="h-2 bg-background-100">
 		                                        <span className="block h-full bg-accent-500" style={{ width: `${Math.min(100, share)}%` }} />
 		                                      </span>
@@ -8705,15 +8752,15 @@ export default function EditorialPage() {
 		                                <h3 className="font-heading text-xl font-bold">Noticias destacadas</h3>
 		                              </div>
 		                              <div className="divide-y divide-background-200">
-		                                {topMetricPosts.length ? topMetricPosts.map(({ post, metrics }, index) => (
-		                                  <Link key={post.id} to={getPostPath(post)} target="_blank" className="grid grid-cols-[36px_minmax(0,1fr)] gap-3 px-5 py-4 hover:bg-background-100">
+		                                {topMetricPosts.length ? topMetricPosts.map((post, index) => (
+		                                  <Link key={post.id || post.slug} to={`/noticia/${post.slug}`} target="_blank" className="grid grid-cols-[36px_minmax(0,1fr)] gap-3 px-5 py-4 hover:bg-background-100">
 		                                    <span className="font-heading text-xl font-bold text-foreground-300">{String(index + 1).padStart(2, '0')}</span>
 		                                    <span className="min-w-0">
 		                                      <span className="line-clamp-2 text-sm font-bold text-foreground-950">{post.title}</span>
 		                                      <span className="mt-2 flex flex-wrap gap-3 text-xs text-foreground-500">
-		                                        <span><i className="ri-eye-line" /> {formatNumber(metrics.views)}</span>
-		                                        <span><i className="ri-heart-3-line" /> {formatNumber(metrics.likes)}</span>
-		                                        <span><i className="ri-chat-3-line" /> {formatNumber(metrics.comments)}</span>
+		                                        <span><i className="ri-eye-line" /> {formatNumber(post.views)}</span>
+		                                        <span><i className="ri-heart-3-line" /> {formatNumber(post.likes)}</span>
+		                                        <span><i className="ri-chat-3-line" /> {formatNumber(post.comments)}</span>
 		                                      </span>
 		                                    </span>
 		                                  </Link>
@@ -8805,7 +8852,7 @@ export default function EditorialPage() {
 		                              <div className="divide-y divide-background-200">
 		                                {statusBreakdown.map((item) => (
 		                                  <div key={item.status} className="flex items-center justify-between px-5 py-4">
-		                                    <span className={`px-2 py-1 text-xs font-bold ${statusStyles[item.status]}`}>{statusLabels[item.status]}</span>
+		                                    <span className={`px-2 py-1 text-xs font-bold ${statusStyles[item.status] || 'bg-background-100 text-foreground-600'}`}>{statusLabels[item.status] || item.status}</span>
 		                                    <span className="font-heading text-xl font-bold">{formatNumber(item.count)}</span>
 		                                  </div>
 		                                ))}

@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useNewsItems } from '@/hooks/useNewsItems';
-import { getNewsAccessPath } from '@/lib/premium';
 import { supabase } from '@/lib/supabase';
 import { getFormCategoryLabel } from '@/lib/brand';
 
 interface TopPostMetric {
+  id?: string;
   slug: string;
+  title: string;
+  category: string;
+  published_at?: string;
+  image_url?: string;
+  image_alt?: string;
   views_count: number;
   likes_count: number;
   comments_count: number;
@@ -14,8 +18,7 @@ interface TopPostMetric {
 }
 
 export default function MaisLidas() {
-  const { newsItems } = useNewsItems();
-  const [monthlyMetricSlugs, setMonthlyMetricSlugs] = useState<string[]>([]);
+  const [monthlyMetrics, setMonthlyMetrics] = useState<TopPostMetric[]>([]);
   const [metricsLoaded, setMetricsLoaded] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -27,7 +30,7 @@ export default function MaisLidas() {
       if (error) return;
 
       const rows = (data || []) as TopPostMetric[];
-      setMonthlyMetricSlugs(rows.map((row) => row.slug));
+      setMonthlyMetrics(rows.filter((row) => row.slug && row.title));
     };
 
     void loadMonthlyTopPosts();
@@ -38,13 +41,8 @@ export default function MaisLidas() {
 
   const visibleItems = useMemo(() => {
     if (!metricsLoaded) return [];
-    const rankBySlug = new Map(monthlyMetricSlugs.map((slug, index) => [slug, index]));
-    return newsItems
-      .filter((item) => rankBySlug.has(item.slug || item.id))
-      .slice()
-      .sort((a, b) => (rankBySlug.get(a.slug || a.id) ?? 999) - (rankBySlug.get(b.slug || b.id) ?? 999))
-      .slice(0, 10);
-  }, [metricsLoaded, monthlyMetricSlugs, newsItems]);
+    return monthlyMetrics.slice(0, 10);
+  }, [metricsLoaded, monthlyMetrics]);
   return (
     <section className="w-full border-y border-background-200 bg-background-50" aria-label="Noticias más leídas del mes">
       <div className="py-12 md:py-16">
@@ -80,8 +78,8 @@ export default function MaisLidas() {
 
                   return (
                     <Link
-                      key={item.id}
-                      to={getNewsAccessPath(item)}
+                      key={item.id || item.slug}
+                      to={`/noticia/${item.slug}`}
                       className="group flex min-h-[112px] items-start gap-3 rounded-md bg-background-50 p-3 transition-colors hover:bg-background-100/70 md:min-h-[104px] md:gap-4 md:p-4"
                     >
                       <span className={`shrink-0 font-heading text-xl font-bold leading-none tabular-nums transition-colors md:text-2xl ${
