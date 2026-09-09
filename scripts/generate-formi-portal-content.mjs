@@ -4856,9 +4856,17 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const hasPublicConsultedSource = Array.isArray(post.editorial_meta?.consultedSources)
     && post.editorial_meta.consultedSources.some((source) => isPublicEditorialReference(source?.name || source?.title, source?.url || source?.link));
   if (!hasPublicPrimaryUrl && !hasPublicConsultedSource) {
-    await writeSkippedManifest('manual_suggestion_missing_public_reference');
-    await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_public_reference');
-    return { status: 'skipped', reason: 'manual_suggestion_missing_public_reference' };
+    if (!forceSuggestionGeneration) {
+      await writeSkippedManifest('manual_suggestion_missing_public_reference');
+      await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_public_reference');
+      return { status: 'skipped', reason: 'manual_suggestion_missing_public_reference' };
+    }
+    post.editorial_meta = {
+      ...post.editorial_meta,
+      referenceReviewRequired: true,
+      referenceReviewReason: 'missing_public_reference_after_forced_generation',
+    };
+    console.warn('Generación explícita sin referencia pública validada; se crea borrador para revisión editorial.');
   }
 
   const inserted = await insertPost(pool, post);
