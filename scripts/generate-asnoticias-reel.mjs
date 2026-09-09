@@ -93,7 +93,7 @@ const MAX_SECONDS = Number.parseInt(process.env.ASNOTICIAS_REEL_MAX_SECONDS || '
 const TARGET_SECONDS = Math.min(Math.max(20, Number.parseInt(process.env.ASNOTICIAS_REEL_TARGET_SECONDS || '44', 10)), MAX_SECONDS);
 const POST_VIDEOS_BUCKET = 'post-videos';
 const COMMAND_TIMEOUT_MS = Number.parseInt(process.env.ASNOTICIAS_REEL_COMMAND_TIMEOUT_MS || '720000', 10);
-const REEL_NARRATION_CTA = 'Para más noticias como esta, sigue nuestro perfil.';
+const REEL_FOLLOW_CTA = 'Para más noticias como esta, sigue nuestro perfil.';
 let xOAuth1CredentialsCache = null;
 let cachedStorritoTikTokAccountId = '';
 
@@ -577,7 +577,7 @@ async function generateReelBrief(suggestion, prompt) {
     const brief = {
       headline: existingHeadline,
       chips: fallback.chips,
-      narration: normalizeReelNarration(narrationOverride),
+      narration: narrationOverride,
       caption: normalizeCaption(existingCaption),
     };
     brief.chips = sanitizeReelChips(brief, suggestion, prompt);
@@ -598,7 +598,7 @@ async function generateReelBrief(suggestion, prompt) {
       messages: [
         {
           role: 'system',
-          content: `Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, directo, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. Headline: 6 a 9 palabras, maximo 58 caracteres, no copiar titulos largos, no cortar palabras ni fechas. Chips: incluye un chip de tema y, si el material lo sustenta claramente, un chip de territorio real; no uses "Interés general" como chip. ${narrationLengthRule} Regla master de locucion: la narracion debe cerrar exactamente con "${REEL_NARRATION_CTA}". Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.`,
+          content: `Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, directo, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. Headline: 6 a 9 palabras, maximo 58 caracteres, no copiar titulos largos, no cortar palabras ni fechas. Chips: incluye un chip de tema y, si el material lo sustenta claramente, un chip de territorio real; no uses "Interés general" como chip. ${narrationLengthRule} Regla master de locucion: la narracion debe cerrar siempre con un CTA claro para seguir el perfil, por ejemplo "${REEL_FOLLOW_CTA}". Puede sonar natural, pero debe estar al final y no puede omitirse. Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.`,
         },
         {
           role: 'user',
@@ -612,7 +612,7 @@ async function generateReelBrief(suggestion, prompt) {
   if (!response.ok) throw new Error(`OpenAI reel brief falhou (${response.status}). ${JSON.stringify(data).slice(0, 500)}`);
   const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
   const rawCaption = compactText(parsed.caption, 2200);
-  const narration = normalizeReelNarration(narrationOverride || parsed.narration);
+  const narration = narrationOverride || compactText(parsed.narration, 1800);
   const caption = normalizeCaption(rawCaption);
   const headline = shortReelHeadline(parsed.headline || '', suggestion);
   if (!headline || looksLikeRawPrompt(headline)) {
@@ -638,7 +638,7 @@ function normalizeCaption(value) {
   const text = String(value || '').replace(/\r/g, '').trim();
   const parts = text.split(/\n{2,}/).map((part) => stripCaptionBoilerplate(part)).filter(Boolean);
   const body = parts.find((part) => !/^#/.test(part)) || 'Nueva noticia de AS Noticias con impacto local.';
-  const cta = REEL_NARRATION_CTA;
+  const cta = REEL_FOLLOW_CTA;
   const detectedTags = Array.from(new Set((text.match(/#[\p{L}\p{N}_]+/gu) || [])
     .map((tag) => tag.toLowerCase())));
   const hashtags = uniqueHashtags([
@@ -648,30 +648,6 @@ function normalizeCaption(value) {
     ...captionFallbackHashtags(`${text} ${body}`),
   ]).slice(0, 5);
   return `${body}\n\n${cta}\n\n${hashtags.join(' ')}`;
-}
-
-function normalizeReelNarration(value, max = 1800) {
-  const budget = Math.max(120, max - REEL_NARRATION_CTA.length - 2);
-  const body = stripNarrationCta(value)
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/\s+([,.!?;:])/g, '$1')
-    .replace(/^[,.!?;:\s]+/g, '')
-    .replace(/[\s,;:]+$/g, '')
-    .replace(/[.!?]+$/g, '')
-    .trim();
-  const cleanBody = compactAtWord(body, budget).replace(/[.!?]+$/g, '').trim();
-  return cleanBody ? `${cleanBody}. ${REEL_NARRATION_CTA}` : REEL_NARRATION_CTA;
-}
-
-function stripNarrationCta(value) {
-  return String(value || '')
-    .replace(/\bpara\s+m[aá]s\s+noticias\s+como\s+esta,?\s+sigue\s+nuestro\s+perfil\.?/giu, ' ')
-    .replace(/\bsigue\s+nuestro\s+perfil\s+para\s+m[aá]s\s+noticias\s+como\s+esta\.?/giu, ' ')
-    .replace(/\bs[ií]guenos\s+para\s+m[aá]s\s+noticias\s+como\s+esta\.?/giu, ' ')
-    .replace(/\bpara\s+m[aá]s\s+noticias\s+como\s+esta,?\s+s[ií]guenos\.?/giu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 function stripCaptionBoilerplate(value) {
