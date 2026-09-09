@@ -231,6 +231,7 @@ interface PublicNewsSuggestion {
 }
 
 type PublicSuggestionStatusFilter = 'active' | 'new' | 'accepted' | 'published' | 'rejected' | 'all';
+type RadarGenerationFilter = 'active' | 'running' | 'generated' | 'failed' | 'all';
 
 interface ManualSuggestionFormState {
   prompt: string;
@@ -1252,6 +1253,8 @@ function friendlyGenerationError(value: string) {
     manual_suggestion_missing_concrete_cover_image: 'No se encontró una imagen de portada concreta y usable. Puedes adjuntar una referencia visual o volver a intentarlo.',
     manual_suggestion_missing_source_url: 'La pauta no trae una fuente clara. El generador intentará buscar fuentes públicas al reintentar.',
     manual_suggestion_missing_factual_source: 'Falta una base factual verificable para publicar con seguridad.',
+    manual_suggestion_factual_article_retry_failed: 'La pauta tenía base factual pública, pero la IA no logró redactarla tras reintentar. Vuelve a intentarlo desde este card.',
+    factual_linked_topic_ai_retry_failed: 'La pauta tenía enlace y asunto factual, pero la IA no logró redactarla tras reintentar. Vuelve a intentarlo desde este card.',
   };
   return messages[normalized] || normalized || 'El generador devolvió un error. Revisa el anexo o vuelve a intentarlo.';
 }
@@ -4325,10 +4328,11 @@ export default function EditorialPage() {
   const [publicSuggestionActionIds, setPublicSuggestionActionIds] = useState<string[]>([]);
   const [publicSuggestionStatusFilter, setPublicSuggestionStatusFilter] = useState<PublicSuggestionStatusFilter>('active');
   const [radarQuery, setRadarQuery] = useState('');
+  const [radarHistoricalSearchQuery, setRadarHistoricalSearchQuery] = useState('');
   const [radarFilterOpen, setRadarFilterOpen] = useState(false);
   const [radarTerritoryFilter, setRadarTerritoryFilter] = useState('all');
   const [radarCategoryFilter, setRadarCategoryFilter] = useState('all');
-  const [radarGenerationFilter, setRadarGenerationFilter] = useState<'active' | 'generated' | 'failed' | 'all'>('active');
+  const [radarGenerationFilter, setRadarGenerationFilter] = useState<RadarGenerationFilter>('active');
   const [radarDateFilter, setRadarDateFilter] = useState(() => getMadridDateKey());
   const [radarFavoritesOnly, setRadarFavoritesOnly] = useState(false);
   const [radarPanelTab, setRadarPanelTab] = useState<StudioPanelTab>(getStudioPanelTabFromUrl(location.pathname, location.search) || 'suggestions');
@@ -4431,6 +4435,18 @@ export default function EditorialPage() {
     return () => mediaQuery.removeEventListener('change', updateViewport);
   }, []);
 
+  useEffect(() => {
+    const normalizedQuery = radarQuery.trim();
+    if (normalizedQuery.length < 2) {
+      setRadarHistoricalSearchQuery('');
+      return;
+    }
+    const timeout = window.setTimeout(() => {
+      setRadarHistoricalSearchQuery(normalizedQuery);
+    }, 350);
+    return () => window.clearTimeout(timeout);
+  }, [radarQuery]);
+
   const filteredPosts = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     const visible = posts.filter((post) => {
@@ -4471,8 +4487,26 @@ export default function EditorialPage() {
     ))
   ), [radarSourceSuggestions]);
 
+  const radarGenerationCounts = useMemo(() => {
+    return radarSourceSuggestions.reduce((acc, item) => {
+      const isGenerated = suggestionIsFullyGenerated(item);
+      const isRejected = item.status === 'rejected';
+      const isRunning = item.generationStatus === 'running'
+        || item.generationStatus === 'draft_ready'
+        || generatingSuggestionIds.includes(item.id);
+
+      if (!isGenerated && !isRejected && item.generationStatus !== 'failed') acc.active += 1;
+      if (isRunning) acc.running += 1;
+      if (isGenerated) acc.generated += 1;
+      if (item.generationStatus === 'failed') acc.failed += 1;
+      acc.all += 1;
+      return acc;
+    }, { active: 0, running: 0, generated: 0, failed: 0, all: 0 });
+  }, [generatingSuggestionIds, radarSourceSuggestions]);
+
   const filteredEditorialSuggestions = useMemo(() => {
     const normalized = radarQuery.trim().toLowerCase();
+    const hasSearch = normalized.length >= 2;
     return radarSourceSuggestions.filter((item) => {
       const matchQuery = !normalized || `${item.title} ${item.summary} ${item.sourceName} ${item.territory} ${getFormCategoryLabel(item.category)}`.toLowerCase().includes(normalized);
       const matchTerritory = radarTerritoryFilter === 'all' || item.territory === radarTerritoryFilter;
@@ -4480,13 +4514,17 @@ export default function EditorialPage() {
       const matchFavorite = !radarFavoritesOnly || item.isFavorite;
       const isGenerated = suggestionIsFullyGenerated(item);
       const isRejected = item.status === 'rejected';
+      const isRunning = item.generationStatus === 'running'
+        || item.generationStatus === 'draft_ready'
+        || generatingSuggestionIds.includes(item.id);
       const matchGeneration = radarGenerationFilter === 'all'
         || (radarGenerationFilter === 'generated' ? isGenerated : false)
         || (radarGenerationFilter === 'failed' ? item.generationStatus === 'failed' : false)
-        || (radarGenerationFilter === 'active' ? (!isGenerated && !isRejected && item.generationStatus !== 'failed') : false);
+        || (radarGenerationFilter === 'running' ? isRunning : false)
+        || (radarGenerationFilter === 'active' ? (hasSearch ? !isRejected : (!isGenerated && !isRejected && item.generationStatus !== 'failed')) : false);
       return matchQuery && matchTerritory && matchCategory && matchFavorite && matchGeneration;
     });
-  }, [radarCategoryFilter, radarFavoritesOnly, radarGenerationFilter, radarQuery, radarSourceSuggestions, radarTerritoryFilter]);
+  }, [generatingSuggestionIds, radarCategoryFilter, radarFavoritesOnly, radarGenerationFilter, radarQuery, radarSourceSuggestions, radarTerritoryFilter]);
 
   const manualSuggestionThreads = useMemo(() => (
     editorialSuggestions
@@ -4664,7 +4702,7 @@ export default function EditorialPage() {
         days: String(overviewDays),
         radarDate: radarDateFilter,
       });
-      if (radarGenerationFilter === 'all' || radarGenerationFilter === 'failed') {
+      if (radarHistoricalSearchQuery.length >= 2 || radarGenerationFilter !== 'active') {
         params.set('suggestionScope', 'all');
       }
       const response = await fetch(`/api/asnoticias-editorial-analytics?${params.toString()}`, {
@@ -4746,7 +4784,7 @@ export default function EditorialPage() {
       setEditorialSuggestions([]);
       setPublicNewsSuggestions([]);
     }
-  }, [isAdmin, overviewDays, radarDateFilter, radarGenerationFilter]);
+  }, [isAdmin, overviewDays, radarDateFilter, radarGenerationFilter, radarHistoricalSearchQuery]);
 
   const fetchEditorialSuggestionById = useCallback(async (suggestionId: string) => {
     if (!isAdmin || !/^[0-9a-f-]{36}$/i.test(suggestionId)) return null;
@@ -9414,11 +9452,12 @@ export default function EditorialPage() {
 	                                    </label>
 	                                    <label className="mt-3 block">
 	                                      <span className="mb-1.5 block text-xs font-bold text-foreground-500">Estado</span>
-	                                      <select value={radarGenerationFilter} onChange={(event) => setRadarGenerationFilter(event.target.value as typeof radarGenerationFilter)} className="h-10 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500">
-	                                        <option value="active">Pendientes</option>
-	                                        <option value="generated">Generadas</option>
-	                                        <option value="failed">Con error</option>
-	                                        <option value="all">Todas</option>
+	                                      <select value={radarGenerationFilter} onChange={(event) => setRadarGenerationFilter(event.target.value as RadarGenerationFilter)} className="h-10 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500">
+	                                        <option value="active">Pendientes ({radarGenerationCounts.active})</option>
+	                                        <option value="running">Generando ({radarGenerationCounts.running})</option>
+	                                        <option value="generated">Generadas ({radarGenerationCounts.generated})</option>
+	                                        <option value="failed">Con error ({radarGenerationCounts.failed})</option>
+	                                        <option value="all">Todas ({radarGenerationCounts.all})</option>
 	                                      </select>
 	                                    </label>
 	                                    <button type="button" onClick={() => { setRadarQuery(''); setRadarDateFilter(getMadridDateKey()); setRadarTerritoryFilter('all'); setRadarCategoryFilter('all'); setRadarGenerationFilter('active'); setRadarFavoritesOnly(false); }} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-md text-sm font-bold text-foreground-600 hover:bg-background-100">
@@ -9429,6 +9468,29 @@ export default function EditorialPage() {
 	                                )}
 	                              </div>
 	                            </div>
+                              <div className="-mx-3 mt-2 flex gap-2 overflow-x-auto px-3 pb-1 md:mx-0 md:px-0">
+                                {([
+                                  ['active', 'Pendientes', radarGenerationCounts.active],
+                                  ['running', 'Generando', radarGenerationCounts.running],
+                                  ['generated', 'Generadas', radarGenerationCounts.generated],
+                                  ['failed', 'Errores', radarGenerationCounts.failed],
+                                  ['all', 'Todas', radarGenerationCounts.all],
+                                ] as const).map(([value, label, count]) => (
+                                  <button
+                                    key={value}
+                                    type="button"
+                                    onClick={() => setRadarGenerationFilter(value)}
+                                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition ${
+                                      radarGenerationFilter === value
+                                        ? 'border-accent-200 bg-accent-50 text-accent-800'
+                                        : 'border-background-200 bg-background-50 text-foreground-500 hover:border-foreground-300 hover:text-foreground-800'
+                                    }`}
+                                  >
+                                    <span>{label}</span>
+                                    <span className="text-[11px] opacity-75">{count}</span>
+                                  </button>
+                                ))}
+                              </div>
 	                          </div>
 	                          <div className="min-h-0 max-w-full flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
 	                            {filteredEditorialSuggestions.length ? (
@@ -9460,6 +9522,7 @@ export default function EditorialPage() {
 		                                          {isGenerating && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-sky-700">Generando</span>}
 		                                          {isDraftReady && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">Validando</span>}
 		                                          {isGenerated && <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">Generada</span>}
+		                                          {item.generationStatus === 'failed' && <span className="rounded-full bg-red-50 px-2.5 py-1 text-red-700">Con error</span>}
 		                                          {isArticleReels && (
 		                                            <>
 		                                              <span className={`rounded-full px-2.5 py-1 ${articleDone ? 'bg-emerald-50 text-emerald-700' : isGenerating || isDraftReady ? 'bg-sky-50 text-sky-700' : 'bg-background-100 text-foreground-500'}`}>

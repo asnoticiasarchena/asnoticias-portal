@@ -99,8 +99,10 @@ const CORE_PUEBLOS = new Set([
 const BROAD_TERRITORIES = new Set(['Europa', 'España', 'Región de Murcia', 'Murcia', 'Murcia ciudad', 'Interés general']);
 const REGION_DE_MURCIA_NON_COVERED_PATTERN = /\b(?:cartagena|lorca|yecla|jumilla|aguilas|[aá]guilas|alcantarilla|mazarr[oó]n|san\s+javier|san\s+pedro\s+del\s+pinatar|los\s+alc[aá]zares|torre\s+pacheco|fuente\s+[aá]lamo|totana|alhama\s+de\s+murcia|caravaca\s+de\s+la\s+cruz|ceheg[ií]n|bullas|mula|pliego|albudeite|campos\s+del\s+r[ií]o|calasparra|moratalla|fortuna|abanilla|santomera|beniel|sanomera|ben[ií]zar|otos|[aá]guilas|puerto\s+lumbreras|la\s+uni[oó]n|cabo\s+de\s+palos|mar\s+menor|la\s+manga)\b/i;
 const OUT_OF_COVERAGE_LOCAL_LOW_IMPACT_PATTERN = /\b(?:obra|obras|carretera|drenaje|desbordamiento|cuneta|asfalto|piscina|pabell[oó]n|plaza|calle|acera|alumbrado|colegio|mercado|fiestas?|cartelera|programaci[oó]n|recinto|camino|pedan[ií]a|barrio|jard[ií]n|parque|apertura|reparaci[oó]n|mejora|mejoras|refuerza|renueva|acondiciona)\b/i;
-const BROAD_PUBLIC_INTEREST_PATTERN = /\b(?:regi[oó]n de murcia|carm|asamblea regional|gobierno regional|112|guardia civil|polic[ií]a nacional|alerta|emergencia|incendio forestal|dana|terremoto|inundaci[oó]n|ola de calor|temporal|sanidad regional|hospital regional|educaci[oó]n regional|transporte regional|ayudas regionales|subvenciones regionales|empleo regional|turismo regional|migraci[oó]n|costa|litoral|espa[ñn]a|europa)\b/i;
-const BROAD_TERRITORY_HARD_RELEVANCE_PATTERN = /\b(?:regi[oó]n de murcia|carm|asamblea regional|gobierno regional|112|guardia civil|polic[ií]a nacional|alerta|emergencia|incendio forestal|dana|terremoto|inundaci[oó]n|ola de calor|temporal|aviso amarillo|aviso naranja|aviso rojo|sanidad|hospital|educaci[oó]n|colegio|transporte|carretera|ayudas|subvenciones|empleo|turismo regional|migraci[oó]n|costa|litoral|seguridad|protecci[oó]n civil|boe|gobierno de espa[ñn]a|estado de alarma|impuesto|vivienda|agua|sequ[ií]a|agricultura|movilidad|tren|autob[uú]s)\b/i;
+const EDUCATION_DATA_PUBLIC_INTEREST_PATTERN = /\b(?:pisa|informe\s+pisa|lomloe|evaluaci[oó]n\s+educativa|resultados?\s+educativos?|rendimiento\s+escolar|competencia\s+(?:lectora|matem[aá]tica|cient[ií]fica)|alumnado|alumn(?:o|a|os|as)|estudiantes?|profesorado|docentes?|sistema\s+educativo|centros?\s+educativos?|educaci[oó]n|ense[ñn]anza|absentismo|formaci[oó]n|universidad|universidades|colegios?|institutos?)\b/i;
+const REPORT_DATA_PUBLIC_INTEREST_PATTERN = /\b(?:informe|estudio|encuesta|ranking|bar[oó]metro|observatorio|estad[ií]stica|estad[ií]sticas|datos?|resultados?|evaluaci[oó]n|evaluaciones|tasa|tasas|media\s+nacional|media\s+regional|por\s+debajo\s+de\s+la\s+media|por\s+encima\s+de\s+la\s+media)\b/i;
+const BROAD_PUBLIC_INTEREST_PATTERN = /\b(?:regi[oó]n de murcia|carm|asamblea regional|gobierno regional|112|guardia civil|polic[ií]a nacional|alerta|emergencia|incendio forestal|dana|terremoto|inundaci[oó]n|ola de calor|temporal|sanidad regional|hospital regional|educaci[oó]n regional|transporte regional|ayudas regionales|subvenciones regionales|empleo regional|turismo regional|migraci[oó]n|costa|litoral|espa[ñn]a|europa|pisa|lomloe|informe\s+pisa)\b/i;
+const BROAD_TERRITORY_HARD_RELEVANCE_PATTERN = /\b(?:regi[oó]n de murcia|carm|asamblea regional|gobierno regional|112|guardia civil|polic[ií]a nacional|alerta|emergencia|incendio forestal|dana|terremoto|inundaci[oó]n|ola de calor|temporal|aviso amarillo|aviso naranja|aviso rojo|sanidad|hospital|educaci[oó]n|colegio|instituto|universidad|pisa|lomloe|informe\s+pisa|resultados?\s+educativos?|evaluaci[oó]n\s+educativa|transporte|carretera|ayudas|subvenciones|empleo|turismo regional|migraci[oó]n|costa|litoral|seguridad|protecci[oó]n civil|boe|gobierno de espa[ñn]a|estado de alarma|impuesto|vivienda|agua|sequ[ií]a|agricultura|movilidad|tren|autob[uú]s)\b/i;
 const CEUTA_PATTERN = /\bceuta\b|\bceut[ií]es\b/i;
 const COVERED_CEUTI_PATTERN = /\b(?:ayuntamiento de ceut[ií]|ceut[ií]\s*,?\s*(?:murcia|regi[oó]n de murcia)|ceutimurcia|prensaytoceuti|ceuti\.es|murcia\.com\/ceuti)\b/i;
 const COVERED_PORTAL_TERRITORY_PATTERN = /\b(?:archena|abar[aá]n|blanca\s+(?:murcia|regi[oó]n de murcia)|cieza|ricote|oj[oó]s|ulea|villanueva del r[ií]o segura|villanueva del segura|lorqu[ií]|molina de segura|alguazas|las torres de cotillas)\b/i;
@@ -612,7 +614,7 @@ function hasStrategicPortalRelevance(text) {
   if (isOutOfCoverageLocalTopic({ title: text })) return false;
   const territory = inferItemTerritory({ title: text, description: '', link: '', sourceName: '' });
   const localMatchCount = (normalized.match(/archena|cine de verano archena|cine aroca|cinearoca|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|las torres de cotillas|vega media|region de murcia|segura/g) || []).length;
-  const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|politica|gobierno|asamblea|alcalde|concejal|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|festival|musica|musical|concierto|actuacion|actuaciones|cartel|programacion|cultura|agenda|evento|turismo|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|toros|taurin|corrida|puerta grande|educacion|colegio|absentismo|tecnologia|juegos|policia|guardia civil|112/g) || []).length;
+  const topicMatchCount = (normalized.match(/noticia|actualidad|suceso|aviso|alerta|ayuntamiento|municipal|pleno|obra|trafico|servicio|politica|gobierno|asamblea|alcalde|concejal|deporte|futbol|campeonato|salud|sanidad|comercio|empleo|hosteleria|empresa|fiesta|feria|festival|musica|musical|concierto|actuacion|actuaciones|cartel|programacion|cultura|agenda|evento|turismo|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|toros|taurin|corrida|puerta grande|educacion|colegio|instituto|universidad|alumnado|alumnos|estudiantes|profesores|profesorado|pisa|lomloe|informe|estudio|ranking|datos|resultados|evaluacion|evaluaciones|absentismo|tecnologia|juegos|policia|guardia civil|112/g) || []).length;
   if (territory === 'Archena' || CORE_PUEBLOS.has(territory)) return topicMatchCount >= 1;
   if (BROAD_TERRITORIES.has(territory)) {
     return topicMatchCount >= 1 && BROAD_TERRITORY_HARD_RELEVANCE_PATTERN.test(normalized);
@@ -1145,6 +1147,16 @@ function inferItemTerritory(item) {
   return 'Interés general';
 }
 
+function isRegionalEducationOrDataTopic(text) {
+  const raw = String(text || '');
+  const normalized = normalizeText(raw);
+  const hasEducationOrReport = EDUCATION_DATA_PUBLIC_INTEREST_PATTERN.test(raw)
+    || REPORT_DATA_PUBLIC_INTEREST_PATTERN.test(raw);
+  if (!hasEducationOrReport) return false;
+  return /\b(?:regi[oó]n\s+de\s+murcia|region\s+de\s+murcia|murcia|carm|gobierno\s+regional|asamblea\s+regional|consejer[ií]a|espa[ñn]a|espana|europa|pisa|lomloe)\b/i.test(raw)
+    || /\b(?:region de murcia|murcia|carm|gobierno regional|asamblea regional|consejeria|espana|europa|pisa|lomloe)\b/.test(normalized);
+}
+
 function isOutOfCoverageLocalTopic(itemOrArticle) {
   const text = [
     itemOrArticle?.title,
@@ -1157,6 +1169,7 @@ function isOutOfCoverageLocalTopic(itemOrArticle) {
     itemOrArticle?.sourceName,
     ...(Array.isArray(itemOrArticle?.tags) ? itemOrArticle.tags : []),
   ].join(' ');
+  if (isRegionalEducationOrDataTopic(text)) return false;
   if (CEUTA_PATTERN.test(text) && !COVERED_PORTAL_TERRITORY_PATTERN.test(text) && !COVERED_CEUTI_PATTERN.test(text)) return true;
   if (!REGION_DE_MURCIA_NON_COVERED_PATTERN.test(text)) return false;
   if (BROAD_PUBLIC_INTEREST_PATTERN.test(text) && !OUT_OF_COVERAGE_LOCAL_LOW_IMPACT_PATTERN.test(text)) return false;
@@ -1357,6 +1370,7 @@ function scoreResearchItem(item) {
     /salud|sanidad|hospital|centro de salud|farmacia|bienestar/i,
     /comercio|empresa|empleo|hosteler[ií]a|turismo|mercado/i,
     /fiesta|feria|cultura|agenda|evento|concierto|tradici[oó]n|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n|estreno/i,
+    /educaci[oó]n|ense[ñn]anza|colegio|instituto|universidad|alumnado|alumn(?:o|a|os|as)|estudiantes?|profesorado|docentes?|pisa|lomloe|informe|estudio|ranking|datos?|resultados?|evaluaci[oó]n/i,
   ];
   for (const signal of relevanceSignals) {
     if (signal.test(text)) score += 12;
@@ -2042,7 +2056,7 @@ async function dedupeCandidateTopicsForGeneration(pool, items) {
   return selected.sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
 }
 
-const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|carretera|contrato|adjudica|conservaci[oó]n|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|festival|cartel|programaci[oó]n|m[uú]sica|musical|grupo|banda|actuaci[oó]n|actuaciones|re[uú]ne|reune|cultura|agenda|evento|concierto|cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
+const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|carretera|contrato|adjudica|conservaci[oó]n|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|festival|cartel|programaci[oó]n|m[uú]sica|musical|grupo|banda|actuaci[oó]n|actuaciones|re[uú]ne|reune|cultura|agenda|evento|concierto|cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|educaci[oó]n|ense[ñn]anza|colegio|instituto|universidad|alumnado|alumn(?:o|a|os|as)|estudiantes?|profesorado|docentes?|pisa|lomloe|informe|estudio|ranking|datos?|resultados?|evaluaci[oó]n|evaluaciones|absentismo|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
 const AUTOMATION_ABSTRACT_TOPIC_PATTERN = /(reflexi[oó]n|opini[oó]n|ensayo|manual|gu[ií]a|consejos|tendencias|balance|resumen|historia de|efem[eé]ride|sin fecha|atemporal|rumor|trasciende sin confirmar)/i;
 
 function hasConcreteAutomationSubject(article) {
@@ -2054,9 +2068,9 @@ function hasConcreteAutomationSubject(article) {
     article.primarySourceUrl,
     ...(Array.isArray(article.tags) ? article.tags : []),
   ].join(' ');
-  const hasConcreteTerm = AUTOMATION_CONCRETE_TOPIC_PATTERN.test(text);
+  const hasConcreteTerm = AUTOMATION_CONCRETE_TOPIC_PATTERN.test(text) || isRegionalEducationOrDataTopic(text);
   const hasStrategicRelevance = hasStrategicPortalRelevance(text);
-  const isAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text);
+  const isAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !isRegionalEducationOrDataTopic(text);
   return hasConcreteTerm && hasStrategicRelevance && !isAbstract && !isOutOfCoverageLocalTopic(article);
 }
 
@@ -2066,9 +2080,9 @@ function hasConcreteResearchSubject(item) {
     item.description,
     item.link,
   ].join(' ');
-  const hasConcreteTerm = AUTOMATION_CONCRETE_TOPIC_PATTERN.test(text);
+  const hasConcreteTerm = AUTOMATION_CONCRETE_TOPIC_PATTERN.test(text) || isRegionalEducationOrDataTopic(text);
   const hasStrategicRelevance = hasStrategicPortalRelevance(text);
-  const isAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text);
+  const isAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !isRegionalEducationOrDataTopic(text);
   return hasConcreteTerm && hasStrategicRelevance && !isAbstract && !isOutOfCoverageLocalTopic(item);
 }
 
@@ -2079,8 +2093,8 @@ function hasTriageableResearchSubject(item) {
     item.link,
   ].join(' ');
   const hasNamedSubject = hasStrategicPortalRelevance(text);
-  const hasBusinessSignal = /(noticia|actualidad|municipal|servicio|deporte|salud|comercio|fiesta|evento|agenda|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n|estreno|empleo|turismo|suceso|aviso|alerta|ayuntamiento|murcia|archena|molina de segura|valle de ricote)/i.test(text);
-  const isColdAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !hasKnownEnterpriseSubject(text);
+  const hasBusinessSignal = /(noticia|actualidad|municipal|servicio|deporte|salud|comercio|fiesta|evento|agenda|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n|estreno|empleo|turismo|suceso|aviso|alerta|educaci[oó]n|ense[ñn]anza|colegio|instituto|universidad|alumnado|alumn(?:o|a|os|as)|estudiantes?|profesorado|pisa|lomloe|informe|estudio|ranking|datos?|resultados?|evaluaci[oó]n|ayuntamiento|murcia|archena|molina de segura|valle de ricote)/i.test(text);
+  const isColdAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !hasKnownEnterpriseSubject(text) && !isRegionalEducationOrDataTopic(text);
   return hasNamedSubject && hasBusinessSignal && !isColdAbstract;
 }
 
@@ -2171,6 +2185,7 @@ Cobertura editorial:
 - Prioridad alta: Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas y Las Torres de Cotillas.
 - Murcia ciudad y Región de Murcia solo si el tema tiene impacto real para lectores del Valle del Segura o interés regional claro.
 - Aprueba como factual una apertura comercial concreta en un pueblo cubierto, un casting/rodaje con fecha o mes definido en la Región, avisos AEMET vigentes, servicios municipales, eventos locales con fecha y datos económicos recientes con fuente pública.
+- Aprueba como factual informes, rankings o resultados educativos recientes, como PISA o LOMLOE, cuando hablen de la Región de Murcia, Murcia o España con fuente pública directa.
 - España y Europa solo si es una noticia fuerte, factual, relevante o curiosa para la audiencia local.
 - Rechaza noticias locales de municipios fuera de la lista cuando sean obras, fiestas, tráfico, sucesos menores o agenda sin impacto regional.
 - Rechaza duplicados solo cuando el mismo hecho ya esté cubierto en AS Noticias o cuando haya dos candidatos sobre el mismo hecho; en ese caso debe quedar aprobado el mejor candidato, no rechazar todo el grupo.
@@ -2455,6 +2470,7 @@ Regras obrigatórias do texto:
 - Quando a fonte principal não confirmar claramente a pauta, pesquise de novo pelo título, pessoas, local, entidade e termos específicos da pauta. Use outra fonte pública apenas se ela confirmar o mesmo fato central.
 - Antes de escrever, use todo o contexto da pauta âncora: título original, descrição, parágrafos extraídos, fotos/imagens detectadas, legenda de imagem, embeds e dados de fonte. Se a fonte traz história, discurso, frase direta, personagens, local exato ou contexto humano, esses elementos precisam aparecer na matéria com atribuição e naturalidade.
 - Quando a pauta âncora vier do radar/sugestões com título factual, URL pública, data recente, fonte identificável e território coberto, considere que pode existir pauta factual mínima apenas se a fonte final e/ou fontes secundárias confirmarem o mesmo assunto central. Se essa confirmação não existir, retorne "skip": true para essa pauta e siga para as próximas pautas disponíveis; não publique só por semelhança de tema amplo.
+- Pautas sobre PISA, LOMLOE, resultados educativos, informes, rankings, estudos, estatísticas ou dados recentes são factuais quando trazem fonte pública direta e território "Región de Murcia", "Murcia", "España" ou "Europa". Não descarte esse tipo de pauta como abstrata apenas por ser relatório, resultado ou dado comparativo.
 - Sempre tente encontrar uma segunda fonte útil: fonte oficial, publicação pública da entidade envolvida, medio local/regional ou fonte contextual diretamente relacionada. Se existir, registre em consultedSources.
 - Se, depois da busca, só houver uma fonte pública, publique apenas quando essa fonte confirmar claramente o fato. Nesse caso, use consultedSources com apenas ela, escreva de forma cautelosa e não acrescente dados não confirmados.
 - Retorne "skip": true somente quando nenhuma fonte pública confirmar a pauta ou quando a única fonte encontrada não for clara o suficiente para sustentar a matéria.
@@ -2597,9 +2613,46 @@ function findArticleSpanishTextScriptIssue(article) {
   return null;
 }
 
+function isSoftFactualSkipReason(reason) {
+  return /sem pauta factual concreta|sin pauta factual|no_concrete|non_factual|abstract_or_non_factual|manual_suggestion_skipped_by_ai|sin prioridad editorial suficiente/i.test(String(reason || ''));
+}
+
+function hasLinkedPublicFactualBase(item) {
+  if (!item || !isAllowedPublicEditorialUrl(item.link || item.sourceUrl)) return false;
+  const text = [
+    item.title,
+    item.description,
+    item.sourceTitle,
+    item.sourceDescription,
+    item.sourceArticleText,
+    item.link,
+    item.sourceName,
+    item.territory,
+    item.category,
+  ].filter(Boolean).join(' ');
+  if (!text.trim() || isOutOfCoverageLocalTopic(item)) return false;
+  return hasConcreteResearchSubject(item) || hasTriageableResearchSubject(item) || isRegionalEducationOrDataTopic(text);
+}
+
+function buildFactualSkipRecoveryFeedback(skipReason, anchorItem) {
+  const territory = normalizeTerritoryLabel(anchorItem?.territory || inferItemTerritory(anchorItem), 'Interés general');
+  return `
+La respuesta anterior fue rechazada porque devolvió skip="${cleanMarkdownLabel(skipReason || 'sin pauta factual concreta', '')}" para una pauta que sí tiene base factual pública.
+
+Debes escribir la noticia sobre la pauta 1, sin cambiar de tema:
+- Título de la pauta: ${cleanMarkdownLabel(anchorItem?.title || '', '')}
+- Fuente: ${cleanMarkdownLabel(anchorItem?.sourceName || '', '')}
+- URL pública: ${normalizePublicUrl(anchorItem?.link || anchorItem?.sourceUrl)}
+- Territorio editorial: ${territory}
+
+Si se trata de PISA, LOMLOE, resultados educativos, informe, ranking, estudio o datos regionales/nacionales recientes, trátalo como hecho noticioso verificable. Solo puedes devolver skip si la URL no confirma el asunto central, si ya está publicado el mismo hecho o si la fuente queda fuera de cobertura de forma directa. No uses "sem pauta factual concreta" para una pauta factual con URL pública directa.`;
+}
+
 async function generateArticle(items, internalLinks = [], recentTopics = []) {
   if (!OPENAI_API_KEY) throw new Error('OPENAI_API_KEY ausente.');
   const basePrompt = buildEditorialPrompt(items, internalLinks, recentTopics);
+  const anchorItem = items[0] || {};
+  const anchorHasPublicFactualBase = hasLinkedPublicFactualBase(anchorItem);
   let rejectionFeedback = '';
   let rejectionReason = '';
 
@@ -2626,7 +2679,15 @@ async function generateArticle(items, internalLinks = [], recentTopics = []) {
     }, OPENAI_TEXT_RETRY_ATTEMPTS);
     const payload = await response.json();
     const article = JSON.parse(payload.choices?.[0]?.message?.content || '{}');
-    if (article?.skip === true) return article;
+    if (article?.skip === true) {
+      const skipReason = cleanMarkdownLabel(article.skipReason || article.reason || '', '');
+      if (anchorHasPublicFactualBase && isSoftFactualSkipReason(skipReason) && attempt < 2) {
+        rejectionReason = `falso skip factual: ${skipReason || 'sem pauta factual concreta'}`;
+        rejectionFeedback = buildFactualSkipRecoveryFeedback(skipReason, anchorItem);
+        continue;
+      }
+      return article;
+    }
     const scriptIssue = findArticleSpanishTextScriptIssue(article);
     if (scriptIssue) {
       rejectionReason = `caracteres no latinos em ${scriptIssue.field}`;
@@ -4661,9 +4722,13 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     }
   }
   if (article?.skip === true) {
-    await writeSkippedManifest(article.skipReason || 'manual_suggestion_skipped_by_ai');
-    await markManualSuggestionFailed(pool, suggestionId, article.skipReason || 'manual_suggestion_skipped_by_ai');
-    return { status: 'skipped', reason: article.skipReason || 'manual_suggestion_skipped_by_ai' };
+    const skipReason = cleanMarkdownLabel(article.skipReason || article.reason || '', '');
+    const finalReason = hasLinkedPublicFactualBase(researchItem) && isSoftFactualSkipReason(skipReason)
+      ? 'manual_suggestion_factual_article_retry_failed'
+      : (skipReason || 'manual_suggestion_skipped_by_ai');
+    await writeSkippedManifest(finalReason);
+    await markManualSuggestionFailed(pool, suggestionId, finalReason);
+    return { status: 'skipped', reason: finalReason };
   }
   article = ensureManualArticleImagePrompt(article, researchItem);
 
@@ -4811,9 +4876,12 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
 
     const article = await generateArticle(selectedItems, internalLinks, recentTopics);
     if (article?.skip === true) {
-      lastSkipReason = 'no_concrete_editorial_topic';
-      console.log(`Tentativa ${attempt + 1}/${attempts} pulada pela triagem editorial: ${article.skipReason || 'sem pauta factual concreta'}`);
-      await markAnchorFailed(article.skipReason || lastSkipReason);
+      const skipReason = cleanMarkdownLabel(article.skipReason || article.reason || '', '');
+      lastSkipReason = hasLinkedPublicFactualBase(anchor) && isSoftFactualSkipReason(skipReason)
+        ? 'factual_linked_topic_ai_retry_failed'
+        : (skipReason || 'no_concrete_editorial_topic');
+      console.log(`Tentativa ${attempt + 1}/${attempts} pulada pela triagem editorial: ${lastSkipReason}`);
+      await markAnchorFailed(lastSkipReason);
       continue;
     }
     if (isOutOfCoverageLocalTopic(article) || isOutOfCoverageLocalTopic(selectedItems[0])) {
