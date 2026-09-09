@@ -41,8 +41,8 @@ function getBearerToken(request: { headers: Record<string, string | string[] | u
 
 function toLimit(value: string | string[] | undefined) {
   const rawValue = Array.isArray(value) ? value[0] : value;
-  const parsed = Number.parseInt(rawValue || '50', 10);
-  if (!Number.isFinite(parsed)) return 50;
+  const parsed = Number.parseInt(rawValue || '20', 10);
+  if (!Number.isFinite(parsed)) return 20;
   return Math.max(1, Math.min(parsed, 500));
 }
 
@@ -55,6 +55,20 @@ function toOffset(value: string | string[] | undefined) {
 
 function firstQueryValue(value: string | string[] | undefined) {
   return String(Array.isArray(value) ? value[0] || '' : value || '').trim();
+}
+
+function cleanSearchValue(value: string | string[] | undefined) {
+  return firstQueryValue(value)
+    .replace(/[%_]/g, '')
+    .replace(/\s+/g, ' ')
+    .slice(0, 120);
+}
+
+function normalizeStatusFilter(value: string | string[] | undefined) {
+  const status = firstQueryValue(value).toLowerCase();
+  return ['draft', 'pending_review', 'published', 'scheduled', 'rejected', 'archived', 'cancelled'].includes(status)
+    ? status
+    : '';
 }
 
 function isUuid(value: string) {
@@ -157,12 +171,24 @@ export default async function handler(request, response) {
 
     const limit = toLimit(request.query?.limit);
     const offset = toOffset(request.query?.offset);
+    const statusFilter = normalizeStatusFilter(request.query?.status);
+    const search = cleanSearchValue(request.query?.q || request.query?.query);
     const queryParams: unknown[] = [];
     let scopeWhere = '';
+    let statusWhere = '';
+    let searchWhere = '';
 
     if (role !== 'admin') {
       queryParams.push(authUser.id);
       scopeWhere = `and author_id = $${queryParams.length}`;
+    }
+    if (statusFilter) {
+      queryParams.push(statusFilter);
+      statusWhere = `and status = $${queryParams.length}::public.post_status`;
+    }
+    if (search) {
+      queryParams.push(`%${search}%`);
+      searchWhere = `and (title ilike $${queryParams.length} or summary ilike $${queryParams.length} or category::text ilike $${queryParams.length})`;
     }
 
     queryParams.push(limit);
@@ -200,6 +226,8 @@ export default async function handler(request, response) {
       from public.posts
       where deleted_at is null
       ${scopeWhere}
+      ${statusWhere}
+      ${searchWhere}
       order by coalesce(published_at, created_at) desc nulls last, created_at desc
       limit $${limitParam}
       offset $${offsetParam}

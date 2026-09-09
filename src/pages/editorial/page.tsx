@@ -52,10 +52,26 @@ type PostTableColumnKey = 'news' | 'category' | 'status' | 'publication' | 'auth
 const SOCIAL_REPUBLISH_TIMEOUT_MS = 70000;
 const GENERATION_STATUS_POLL_TIMEOUT_MS = 15 * 60 * 1000;
 const GENERATION_STATUS_MAX_DELAY_MS = 12000;
-const EDITORIAL_POSTS_PAGE_SIZE = 50;
+const EDITORIAL_POSTS_PAGE_SIZE = 20;
 
 function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function compactPaginationPages(current: number, total: number): Array<number | 'dots'> {
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
+  const pages: Array<number | 'dots'> = [1];
+  if (current > 3) pages.push('dots');
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  for (let page = start; page <= end; page += 1) pages.push(page);
+  if (current < total - 2) pages.push('dots');
+  pages.push(total);
+  return pages;
+}
+
+function escapeSupabaseFilterText(value: string) {
+  return value.replace(/[(),%_]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 interface EditorialProfile {
@@ -1676,13 +1692,25 @@ async function fetchFormiAccountApiProfile(user: User) {
   }
 }
 
+interface EditorialPostsApiParams {
+  offset?: number;
+  limit?: number;
+  status?: string;
+  search?: string;
+}
+
 interface EditorialPostsApiResult {
   posts: DatabasePost[];
   total: number | null;
   hasMore: boolean;
 }
 
-async function fetchEditorialPostsApi(offset = 0, limit = EDITORIAL_POSTS_PAGE_SIZE): Promise<EditorialPostsApiResult> {
+async function fetchEditorialPostsApi({
+  offset = 0,
+  limit = EDITORIAL_POSTS_PAGE_SIZE,
+  status = '',
+  search = '',
+}: EditorialPostsApiParams = {}): Promise<EditorialPostsApiResult> {
   try {
     const { data } = await supabase.auth.getSession();
     const accessToken = data.session?.access_token;
@@ -1692,6 +1720,8 @@ async function fetchEditorialPostsApi(offset = 0, limit = EDITORIAL_POSTS_PAGE_S
       limit: String(limit),
       offset: String(offset),
     });
+    if (status) params.set('status', status);
+    if (search) params.set('q', search);
     const response = await fetch(`/api/editorial-posts?${params.toString()}`, {
       method: 'GET',
       cache: 'no-store',
@@ -1711,15 +1741,6 @@ async function fetchEditorialPostsApi(offset = 0, limit = EDITORIAL_POSTS_PAGE_S
   } catch {
     return { posts: [], total: null, hasMore: false };
   }
-}
-
-function mergePostsById(current: DatabasePost[], incoming: DatabasePost[]) {
-  const seen = new Set<string>();
-  return [...current, ...incoming].filter((post) => {
-    if (!post.id || seen.has(post.id)) return false;
-    seen.add(post.id);
-    return true;
-  });
 }
 
 function userFromFormiAppSession(appUser: FormiAppSessionUser): User {
@@ -4303,8 +4324,8 @@ export default function EditorialPage() {
   const [otpAutoSent, setOtpAutoSent] = useState(false);
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [posts, setPosts] = useState<DatabasePost[]>([]);
-  const [postsHasMore, setPostsHasMore] = useState(false);
-  const [postsLoadingMore, setPostsLoadingMore] = useState(false);
+  const [postsTotal, setPostsTotal] = useState(0);
+  const [postListPage, setPostListPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [postProcessingIds, setPostProcessingIds] = useState<string[]>([]);
@@ -4468,6 +4489,15 @@ export default function EditorialPage() {
     mediaQuery.addEventListener('change', updateViewport);
     return () => mediaQuery.removeEventListener('change', updateViewport);
   }, []);
+
+  useEffect(() => {
+    setPostListPage(1);
+  }, [activeTab, query, statusFilter]);
+
+  useEffect(() => {
+    const totalPages = Math.max(1, Math.ceil(postsTotal / EDITORIAL_POSTS_PAGE_SIZE));
+    if (postListPage > totalPages) setPostListPage(totalPages);
+  }, [postListPage, postsTotal]);
 
   useEffect(() => {
     const normalizedQuery = radarQuery.trim();
@@ -5016,19 +5046,22 @@ export default function EditorialPage() {
 
   const loadPosts = useCallback(async (
     resolvedProfile: EditorialProfile | null = profileRef.current,
-    options: { silent?: boolean; append?: boolean } = {},
+    options: { silent?: boolean } = {},
   ) => {
     const hasRenderablePosts = postsRef.current.length > 0;
-    const shouldAppend = options.append === true;
-    const offset = shouldAppend ? postsRef.current.length : 0;
-    if (shouldAppend) setPostsLoadingMore(true);
-    else if (!hasRenderablePosts) setLoading(true);
+    const offset = (Math.max(1, postListPage) - 1) * EDITORIAL_POSTS_PAGE_SIZE;
+    const serverStatusFilter = activeTab === 'review'
+      ? 'pending_review'
+      : statusFilter === 'all'
+        ? ''
+        : statusFilter;
+    const normalizedSearch = query.trim();
+    if (!hasRenderablePosts) setLoading(true);
     setError('');
     setPostsLoadError('');
     if (!resolvedProfile || resolvedProfile.role === 'reader') {
       setPosts([]);
-      setPostsHasMore(false);
-      setPostsLoadingMore(false);
+      setPostsTotal(0);
       setLoading(false);
       return;
     }
@@ -5044,18 +5077,31 @@ export default function EditorialPage() {
       if (resolvedProfile && resolvedProfile.role !== 'admin') {
         postsQuery = postsQuery.eq('author_id', resolvedProfile.id);
       }
+      if (serverStatusFilter) {
+        postsQuery = postsQuery.eq('status', serverStatusFilter);
+      }
+      if (normalizedSearch) {
+        const safeSearch = escapeSupabaseFilterText(normalizedSearch);
+        if (safeSearch) {
+          const searchPattern = `%${safeSearch}%`;
+          postsQuery = postsQuery.or(`title.ilike.${searchPattern},summary.ilike.${searchPattern},category.ilike.${searchPattern}`);
+        }
+      }
 
       const { data, error: loadError, count } = await postsQuery;
       let loadedPosts = (data || []) as DatabasePost[];
       let totalPosts = Number.isFinite(Number(count)) ? Number(count) : null;
-      let fallbackHasMore = false;
 
       if (loadError || (resolvedProfile.role === 'admin' && loadedPosts.length === 0)) {
-        const fallbackPosts = await fetchEditorialPostsApi(offset, EDITORIAL_POSTS_PAGE_SIZE);
+        const fallbackPosts = await fetchEditorialPostsApi({
+          offset,
+          limit: EDITORIAL_POSTS_PAGE_SIZE,
+          status: serverStatusFilter,
+          search: normalizedSearch,
+        });
         if (fallbackPosts.posts.length) {
           loadedPosts = fallbackPosts.posts;
           totalPosts = fallbackPosts.total;
-          fallbackHasMore = fallbackPosts.hasMore;
         }
       }
 
@@ -5065,17 +5111,15 @@ export default function EditorialPage() {
         return;
       }
 
-      const nextPosts = shouldAppend ? mergePostsById(postsRef.current, loadedPosts) : loadedPosts;
-      if (loadedPosts.length || !postsRef.current.length || !shouldAppend) setPosts(nextPosts);
-      setPostsHasMore(totalPosts !== null ? nextPosts.length < totalPosts : fallbackHasMore || loadedPosts.length === EDITORIAL_POSTS_PAGE_SIZE);
+      setPosts(loadedPosts);
+      setPostsTotal(totalPosts !== null ? totalPosts : loadedPosts.length);
     } catch {
       setPostsLoadError('No se pudieron cargar los contenidos ahora.');
       if (!options.silent) showToast('No se pudieron cargar las noticias. Se mantiene la lista anterior.', 'error');
     } finally {
-      setPostsLoadingMore(false);
       setLoading(false);
     }
-  }, [showToast]);
+  }, [activeTab, postListPage, query, showToast, statusFilter]);
 
   const trackSuggestionGeneration = useCallback((suggestionId: string) => {
     if (!/^[0-9a-f-]{36}$/i.test(suggestionId) || manualSuggestionPollsRef.current[suggestionId]) return;
@@ -7829,8 +7873,17 @@ export default function EditorialPage() {
 	    setRadarPanelTab(tab);
 	    navigate(getStudioPanelTabUrl(tab));
 	  };
-	  const tablePosts = activeTab === 'review' ? pendingReviewPosts : filteredPosts;
-	  const renderPostTableColgroup = () => (
+		  const tablePosts = activeTab === 'review' ? pendingReviewPosts : filteredPosts;
+		  const postListTotalPages = Math.max(1, Math.ceil(postsTotal / EDITORIAL_POSTS_PAGE_SIZE));
+		  const safePostListPage = Math.min(Math.max(1, postListPage), postListTotalPages);
+		  const postPaginationItems = compactPaginationPages(safePostListPage, postListTotalPages);
+		  const postListStart = postsTotal > 0 ? (safePostListPage - 1) * EDITORIAL_POSTS_PAGE_SIZE + 1 : 0;
+		  const postListEnd = postsTotal > 0 ? Math.min(postsTotal, postListStart + tablePosts.length - 1) : 0;
+		  const goToPostPage = (page: number) => {
+		    if (page < 1 || page > postListTotalPages || page === postListPage) return;
+		    setPostListPage(page);
+		  };
+		  const renderPostTableColgroup = () => (
 	    <colgroup>
 	      <col style={{ width: `${activePostTableColumnWidths.news}%` }} />
 	      <col style={{ width: `${activePostTableColumnWidths.category}%` }} />
@@ -10336,19 +10389,58 @@ export default function EditorialPage() {
 	                          })}
 	                        </tbody>
 	                      </table>
-	                      {postsHasMore && (
-	                        <div className="flex justify-center border-t border-background-200 bg-background-50 px-4 py-5">
-	                          <button
-	                            type="button"
-	                            onClick={() => void loadPosts(profileRef.current, { silent: true, append: true })}
-	                            disabled={postsLoadingMore}
-	                            className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 bg-white px-4 text-sm font-bold text-foreground-700 transition hover:border-accent-300 hover:text-accent-700 disabled:cursor-not-allowed disabled:opacity-60"
-	                          >
-	                            <i className={postsLoadingMore ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
-	                            {postsLoadingMore ? 'Cargando...' : 'Cargar más contenidos'}
-	                          </button>
-	                        </div>
-	                      )}
+		                      {postListTotalPages > 1 && (
+		                        <nav
+		                          className="flex flex-col items-center justify-between gap-3 border-t border-background-200 bg-background-50 px-4 py-3 text-xs text-foreground-500 sm:flex-row"
+		                          aria-label="Paginación de contenidos"
+		                        >
+		                          <span>
+		                            {postListStart}-{postListEnd} de {postsTotal}
+		                          </span>
+		                          <div className="flex items-center gap-1">
+		                            <button
+		                              type="button"
+		                              onClick={() => goToPostPage(safePostListPage - 1)}
+		                              disabled={loading || safePostListPage <= 1}
+		                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-foreground-500 transition hover:bg-background-100 hover:text-foreground-950 disabled:cursor-not-allowed disabled:opacity-35"
+		                              aria-label="Página anterior"
+		                            >
+		                              <i className="ri-arrow-left-s-line text-base" />
+		                            </button>
+		                            {postPaginationItems.map((page, index) => (
+		                              page === 'dots' ? (
+		                                <span key={`dots-${index}`} className="inline-flex h-8 w-8 items-center justify-center text-foreground-300">
+		                                  ...
+		                                </span>
+		                              ) : (
+		                                <button
+		                                  key={page}
+		                                  type="button"
+		                                  onClick={() => goToPostPage(page)}
+		                                  disabled={loading || page === safePostListPage}
+		                                  className={`inline-flex h-8 min-w-8 items-center justify-center rounded-md px-2 text-xs font-semibold transition ${
+		                                    page === safePostListPage
+		                                      ? 'bg-foreground-950 text-background-50'
+		                                      : 'text-foreground-600 hover:bg-background-100 hover:text-foreground-950'
+		                                  } disabled:cursor-default`}
+		                                  aria-current={page === safePostListPage ? 'page' : undefined}
+		                                >
+		                                  {page}
+		                                </button>
+		                              )
+		                            ))}
+		                            <button
+		                              type="button"
+		                              onClick={() => goToPostPage(safePostListPage + 1)}
+		                              disabled={loading || safePostListPage >= postListTotalPages}
+		                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-foreground-500 transition hover:bg-background-100 hover:text-foreground-950 disabled:cursor-not-allowed disabled:opacity-35"
+		                              aria-label="Página siguiente"
+		                            >
+		                              <i className="ri-arrow-right-s-line text-base" />
+		                            </button>
+		                          </div>
+		                        </nav>
+		                      )}
 	                    </div>
 	                  )}
 	                </div>
