@@ -1666,6 +1666,9 @@ function mapTopicToDbCategory(topic) {
     .toLowerCase();
 
   const startsWithTopic = (topicName) => normalized === topicName || normalized.startsWith(`${topicName} `);
+  if (/\b(?:pisa|informe pisa|lomloe|evaluacion educativa|resultados educativos|rendimiento escolar)\b/.test(normalized)) {
+    return 'educacion';
+  }
   const declaredTopic = ['noticias', 'deporte', 'salud', 'comercio', 'fiestas', 'opinion', 'politica', 'sucesos', 'cultura', 'educacion', 'tecnologia', 'juegos', 'curiosidad', 'curiosidade', 'curiosidades']
     .find((topicName) => startsWithTopic(topicName));
   const signalText = declaredTopic ? normalized.slice(declaredTopic.length).trim() : normalized;
@@ -1678,7 +1681,7 @@ function mapTopicToDbCategory(topic) {
   const politicsMatches = countSignalMatches(/\b(politica|ayuntamiento|pleno|alcalde|alcaldesa|concejal|gobierno|asamblea|mocion|iu-verdes|pp|psoe|vox|podemos)\b/gi);
   const incidentsMatches = countSignalMatches(/\b(suceso|sucesos|policia|guardia civil|112|accidente|incendio|rescate|detenido|emergencia|seguridad)\b/gi);
   const cultureMatches = countSignalMatches(/\b(fiesta|fiestas|feria|cultura|agenda|evento|concierto|procesion|tradicion|ocio|novedades|programacion|festival|cine|cartelera|pelicula|peliculas|proyeccion|sesion|estreno|largometraje|toros|taurino|corrida|puerta grande)\b/gi);
-  const educationMatches = countSignalMatches(/\b(educacion|colegio|instituto|escuela|universidad|alumno|profesor|absentismo|formacion)\b/gi);
+  const educationMatches = countSignalMatches(/\b(educacion|ensenanza|colegio|instituto|escuela|universidad|alumno|alumna|alumnos|alumnas|alumnado|estudiante|estudiantes|profesor|profesora|profesores|profesorado|docente|docentes|absentismo|formacion|pisa|lomloe|informe pisa|evaluacion educativa|resultados educativos|rendimiento escolar)\b/gi);
   const techMatches = countSignalMatches(/\b(tecnologia|innovacion|digital|ciber|ia|inteligencia artificial|app|software)\b/gi);
   const gamesMatches = countSignalMatches(/\b(juego|juegos|gaming|videojuego|e-?sports|ajedrez)\b/gi);
   const curiosityMatches = countSignalMatches(/\b(curiosidad|curiosidade|curiosidades|curioso|origen|nombre|toponimia|historia local|sabias que|sabias)\b/gi);
