@@ -1135,6 +1135,12 @@ function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggest
   };
 }
 
+function editorialSuggestionDateTime(item: EditorialSuggestion) {
+  const sourceTime = item.sourcePublishedAt ? new Date(item.sourcePublishedAt).getTime() : 0;
+  const discoveredTime = item.discoveredAt ? new Date(item.discoveredAt).getTime() : 0;
+  return Number.isFinite(sourceTime) && sourceTime > 0 ? sourceTime : (Number.isFinite(discoveredTime) ? discoveredTime : 0);
+}
+
 function mapPublicNewsSuggestion(item: Record<string, unknown>): PublicNewsSuggestion {
   return {
     id: String(item.id || ''),
@@ -1248,6 +1254,12 @@ function getManualSuggestionPrompt(summary: string) {
 
 function friendlyGenerationError(value: string) {
   const normalized = String(value || '').trim();
+  if (/sem pauta factual concreta|sin pauta factual|no_concrete_editorial_topic|abstract_or_non_factual_topic/i.test(normalized)) {
+    return 'La pauta quedó descartada por una validación editorial anterior. Si tiene fuente pública y hecho concreto, vuelve a intentarlo desde este card.';
+  }
+  if (/^ai_triage_rejected:/i.test(normalized)) {
+    return `La triagem editorial anterior no la aprobó: ${normalized.replace(/^ai_triage_rejected:/i, '').trim() || 'sin motivo claro'}. Puedes reintentarlo desde este card.`;
+  }
   const messages: Record<string, string> = {
     manual_suggestion_missing_public_reference: 'No se encontró una fuente pública fiable para contrastar la pauta. Puedes revisar el prompt o volver a intentarlo.',
     manual_suggestion_missing_concrete_cover_image: 'No se encontró una imagen de portada concreta y usable. Puedes adjuntar una referencia visual o volver a intentarlo.',
@@ -4523,6 +4535,10 @@ export default function EditorialPage() {
         || (radarGenerationFilter === 'running' ? isRunning : false)
         || (radarGenerationFilter === 'active' ? (hasSearch ? !isRejected : (!isGenerated && !isRejected && item.generationStatus !== 'failed')) : false);
       return matchQuery && matchTerritory && matchCategory && matchFavorite && matchGeneration;
+    }).sort((a, b) => {
+      const dateDelta = editorialSuggestionDateTime(b) - editorialSuggestionDateTime(a);
+      if (dateDelta) return dateDelta;
+      return b.score - a.score;
     });
   }, [generatingSuggestionIds, radarCategoryFilter, radarFavoritesOnly, radarGenerationFilter, radarQuery, radarSourceSuggestions, radarTerritoryFilter]);
 
@@ -9468,29 +9484,6 @@ export default function EditorialPage() {
 	                                )}
 	                              </div>
 	                            </div>
-                              <div className="-mx-3 mt-2 flex gap-2 overflow-x-auto px-3 pb-1 md:mx-0 md:px-0">
-                                {([
-                                  ['active', 'Pendientes', radarGenerationCounts.active],
-                                  ['running', 'Generando', radarGenerationCounts.running],
-                                  ['generated', 'Generadas', radarGenerationCounts.generated],
-                                  ['failed', 'Errores', radarGenerationCounts.failed],
-                                  ['all', 'Todas', radarGenerationCounts.all],
-                                ] as const).map(([value, label, count]) => (
-                                  <button
-                                    key={value}
-                                    type="button"
-                                    onClick={() => setRadarGenerationFilter(value)}
-                                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition ${
-                                      radarGenerationFilter === value
-                                        ? 'border-accent-200 bg-accent-50 text-accent-800'
-                                        : 'border-background-200 bg-background-50 text-foreground-500 hover:border-foreground-300 hover:text-foreground-800'
-                                    }`}
-                                  >
-                                    <span>{label}</span>
-                                    <span className="text-[11px] opacity-75">{count}</span>
-                                  </button>
-                                ))}
-                              </div>
 	                          </div>
 	                          <div className="min-h-0 max-w-full flex-1 overflow-auto overflow-x-hidden p-3 md:p-5">
 	                            {filteredEditorialSuggestions.length ? (
