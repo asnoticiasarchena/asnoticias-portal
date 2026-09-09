@@ -4504,7 +4504,6 @@ export default function EditorialPage() {
       const isGenerated = suggestionIsFullyGenerated(item);
       const isRejected = item.status === 'rejected';
       const isRunning = item.generationStatus === 'running'
-        || item.generationStatus === 'draft_ready'
         || generatingSuggestionIds.includes(item.id);
 
       if (!isGenerated && !isRejected && item.generationStatus !== 'failed') acc.active += 1;
@@ -4527,7 +4526,6 @@ export default function EditorialPage() {
       const isGenerated = suggestionIsFullyGenerated(item);
       const isRejected = item.status === 'rejected';
       const isRunning = item.generationStatus === 'running'
-        || item.generationStatus === 'draft_ready'
         || generatingSuggestionIds.includes(item.id);
       const matchGeneration = radarGenerationFilter === 'all'
         || (radarGenerationFilter === 'generated' ? isGenerated : false)
@@ -9489,7 +9487,7 @@ export default function EditorialPage() {
 	                            {filteredEditorialSuggestions.length ? (
 	                              <div className="grid min-w-0 max-w-full gap-3 xl:grid-cols-2">
 			                                {filteredEditorialSuggestions.map((item) => {
-				                                  const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
+				                                  const workflowRunning = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
 				                                  const isGenerating = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
 			                                  const isDraftReady = item.generationStatus === 'draft_ready';
 			                                  const isGenerated = suggestionIsFullyGenerated(item);
@@ -9701,7 +9699,7 @@ export default function EditorialPage() {
 	                          <div ref={manualSuggestionListRef} className="manual-generator-list flex min-h-0 w-full flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto overscroll-contain p-3 pt-4 md:p-5 md:pt-24">
 		                              {manualSuggestionThreads.length ? manualSuggestionThreads.map((item) => {
 				                                const isGenerated = suggestionIsFullyGenerated(item);
-				                                const workflowRunning = item.generationStatus === 'running' || item.generationStatus === 'draft_ready' || generatingSuggestionIds.includes(item.id);
+				                                const workflowRunning = item.generationStatus === 'running' || generatingSuggestionIds.includes(item.id);
 				                                const isGenerating = !isGenerated && workflowRunning;
 			                                const generatedPostHref = suggestionArticleHref(item);
 			                                const generatedReelHref = item.generatedReelProviderUrl || item.generatedReelUrl || '';
