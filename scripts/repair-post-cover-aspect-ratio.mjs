@@ -166,22 +166,8 @@ async function fetchImageBuffer(url) {
 
 async function buildSixteenByNineCover(inputBuffer) {
   const source = sharp(inputBuffer).rotate();
-  const background = await source.clone()
-    .resize(TARGET_WIDTH, TARGET_HEIGHT, { fit: 'cover', position: 'entropy' })
-    .blur(28)
-    .modulate({ brightness: 0.72, saturation: 0.92 })
-    .webp({ quality: 86, effort: 5 })
-    .toBuffer();
-  const foreground = await source.clone()
-    .resize(TARGET_WIDTH, TARGET_HEIGHT, { fit: 'inside', withoutEnlargement: false })
-    .png({ compressionLevel: 9 })
-    .toBuffer();
-  const foregroundMeta = await sharp(foreground).metadata();
-  const left = Math.max(0, Math.round((TARGET_WIDTH - (foregroundMeta.width || TARGET_WIDTH)) / 2));
-  const top = Math.max(0, Math.round((TARGET_HEIGHT - (foregroundMeta.height || TARGET_HEIGHT)) / 2));
-
-  return sharp(background)
-    .composite([{ input: foreground, left, top }])
+  return source
+    .resize(TARGET_WIDTH, TARGET_HEIGHT, { fit: 'cover', position: 'center' })
     .webp({ quality: 90, effort: 5 })
     .toBuffer();
 }

@@ -2629,27 +2629,31 @@ function normalizeEditorMarkdown(value: string) {
     .trim();
 }
 
-async function imageToWebp(file: File): Promise<File> {
+async function imageToWebp(file: File, options: { cover?: boolean } = {}): Promise<File> {
   const bitmap = await createImageBitmap(file);
   const canvas = document.createElement('canvas');
-  canvas.width = COVER_IMAGE_WIDTH;
-  canvas.height = COVER_IMAGE_HEIGHT;
+  if (options.cover) {
+    canvas.width = COVER_IMAGE_WIDTH;
+    canvas.height = COVER_IMAGE_HEIGHT;
+  } else {
+    const maxSide = Math.max(bitmap.width, bitmap.height);
+    const scale = maxSide > COVER_IMAGE_WIDTH ? COVER_IMAGE_WIDTH / maxSide : 1;
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  }
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('Canvas indisponível');
+  if (!context) throw new Error('Canvas no disponible');
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = 'high';
 
-  const coverScale = Math.max(canvas.width / bitmap.width, canvas.height / bitmap.height);
-  const coverWidth = bitmap.width * coverScale;
-  const coverHeight = bitmap.height * coverScale;
-  context.filter = 'blur(28px) brightness(72%) saturate(92%)';
-  context.drawImage(bitmap, (canvas.width - coverWidth) / 2, (canvas.height - coverHeight) / 2, coverWidth, coverHeight);
-
-  const containScale = Math.min(canvas.width / bitmap.width, canvas.height / bitmap.height);
-  const containWidth = bitmap.width * containScale;
-  const containHeight = bitmap.height * containScale;
-  context.filter = 'none';
-  context.drawImage(bitmap, (canvas.width - containWidth) / 2, (canvas.height - containHeight) / 2, containWidth, containHeight);
+  if (options.cover) {
+    const coverScale = Math.max(canvas.width / bitmap.width, canvas.height / bitmap.height);
+    const coverWidth = bitmap.width * coverScale;
+    const coverHeight = bitmap.height * coverScale;
+    context.drawImage(bitmap, (canvas.width - coverWidth) / 2, (canvas.height - coverHeight) / 2, coverWidth, coverHeight);
+  } else {
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  }
   bitmap.close();
 
   const blob = await new Promise<Blob>((resolve, reject) => {
@@ -6433,11 +6437,11 @@ export default function EditorialPage() {
     navigate('/login');
   };
 
-  const uploadPostImage = async (file: File) => {
+  const uploadPostImage = async (file: File, options: { cover?: boolean } = {}) => {
     setUploading(true);
     setError('');
     try {
-      const webp = await imageToWebp(file);
+      const webp = await imageToWebp(file, options);
       const path = `editorial/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${slugifyNewsTitle(webp.name)}`;
       const { error: uploadError } = await supabase.storage.from('post-images').upload(path, webp, {
         cacheControl: '31536000',
@@ -6721,7 +6725,7 @@ export default function EditorialPage() {
   };
 
   const handleUpload = async (file: File) => {
-    const publicUrl = await uploadPostImage(file).catch(() => '');
+    const publicUrl = await uploadPostImage(file, { cover: true }).catch(() => '');
     if (publicUrl) setEditing((current) => current ? { ...current, imageUrl: publicUrl } : current);
   };
 
@@ -6942,8 +6946,8 @@ export default function EditorialPage() {
         }
         const coverAspect = await verifyCoverImageAspectRatio(payload.image_url);
         if (!coverAspect.ok) {
-          const sizeLabel = coverAspect.width && coverAspect.height ? ` Atual: ${coverAspect.width}x${coverAspect.height}.` : '';
-          showToast(`A capa precisa estar em 16:9 e com pelo menos 960x540.${sizeLabel} Envie novamente para o AS Noticias converter em 1536x864.`, 'error');
+          const sizeLabel = coverAspect.width && coverAspect.height ? ` Tamaño actual: ${coverAspect.width}x${coverAspect.height}.` : '';
+          showToast(`La imagen principal debe quedar en 16:9 real y tener al menos 960x540.${sizeLabel} Sube la imagen de nuevo para convertirla a 1536x864.`, 'error');
           setSaving(false);
           return;
         }
@@ -8448,7 +8452,7 @@ export default function EditorialPage() {
                         <span className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-background-50 border border-background-200 text-foreground-500">
                           <i className="ri-upload-cloud-2-line text-lg" />
                         </span>
-                        {uploading ? 'Convertendo e enviando...' : 'Enviar imagem WebP'}
+                        {uploading ? 'Convirtiendo a WebP 16:9...' : 'Subir imagen WebP 16:9'}
                         <input type="file" accept="image/png,image/jpeg,image/webp,image/avif" className="hidden" onChange={(event) => event.target.files?.[0] && handleUpload(event.target.files[0])} />
                       </label>
                     )}
