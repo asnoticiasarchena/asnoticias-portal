@@ -41,9 +41,16 @@ function getBearerToken(request: { headers: Record<string, string | string[] | u
 
 function toLimit(value: string | string[] | undefined) {
   const rawValue = Array.isArray(value) ? value[0] : value;
-  const parsed = Number.parseInt(rawValue || '200', 10);
-  if (!Number.isFinite(parsed)) return 200;
+  const parsed = Number.parseInt(rawValue || '50', 10);
+  if (!Number.isFinite(parsed)) return 50;
   return Math.max(1, Math.min(parsed, 500));
+}
+
+function toOffset(value: string | string[] | undefined) {
+  const rawValue = Array.isArray(value) ? value[0] : value;
+  const parsed = Number.parseInt(rawValue || '0', 10);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.max(0, parsed);
 }
 
 function firstQueryValue(value: string | string[] | undefined) {
@@ -149,7 +156,8 @@ export default async function handler(request, response) {
     }
 
     const limit = toLimit(request.query?.limit);
-    const queryParams: unknown[] = [limit];
+    const offset = toOffset(request.query?.offset);
+    const queryParams: unknown[] = [];
     let scopeWhere = '';
 
     if (role !== 'admin') {
@@ -157,9 +165,15 @@ export default async function handler(request, response) {
       scopeWhere = `and author_id = $${queryParams.length}`;
     }
 
+    queryParams.push(limit);
+    const limitParam = queryParams.length;
+    queryParams.push(offset);
+    const offsetParam = queryParams.length;
+
     const { rows } = await pool.query(
       `
       select
+        count(*) over()::int as total_count,
         id,
         legacy_id,
         slug,
@@ -187,12 +201,22 @@ export default async function handler(request, response) {
       where deleted_at is null
       ${scopeWhere}
       order by coalesce(published_at, created_at) desc nulls last, created_at desc
-      limit $1
+      limit $${limitParam}
+      offset $${offsetParam}
       `,
       queryParams,
     );
 
-    response.status(200).json({ posts: rows, role });
+    const total = Number(rows[0]?.total_count || 0);
+    const posts = rows.map(({ total_count, ...row }) => row);
+    response.status(200).json({
+      posts,
+      role,
+      total,
+      limit,
+      offset,
+      hasMore: offset + posts.length < total,
+    });
   } catch (error) {
     console.error('editorial-posts error', error);
     response.status(500).json({ posts: [], error: 'Falha ao carregar acervo editorial.' });

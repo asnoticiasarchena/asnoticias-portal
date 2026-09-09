@@ -51,20 +51,19 @@ function isEditorRole(value: unknown) {
 function normalizePublicationOptions(body: Record<string, unknown>) {
   const rawMode = String(body.publicationMode || body.publication_mode || 'now').trim().toLowerCase();
   const mode = allowedPublicationModes.has(rawMode) ? rawMode : 'now';
-  const emptyChannels = Object.fromEntries(Object.keys(defaultChannels).map((key) => [key, false]));
-  if (mode === 'review') {
-    return {
-      mode,
-      scheduledAt: '',
-      channels: emptyChannels,
-    };
-  }
   const rawChannels = body.channels && typeof body.channels === 'object' && !Array.isArray(body.channels)
     ? body.channels as Record<string, unknown>
     : {};
   const channels = { ...defaultChannels };
   for (const [key, value] of Object.entries(rawChannels)) {
     if (allowedChannels.has(key)) channels[key] = value === true;
+  }
+  if (mode === 'review') {
+    return {
+      mode,
+      scheduledAt: '',
+      channels,
+    };
   }
   const scheduledAt = String(body.scheduledAt || body.scheduled_at || '').trim();
   const scheduledTime = new Date(scheduledAt).getTime();
@@ -179,7 +178,7 @@ export default async function handler(request, response) {
 
     const { data: suggestion, error: suggestionError } = await service
       .from('editorial_suggestions')
-      .select('id,title,content_kind,generation_options')
+      .select('id,title,content_kind,generation_status,generation_error,generation_options')
       .eq('id', suggestionId)
       .maybeSingle();
 
@@ -199,7 +198,13 @@ export default async function handler(request, response) {
       : {};
     const savedMode = String(savedGenerationOptions.mode || '').trim().toLowerCase();
     const publicationOptions = savedMode === 'review'
-      ? normalizePublicationOptions({ publicationMode: 'review' })
+      ? normalizePublicationOptions({
+        ...body,
+        publicationMode: 'review',
+        channels: body.channels && typeof body.channels === 'object' && !Array.isArray(body.channels)
+          ? body.channels
+          : savedGenerationOptions.channels,
+      })
       : normalizePublicationOptions(body);
     const reelOnly = shouldGenerateReelOnly(body);
     const articleOnly = shouldGenerateArticleOnly(body);
@@ -215,6 +220,9 @@ export default async function handler(request, response) {
           ...publicationOptions,
           reelOnly,
           articleOnly,
+          forceGenerate: true,
+          previousGenerationStatus: suggestion.generation_status || null,
+          previousGenerationError: suggestion.generation_error || null,
           requestedBy: appUser.uid || appUser.email || authUser.id,
           requestedAt: new Date().toISOString(),
         },

@@ -3,20 +3,24 @@ import { Link, useSearchParams } from 'react-router-dom';
 import Navbar from '@/components/feature/Navbar';
 import Footer from '@/pages/home/components/Footer';
 import { categories, type NewsItem } from '@/mocks/newsData';
-import { getRelativeTime, getNewsTimeScore } from '@/lib/timeUtils';
-import { useNewsItems } from '@/hooks/useNewsItems';
+import { getRelativeTime } from '@/lib/timeUtils';
 import EditorialEditLink from '@/components/feature/EditorialEditLink';
 import { getNewsAccessPath, isGeneralNewsContent } from '@/lib/premium';
 import BreakingNewsBadge from '@/components/feature/BreakingNewsBadge';
 import NewsImage from '@/components/feature/NewsImage';
 import { getFormCategoryLabel } from '@/lib/brand';
+import { postToNewsItem, type DatabasePost } from '@/lib/postMapper';
 
 const ITEMS_PER_PAGE = 20;
 
 export default function AllNewsPage() {
-  const { newsItems } = useNewsItems();
   const [searchParams] = useSearchParams();
   const [currentPage, setCurrentPage] = useState(1);
+  const [pageItems, setPageItems] = useState<NewsItem[]>([]);
+  const [totalItems, setTotalItems] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [reloadToken, setReloadToken] = useState(0);
   const requestedCategory = searchParams.get('categoria') || '';
   const selectedCategory = categories.find((category) => category.slug === requestedCategory);
   const activeCategory = selectedCategory?.slug || 'todos';
@@ -32,20 +36,47 @@ export default function AllNewsPage() {
     setCurrentPage(1);
   }, [activeCategory]);
 
-  const allItems = newsItems
-    .filter(isGeneralNewsContent)
-    .filter((item) => activeCategory === 'todos' || item.category === activeCategory)
-    .sort((a, b) => getNewsTimeScore(a) - getNewsTimeScore(b));
-  const totalPages = Math.ceil(allItems.length / ITEMS_PER_PAGE);
-  const safeCurrentPage = Math.min(currentPage, Math.max(totalPages, 1));
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadPage() {
+      setLoading(true);
+      setLoadError('');
+      try {
+        const params = new URLSearchParams({
+          limit: String(ITEMS_PER_PAGE),
+          offset: String((currentPage - 1) * ITEMS_PER_PAGE),
+          view: 'summary',
+          fresh: String(Date.now()),
+        });
+        if (activeCategory !== 'todos') params.set('category', activeCategory);
+        const response = await fetch(`/api/public-posts?${params.toString()}`, {
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`posts ${response.status}`);
+        const payload = await response.json() as { posts?: DatabasePost[]; total?: number };
+        const items = (payload.posts || []).map(postToNewsItem).filter(isGeneralNewsContent);
+        setPageItems(items);
+        setTotalItems(Number(payload.total || 0));
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setPageItems([]);
+        setTotalItems(0);
+        setLoadError('No se pudieron cargar las noticias ahora.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void loadPage();
+    return () => controller.abort();
+  }, [activeCategory, currentPage, reloadToken]);
 
-  const startIndex = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
-  const endIndex = startIndex + ITEMS_PER_PAGE;
-  const pageItems: NewsItem[] = allItems.slice(startIndex, endIndex);
+  const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
+  const safeCurrentPage = Math.min(currentPage, Math.max(totalPages, 1));
   const pageTitle = selectedCategory ? `Noticias de ${getFormCategoryLabel(selectedCategory.slug)}` : 'Todas las noticias';
   const pageCountLabel = selectedCategory
-    ? `${allItems.length} ${allItems.length === 1 ? 'noticia' : 'noticias'} de ${getFormCategoryLabel(selectedCategory.slug)}`
-    : `${allItems.length} noticias`;
+    ? `${totalItems} ${totalItems === 1 ? 'noticia' : 'noticias'} de ${getFormCategoryLabel(selectedCategory.slug)}`
+    : `${totalItems} noticias`;
 
   const goToPage = (page: number) => {
     if (page >= 1 && page <= totalPages) {
@@ -99,6 +130,27 @@ export default function AllNewsPage() {
           </div>
 
           {/* News list */}
+          {loading && (
+            <div className="rounded-xl border border-background-200 bg-white px-5 py-14 text-center">
+              <i className="ri-loader-4-line mx-auto block animate-spin text-2xl text-accent-700" />
+              <p className="mt-3 text-sm font-semibold text-foreground-600">Cargando noticias...</p>
+            </div>
+          )}
+
+          {!loading && loadError && (
+            <div className="rounded-xl border border-red-100 bg-red-50 px-5 py-14 text-center">
+              <p className="text-lg font-semibold text-red-700">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => setReloadToken((value) => value + 1)}
+                className="mt-3 inline-flex text-sm font-bold text-red-700 hover:text-red-900"
+              >
+                Intentar de nuevo
+              </button>
+            </div>
+          )}
+
+          {!loading && !loadError && (
           <div className="flex flex-col divide-y divide-background-200/50">
             {pageItems.map((item: NewsItem) => (
               <article key={item.id}>
@@ -141,8 +193,9 @@ export default function AllNewsPage() {
               </article>
             ))}
           </div>
+          )}
 
-          {pageItems.length === 0 && (
+          {!loading && !loadError && pageItems.length === 0 && (
             <div className="rounded-xl border border-background-200 bg-white px-5 py-14 text-center">
               <p className="text-lg font-semibold text-foreground-700">No hay noticias en esta categoría.</p>
               <Link to="/noticias" className="mt-3 inline-flex text-sm font-bold text-accent-700 hover:text-accent-900">

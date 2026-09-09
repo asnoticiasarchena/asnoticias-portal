@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { NewsItem } from '@/mocks/newsData';
 import { getNewsTimeScore } from '@/lib/timeUtils';
@@ -10,6 +10,7 @@ import NewsImage from '@/components/feature/NewsImage';
 import { getFormCategoryLabel } from '@/lib/brand';
 import { AdSenseUnit } from '@/components/feature/AdSense';
 import { ADSENSE_LAYOUT_KEYS, ADSENSE_SLOTS } from '@/lib/adsense';
+import { postToNewsItem, type DatabasePost } from '@/lib/postMapper';
 
 interface NewsGridProps {
   activeCategory: string;
@@ -21,18 +22,67 @@ function getNewsLink(news: NewsItem): string {
 
 export default function NewsGrid({ activeCategory }: NewsGridProps) {
   const { newsItems } = useNewsItems();
+  const [categoryNewsItems, setCategoryNewsItems] = useState<NewsItem[]>([]);
+  const [categoryTotal, setCategoryTotal] = useState(0);
+  const [categoryLoading, setCategoryLoading] = useState(false);
+
+  useEffect(() => {
+    if (activeCategory === 'todos') {
+      setCategoryNewsItems([]);
+      setCategoryTotal(0);
+      setCategoryLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    async function loadCategoryPreview() {
+      setCategoryLoading(true);
+      try {
+        const params = new URLSearchParams({
+          category: activeCategory,
+          limit: '5',
+          offset: '0',
+          view: 'summary',
+          fresh: String(Date.now()),
+        });
+        const response = await fetch(`/api/public-posts?${params.toString()}`, {
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`category ${response.status}`);
+        const payload = await response.json() as { posts?: DatabasePost[]; total?: number };
+        setCategoryNewsItems((payload.posts || []).map(postToNewsItem).filter(isGeneralNewsContent));
+        setCategoryTotal(Number(payload.total || 0));
+      } catch {
+        if (!controller.signal.aborted) {
+          setCategoryNewsItems([]);
+          setCategoryTotal(0);
+        }
+      } finally {
+        if (!controller.signal.aborted) setCategoryLoading(false);
+      }
+    }
+    void loadCategoryPreview();
+    return () => controller.abort();
+  }, [activeCategory]);
+
   const homeNewsItems = newsItems.filter(isGeneralNewsContent).sort((a, b) => getNewsTimeScore(a) - getNewsTimeScore(b));
   const filteredNews: NewsItem[] = activeCategory === 'todos'
     ? [
         ...homeNewsItems.filter((item) => item.isFeatured),
         ...homeNewsItems.filter((item) => !item.isFeatured),
       ]
-    : homeNewsItems.filter((item: NewsItem) => item.category === activeCategory);
+    : categoryNewsItems.length || categoryLoading
+      ? categoryNewsItems
+      : homeNewsItems.filter((item: NewsItem) => item.category === activeCategory).slice(0, 5);
 
   const limitedNews = filteredNews.slice(0, activeCategory === 'todos' ? 15 : 5);
 
   const gridNews = limitedNews;
   const categoryLabel = activeCategory === 'todos' ? '' : getFormCategoryLabel(activeCategory);
+  const selectedCategoryHasMore = activeCategory !== 'todos'
+    ? categoryTotal > gridNews.length || homeNewsItems.filter((item) => item.category === activeCategory).length > gridNews.length
+    : false;
 
   return (
     <div className="flex-1 min-w-0">
@@ -79,7 +129,14 @@ export default function NewsGrid({ activeCategory }: NewsGridProps) {
         ))}
       </div>
 
-      {filteredNews.length === 0 && (
+      {activeCategory !== 'todos' && categoryLoading && gridNews.length === 0 && (
+        <div className="min-h-[260px] text-center py-16" role="status">
+          <i className="ri-loader-4-line mx-auto block animate-spin text-2xl text-accent-700" />
+          <p className="mt-3 text-sm font-semibold text-foreground-500">Cargando noticias...</p>
+        </div>
+      )}
+
+      {!categoryLoading && filteredNews.length === 0 && (
         <div className="min-h-[360px] text-center py-20" role="status">
           <div className="w-16 h-16 mx-auto mb-4 bg-background-100 rounded-full flex items-center justify-center">
             <i className="ri-news-line text-2xl text-foreground-400"></i>
@@ -101,7 +158,7 @@ export default function NewsGrid({ activeCategory }: NewsGridProps) {
         </div>
       )}
 
-      {activeCategory !== 'todos' && filteredNews.length > gridNews.length && (
+      {activeCategory !== 'todos' && selectedCategoryHasMore && (
         <div className="mb-8 mt-8 flex justify-center md:mb-10 lg:mb-12">
           <Link
             to={`/noticias?categoria=${encodeURIComponent(activeCategory)}`}

@@ -89,6 +89,17 @@ function toTime(value: unknown) {
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
+function editorialSuggestionActivityTime(suggestion: Record<string, unknown>) {
+  return Math.max(
+    toTime(suggestion.source_published_at),
+    toTime(suggestion.discovered_at),
+    toTime(suggestion.updated_at),
+    toTime(suggestion.generation_started_at),
+    toTime(suggestion.generation_finished_at),
+    Number(suggestion.generated_post_time || 0),
+  );
+}
+
 async function loadEditorialSuggestions(radarDate: string, options: { includeHistory?: boolean } = {}) {
   if (!supabaseAdmin) return [];
 
@@ -192,18 +203,11 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
       return suggestion.generated_post_time >= sevenDaysAgo;
     })
     .sort((a, b) => {
-      const aRunning = a.generation_status === 'running' ? 0 : 1;
-      const bRunning = b.generation_status === 'running' ? 0 : 1;
-      if (aRunning !== bRunning) return aRunning - bRunning;
-
-      const aNew = a.status === 'new' ? 0 : 1;
-      const bNew = b.status === 'new' ? 0 : 1;
-      if (aNew !== bNew) return aNew - bNew;
-
+      const timeDiff = editorialSuggestionActivityTime(b) - editorialSuggestionActivityTime(a);
+      if (timeDiff) return timeDiff;
       const scoreDiff = Number(b.score || 0) - Number(a.score || 0);
       if (scoreDiff) return scoreDiff;
-
-      return toTime(b.discovered_at) - toTime(a.discovered_at);
+      return String(a.title || '').localeCompare(String(b.title || ''), 'es-ES', { sensitivity: 'base' });
     });
 }
 

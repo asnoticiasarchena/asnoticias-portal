@@ -453,20 +453,20 @@ function emptyPublicationChannels() {
 function normalizePublicationOptions(value: Record<string, unknown>) {
   const rawMode = String(value.publicationMode || value.publication_mode || 'now').trim().toLowerCase();
   const mode = allowedPublicationModes.has(rawMode) ? rawMode : 'now';
-  const scheduledAt = String(value.scheduledAt || value.scheduled_at || '').trim();
-  if (mode === 'review') {
-    return {
-      mode,
-      scheduledAt: '',
-      channels: emptyPublicationChannels(),
-    };
-  }
   const channels = { ...defaultPublicationChannels };
   const rawChannels = value.channels && typeof value.channels === 'object' && !Array.isArray(value.channels)
     ? value.channels as Record<string, unknown>
     : {};
   for (const [key, selected] of Object.entries(rawChannels)) {
     if (allowedPublicationChannels.has(key)) channels[key] = selected === true;
+  }
+  const scheduledAt = String(value.scheduledAt || value.scheduled_at || '').trim();
+  if (mode === 'review') {
+    return {
+      mode,
+      scheduledAt: '',
+      channels,
+    };
   }
   return { mode, scheduledAt, channels };
 }

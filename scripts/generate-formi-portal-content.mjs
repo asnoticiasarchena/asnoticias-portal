@@ -2651,6 +2651,76 @@ Debes escribir la noticia sobre la pauta 1, sin cambiar de tema:
 Si se trata de PISA, LOMLOE, resultados educativos, informe, ranking, estudio o datos regionales/nacionales recientes, trátalo como hecho noticioso verificable. Solo puedes devolver skip si la URL no confirma el asunto central, si ya está publicado el mismo hecho o si la fuente queda fuera de cobertura de forma directa. No uses "sem pauta factual concreta" para una pauta factual con URL pública directa.`;
 }
 
+function shouldForceSuggestionGeneration(suggestion) {
+  if (!suggestion) return false;
+  const options = suggestion.generation_options && typeof suggestion.generation_options === 'object' && !Array.isArray(suggestion.generation_options)
+    ? suggestion.generation_options
+    : {};
+  return options.forceGenerate === true || Boolean(MANUAL_SUGGESTION_ID);
+}
+
+async function generateExplicitSuggestionArticle(items, internalLinks = [], recentTopics = [], skipReason = '') {
+  if (!OPENAI_API_KEY) throw new Error('OPENAI_API_KEY ausente.');
+  const basePrompt = buildEditorialPrompt(items, internalLinks, recentTopics);
+  const anchorItem = items[0] || {};
+  let rejectionFeedback = '';
+  let rejectionReason = '';
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await fetchOpenAiWithRetry('texto factual forzado', 'https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: OPENAI_CHAT_MODEL,
+        messages: [
+          { role: 'system', content: 'Eres redactor de AS Noticias. Responde solo JSON válido de artículo. Esta generación fue solicitada explícitamente por un editor, así que no devuelvas skip por valoración editorial de oportunidad.' },
+          {
+            role: 'user',
+            content: `${basePrompt}
+
+GENERACIÓN EXPLÍCITA DEL EDITOR
+El editor ha pulsado generar en este card. La pauta 1 es obligatoria como asunto principal.
+Mensaje anterior del sistema si existía: ${cleanMarkdownLabel(skipReason || 'sin mensaje previo', '')}.
+
+Reglas específicas:
+- No filtres si la pauta merece publicarse; esa decisión ya la tomó el editor al hacer clic.
+- Está prohibido devolver "skip": true por "sem pauta factual concreta", "sin pauta factual", "no_concrete", "abstract_or_non_factual", "sin prioridad editorial suficiente" o motivos equivalentes.
+- Redacta una pieza cautelosa y atribuida usando el hecho central de la pauta 1.
+- Si solo hay una fuente pública válida, úsala como fuente principal y deja consultedSources con esa fuente.
+- Si hay poco contexto, prioriza claridad: qué ocurrió, dónde, cuándo, quién lo comunica y por qué importa.
+- Mantén el territorio real de la pauta y no fuerces Archena si la fuente no lo dice.
+- Devuelve exclusivamente el JSON completo del artículo, con content, SEO, fuentes y metadatos visuales. No incluyas campo skip.
+
+${rejectionFeedback}`.trim(),
+          },
+        ],
+        response_format: { type: 'json_object' },
+      }),
+    }, OPENAI_TEXT_RETRY_ATTEMPTS);
+    const payload = await response.json();
+    const article = JSON.parse(payload.choices?.[0]?.message?.content || '{}');
+    if (article?.skip === true) {
+      rejectionReason = `explicit_generation_returned_skip:${cleanMarkdownLabel(article.skipReason || article.reason || '', '').slice(0, 160)}`;
+      rejectionFeedback = `La respuesta anterior volvió a devolver skip. No puedes devolver skip en una generación solicitada explícitamente por el editor. Redacta el artículo con cautela y atribución.`;
+      continue;
+    }
+    const scriptIssue = findArticleSpanishTextScriptIssue(article);
+    if (scriptIssue) {
+      rejectionReason = `caracteres no latinos em ${scriptIssue.field}`;
+      rejectionFeedback = `La respuesta anterior fue rechazada porque contiene caracteres incompatibles con español latino en "${scriptIssue.field}" (${scriptIssue.char}). Fragmento: "${scriptIssue.sample}". Reescribe todo usando solo alfabeto latino/español.`;
+      continue;
+    }
+    if (!isRejectedNewsTitle(article.title)) return article;
+    rejectionReason = 'título com formato editorial inadequado';
+    rejectionFeedback = `El título anterior fue rechazado por formato inadecuado: "${String(article.title || '')}". Devuelve una mancheta factual de noticia.`;
+  }
+
+  throw new Error(`explicit_suggestion_article_failed:${rejectionReason || cleanMarkdownLabel(anchorItem?.title || 'sin motivo', '').slice(0, 160)}`);
+}
+
 async function generateArticle(items, internalLinks = [], recentTopics = []) {
   if (!OPENAI_API_KEY) throw new Error('OPENAI_API_KEY ausente.');
   const basePrompt = buildEditorialPrompt(items, internalLinks, recentTopics);
@@ -4628,19 +4698,19 @@ function parseManualSuggestionGenerationOptions(suggestion) {
   const mode = ['now', 'scheduled', 'review'].includes(String(raw.mode || '').trim())
     ? String(raw.mode).trim()
     : 'now';
-  if (mode === 'review') {
-    return {
-      mode,
-      status: 'pending_review',
-      publishedAt: null,
-      channels: emptyPublicationChannels(),
-    };
-  }
   const channels = { ...DEFAULT_PUBLICATION_CHANNELS };
   if (raw.channels && typeof raw.channels === 'object' && !Array.isArray(raw.channels)) {
     for (const key of Object.keys(channels)) {
       if (Object.prototype.hasOwnProperty.call(raw.channels, key)) channels[key] = raw.channels[key] === true;
     }
+  }
+  if (mode === 'review') {
+    return {
+      mode,
+      status: 'pending_review',
+      publishedAt: null,
+      channels,
+    };
   }
   const scheduledAt = raw.scheduledAt ? new Date(String(raw.scheduledAt)) : null;
   const hasValidFutureSchedule = scheduledAt && Number.isFinite(scheduledAt.getTime()) && scheduledAt.getTime() > Date.now() + 60_000;
@@ -4668,6 +4738,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     return { status: 'skipped', reason: 'manual_suggestion_not_found' };
   }
 
+  const forceSuggestionGeneration = shouldForceSuggestionGeneration(suggestion);
   const researchItem = suggestionToResearchItem(suggestion);
 
   if (researchItem.link) {
@@ -4677,11 +4748,22 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
       const recoveredSources = await discoverManualSecondarySources(researchItem.description || researchItem.title, researchItem);
       const recoveredPrimary = recoveredSources[0];
       if (!recoveredPrimary) {
-        await writeSkippedManifest(enrichedManualResearchItem.sourceResolutionError || 'manual_source_mismatch');
-        await markManualSuggestionFailed(pool, suggestionId, enrichedManualResearchItem.sourceResolutionError || 'manual_source_mismatch');
-        return { status: 'skipped', reason: enrichedManualResearchItem.sourceResolutionError || 'manual_source_mismatch' };
+        if (forceSuggestionGeneration) {
+          Object.assign(researchItem, enrichedManualResearchItem, {
+            description: [
+              researchItem.description,
+              enrichedManualResearchItem?.sourceArticleText,
+              `Aviso interno: la fuente no se pudo confirmar automáticamente (${enrichedManualResearchItem.sourceResolutionError || 'manual_source_mismatch'}), pero la generación fue solicitada explícitamente por el editor.`,
+            ].filter(Boolean).join(' '),
+          });
+        } else {
+          await writeSkippedManifest(enrichedManualResearchItem.sourceResolutionError || 'manual_source_mismatch');
+          await markManualSuggestionFailed(pool, suggestionId, enrichedManualResearchItem.sourceResolutionError || 'manual_source_mismatch');
+          return { status: 'skipped', reason: enrichedManualResearchItem.sourceResolutionError || 'manual_source_mismatch' };
+        }
+      } else {
+        Object.assign(researchItem, recoveredPrimary);
       }
-      Object.assign(researchItem, recoveredPrimary);
     } else {
       Object.assign(researchItem, enrichedManualResearchItem);
     }
@@ -4717,7 +4799,16 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
 
   activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
   console.log(`Geracao manual acionada pela pauta: ${suggestion.title} (${suggestionId})`);
-  let article = await generateArticle(manualResearchItems, internalLinks, []);
+  let article = forceSuggestionGeneration
+    ? await generateExplicitSuggestionArticle(manualResearchItems, internalLinks, [], '')
+    : await generateArticle(manualResearchItems, internalLinks, []);
+  if (article?.skip === true) {
+    const skipReason = cleanMarkdownLabel(article.skipReason || article.reason || '', '');
+    if (forceSuggestionGeneration) {
+      console.log(`Generación explícita solicitada por editor; se ignora descarte editorial automático: "${skipReason}".`);
+      article = await generateExplicitSuggestionArticle(manualResearchItems, internalLinks, [], skipReason);
+    }
+  }
   if (article?.skip === true) {
     if (researchItem.imageUrl && isSupabasePostImageUrl(researchItem.imageUrl)) {
       console.log(`Triagem padrão pulou pauta manual (${article.skipReason || 'sem motivo'}); tentando gerador visual específico.`);

@@ -32,6 +32,8 @@ const NewsItemsContext = createContext<NewsItemsContextValue>({
 const NEWS_FEED_CACHE_KEY = 'asnoticias.portal.news-feed.v3';
 const LEGACY_NEWS_FEED_CACHE_KEYS = ['formi.portal.news-feed.v1', 'asnoticias.portal.news-feed.v1', 'asnoticias.portal.news-feed.v2'];
 const NEWS_FEED_FETCH_TIMEOUT_MS = 9000;
+const NEWS_FEED_INITIAL_LIMIT = 48;
+const newsFeedSummaryFields = 'id, legacy_id, slug, title, subtitle, summary, category, tags, image_url, image_alt, image_caption, author_name, author_id, source_kind, status, is_breaking, is_featured, published_at, created_at, updated_at, deleted_at, editorial_meta';
 let memoryNewsFeed: CachedNewsFeed | null = null;
 
 function sortNews(items: NewsItem[]) {
@@ -89,7 +91,13 @@ export function NewsItemsProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), NEWS_FEED_FETCH_TIMEOUT_MS);
     try {
-      const response = await fetch(`/api/public-posts?limit=120&fresh=${Date.now()}`, {
+      const params = new URLSearchParams({
+        limit: String(NEWS_FEED_INITIAL_LIMIT),
+        offset: '0',
+        view: 'summary',
+        fresh: String(Date.now()),
+      });
+      const response = await fetch(`/api/public-posts?${params.toString()}`, {
         headers: { Accept: 'application/json' },
         signal: controller.signal,
       });
@@ -102,7 +110,15 @@ export function NewsItemsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadFromSupabase = useCallback(async () => {
-    const { data, error } = await supabase.rpc('get_published_posts_feed');
+    const { data, error } = await supabase
+      .from('posts')
+      .select(newsFeedSummaryFields)
+      .eq('status', 'published')
+      .is('deleted_at', null)
+      .or(`published_at.is.null,published_at.lte.${new Date().toISOString()}`)
+      .order('published_at', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false })
+      .limit(NEWS_FEED_INITIAL_LIMIT);
     if (error) throw error;
     return ((data || []) as DatabasePost[]).map(postToNewsItem).filter(isVisiblePublishedNews);
   }, []);

@@ -52,6 +52,7 @@ type PostTableColumnKey = 'news' | 'category' | 'status' | 'publication' | 'auth
 const SOCIAL_REPUBLISH_TIMEOUT_MS = 70000;
 const GENERATION_STATUS_POLL_TIMEOUT_MS = 15 * 60 * 1000;
 const GENERATION_STATUS_MAX_DELAY_MS = 12000;
+const EDITORIAL_POSTS_PAGE_SIZE = 50;
 
 function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -1076,18 +1077,14 @@ function savedStudioPublicationSettings(item: EditorialSuggestion): StudioPublic
   return {
     mode,
     scheduledAt: scheduledAt || defaultStudioPublicationSettings.scheduledAt,
-    channels: mode === 'review'
-      ? emptyStudioPublicationChannels()
-      : normalizeStudioPublicationChannels(options.channels, defaultStudioPublicationChannels),
+    channels: normalizeStudioPublicationChannels(options.channels, defaultStudioPublicationChannels),
   };
 }
 
 function publicationSettingsForSuggestion(item: EditorialSuggestion, fallback: StudioPublicationSettings) {
   const saved = savedStudioPublicationSettings(item);
   if (saved) return saved;
-  return fallback.mode === 'review'
-    ? { ...fallback, channels: emptyStudioPublicationChannels() }
-    : fallback;
+  return fallback;
 }
 
 function mapEditorialSuggestion(item: Record<string, unknown>): EditorialSuggestion {
@@ -1679,13 +1676,23 @@ async function fetchFormiAccountApiProfile(user: User) {
   }
 }
 
-async function fetchEditorialPostsApi() {
+interface EditorialPostsApiResult {
+  posts: DatabasePost[];
+  total: number | null;
+  hasMore: boolean;
+}
+
+async function fetchEditorialPostsApi(offset = 0, limit = EDITORIAL_POSTS_PAGE_SIZE): Promise<EditorialPostsApiResult> {
   try {
     const { data } = await supabase.auth.getSession();
     const accessToken = data.session?.access_token;
-    if (!accessToken) return [];
+    if (!accessToken) return { posts: [], total: null, hasMore: false };
 
-    const response = await fetch('/api/editorial-posts?limit=500', {
+    const params = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset),
+    });
+    const response = await fetch(`/api/editorial-posts?${params.toString()}`, {
       method: 'GET',
       cache: 'no-store',
       headers: {
@@ -1694,12 +1701,25 @@ async function fetchEditorialPostsApi() {
       },
     });
 
-    if (!response.ok) return [];
-    const payload = await response.json() as { posts?: DatabasePost[] };
-    return Array.isArray(payload.posts) ? payload.posts : [];
+    if (!response.ok) return { posts: [], total: null, hasMore: false };
+    const payload = await response.json() as { posts?: DatabasePost[]; total?: number; hasMore?: boolean };
+    return {
+      posts: Array.isArray(payload.posts) ? payload.posts : [],
+      total: Number.isFinite(Number(payload.total)) ? Number(payload.total) : null,
+      hasMore: payload.hasMore === true,
+    };
   } catch {
-    return [];
+    return { posts: [], total: null, hasMore: false };
   }
+}
+
+function mergePostsById(current: DatabasePost[], incoming: DatabasePost[]) {
+  const seen = new Set<string>();
+  return [...current, ...incoming].filter((post) => {
+    if (!post.id || seen.has(post.id)) return false;
+    seen.add(post.id);
+    return true;
+  });
 }
 
 function userFromFormiAppSession(appUser: FormiAppSessionUser): User {
@@ -4283,6 +4303,8 @@ export default function EditorialPage() {
   const [otpAutoSent, setOtpAutoSent] = useState(false);
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [posts, setPosts] = useState<DatabasePost[]>([]);
+  const [postsHasMore, setPostsHasMore] = useState(false);
+  const [postsLoadingMore, setPostsLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [postProcessingIds, setPostProcessingIds] = useState<string[]>([]);
@@ -4994,35 +5016,47 @@ export default function EditorialPage() {
 
   const loadPosts = useCallback(async (
     resolvedProfile: EditorialProfile | null = profileRef.current,
-    options: { silent?: boolean } = {},
+    options: { silent?: boolean; append?: boolean } = {},
   ) => {
     const hasRenderablePosts = postsRef.current.length > 0;
-    if (!hasRenderablePosts) setLoading(true);
+    const shouldAppend = options.append === true;
+    const offset = shouldAppend ? postsRef.current.length : 0;
+    if (shouldAppend) setPostsLoadingMore(true);
+    else if (!hasRenderablePosts) setLoading(true);
     setError('');
     setPostsLoadError('');
     if (!resolvedProfile || resolvedProfile.role === 'reader') {
       setPosts([]);
+      setPostsHasMore(false);
+      setPostsLoadingMore(false);
       setLoading(false);
       return;
     }
     try {
       let postsQuery = supabase
         .from('posts')
-        .select('*')
+        .select('*', { count: 'exact' })
         .is('deleted_at', null)
         .order('published_at', { ascending: false, nullsFirst: false })
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .range(offset, offset + EDITORIAL_POSTS_PAGE_SIZE - 1);
 
       if (resolvedProfile && resolvedProfile.role !== 'admin') {
         postsQuery = postsQuery.eq('author_id', resolvedProfile.id);
       }
 
-      const { data, error: loadError } = await postsQuery;
+      const { data, error: loadError, count } = await postsQuery;
       let loadedPosts = (data || []) as DatabasePost[];
+      let totalPosts = Number.isFinite(Number(count)) ? Number(count) : null;
+      let fallbackHasMore = false;
 
       if (loadError || (resolvedProfile.role === 'admin' && loadedPosts.length === 0)) {
-        const fallbackPosts = await fetchEditorialPostsApi();
-        if (fallbackPosts.length) loadedPosts = fallbackPosts;
+        const fallbackPosts = await fetchEditorialPostsApi(offset, EDITORIAL_POSTS_PAGE_SIZE);
+        if (fallbackPosts.posts.length) {
+          loadedPosts = fallbackPosts.posts;
+          totalPosts = fallbackPosts.total;
+          fallbackHasMore = fallbackPosts.hasMore;
+        }
       }
 
       if (loadError && loadedPosts.length === 0) {
@@ -5031,11 +5065,14 @@ export default function EditorialPage() {
         return;
       }
 
-      if (loadedPosts.length || !postsRef.current.length) setPosts(loadedPosts);
+      const nextPosts = shouldAppend ? mergePostsById(postsRef.current, loadedPosts) : loadedPosts;
+      if (loadedPosts.length || !postsRef.current.length || !shouldAppend) setPosts(nextPosts);
+      setPostsHasMore(totalPosts !== null ? nextPosts.length < totalPosts : fallbackHasMore || loadedPosts.length === EDITORIAL_POSTS_PAGE_SIZE);
     } catch {
       setPostsLoadError('No se pudieron cargar los contenidos ahora.');
       if (!options.silent) showToast('No se pudieron cargar las noticias. Se mantiene la lista anterior.', 'error');
     } finally {
+      setPostsLoadingMore(false);
       setLoading(false);
     }
   }, [showToast]);
@@ -5243,7 +5280,7 @@ export default function EditorialPage() {
           attachmentKinds: manualSuggestionForm.attachments.map((item) => item.kind),
           publicationMode: publicationSettings.mode,
           scheduledAt: publicationSettings.scheduledAt,
-          channels: publicationSettings.mode === 'review' ? emptyStudioPublicationChannels() : publicationSettings.channels,
+          channels: publicationSettings.channels,
         }),
       });
       const payload = await response.json().catch(() => null) as { ok?: boolean; suggestion?: Record<string, unknown>; error?: string } | null;
@@ -9978,8 +10015,8 @@ export default function EditorialPage() {
 	                                      <div className="grid gap-2">
 	                                        {studioChannelOptions.map((channel) => (
 	                                          (() => {
-	                                            const channelActive = studioPublicationSettings.mode !== 'review' && studioPublicationSettings.channels[channel.key];
-	                                            const channelDisabled = channel.disabled || studioPublicationSettings.mode === 'review';
+	                                            const channelActive = studioPublicationSettings.channels[channel.key];
+	                                            const channelDisabled = channel.disabled;
 	                                            return (
 	                                          <button
 	                                            key={channel.key}
@@ -10299,6 +10336,19 @@ export default function EditorialPage() {
 	                          })}
 	                        </tbody>
 	                      </table>
+	                      {postsHasMore && (
+	                        <div className="flex justify-center border-t border-background-200 bg-background-50 px-4 py-5">
+	                          <button
+	                            type="button"
+	                            onClick={() => void loadPosts(profileRef.current, { silent: true, append: true })}
+	                            disabled={postsLoadingMore}
+	                            className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-background-200 bg-white px-4 text-sm font-bold text-foreground-700 transition hover:border-accent-300 hover:text-accent-700 disabled:cursor-not-allowed disabled:opacity-60"
+	                          >
+	                            <i className={postsLoadingMore ? 'ri-loader-4-line animate-spin' : 'ri-add-line'} />
+	                            {postsLoadingMore ? 'Cargando...' : 'Cargar más contenidos'}
+	                          </button>
+	                        </div>
+	                      )}
 	                    </div>
 	                  )}
 	                </div>
