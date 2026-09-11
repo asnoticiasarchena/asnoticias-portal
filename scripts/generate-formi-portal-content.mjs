@@ -505,24 +505,69 @@ function getContentTokens(value) {
 const SOURCE_MATCH_GENERIC_TOKENS = new Set([
   'actualidad',
   'agenda',
+  'abaran',
+  'archena',
+  'blanca',
   'cultura',
+  'cieza',
+  'cotillas',
+  'espana',
   'evento',
   'eventos',
   'festival',
   'fiesta',
   'fiestas',
+  'general',
+  'interes',
+  'lorqui',
   'local',
+  'localidad',
+  'molina',
+  'murcia',
   'musica',
   'musical',
   'noticias',
+  'patronal',
+  'patronales',
+  'region',
   'regional',
+  'ricote',
+  'segura',
+  'septiembre',
   'servicio',
   'servicios',
+  'torres',
+  'vecinos',
+  'vega',
+  'villanueva',
 ]);
 
 function getSpecificContentTokens(value) {
   return [...new Set(getContentTokens(value)
     .filter((token) => (token.length >= 6 || /\d/.test(token)) && !SOURCE_MATCH_GENERIC_TOKENS.has(token)))];
+}
+
+function getDirectSourceMatchTokens(value) {
+  return getSpecificContentTokens(value)
+    .filter((token) => !/^\d{4}$/.test(token))
+    .filter((token) => !/^(noche|manana|tarde|viernes|sabado|domingo|lunes|martes|miercoles|jueves|fecha|programa|programacion)$/.test(token));
+}
+
+function getDirectSubjectTokenGroups(value) {
+  return extractNamedSubjects(value)
+    .map((subject) => subject
+      .split('-')
+      .filter((token) => token.length >= 4)
+      .filter((token) => !SOURCE_MATCH_GENERIC_TOKENS.has(token))
+      .filter((token) => !/^\d+$/.test(token)))
+    .filter((tokens) => tokens.length >= 2);
+}
+
+function sourceSharesDirectSubject(articleText, sourceTokens) {
+  return getDirectSubjectTokenGroups(articleText).some((tokens) => {
+    const shared = tokens.filter((token) => sourceTokens.has(token));
+    return shared.length >= Math.min(2, tokens.length);
+  });
 }
 
 function extractNamedSubjects(value) {
@@ -798,6 +843,11 @@ function sourceDirectlyMatchesArticle(source, article) {
   const sourceTokens = new Set(getSpecificContentTokens(sourceText));
   if (articleTokens.size < 3 || sourceTokens.size < 3) return false;
 
+  const directArticleTokens = getDirectSourceMatchTokens(articleText);
+  const directSharedTokens = directArticleTokens.filter((token) => sourceTokens.has(token));
+  const sharesDirectSubject = sourceSharesDirectSubject(articleText, sourceTokens);
+  if (directArticleTokens.length >= 2 && directSharedTokens.length < 2 && !sharesDirectSubject) return false;
+
   let overlap = 0;
   for (const token of articleTokens) {
     if (sourceTokens.has(token)) overlap += 1;
@@ -818,7 +868,11 @@ function sourceDirectlyMatchesArticle(source, article) {
   }
   const requiredOverlap = Math.max(3, Math.min(8, Math.ceil(articleTokens.size * 0.32)));
 
-  return (overlap >= requiredOverlap && concreteOverlap >= 2) || (sharedSubject && overlap >= 3 && concreteOverlap >= 1);
+  return (
+    (overlap >= requiredOverlap && concreteOverlap >= 2 && directSharedTokens.length >= 2)
+    || (sharesDirectSubject && overlap >= 3 && concreteOverlap >= 1)
+    || (sharedSubject && directSharedTokens.length >= 3 && overlap >= 4 && concreteOverlap >= 1)
+  );
 }
 
 function resolvedSourceMatchesOriginalItem(originalItem, resolvedItem) {
