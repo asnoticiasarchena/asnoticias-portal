@@ -355,9 +355,9 @@ async function fetchBuffer(url: string) {
   return Buffer.from(await response.arrayBuffer());
 }
 
-async function createSocialBackground(coverBuffer: Buffer, width: number, height: number) {
+async function createSocialBackground(coverBuffer: Buffer, width: number, height: number, position: string = 'center') {
   return sharp(coverBuffer)
-    .resize(width, height, { fit: 'cover', position: 'center' })
+    .resize(width, height, { fit: 'cover', position })
     .modulate({ brightness: 0.88, saturation: 0.95 })
     .jpeg({ quality: 92 })
     .toBuffer();
@@ -1253,7 +1253,8 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const chipY = headlineY - 118;
   const watermarkWidth = isStory ? 780 : 690;
 
-  const background = await createSocialBackground(coverBuffer, width, height);
+  const cropPosition = await chooseSocialCropPosition(coverBuffer, width, height);
+  const background = await createSocialBackground(coverBuffer, width, height, cropPosition);
 
   const logoBase64 = logoBuffer.toString('base64');
   const ctaPrefix = 'Saber más en ';
