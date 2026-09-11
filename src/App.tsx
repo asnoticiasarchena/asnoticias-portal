@@ -8,6 +8,7 @@ import { NewsItemsProvider } from "@/hooks/useNewsItems";
 import CookieConsent from "@/components/feature/CookieConsent";
 import PushPrompt from "@/components/feature/PushPrompt";
 import GoogleTag from "@/components/feature/GoogleTag";
+import InstallAppPrompt from "@/components/feature/InstallAppPrompt";
 
 function SupabaseHashErrorRedirect() {
   useEffect(() => {
@@ -102,6 +103,7 @@ function RouteScopedServices() {
         }
       `}</style>
       {!accountRoute && <CookieConsent />}
+      <InstallAppPrompt />
       <PushPrompt />
       <GoogleTag />
     </>

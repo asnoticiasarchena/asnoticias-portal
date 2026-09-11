@@ -1,3 +1,16 @@
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('fetch', () => {
+  // Keep a fetch handler so browsers can treat AS Noticias as an installable PWA
+  // without changing the site's network/cache behavior.
+});
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {

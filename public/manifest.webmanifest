@@ -1,0 +1,44 @@
+{
+  "name": "AS Noticias",
+  "short_name": "AS Noticias",
+  "description": "Noticias de Archena, Valle de Ricote, Murcia y alrededores.",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui", "browser"],
+  "background_color": "#f8f7f5",
+  "theme_color": "#087ea4",
+  "orientation": "portrait-primary",
+  "lang": "es-ES",
+  "categories": ["news", "magazines"],
+  "icons": [
+    {
+      "src": "/favicon-light.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon-light.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Últimas noticias",
+      "short_name": "Últimas",
+      "url": "/#noticias",
+      "icons": [{ "src": "/favicon-light.png", "sizes": "512x512", "type": "image/png" }]
+    },
+    {
+      "name": "Sugerir una pauta",
+      "short_name": "Pauta",
+      "url": "/sugerir-pauta",
+      "icons": [{ "src": "/favicon-light.png", "sizes": "512x512", "type": "image/png" }]
+    }
+  ],
+  "prefer_related_applications": false
+}
