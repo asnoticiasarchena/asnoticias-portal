@@ -3476,8 +3476,9 @@ Hard requirements:
 - Product stories must show/reimagine the actual product, packaging, label, logo or application from the source reference.
 - Brand/company stories must show the brand/logo/name applied in a plausible real place: wall sign, packaging, storefront, interface, campaign piece, office plaque or product use.
 - No unrelated people, no unrelated logos, no fake company names, no large title cards, no artificial news headline, no abstract gradients, no random charts, no generic office meeting, no generic phone-in-hand.
-- No staged institutional clichés: no leather dossier/folder on a table, no generic official building facade behind paperwork, no anonymous hands signing documents, no empty meeting table, no fake municipal crest embossed on objects, no symbolic paperwork still life.
-- If no usable real photo exists, create an organic documentary-style scene with people, place or action that feels like a natural local press photo, not a synthetic institutional illustration.
+- The image must look like a real, logical and contextual press photo: a believable subject, place, action or object directly connected to the article. It must immediately explain why this image belongs to this news item.
+- Reject artificial-looking or symbolic compositions that could fit any institutional article. Avoid staged still lifes, generic paperwork, empty facades, anonymous hands, fake official objects, abstract metaphors and any scene that feels like a stock illustration instead of local journalism.
+- If no usable real photo exists, create an organic documentary-style scene with people, place, object or action that feels like a natural local press photo, not a synthetic institutional illustration.
 - No readable text, no fake typography, no watermark and no made-up signage unless the visible logo/text is part of a real photographed public reference and is the subject of the story.
 - Before generating, answer the invisible reader questions implied by the article: who/what is the story about, why it matters, where it happens, and which concrete visual would make that immediately clear.
 - Compose for a 16:9 news cover crop with the essential subject centered, enough margin for responsive cropping and no important subject matter near the edges.`;
@@ -3738,8 +3739,9 @@ function buildManualFallbackImagePrompt(article, researchItem) {
     'If the story names public people, represent those named public figures in a credible journalistic scene related to the reported event.',
     'For bullfighting or local event stories, show the real event context: bullring, toreros, audience, arena atmosphere, and local setting, without fake text, posters, logos or headline overlays.',
     'No concept image, no symbolic stock photo, no generic city view, no unrelated people, no text card.',
-    'Never generate staged institutional clichés such as a leather folder/dossier on a desk, papers in front of a generic official facade, anonymous hands signing documents, empty meeting tables, fake crests embossed on objects or symbolic paperwork still life.',
-    'If there is no usable public image, make it feel like an organic local press photo with people, place or action, not a synthetic institutional illustration.',
+    'The image must look like a real, logical and contextual press photo: a believable subject, place, action or object directly connected to the article.',
+    'Reject artificial-looking or symbolic compositions that could fit any institutional article, including staged still lifes, generic paperwork, empty facades, anonymous hands, fake official objects, abstract metaphors and stock-like illustrations.',
+    'If there is no usable public image, make it feel like an organic local press photo with people, place, object or action.',
   ].filter(Boolean).join('\n');
 }
 
