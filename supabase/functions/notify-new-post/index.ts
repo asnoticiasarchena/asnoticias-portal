@@ -126,6 +126,7 @@ async function sendEmail(email: string, post: any) {
   if (!sendgridKey) throw new Error("SENDGRID_API_KEY no configurada");
   if (!templateId) throw new Error("SENDGRID_TEMPLATE_NEW_POST no configurado");
 
+  const subject = compactText(post.title);
   const postUrl = `${SITE_URL}/noticia/${post.slug}`;
   const unsubscribeUrl = await createUnsubscribeUrl(email, "newsletter");
   const imageUrl = absolutePortalUrl(post.image_url);
@@ -144,10 +145,12 @@ async function sendEmail(email: string, post: any) {
         "List-Unsubscribe": `<${unsubscribeUrl}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
+      subject,
       personalizations: [{
         to: [{ email }],
+        subject,
         dynamic_template_data: {
-          subject: `${post.is_breaking ? "Última hora: " : ""}${post.title}`,
+          subject,
           preheader: truncateText(post.summary || post.subtitle || post.title, 140),
           eyebrow: post.is_breaking ? "Última hora" : post.category || "AS Noticias",
           title: post.title,
@@ -295,6 +298,20 @@ Deno.serve(async (req) => {
     if (pushError) throw pushError;
 
     for (const subscription of pushSubscribers || []) {
+      const { data: reservedPush, error: pushReservationError } = await supabase
+        .from("post_push_notifications")
+        .insert({
+          post_id: post.id,
+          push_subscription_id: subscription.id,
+        })
+        .select("id")
+        .single();
+
+      if (pushReservationError) {
+        if (pushReservationError.code === "23505") continue;
+        throw pushReservationError;
+      }
+
       try {
         const ok = await sendPush(subscription, post);
         if (ok) {
@@ -303,6 +320,11 @@ Deno.serve(async (req) => {
             .from("push_subscriptions")
             .update({ last_notified_at: new Date().toISOString(), status: "active" })
             .eq("id", subscription.id);
+        } else {
+          await supabase
+            .from("post_push_notifications")
+            .delete()
+            .eq("id", reservedPush.id);
         }
       } catch (pushSendError) {
         const statusCode = (pushSendError as any)?.statusCode;
@@ -312,6 +334,10 @@ Deno.serve(async (req) => {
             .update({ status: "revoked" })
             .eq("id", subscription.id);
         } else {
+          await supabase
+            .from("post_push_notifications")
+            .delete()
+            .eq("id", reservedPush.id);
           console.error("push send error", pushSendError);
         }
       }
