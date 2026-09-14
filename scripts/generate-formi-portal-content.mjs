@@ -1773,12 +1773,45 @@ function extractMetaContent(markup, names = []) {
   return '';
 }
 
-function extractSourceArticleText(markup) {
-  const html = String(markup || '')
+function stripNonEditorialMarkup(markup) {
+  return String(markup || '')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
     .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
-    .replace(/<footer[\s\S]*?<\/footer>/gi, ' ');
+    .replace(/<header[\s\S]*?<\/header>/gi, ' ')
+    .replace(/<footer[\s\S]*?<\/footer>/gi, ' ')
+    .replace(/<aside[\s\S]*?<\/aside>/gi, ' ');
+}
+
+function extractEditorialArticleMarkup(markup) {
+  const html = stripNonEditorialMarkup(markup);
+  const articleBlocks = [...html.matchAll(/<article\b[^>]*>[\s\S]*?<\/article>/gi)]
+    .map((match) => match[0])
+    .filter((block) => stripHtml(block).replace(/\s+/g, ' ').trim().length >= 160);
+  if (articleBlocks.length) return articleBlocks.join('\n');
+
+  const mainBlocks = [...html.matchAll(/<main\b[^>]*>[\s\S]*?<\/main>/gi)]
+    .map((match) => match[0])
+    .filter((block) => stripHtml(block).replace(/\s+/g, ' ').trim().length >= 220);
+  if (mainBlocks.length) return mainBlocks.join('\n');
+
+  const editorialContainerPattern = /<(?:section|div)\b[^>]*(?:class|id)=["'][^"']*(?:article|articulo|noticia|news|post|entry|story|content|contenido|cuerpo|body|main)[^"']*["'][^>]*>[\s\S]*?<\/(?:section|div)>/gi;
+  const containerBlocks = [...html.matchAll(editorialContainerPattern)]
+    .map((match) => match[0])
+    .filter((block) => {
+      const text = stripHtml(block).replace(/\s+/g, ' ').trim();
+      if (text.length < 220) return false;
+      return /<p\b|<figure\b|<h[12]\b|<img\b/i.test(block);
+    })
+    .slice(0, 3);
+  if (containerBlocks.length) return containerBlocks.join('\n');
+
+  return '';
+}
+
+function extractSourceArticleText(markup) {
+  const html = extractEditorialArticleMarkup(markup) || stripNonEditorialMarkup(markup);
   const blocks = [
     ...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi),
     ...html.matchAll(/<h[23]\b[^>]*>([\s\S]*?)<\/h[23]>/gi),
@@ -1802,7 +1835,8 @@ function extractSourceArticleText(markup) {
 }
 
 function extractImagesFromMarkup(markup, baseUrl, options = {}) {
-  const html = String(markup || '');
+  const fullHtml = String(markup || '');
+  const html = extractEditorialArticleMarkup(fullHtml);
   const images = [];
   const seen = new Set();
   const add = (url, caption = '', source = '') => {
@@ -1817,9 +1851,21 @@ function extractImagesFromMarkup(markup, baseUrl, options = {}) {
     });
   };
 
-  if (options.includeMeta === true) {
-    add(extractImageUrlFromMarkup(html, baseUrl), extractMetaContent(html, ['og:title', 'twitter:title']), 'meta');
+  if (options.includeMeta === true && html) {
+    const metaImage = extractImageUrlFromMarkup(fullHtml, baseUrl);
+    const metaCaption = extractMetaContent(fullHtml, ['og:title', 'twitter:title']);
+    let metaFileName = '';
+    try {
+      metaFileName = decodeURIComponent(new URL(metaImage).pathname.split('/').pop() || '');
+    } catch {
+      metaFileName = '';
+    }
+    if (metaFileName && normalizeText(html).includes(normalizeText(metaFileName))) {
+      add(metaImage, metaCaption, 'source_article_meta_image');
+    }
   }
+
+  if (!html) return images;
 
   for (const figure of html.matchAll(/<figure\b[\s\S]*?<\/figure>/gi)) {
     const block = figure[0];
@@ -1831,6 +1877,7 @@ function extractImagesFromMarkup(markup, baseUrl, options = {}) {
 
   for (const img of html.matchAll(/<img\b[^>]*>/gi)) {
     const tag = img[0];
+    if (/<(?:svg|use)\b/i.test(tag)) continue;
     const src = tag.match(/(?:data-src|data-original|data-lazy-src|src)=["']([^"']+)["']/i)?.[1]
       || tag.match(/srcset=["']([^"'\s,]+)[^"']*["']/i)?.[1];
     const alt = tag.match(/alt=["']([^"']*)["']/i)?.[1] || '';
@@ -1882,9 +1929,9 @@ async function enrichResearchItemFromSource(item) {
     const html = await responseTextWithCharset(response);
     const sourceTitle = extractMetaContent(html, ['og:title', 'twitter:title']) || stripHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
     const sourceDescription = extractMetaContent(html, ['og:description', 'twitter:description', 'description']);
-    const sourceImage = extractImageUrlFromMarkup(html, url);
     const sourceArticleText = extractSourceArticleText(html);
     const sourceImages = extractImagesFromMarkup(html, url);
+    const sourceImage = sourceImages[0]?.imageUrl || '';
     const sourceEmbeds = extractEmbedsFromMarkup(html, url);
     const imageContext = sourceImages.length
       ? `Imágenes detectadas en la fuente:\n${sourceImages.map((image, index) => `${index + 1}. ${image.caption}\nURL: ${image.imageUrl}`).join('\n')}`
