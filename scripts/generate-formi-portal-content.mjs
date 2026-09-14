@@ -4481,7 +4481,9 @@ async function fetchVisualReferenceFromUrl(url) {
 }
 
 async function resolveVisualReferences(article, researchItems, slug) {
-  if (!needsVisualReference(article)) return [];
+  const manualInlineImages = Array.isArray(article.manualInlineImages) ? article.manualInlineImages : [];
+  const manualCoverImageUrl = normalizePublicUrl(article.manualCoverImageUrl || '');
+  if (!needsVisualReference(article) && !manualInlineImages.length && !manualCoverImageUrl) return [];
 
   const references = [];
   const addReference = async (rawReference, fallbackItem) => {
@@ -4493,14 +4495,42 @@ async function resolveVisualReferences(article, researchItems, slug) {
     if (!discoveredImageUrl && !isInstagramReference) return;
 
     const mirroredImageUrl = discoveredImageUrl ? await mirrorReferenceImageToSupabase(discoveredImageUrl, slug) : '';
+    const sourceKind = String(rawReference?.source || rawReference?.kind || '');
+    const finalImageUrl = mirroredImageUrl || (/manual_/i.test(sourceKind) ? discoveredImageUrl : '');
+    if (!finalImageUrl && !isInstagramReference) return;
     references.push({
       label: cleanMarkdownLabel(rawReference?.label || fallbackItem?.title || article.title, 'referência visual'),
       sourceUrl,
-      imageUrl: mirroredImageUrl,
+      imageUrl: finalImageUrl,
       embedKind: isInstagramReference ? 'instagram' : 'image',
+      source: sourceKind,
 	  caption: cleanMarkdownLabel(rawReference?.caption || fallbackItem?.description || `${article.title || 'Referencia visual de la noticia'}.`, 'Referencia visual de la noticia.'),
     });
   };
+
+  if (manualCoverImageUrl) {
+    await addReference({
+      label: 'Imagen de portada indicada por la redacción',
+      sourceUrl: manualCoverImageUrl,
+      imageUrl: manualCoverImageUrl,
+      caption: article.coverImageCaption || 'Imagen aportada por la redacción para la portada.',
+      source: 'manual_requested_cover',
+    }, null);
+  }
+
+  for (const image of manualInlineImages) {
+    const imageUrl = normalizePublicUrl(image?.imageUrl || image?.url);
+    if (!imageUrl) continue;
+    await addReference({
+      label: image?.label || 'Imagen adjunta por la redacción',
+      sourceUrl: imageUrl,
+      imageUrl,
+      caption: image?.caption || 'Imagen adjunta por la redacción.',
+      source: 'manual_inline_image',
+    }, null);
+  }
+
+  if (references.length) return references.slice(0, Math.max(2, Math.min(6, references.length)));
 
   for (const reference of Array.isArray(article.visualReferences) ? article.visualReferences : []) {
     await addReference(reference, null);
@@ -4589,6 +4619,17 @@ async function insertVisualReferenceBlocks(content, visualReferences, article, c
       || /^\[instagram\]\(https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[a-zA-Z0-9_-]+\/?\)/i.test(value);
   });
   if (!decision.needed || hasVisualBlock) return content;
+  const manualVisualReferences = visualReferences
+    .filter((reference) => /manual_inline_image|manual_requested_cover/i.test(String(reference?.source || '')))
+    .filter((reference) => reference?.embedKind === 'image' && reference.imageUrl);
+  if (manualVisualReferences.length) {
+    const insertAt = Math.min(decision.placementAfterParagraph, Math.max(1, content.length));
+    const blocks = manualVisualReferences.slice(0, 8).map((reference) => {
+      const alt = cleanMarkdownLabel(reference.caption || reference.label || article.title || 'Imagen de la noticia', 'Imagen de la noticia');
+      return `![${alt}](${normalizePublicUrl(reference.imageUrl, reference.sourceUrl)})`;
+    });
+    return [...content.slice(0, insertAt), ...blocks, ...content.slice(insertAt)];
+  }
   if (!visualReferences.length) {
     const generatedUrl = await generateInlineVisual(article, visualReferences);
     if (!generatedUrl) return content;
@@ -4628,6 +4669,15 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   ].join(' ').toLowerCase();
   const hasConcreteVisualSubject = /(novo logo|novo logotipo|nova identidade|rebrand|redesign|campanha|campaign|embalagem|packaging|interface|produto|product|sede|escrit[oó]rio|loja|showroom|key visual|wordmark|sistema visual|brand refresh)/i.test(articleText);
   const primaryUrl = resolveTrustedPrimarySourceUrl(article, researchItems);
+  const articleSourceItems = toArticleSourceItems(article);
+  const sourcePool = [...articleSourceItems, ...researchItems]
+    .filter((item) => {
+      if (item?.sourceResolutionRejected) return false;
+      const url = normalizePublicUrl(item?.link || item?.sourceUrl);
+      if (!url) return false;
+      if (primaryUrl && url === primaryUrl) return true;
+      return sourceDirectlyMatchesArticle(item, article);
+    });
   const addCandidate = (url, caption, source, baseUrl = '') => {
     const normalizedUrl = normalizePublicUrl(url, baseUrl);
     if (!normalizedUrl || seen.has(normalizedUrl)) return;
@@ -4669,7 +4719,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
         candidates.push({
           url: normalizedUrl,
           caption: cleanMarkdownLabel(reference.caption || reference.label || 'Referência visual pública citada na matéria.', 'Referência visual pública citada na matéria.'),
-          source: 'visual_reference',
+          source: reference.source || 'visual_reference',
           sourceName: reference.label || '',
           sourceUrl: normalizePublicUrl(reference.sourceUrl),
           sourceTier: '',
@@ -4678,15 +4728,6 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     }
   }
 
-  const articleSourceItems = toArticleSourceItems(article);
-  const sourcePool = [...articleSourceItems, ...researchItems]
-    .filter((item) => {
-      if (item?.sourceResolutionRejected) return false;
-      const url = normalizePublicUrl(item?.link || item?.sourceUrl);
-      if (!url) return false;
-      if (primaryUrl && url === primaryUrl) return true;
-      return sourceDirectlyMatchesArticle(item, article);
-    });
   const primary = sourcePool.find((item) => normalizePublicUrl(item?.link || item?.sourceUrl) === primaryUrl) || sourcePool[0];
   addSourceCandidate(primary, 'source_image');
   for (const item of sourcePool.slice(0, 6)) {
@@ -4724,6 +4765,8 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const scoreCoverCandidate = (candidate) => {
     const text = [candidate.url, candidate.caption, candidate.source].join(' ').toLowerCase();
     let score = 0;
+    if (/manual_requested_cover/i.test(candidate.source)) score += 120;
+    if (/manual_inline_image/i.test(candidate.source)) score += 30;
     if (/source_image|source_og_image|source_page_image/i.test(candidate.source)) score += 12;
     if (/visual_reference/i.test(candidate.source)) score += hasConcreteVisualSubject ? 7 : -4;
     if (candidateMatchesArticleSubject(candidate, article)) score += 12;
@@ -5149,6 +5192,21 @@ async function writeManifest(post) {
 function suggestionToResearchItem(suggestion) {
   const tags = Array.isArray(suggestion.tags) ? suggestion.tags.join(', ') : String(suggestion.tags || '');
   const territory = String(suggestion.territory || '').trim();
+  const attachmentUrls = normalizeSuggestionStringArray(suggestion.attachment_urls)
+    .map((url) => normalizePublicUrl(url))
+    .filter(Boolean);
+  const attachmentNames = normalizeSuggestionStringArray(suggestion.attachment_names);
+  const attachmentKinds = normalizeSuggestionStringArray(suggestion.attachment_kinds);
+  const attachmentImages = attachmentUrls
+    .map((url, index) => ({
+      imageUrl: url,
+      name: attachmentNames[index] || `Imagen adjunta ${index + 1}`,
+      kind: attachmentKinds[index] || '',
+      caption: attachmentNames[index]
+        ? `Imagen adjunta por la redacción: ${attachmentNames[index]}.`
+        : `Imagen adjunta por la redacción ${index + 1}.`,
+    }))
+    .filter((item) => isManualImageAttachment(item.imageUrl, item.kind, item.name));
   return {
     sourceName: String(suggestion.source_name || 'Pauta del radar AS Noticias'),
     sourceUrl: String(suggestion.source_url || ''),
@@ -5167,6 +5225,124 @@ function suggestionToResearchItem(suggestion) {
     suggestionId: suggestion.id,
     contentKind: suggestion.content_kind || 'article',
     suggestionScore: suggestion.score || null,
+    attachmentUrls,
+    attachmentNames,
+    attachmentKinds,
+    manualAttachmentImages: attachmentImages,
+    sourceImages: attachmentImages.map((image) => ({
+      imageUrl: image.imageUrl,
+      caption: image.caption,
+    })),
+  };
+}
+
+function normalizeSuggestionStringArray(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => String(item || '').trim())
+    .filter(Boolean);
+}
+
+function isManualImageAttachment(url, kind = '', name = '') {
+  const text = `${url || ''} ${kind || ''} ${name || ''}`;
+  return /^image\//i.test(String(kind || ''))
+    || /\.(?:jpe?g|png|webp|avif|gif|heic|heif|tiff?)(?:[?#].*)?$/i.test(text);
+}
+
+function manualAttachmentIntentText(suggestion) {
+  return normalizeText([
+    suggestion?.title,
+    suggestion?.summary,
+    suggestion?.reason,
+  ].filter(Boolean).join(' '));
+}
+
+function wantsManualAttachmentAsCover(suggestion) {
+  const text = manualAttachmentIntentText(suggestion);
+  return /\b(capa|cover|portada|imagen principal|foto principal|imagem principal)\b/i.test(text)
+    || /\b(usa|usar|use|utiliza|utilizar|coloca|poner|pon|mete|inserta)\b.{0,80}\b(imagen|imagem|foto|anexo|adjunto)\b.{0,80}\b(capa|cover|portada|principal)\b/i.test(text)
+    || /\b(capa|cover|portada|principal)\b.{0,80}\b(imagen|imagem|foto|anexo|adjunto)\b/i.test(text);
+}
+
+function wantsManualAttachmentGallery(suggestion) {
+  const text = manualAttachmentIntentText(suggestion);
+  return /\b(galeria|galer[ií]a|galeria de fotos|fotos no artigo|fotos en el art[ií]culo|imagenes en el art[ií]culo|im[aá]genes en el art[ií]culo)\b/i.test(text)
+    || /\b(inserir|inserta|insertar|coloca|poner|pon|usa|usar|use|utiliza|utilizar)\b.{0,80}\b(fotos|imagens|imagenes|im[aá]genes|anexos|adjuntos)\b/i.test(text);
+}
+
+function selectManualCoverImage(images, suggestion) {
+  if (!images.length) return null;
+  const text = manualAttachmentIntentText(suggestion);
+  const ordinalMatch = text.match(/\b(?:imagen|imagem|foto|anexo|adjunto)\s*(?:n[ºo.]?\s*)?([1-9]\d*)\b/i)
+    || text.match(/\b(?:primeira|primera|first)\s+(?:imagen|imagem|foto|anexo|adjunto)\b/i)
+    || text.match(/\b(?:segunda|second)\s+(?:imagen|imagem|foto|anexo|adjunto)\b/i)
+    || text.match(/\b(?:terceira|tercera|third)\s+(?:imagen|imagem|foto|anexo|adjunto)\b/i);
+  if (ordinalMatch) {
+    const ordinalWords = ['primeira', 'primera', 'first', 'segunda', 'second', 'terceira', 'tercera', 'third'];
+    const wordIndex = ordinalWords.findIndex((word) => new RegExp(`\\b${word}\\b`, 'i').test(text));
+    const explicitIndex = ordinalMatch[1] ? Number.parseInt(ordinalMatch[1], 10) - 1 : (wordIndex <= 2 ? 0 : wordIndex <= 4 ? 1 : 2);
+    if (images[explicitIndex]) return images[explicitIndex];
+  }
+
+  for (const image of images) {
+    const name = normalizeText(image.name || '').replace(/\.[a-z0-9]+$/i, '').trim();
+    if (name.length >= 4 && text.includes(name)) return image;
+  }
+
+  return images[0];
+}
+
+function applyManualAttachmentDirectivesToArticle(article, researchItem, suggestion) {
+  const images = Array.isArray(researchItem?.manualAttachmentImages)
+    ? researchItem.manualAttachmentImages
+    : [];
+  if (!images.length) return article;
+
+  const useCover = wantsManualAttachmentAsCover(suggestion);
+  const useGallery = wantsManualAttachmentGallery(suggestion);
+  if (!useCover && !useGallery) return article;
+
+  const coverImage = selectManualCoverImage(images, suggestion) || images[0];
+  const visualReferences = Array.isArray(article?.visualReferences) ? [...article.visualReferences] : [];
+  if (useCover && coverImage?.imageUrl) {
+    visualReferences.unshift({
+      label: 'Imagen de portada indicada por la redacción',
+      sourceUrl: coverImage.imageUrl,
+      imageUrl: coverImage.imageUrl,
+      embedKind: 'image',
+      source: 'manual_requested_cover',
+      caption: coverImage.caption || 'Imagen aportada por la redacción para la portada.',
+    });
+  }
+
+  const inlineImages = useGallery
+    ? images.map((image, index) => ({
+      imageUrl: image.imageUrl,
+      caption: image.caption || `Imagen adjunta por la redacción ${index + 1}.`,
+    }))
+    : [];
+
+  return {
+    ...article,
+    visualReferences,
+    manualCoverImageUrl: useCover ? coverImage?.imageUrl || '' : '',
+    manualInlineImages: inlineImages,
+    inlineVisual: useGallery
+      ? {
+        needed: true,
+        reason: 'La redacción pidió insertar las imágenes adjuntas en el artículo.',
+        caption: inlineImages[0]?.caption || 'Imagen adjunta por la redacción.',
+        placementAfterParagraph: 2,
+        generateIfMissing: false,
+        prompt: '',
+      }
+      : article.inlineVisual,
+    imagePrompt: useCover
+      ? [
+        article.imagePrompt,
+        `Use la imagen adjunta indicada por la redacción como base visual obligatoria de la portada. Mantenga el sujeto real y conviértala en una portada editorial 16:9 limpia, lógica y contextual para AS Noticias, sin bordes, sin barras laterales, sin flyer ni texto añadido.`,
+      ].filter(Boolean).join('\n\n')
+      : article.imagePrompt,
   };
 }
 
@@ -5226,8 +5402,8 @@ const DEFAULT_PUBLICATION_CHANNELS = {
   instagram_story: true,
   instagram_feed: true,
   x_twitter: true,
-  youtube: false,
-  tiktok: false,
+  youtube: true,
+  tiktok: true,
   linkedin: true,
   threads: true,
   facebook: true,
@@ -5379,6 +5555,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     await markManualSuggestionFailed(pool, suggestionId, finalReason);
     return { status: 'skipped', reason: finalReason };
   }
+  article = applyManualAttachmentDirectivesToArticle(article, researchItem, suggestion);
   article = ensureManualArticleImagePrompt(article, researchItem);
 
   const post = await normalizeArticle({

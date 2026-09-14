@@ -3095,6 +3095,20 @@ function processItemSupabaseWithManualTimeout(item: any) {
   );
 }
 
+async function processDueSocialQueue(limit: number, postId?: string, platform?: string) {
+  const claimed = await claimDueItemsSupabase(limit, postId, platform);
+  const results: any[] = [];
+  for (const item of claimed) {
+    try {
+      results.push(await processItemSupabaseWithManualTimeout(item));
+    } catch (error) {
+      const failed = await markFailedSupabase(item, error);
+      results.push({ id: item.id, platform: item.platform, ...failed });
+    }
+  }
+  return results;
+}
+
 export default async function handler(request, response) {
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
   response.setHeader('Cache-Control', 'no-store');
@@ -3147,16 +3161,7 @@ export default async function handler(request, response) {
         });
         return;
       }
-      const claimed = await claimDueItemsSupabase(1, postId, platform);
-      const results: any[] = [];
-      for (const item of claimed) {
-        try {
-          results.push(await processItemSupabaseWithManualTimeout(item));
-        } catch (error) {
-          const failed = await markFailedSupabase(item, error);
-          results.push({ id: item.id, platform: item.platform, ...failed });
-        }
-      }
+      const results = await processDueSocialQueue(1, postId, platform);
       response.status(200).json({ success: true, processed: results.length, results });
       return;
     }
@@ -3185,7 +3190,11 @@ export default async function handler(request, response) {
           alreadyHandled: enqueued.alreadyHandled,
         });
       }
-      response.status(202).json({ success: true, enqueued: results.length, results });
+      const processNow = body.processNow !== false && body.process_now !== false;
+      const processed = processNow
+        ? await processDueSocialQueue(Math.max(1, Math.min(platforms.length, 10)), postId)
+        : [];
+      response.status(processNow ? 200 : 202).json({ success: true, enqueued: results.length, processed: processed.length, results, processedResults: processed });
       return;
     }
     if (action === 'republish-reel') {
@@ -3200,18 +3209,13 @@ export default async function handler(request, response) {
       response.status(401).json({ success: false, error: 'Nao autorizado.' });
       return;
     }
-    const scheduled = await publishDueScheduledPostsSupabase();
-    const scheduledReels = await processDueScheduledReelsSupabase(limit);
-    const claimed = await claimDueItemsSupabase(limit, postId || undefined);
-    const results: any[] = [];
-    for (const item of claimed) {
-      try {
-        results.push(await processItemSupabaseWithManualTimeout(item));
-      } catch (error) {
-        const failed = await markFailedSupabase(item, error);
-        results.push({ id: item.id, platform: item.platform, ...failed });
-      }
-    }
+    const scheduled = postId
+      ? { published: 0, notified: 0, failedNotifications: 0, postIds: [] as string[] }
+      : await publishDueScheduledPostsSupabase();
+    const scheduledReels = postId
+      ? { processed: 0, published: 0, failed: 0, results: [] as any[] }
+      : await processDueScheduledReelsSupabase(limit);
+    const results = await processDueSocialQueue(limit, postId || undefined);
     response.status(200).json({
       success: true,
       scheduled,

@@ -795,17 +795,17 @@ const emptyManualSuggestionForm: ManualSuggestionFormState = {
 };
 
 const defaultStudioPublicationChannels: Record<StudioChannelKey, boolean> = {
-  push: false,
-  email: false,
-  whatsapp_channel: false,
-  instagram_story: false,
-  instagram_feed: false,
-  x_twitter: false,
-  youtube: false,
-  tiktok: false,
-  linkedin: false,
-  threads: false,
-  facebook: false,
+  push: true,
+  email: true,
+  whatsapp_channel: true,
+  instagram_story: true,
+  instagram_feed: true,
+  x_twitter: true,
+  youtube: true,
+  tiktok: true,
+  linkedin: true,
+  threads: true,
+  facebook: true,
 };
 
 const studioChannelOptions: Array<{ key: StudioChannelKey; label: string; icon: string; disabled?: boolean }> = [
@@ -5920,6 +5920,21 @@ export default function EditorialPage() {
     }
   }, []);
 
+  const processQueuedSocialChannelsAfterPublish = useCallback(async (postId: string) => {
+    if (!postId) return;
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (!accessToken) return;
+    await fetch(`/api/portal-social-publish?post_id=${encodeURIComponent(postId)}&limit=10`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    }).catch(() => null);
+  }, []);
+
   const socialStatusByPlatform = useMemo(() => {
     return socialPublicationRows.filter((item) => item.post_id === socialMediaPost?.id).reduce<Record<string, SocialPublicationStatus>>((acc, item) => {
       const current = acc[item.platform];
@@ -7003,6 +7018,8 @@ export default function EditorialPage() {
           }
           if (shouldPublishSocial) {
             await enqueueSocialChannelsAfterSave(savedPost, selectedSocialPlatforms);
+          } else if (shouldNotifyNewPost) {
+            await processQueuedSocialChannelsAfterPublish(savedPost.id);
           }
           await loadPosts();
           await loadEditorialMetrics();
@@ -7144,6 +7161,7 @@ export default function EditorialPage() {
       }
       if (nextStatus === 'published') {
         void supabase.functions.invoke('notify-new-post', { body: { post_id: updatedPost.id } })
+          .then(() => processQueuedSocialChannelsAfterPublish(updatedPost.id))
           .catch(() => null)
           .finally(() => setPostProcessingIds((current) => current.filter((id) => id !== updatedPost.id)));
       }
@@ -7187,6 +7205,7 @@ export default function EditorialPage() {
       void (async () => {
         try {
           await supabase.functions.invoke('notify-new-post', { body: { post_id: updatedPost.id } }).catch(() => null);
+          await processQueuedSocialChannelsAfterPublish(updatedPost.id);
           await loadPosts();
           await loadEditorialMetrics();
         } finally {

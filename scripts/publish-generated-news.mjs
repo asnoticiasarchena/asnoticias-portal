@@ -14,6 +14,7 @@ function readEnv(...names) {
 const DATABASE_URL = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL');
 const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace(/\/+$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
+const PORTAL_PUBLIC_URL = readEnv('PORTAL_PUBLIC_URL', 'SITE_URL', 'VITE_SITE_URL') || 'https://asnoticias.es';
 const SENDGRID_API_KEY = readEnv('SENDGRID_API_KEY');
 const SENDGRID_FROM_EMAIL = readEnv('SENDGRID_FROM_EMAIL') || 'news@asnoticias.es';
 const SENDGRID_FROM_NAME = readEnv('SENDGRID_FROM_NAME') || 'AS Noticias';
@@ -256,6 +257,26 @@ async function notifyPost(postId) {
   return data;
 }
 
+async function processPostSocialQueue(postId) {
+  if (!SUPABASE_SERVICE_ROLE_KEY) return { skipped: 'service_role_missing' };
+  const endpoint = new URL('/api/portal-social-publish', PORTAL_PUBLIC_URL.replace(/\/+$/, ''));
+  endpoint.searchParams.set('post_id', postId);
+  endpoint.searchParams.set('limit', '10');
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({}),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false) {
+    return { skipped: `social_publish_failed_${response.status}`, error: data?.error || '' };
+  }
+  return data;
+}
+
 function normalizeEmail(value) {
   return String(value || '').trim().toLowerCase();
 }
@@ -389,8 +410,11 @@ async function main() {
       console.log(`Post validado sem publicar agora (${published.skippedPublish}): ${published.title} (${published.slug})`);
     } else {
       const notify = await notifyPost(published.id);
+      const social = await processPostSocialQueue(published.id);
       console.log(`Post publicado apos validacao: ${published.title} (${published.slug})`);
       if (notify?.skipped) console.log(`Notificacao: ${notify.skipped}`);
+      if (social?.skipped) console.log(`Social: ${social.skipped}${social.error ? ` (${social.error})` : ''}`);
+      else console.log(`Social processado imediatamente: ${social.processed || 0}`);
     }
   } finally {
     await pool.end();

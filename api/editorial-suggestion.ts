@@ -298,17 +298,17 @@ function normalizeContentKind(value: unknown) {
 const allowedPublicationModes = new Set(['now', 'scheduled', 'review']);
 const allowedPublicationChannels = new Set(['push', 'email', 'whatsapp_channel', 'instagram_story', 'instagram_feed', 'x_twitter', 'youtube', 'tiktok', 'linkedin', 'threads', 'facebook']);
 const defaultPublicationChannels: Record<string, boolean> = {
-  push: false,
-  email: false,
-  whatsapp_channel: false,
-  instagram_story: false,
-  instagram_feed: false,
-  x_twitter: false,
-  youtube: false,
-  tiktok: false,
-  linkedin: false,
-  threads: false,
-  facebook: false,
+  push: true,
+  email: true,
+  whatsapp_channel: true,
+  instagram_story: true,
+  instagram_feed: true,
+  x_twitter: true,
+  youtube: true,
+  tiktok: true,
+  linkedin: true,
+  threads: true,
+  facebook: true,
 };
 
 const manualCategoryOptions = [
@@ -1071,7 +1071,12 @@ export default async function handler(request, response) {
       const summary = [
         prompt,
         attachmentUrl ? `Material adjunto para análisis editorial: ${attachmentUrl}` : '',
-        attachmentUrls.length ? `Materiales adjuntos para análisis editorial:\n${attachmentUrls.map((url, index) => `${index + 1}. ${url}`).join('\n')}` : '',
+        attachmentUrls.length ? `Materiales adjuntos de la redacción, en el orden enviado:\n${attachmentUrls.map((url, index) => {
+          const name = attachmentNames[index] ? ` (${attachmentNames[index]})` : '';
+          const kind = attachmentKinds[index] ? ` [${attachmentKinds[index]}]` : '';
+          return `${index + 1}. ${url}${name}${kind}`;
+        }).join('\n')}` : '',
+        attachmentUrls.length ? 'Regla editorial para anexos: si el prompt pide usar una imagen como portada/capa, crear galería o insertar fotos dentro del artículo, el generador debe obedecer esa instrucción y usar esos archivos como material visual de la pieza, sin tratarlos como fuente pública en las referencias.' : '',
         referenceUrl ? `Referencia principal: ${referenceUrl}` : '',
         !referenceUrl && promptUrl ? `Referencia detectada en el prompt: ${promptUrl}` : '',
         !firstAttachmentUrl && !referenceUrl ? 'Pauta manual enviada solo con prompt. El generador debe investigar fuentes secundarias recientes y verificar hechos antes de publicar.' : '',
