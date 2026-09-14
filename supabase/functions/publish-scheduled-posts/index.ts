@@ -13,6 +13,26 @@ function json(body: unknown, status = 200) {
   });
 }
 
+async function postJsonWithTimeout(url: string, payload: unknown, headers: Record<string, string>, timeoutMs = 180000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify(payload || {}),
+    });
+    const body = await response.json().catch(async () => ({ text: await response.text().catch(() => "") }));
+    return { ok: response.ok, status: response.status, body };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST" && req.method !== "GET") {
@@ -58,6 +78,9 @@ Deno.serve(async (req) => {
 
     const notified: string[] = [];
     const failedNotifications: string[] = [];
+    const socialProcessed: Array<{ postId: string; processed: number }> = [];
+    const failedSocial: string[] = [];
+    const portalUrl = (Deno.env.get("PORTAL_PUBLIC_URL") || Deno.env.get("SITE_URL") || "https://asnoticias.es").replace(/\/+$/, "");
 
     for (const postId of postIds) {
       try {
@@ -74,6 +97,25 @@ Deno.serve(async (req) => {
       } catch {
         failedNotifications.push(postId);
       }
+
+      try {
+        const endpoint = new URL("/api/portal-social-publish", portalUrl);
+        endpoint.searchParams.set("post_id", postId);
+        endpoint.searchParams.set("limit", "10");
+        const social = await postJsonWithTimeout(
+          endpoint.toString(),
+          { source: "scheduled-post-immediate-dispatch", post_id: postId },
+          { Authorization: `Bearer ${serviceKey}` },
+          240000,
+        );
+        if (social.ok && social.body?.success !== false) {
+          socialProcessed.push({ postId, processed: Number(social.body?.processed || 0) });
+        } else {
+          failedSocial.push(postId);
+        }
+      } catch {
+        failedSocial.push(postId);
+      }
     }
 
     return json({
@@ -81,6 +123,8 @@ Deno.serve(async (req) => {
       published: postIds.length,
       notified: notified.length,
       failed_notifications: failedNotifications.length,
+      social_processed: socialProcessed.reduce((total, item) => total + item.processed, 0),
+      failed_social: failedSocial.length,
     });
   } catch (error) {
     console.error("publish-scheduled-posts error", error);

@@ -180,7 +180,7 @@ async function loadPost(pool, id) {
 async function validatePost(pool, post) {
   if (!post) throw new Error('Post gerado nao encontrado.');
   if (post.deleted_at) throw new Error('Post gerado foi removido.');
-  if (!['draft', 'scheduled', 'pending_review'].includes(post.status)) throw new Error(`Status inesperado no post gerado: ${post.status}`);
+  if (!['draft', 'scheduled', 'pending_review', 'published'].includes(post.status)) throw new Error(`Status inesperado no post gerado: ${post.status}`);
   const scriptIssue = findPostSpanishTextScriptIssue(post);
   if (scriptIssue) {
     throw new Error(`Texto editorial contem caracteres no latinos em ${scriptIssue.field}: ${scriptIssue.sample}`);
@@ -211,6 +211,16 @@ async function validatePost(pool, post) {
 }
 
 async function publishPost(pool, post) {
+  if (post.status === 'published') {
+    return {
+      id: post.id,
+      slug: post.slug,
+      title: post.title,
+      status: post.status,
+      published_at: post.published_at,
+      alreadyPublished: true,
+    };
+  }
   if (post.status === 'scheduled' || post.status === 'pending_review') {
     return {
       id: post.id,
@@ -408,6 +418,11 @@ async function main() {
     await markSuggestionPublished(pool, manifest, published);
     if (published.skippedPublish) {
       console.log(`Post validado sem publicar agora (${published.skippedPublish}): ${published.title} (${published.slug})`);
+    } else if (published.alreadyPublished) {
+      const social = await processPostSocialQueue(published.id);
+      console.log(`Post já estava publicado; fila social conferida imediatamente: ${published.title} (${published.slug})`);
+      if (social?.skipped) console.log(`Social: ${social.skipped}${social.error ? ` (${social.error})` : ''}`);
+      else console.log(`Social processado imediatamente: ${social.processed || 0}`);
     } else {
       const notify = await notifyPost(published.id);
       const social = await processPostSocialQueue(published.id);

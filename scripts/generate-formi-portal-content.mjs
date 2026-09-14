@@ -1125,6 +1125,10 @@ function shouldUseCandidateAsRawCover(candidate = {}) {
   return true;
 }
 
+function isManualRequestedCoverCandidate(candidate = {}) {
+  return /manual_requested_cover/i.test(String(candidate?.source || ''));
+}
+
 function isTransientDatabaseError(error) {
   const message = String(error?.message || error || '');
   return /(EMAXCONNSESSION|max clients|too many clients|connection terminated|timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|57P01|53300|08006)/i.test(message);
@@ -1591,6 +1595,25 @@ function normalizePublicUrl(value, baseUrl = '') {
     const url = new URL(raw, baseUrl || undefined);
     if (!['http:', 'https:'].includes(url.protocol)) return '';
     return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function normalizeCoverImageIdentityUrl(value, baseUrl = '') {
+  const normalizedUrl = normalizePublicUrl(value, baseUrl);
+  if (!normalizedUrl) return '';
+  try {
+    const url = new URL(normalizedUrl);
+    url.hash = '';
+    url.search = '';
+    url.hostname = url.hostname.replace(/^www\./i, '').toLowerCase();
+    url.protocol = 'https:';
+    const normalizedPath = decodeURIComponent(url.pathname || '/')
+      .replace(/\/asset\/[^/]+\/media\//i, '/media/')
+      .replace(/\/+/g, '/')
+      .replace(/\/+$/, '');
+    return `${url.protocol}//${url.hostname}${normalizedPath}`.toLowerCase();
   } catch {
     return '';
   }
@@ -2099,6 +2122,34 @@ async function fetchUsedSourceUrls(pool) {
     'fontes ja usadas',
   );
   return new Set(rows.map((row) => normalizePublicUrl(row.url)).filter(Boolean));
+}
+
+async function fetchUsedCoverImageKeys(pool) {
+  if (!pool) return new Set();
+  const { rows } = await queryWithRetry(pool,
+    `
+    select image_url, editorial_meta->>'coverImageOriginalUrl' as original_url
+    from public.posts
+    where deleted_at is null
+      and status in (
+        'published'::public.post_status,
+        'scheduled'::public.post_status,
+        'pending_review'::public.post_status,
+        'draft'::public.post_status
+      )
+      and coalesce(created_at, published_at, now()) >= now() - interval '180 days'
+    `,
+    [],
+    'capas ja usadas',
+  );
+  const keys = new Set();
+  for (const row of rows) {
+    const imageKey = normalizeCoverImageIdentityUrl(row.image_url);
+    const originalKey = normalizeCoverImageIdentityUrl(row.original_url);
+    if (imageKey) keys.add(imageKey);
+    if (originalKey) keys.add(originalKey);
+  }
+  return keys;
 }
 
 async function fetchRecentTopics(pool) {
@@ -3847,21 +3898,22 @@ async function shouldUseManualCandidateAsCover(candidate) {
   if (width < 960 || height < 540) return false;
   const ratio = width / height;
   const text = normalizeText([candidate?.url, candidate?.caption, candidate?.source, candidate?.sourceName].join(' '));
-  const looksLikePosterOrArtwork = /manual-suggestions|cartel|poster|arte|flyer|convocatoria|programacion|programación|texto|story|stories/i.test(text);
+  const looksLikePosterOrArtwork = /cartel|poster|arte|flyer|convocatoria|programacion|programación|texto|story|stories/i.test(text);
   if (looksLikePosterOrArtwork || isLikelyPosterOrBannerCoverCandidate(candidate)) return false;
   if (ratio < 1.45 || ratio > 2.05) return false;
   if (isLikelyWeakCoverImageCandidate(candidate?.url, candidate?.caption)) return false;
   return true;
 }
 
-async function mirrorReferenceImageToSupabase(imageUrl, slug) {
+async function mirrorReferenceImageToSupabase(imageUrl, slug, options = {}) {
   if (!imageUrl || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return imageUrl;
   if (/\.svg(?:$|[?#])/i.test(imageUrl)) return '';
+  const allowManualCover = options.allowManualCover === true;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
-    if (isLikelyWeakCoverImageCandidate(imageUrl)) {
+    if (!allowManualCover && isLikelyWeakCoverImageCandidate(imageUrl)) {
       return '';
     }
 
@@ -3882,7 +3934,7 @@ async function mirrorReferenceImageToSupabase(imageUrl, slug) {
     const buffer = Buffer.from(await response.arrayBuffer());
     if (!buffer.length) return imageUrl;
     const metadata = await sharp(buffer).metadata().catch(() => ({}));
-    if ((metadata.width && metadata.width < 960) || (metadata.height && metadata.height < 540)) {
+    if (!allowManualCover && ((metadata.width && metadata.width < 960) || (metadata.height && metadata.height < 540))) {
       return '';
     }
     if (imageUrl.startsWith(`${SUPABASE_URL}/storage/v1/object/public/post-images/`)) {
@@ -4658,7 +4710,7 @@ async function insertVisualReferenceBlocks(content, visualReferences, article, c
   return content;
 }
 
-async function resolveArticleCoverImage(article, researchItems, visualReferences, slug) {
+async function resolveArticleCoverImage(article, researchItems, visualReferences, slug, usedCoverImageKeys = new Set()) {
   const candidates = [];
   const seen = new Set();
   const articleText = [
@@ -4713,15 +4765,20 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
 
   for (const reference of visualReferences) {
     if (reference?.embedKind === 'image' && reference.imageUrl) {
-      const normalizedUrl = normalizePublicUrl(reference.imageUrl, reference.sourceUrl);
+      const referenceSource = String(reference?.source || '');
+      const referenceSourceUrl = normalizePublicUrl(reference.sourceUrl);
+      const candidateUrl = /manual_requested_cover/i.test(referenceSource) && referenceSourceUrl
+        ? referenceSourceUrl
+        : reference.imageUrl;
+      const normalizedUrl = normalizePublicUrl(candidateUrl, reference.sourceUrl);
       if (normalizedUrl && !seen.has(normalizedUrl)) {
         seen.add(normalizedUrl);
         candidates.push({
           url: normalizedUrl,
           caption: cleanMarkdownLabel(reference.caption || reference.label || 'Referência visual pública citada na matéria.', 'Referência visual pública citada na matéria.'),
-          source: reference.source || 'visual_reference',
+          source: referenceSource || 'visual_reference',
           sourceName: reference.label || '',
-          sourceUrl: normalizePublicUrl(reference.sourceUrl),
+          sourceUrl: referenceSourceUrl,
           sourceTier: '',
         });
       }
@@ -4781,7 +4838,36 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     return score;
   };
 
-  const sortedCandidates = [...candidates].sort((a, b) => scoreCoverCandidate(b) - scoreCoverCandidate(a));
+  const candidateAlreadyUsed = (candidate) => {
+    const key = normalizeCoverImageIdentityUrl(candidate?.url);
+    return Boolean(key && usedCoverImageKeys.has(key));
+  };
+  const markCoverImageUsed = (value) => {
+    const key = normalizeCoverImageIdentityUrl(value);
+    if (key) usedCoverImageKeys.add(key);
+  };
+  const availableCandidates = candidates.filter((candidate) => {
+    if (!candidateAlreadyUsed(candidate)) return true;
+    console.log(`Capa candidata ignorada porque a imagem original já foi usada em outro post: ${candidate.url}`);
+    return false;
+  });
+  const sortedCandidates = [...availableCandidates].sort((a, b) => scoreCoverCandidate(b) - scoreCoverCandidate(a));
+  const manualRequestedCover = sortedCandidates.find((candidate) => isManualRequestedCoverCandidate(candidate));
+  if (manualRequestedCover?.url) {
+    const mirroredUrl = await mirrorReferenceImageToSupabase(manualRequestedCover.url, slug, { allowManualCover: true });
+    if (isSupabasePostImageUrl(mirroredUrl)) {
+      markCoverImageUsed(manualRequestedCover.url);
+      markCoverImageUsed(mirroredUrl);
+      console.log(`Usou imagem anexada indicada pela redação como capa final: ${article.title || 'sem titulo'}`);
+      return {
+        url: mirroredUrl,
+        caption: manualRequestedCover.caption,
+        source: 'manual_requested_cover',
+        originalUrl: manualRequestedCover.url,
+      };
+    }
+    console.log(`Imagem indicada pela redação como capa não pôde ser processada; gerador tentará recompor: ${manualRequestedCover.url}`);
+  }
   const generationReferenceCandidates = sortedCandidates
     .filter((candidate) => !isLikelyWeakCoverImageCandidate(candidate.url, candidate.caption))
     .filter((candidate) => candidateMatchesArticleSubject(candidate, article) || !isLikelySourceBrandingImage(candidate))
@@ -4815,6 +4901,8 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
       const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
       if (isSupabasePostImageUrl(mirroredUrl)) {
         console.log(`Usou imagem real da fonte como capa: ${article.title || 'sem titulo'}`);
+        markCoverImageUsed(candidate.url);
+        markCoverImageUsed(mirroredUrl);
         return {
           url: mirroredUrl,
           caption: candidate.caption,
@@ -4830,11 +4918,14 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     generationReferenceCandidates.length ? generationReferenceCandidates : concreteReferenceCandidates,
   );
   if (generatedFromReferenceUrl) {
+    const sourceOriginalUrl = generationReferenceCandidates[0]?.url || concreteReferenceCandidates[0]?.url || '';
+    markCoverImageUsed(sourceOriginalUrl);
+    markCoverImageUsed(generatedFromReferenceUrl);
     return {
       url: generatedFromReferenceUrl,
       caption: '',
       source: (generationReferenceCandidates.length || concreteReferenceCandidates.length) ? 'generated_from_reference' : 'generated',
-      originalUrl: generationReferenceCandidates[0]?.url || concreteReferenceCandidates[0]?.url || '',
+      originalUrl: sourceOriginalUrl,
     };
   }
 
@@ -4852,6 +4943,8 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
         const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
         if (isSupabasePostImageUrl(mirroredUrl)) {
           console.log(`Capa IA falhou; pauta manual usou imagem real da fonte em 16:9: ${article.title || 'sem titulo'}`);
+          markCoverImageUsed(candidate.url);
+          markCoverImageUsed(mirroredUrl);
           return {
             url: mirroredUrl,
             caption: candidate.caption,
@@ -4877,6 +4970,8 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     }
     const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
     if (isSupabasePostImageUrl(mirroredUrl)) {
+      markCoverImageUsed(candidate.url);
+      markCoverImageUsed(mirroredUrl);
       return {
         url: mirroredUrl,
         caption: candidate.caption,
@@ -4888,6 +4983,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
 
   const generatedUrl = await generateImage(article);
   if (generatedUrl) {
+    markCoverImageUsed(generatedUrl);
     return {
       url: generatedUrl,
       caption: '',
@@ -4997,7 +5093,7 @@ function evaluateSourceSupport(post, researchItems = []) {
   };
 }
 
-async function normalizeArticle(article, researchItems, internalLinks = []) {
+async function normalizeArticle(article, researchItems, internalLinks = [], usedCoverImageKeys = new Set()) {
   const scriptIssue = findArticleSpanishTextScriptIssue(article);
   if (scriptIssue) {
     throw new Error(`Texto gerado rejeitado por caracteres no latinos em ${scriptIssue.field}: ${scriptIssue.sample}`);
@@ -5022,7 +5118,7 @@ async function normalizeArticle(article, researchItems, internalLinks = []) {
       .slice(0, EDITORIAL_MAX_CONTENT_BLOCKS)
     : [summary];
   const visualReferences = await resolveVisualReferences(article, researchItems, slug);
-  const coverImage = await resolveArticleCoverImage(article, researchItems, visualReferences, slug);
+  const coverImage = await resolveArticleCoverImage(article, researchItems, visualReferences, slug, usedCoverImageKeys);
   const coverWasGenerated = String(coverImage.source || '').startsWith('generated');
   const consultedSources = normalizeConsultedSources(article, researchItems);
   const primaryPublicSource = pickPrimaryPublicSource(article, researchItems, consultedSources);
@@ -5395,6 +5491,83 @@ async function markManualSuggestionFailed(pool, suggestionId, reason) {
   );
 }
 
+async function postJsonWithTimeout(url, payload, headers = {}, timeoutMs = 180000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+      body: JSON.stringify(payload || {}),
+    });
+    let body = null;
+    try {
+      body = await response.json();
+    } catch {
+      body = { text: await response.text().catch(() => '') };
+    }
+    return { ok: response.ok, status: response.status, body };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function notifyGeneratedPostNow(postId) {
+  if (!postId || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    return { skipped: 'supabase_notification_env_missing' };
+  }
+  return postJsonWithTimeout(
+    `${SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/notify-new-post`,
+    { post_id: postId, force: true },
+    {
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+    },
+    90000,
+  );
+}
+
+async function processGeneratedPostSocialQueueNow(postId) {
+  if (!postId || !SUPABASE_SERVICE_ROLE_KEY) {
+    return { skipped: 'social_publish_env_missing' };
+  }
+  const endpoint = new URL('/api/portal-social-publish', PORTAL_ORIGIN);
+  endpoint.searchParams.set('post_id', postId);
+  endpoint.searchParams.set('limit', '10');
+  return postJsonWithTimeout(
+    endpoint.toString(),
+    { source: 'generator-immediate-dispatch', post_id: postId },
+    { Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` },
+    240000,
+  );
+}
+
+async function dispatchPublishedGeneratedPostNow(post) {
+  if (!post?.id || post.status !== 'published') return { skipped: 'post_not_published' };
+  const results = {};
+  try {
+    results.notify = await notifyGeneratedPostNow(post.id);
+  } catch (error) {
+    results.notify = { ok: false, error: error.message || String(error) };
+  }
+  try {
+    results.social = await processGeneratedPostSocialQueueNow(post.id);
+  } catch (error) {
+    results.social = { ok: false, error: error.message || String(error) };
+  }
+  console.log(`Disparo imediato pós-publicação: ${JSON.stringify({
+    postId: post.id,
+    notifyStatus: results.notify?.status || results.notify?.skipped || results.notify?.error || null,
+    socialStatus: results.social?.status || results.social?.skipped || results.social?.error || null,
+    processed: results.social?.body?.processed ?? null,
+  })}`);
+  return results;
+}
+
 const DEFAULT_PUBLICATION_CHANNELS = {
   push: true,
   email: true,
@@ -5558,12 +5731,13 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   article = applyManualAttachmentDirectivesToArticle(article, researchItem, suggestion);
   article = ensureManualArticleImagePrompt(article, researchItem);
 
+  const usedCoverImageKeys = await fetchUsedCoverImageKeys(pool);
   const post = await normalizeArticle({
     ...article,
     manualSuggestion: true,
     primarySourceName: article.primarySourceName || researchItem.sourceName,
     primarySourceUrl: article.primarySourceUrl || researchItem.link,
-  }, manualResearchItems, internalLinks);
+  }, manualResearchItems, internalLinks, usedCoverImageKeys);
   const publicationOptions = parseManualSuggestionGenerationOptions(suggestion);
   post.status = publicationOptions.status;
   post.published_at = publicationOptions.publishedAt;
@@ -5595,6 +5769,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const inserted = await saveGeneratedPostForSuggestion(pool, suggestion, post);
   await markManualSuggestionAccepted(pool, suggestion.id, inserted.id, suggestion.content_kind === 'article_reels' ? 'draft_ready' : 'completed');
   await writeManifest(inserted);
+  await dispatchPublishedGeneratedPostNow(inserted);
   console.log(`Notícia manual gerada e publicada no Supabase: ${inserted.title} (${inserted.slug})`);
   return { status: 'published', reason: '', post: inserted };
 }
@@ -5612,7 +5787,7 @@ async function writeSkippedManifest(reason) {
   );
 }
 
-async function generatePostFromResearchItems(pool, researchItems, internalLinks, recentTopics, usedSourceUrls, excludedUrls = new Set()) {
+async function generatePostFromResearchItems(pool, researchItems, internalLinks, recentTopics, usedSourceUrls, usedCoverImageKeys = new Set(), excludedUrls = new Set()) {
   const concreteItems = [];
   const triageFallbackItems = [];
   for (const item of researchItems) {
@@ -5736,7 +5911,7 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       continue;
     }
 
-    const post = await normalizeArticle(article, selectedItems, internalLinks);
+    const post = await normalizeArticle(article, selectedItems, internalLinks, usedCoverImageKeys);
     const selectedSuggestion = selectedItems.find((item) => item.suggestionId);
     if (selectedSuggestion?.suggestionId) {
       post.editorial_meta = {
@@ -5777,6 +5952,7 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       await markManualSuggestionAccepted(pool, selectedSuggestion.suggestionId, inserted.id, selectedSuggestion.contentKind === 'article_reels' ? 'draft_ready' : 'completed');
     }
     await writeManifest(inserted);
+    await dispatchPublishedGeneratedPostNow(inserted);
     console.log(`Rascunho gerado no Supabase: ${inserted.title} (${inserted.slug})`);
     return { status: 'published', reason: '', post: inserted };
   }
@@ -5804,6 +5980,7 @@ async function main() {
     const internalLinks = await fetchInternalLinkCandidates(pool);
     const recentTopics = await fetchRecentTopics(pool);
     const usedSourceUrls = await fetchUsedSourceUrls(pool);
+    const usedCoverImageKeys = await fetchUsedCoverImageKeys(pool);
     const recentSourceDiversity = await fetchRecentSourceDiversity(pool);
     const radarSuggestions = await fetchTodayRadarSuggestions(pool, usedSourceUrls);
     if (radarSuggestions.length) {
@@ -5816,7 +5993,7 @@ async function main() {
         internalLinks,
         recentTopics,
         usedSourceUrls,
-        new Set(),
+        usedCoverImageKeys,
       );
       if (radarResult.status === 'published') return;
       console.log(`Radar do dia nao gerou materia publicavel agora: ${radarResult.reason || 'sem motivo informado'}. Seguindo para pesquisa direta.`);
@@ -5875,6 +6052,7 @@ async function main() {
         internalLinks,
         recentTopics,
         usedSourceUrls,
+        usedCoverImageKeys,
         researchWindow.excludedUrls,
       );
       if (result.status === 'published') return;
