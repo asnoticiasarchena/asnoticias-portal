@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Navigate, Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
@@ -4427,6 +4427,8 @@ export default function EditorialPage() {
   const [radarPanelTab, setRadarPanelTab] = useState<StudioPanelTab>(getStudioPanelTabFromUrl(location.pathname, location.search) || 'suggestions');
   const [studioPublicationSettings, setStudioPublicationSettings] = useState<StudioPublicationSettings>(defaultStudioPublicationSettings);
   const [studioPublishMenuOpen, setStudioPublishMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [profileMenuPosition, setProfileMenuPosition] = useState<{ top: number; left: number; width: number } | null>(null);
   const [studioScheduleDialog, setStudioScheduleDialog] = useState<StudioScheduleDialogState | null>(null);
   const [studioScheduleDraftAt, setStudioScheduleDraftAt] = useState(() => normalizeFutureStudioScheduledAt(defaultStudioPublicationSettings.scheduledAt));
   const [studioScheduleVisibleMonth, setStudioScheduleVisibleMonth] = useState(() => {
@@ -4483,6 +4485,7 @@ export default function EditorialPage() {
   const manualSuggestionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const manualSuggestionPollsRef = useRef<Record<string, number>>({});
   const studioPublishMenuRef = useRef<HTMLDivElement | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const initialAccountUrlRef = useRef({ pathname: location.pathname, search: location.search });
 
   useSEO({
@@ -5540,6 +5543,30 @@ export default function EditorialPage() {
       document.removeEventListener('keydown', closeFromEscape);
     };
   }, [studioPublishMenuOpen]);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return undefined;
+    const closeProfileMenu = () => setProfileMenuOpen(false);
+    const closeFromOutside = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && profileMenuRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest('[data-profile-menu-trigger="true"]')) return;
+      closeProfileMenu();
+    };
+    const closeFromEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeProfileMenu();
+    };
+    document.addEventListener('pointerdown', closeFromOutside, true);
+    document.addEventListener('keydown', closeFromEscape);
+    window.addEventListener('resize', closeProfileMenu);
+    window.addEventListener('scroll', closeProfileMenu, true);
+    return () => {
+      document.removeEventListener('pointerdown', closeFromOutside, true);
+      document.removeEventListener('keydown', closeFromEscape);
+      window.removeEventListener('resize', closeProfileMenu);
+      window.removeEventListener('scroll', closeProfileMenu, true);
+    };
+  }, [profileMenuOpen]);
 
   useEffect(() => {
     if (!radarFilterOpen) return undefined;
@@ -7946,19 +7973,34 @@ export default function EditorialPage() {
     { id: 'review', label: 'Aprobaciones', icon: 'ri-shield-check-line', visible: isAdmin },
     { id: 'analytics', label: 'Analytics', icon: 'ri-bar-chart-2-line', visible: isAdmin },
     { id: 'team', label: 'Equipo', icon: 'ri-team-line', visible: isAdmin },
-	    { id: 'profile', label: 'Perfil', icon: 'ri-user-settings-line', visible: true },
-	    { id: 'subscriptions', label: 'Suscripciones', icon: 'ri-bank-card-line', visible: true },
-	    { id: 'notifications', label: 'Notificaciones', icon: 'ri-notification-3-line', visible: true },
-	    { id: 'security', label: 'Seguridad', icon: 'ri-shield-keyhole-line', visible: true },
-	  ] satisfies EditorialTabItem[]).filter((tab) => tab.visible);
-	  const handleAccountTabChange = (tab: EditorialTab) => {
-	    setActiveTab(tab);
-	    navigate(getAccountTabUrl(tab));
-	  };
-	  const handleStudioPanelTabChange = (tab: StudioPanelTab) => {
-	    setRadarPanelTab(tab);
-	    navigate(getStudioPanelTabUrl(tab));
-	  };
+    { id: 'profile', label: 'Perfil', icon: 'ri-user-settings-line', visible: true },
+  ] satisfies EditorialTabItem[]).filter((tab) => tab.visible);
+  const profileMenuTabs: EditorialTabItem[] = [
+    { id: 'profile', label: 'Perfil', icon: 'ri-user-settings-line', visible: true },
+    { id: 'subscriptions', label: 'Suscripciones', icon: 'ri-bank-card-line', visible: true },
+    { id: 'notifications', label: 'Notificaciones', icon: 'ri-notification-3-line', visible: true },
+    { id: 'security', label: 'Seguridad', icon: 'ri-shield-keyhole-line', visible: true },
+  ];
+  const isProfileTabActive = profileMenuTabs.some((tab) => tab.id === activeTab);
+  const handleAccountTabChange = (tab: EditorialTab) => {
+    setProfileMenuOpen(false);
+    setActiveTab(tab);
+    navigate(getAccountTabUrl(tab));
+  };
+  const handleProfileMenuToggle = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 224;
+    setProfileMenuPosition({
+      top: rect.bottom + 8,
+      left: Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - menuWidth - 12)),
+      width: menuWidth,
+    });
+    setProfileMenuOpen((open) => !open);
+  };
+  const handleStudioPanelTabChange = (tab: StudioPanelTab) => {
+    setRadarPanelTab(tab);
+    navigate(getStudioPanelTabUrl(tab));
+  };
 		  const tablePosts = activeTab === 'review' ? pendingReviewPosts : filteredPosts;
 		  const postListTotalPages = Math.max(1, Math.ceil(postsTotal / EDITORIAL_POSTS_PAGE_SIZE));
 		  const safePostListPage = Math.min(Math.max(1, postListPage), postListTotalPages);
@@ -8109,7 +8151,39 @@ export default function EditorialPage() {
     scroller.scrollTop = maxScrollTop;
   };
 
-	  return (
+  const profileMenuPortal = profileMenuOpen && profileMenuPosition && typeof document !== 'undefined'
+    ? createPortal(
+      <div
+        ref={profileMenuRef}
+        role="menu"
+        aria-label="Opciones de perfil"
+        className="fixed z-[2147483646] overflow-hidden rounded-lg border border-background-200 bg-white py-1 shadow-xl shadow-foreground-950/10"
+        style={{ top: profileMenuPosition.top, left: profileMenuPosition.left, width: profileMenuPosition.width }}
+      >
+        {profileMenuTabs.map((item) => {
+          const selected = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="menuitem"
+              onClick={() => handleAccountTabChange(item.id)}
+              className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors ${
+                selected ? 'bg-accent-50 text-accent-700' : 'text-foreground-700 hover:bg-background-100 hover:text-foreground-950'
+              }`}
+            >
+              <i className={`${item.icon} text-base`} />
+              <span className="font-medium">{item.label}</span>
+              {selected && <i className="ri-check-line ml-auto text-base" />}
+            </button>
+          );
+        })}
+      </div>,
+      document.body,
+    )
+    : null;
+
+		  return (
     <main ref={accountMainRef} onWheelCapture={handleFormWheelCapture} onScroll={handleFormScroll} className={`as-editorial-shell ${isFormRoute ? 'as-editorial-mobile-viewport overflow-y-auto overscroll-contain md:h-screen' : usesLockedPanelScroll ? 'flex min-h-screen flex-col md:h-screen md:min-h-0 md:overflow-hidden' : 'flex min-h-screen flex-col md:h-screen md:overflow-hidden'} w-full max-w-[100vw] overflow-x-hidden bg-background-50 text-foreground-950`}>
       <style>{`
         @media (max-width: 767px) {
@@ -8173,33 +8247,54 @@ export default function EditorialPage() {
 	          <Link to="/conta" className="group flex shrink-0 items-center" aria-label="Mi cuenta AS Noticias">
 	            <img src={BRAND.logoDark} alt="AS Noticias" className="h-8 w-auto object-contain" />
 	          </Link>
-	          <nav className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto md:flex" aria-label="Menu da conta">
-	            {editorialTabs.map((tab) => (
-	              tab.href ? (
-	                <Link
-	                  key={tab.id}
-	                  to={tab.href}
-	                  className="relative inline-flex h-16 shrink-0 items-center gap-2 px-3 text-sm font-semibold text-foreground-500 transition-colors hover:text-foreground-950"
-	                >
-	                  <i className={tab.icon} />
-	                  {tab.label}
-	                </Link>
-	              ) : (
-	                <button
-	                  key={tab.id}
-	                  type="button"
-	                  onClick={() => handleAccountTabChange(tab.id)}
-	                  className={`relative inline-flex h-16 shrink-0 items-center gap-2 px-3 text-sm font-semibold transition-colors ${
-	                    activeTab === tab.id && !isFormRoute ? 'text-foreground-950' : 'text-foreground-500 hover:text-foreground-950'
-	                  }`}
-	                >
-	                  <i className={tab.icon} />
-	                  {tab.label}
-	                  {activeTab === tab.id && !isFormRoute && <span className="absolute inset-x-3 bottom-0 h-0.5 bg-accent-500" />}
-	                </button>
-	              )
-	            ))}
-	          </nav>
+		          <nav className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto md:flex" aria-label="Menu da conta">
+		            {editorialTabs.map((tab) => {
+		              const selected = tab.id === 'profile' ? isProfileTabActive : activeTab === tab.id;
+		              if (tab.id === 'profile') {
+		                return (
+		                  <button
+		                    key={tab.id}
+		                    type="button"
+		                    data-profile-menu-trigger="true"
+		                    onClick={handleProfileMenuToggle}
+		                    aria-haspopup="menu"
+		                    aria-expanded={profileMenuOpen}
+		                    className={`relative inline-flex h-16 shrink-0 items-center gap-2 px-3 text-sm font-semibold transition-colors ${
+		                      selected && !isFormRoute ? 'text-foreground-950' : 'text-foreground-500 hover:text-foreground-950'
+		                    }`}
+		                  >
+		                    <i className={tab.icon} />
+		                    {tab.label}
+		                    <i className={`ri-arrow-down-s-line text-base transition-transform ${profileMenuOpen ? 'rotate-180' : ''}`} />
+		                    {selected && !isFormRoute && <span className="absolute inset-x-3 bottom-0 h-0.5 bg-accent-500" />}
+		                  </button>
+		                );
+		              }
+		              return tab.href ? (
+		                <Link
+		                  key={tab.id}
+		                  to={tab.href}
+		                  className="relative inline-flex h-16 shrink-0 items-center gap-2 px-3 text-sm font-semibold text-foreground-500 transition-colors hover:text-foreground-950"
+		                >
+		                  <i className={tab.icon} />
+		                  {tab.label}
+		                </Link>
+		              ) : (
+		                <button
+		                  key={tab.id}
+		                  type="button"
+		                  onClick={() => handleAccountTabChange(tab.id)}
+		                  className={`relative inline-flex h-16 shrink-0 items-center gap-2 px-3 text-sm font-semibold transition-colors ${
+		                    selected && !isFormRoute ? 'text-foreground-950' : 'text-foreground-500 hover:text-foreground-950'
+		                  }`}
+		                >
+		                  <i className={tab.icon} />
+		                  {tab.label}
+		                  {selected && !isFormRoute && <span className="absolute inset-x-3 bottom-0 h-0.5 bg-accent-500" />}
+		                </button>
+		              );
+		            })}
+		          </nav>
 	          <div className="ml-auto flex items-center gap-1 md:gap-2">
 	            {!isFormRoute && hasEditorialAccess && (
 	              <>
@@ -8220,32 +8315,54 @@ export default function EditorialPage() {
 	            </button>
 	          </div>
 	        </div>
-	        <nav className="flex overflow-x-auto overscroll-x-contain border-t border-background-200 px-3 scrollbar-hide touch-pan-x md:hidden" aria-label="Menu da conta mobile">
-	          {editorialTabs.map((tab) => (
-	            tab.href ? (
-	              <Link key={tab.id} to={tab.href} className="relative inline-flex h-11 shrink-0 items-center gap-2 px-3 text-xs font-bold text-foreground-500">
-	                <i className={tab.icon} />
-	                {tab.label}
-	              </Link>
-	            ) : (
-	              <button
-	                key={tab.id}
-	                type="button"
-	                onClick={() => handleAccountTabChange(tab.id)}
-	                className={`relative inline-flex h-11 shrink-0 items-center gap-2 px-3 text-xs font-bold ${
-	                  activeTab === tab.id && !isFormRoute ? 'text-foreground-950' : 'text-foreground-500'
-	                }`}
-	              >
-	                <i className={tab.icon} />
-	                {tab.label}
-	                {activeTab === tab.id && !isFormRoute && <span className="absolute inset-x-3 bottom-0 h-0.5 bg-accent-500" />}
-	              </button>
-	            )
-	          ))}
-	        </nav>
-      </header>
+		        <nav className="flex overflow-x-auto overscroll-x-contain border-t border-background-200 px-3 scrollbar-hide touch-pan-x md:hidden" aria-label="Menu da conta mobile">
+		          {editorialTabs.map((tab) => {
+		            const selected = tab.id === 'profile' ? isProfileTabActive : activeTab === tab.id;
+		            if (tab.id === 'profile') {
+		              return (
+		                <button
+		                  key={tab.id}
+		                  type="button"
+		                  data-profile-menu-trigger="true"
+		                  onClick={handleProfileMenuToggle}
+		                  aria-haspopup="menu"
+		                  aria-expanded={profileMenuOpen}
+		                  className={`relative inline-flex h-11 shrink-0 items-center gap-2 px-3 text-xs font-bold ${
+		                    selected && !isFormRoute ? 'text-foreground-950' : 'text-foreground-500'
+		                  }`}
+		                >
+		                  <i className={tab.icon} />
+		                  {tab.label}
+		                  <i className={`ri-arrow-down-s-line text-sm transition-transform ${profileMenuOpen ? 'rotate-180' : ''}`} />
+		                  {selected && !isFormRoute && <span className="absolute inset-x-3 bottom-0 h-0.5 bg-accent-500" />}
+		                </button>
+		              );
+		            }
+		            return tab.href ? (
+		              <Link key={tab.id} to={tab.href} className="relative inline-flex h-11 shrink-0 items-center gap-2 px-3 text-xs font-bold text-foreground-500">
+		                <i className={tab.icon} />
+		                {tab.label}
+		              </Link>
+		            ) : (
+		              <button
+		                key={tab.id}
+		                type="button"
+		                onClick={() => handleAccountTabChange(tab.id)}
+		                className={`relative inline-flex h-11 shrink-0 items-center gap-2 px-3 text-xs font-bold ${
+		                  selected && !isFormRoute ? 'text-foreground-950' : 'text-foreground-500'
+		                }`}
+		              >
+		                <i className={tab.icon} />
+		                {tab.label}
+		                {selected && !isFormRoute && <span className="absolute inset-x-3 bottom-0 h-0.5 bg-accent-500" />}
+		              </button>
+		            );
+		          })}
+		        </nav>
+	      </header>
+	      {profileMenuPortal}
 
-      <div className={`${isFormRoute ? 'as-editorial-mobile-viewport w-full overflow-hidden md:h-screen' : usesLockedPanelScroll ? 'as-editorial-panel-fill flex min-h-0 flex-1 md:overflow-hidden' : 'min-h-0 flex-1'} w-full max-w-[100vw] overflow-x-hidden bg-background-50`}>
+	      <div className={`${isFormRoute ? 'as-editorial-mobile-viewport w-full overflow-hidden md:h-screen' : usesLockedPanelScroll ? 'as-editorial-panel-fill flex min-h-0 flex-1 md:overflow-hidden' : 'min-h-0 flex-1'} w-full max-w-[100vw] overflow-x-hidden bg-background-50`}>
         {isFormRoute ? (
           <section className="as-editorial-mobile-viewport flex flex-col overflow-hidden bg-background-50 md:h-screen">
 	            {editing ? (
