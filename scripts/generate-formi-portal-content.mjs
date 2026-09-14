@@ -1097,6 +1097,53 @@ function isLikelyPosterOrBannerCoverCandidate(candidate = {}) {
   return /(cartel|poster|flyer|banner|convocatoria|programaci[oó]n|programacion|story|stories|arte\s+de\s+evento|imagen\s+con\s+texto|text-heavy|woutick|eventbrite|entradas|ticket|pregonera|preg[oó]n.*fiestas|feria\s+y\s+fiestas|fiestas?\s+20\d{2})/i.test(text);
 }
 
+const COVER_DOMAIN_MISMATCH_RULES = [
+  {
+    name: 'motor',
+    candidate: /\b(motor|motors?|coche|coches|automovil|automoviles|vehiculo|vehiculos|camion|camiones|moto|motocicleta|concesionario|garaje|gasolinera|neumatico|taller mecanico|apertura motor|grupohuertas)\b/i,
+    article: /\b(motor|motors?|coche|coches|automovil|automoviles|vehiculo|vehiculos|camion|camiones|moto|motocicleta|concesionario|garaje|gasolinera|trafico|tr[aá]fico|carretera|autovia|autov[ií]a|accidente|atropello|parking|transporte)\b/i,
+  },
+  {
+    name: 'gastronomia',
+    candidate: /\b(restaurante|gastronomia|gastronomico|cocina|chef|tapa|tapas|plato|comida|bar|cafeteria|panaderia|pasteleria)\b/i,
+    article: /\b(restaurante|gastronomia|gastron[oó]mico|cocina|chef|tapa|tapas|plato|comida|bar|cafeteria|panaderia|pasteleria|hosteler[ií]a)\b/i,
+  },
+  {
+    name: 'deporte',
+    candidate: /\b(futbol|baloncesto|ucam|estadio|pabellon|pabell[oó]n|jugador|partido|liga|carrera|torneo|deporte)\b/i,
+    article: /\b(futbol|f[uú]tbol|baloncesto|ucam|estadio|pabellon|pabell[oó]n|jugador|partido|liga|carrera|torneo|deporte)\b/i,
+  },
+  {
+    name: 'sanidad',
+    candidate: /\b(hospital|sanidad|salud|medico|m[eé]dico|enfermeria|embarazo|paciente|ambulancia|farmacia)\b/i,
+    article: /\b(hospital|sanidad|salud|medico|m[eé]dico|enfermeria|embarazo|paciente|ambulancia|farmacia)\b/i,
+  },
+];
+
+function candidateHasVisualDomainMismatch(candidate = {}, article = {}) {
+  const candidateText = normalizeText([
+    candidate?.url,
+    candidate?.imageUrl,
+    candidate?.caption,
+    candidate?.source,
+    candidate?.sourceName,
+    candidate?.sourceUrl,
+    candidate?.sourceImageKind,
+    candidate?.query,
+  ].filter(Boolean).join(' '));
+  if (!candidateText) return false;
+  const articleText = [
+    article?.title,
+    article?.subtitle,
+    article?.summary,
+    article?.categoryTopic,
+    ...(Array.isArray(article?.tags) ? article.tags : []),
+    ...(Array.isArray(article?.content) ? article.content.slice(0, 4) : []),
+  ].filter(Boolean).join(' ');
+
+  return COVER_DOMAIN_MISMATCH_RULES.some((rule) => rule.candidate.test(candidateText) && !rule.article.test(articleText));
+}
+
 async function imageHasHardSplitCardSeam(buffer, source = 'imagem') {
   try {
     if (!Buffer.isBuffer(buffer) || buffer.length < 1024) return false;
@@ -2824,6 +2871,7 @@ Território e foco factual:
 - Capa: não use prints de tela, capturas com interface, imagens cheias de texto, posters recortados, frames de baixa resolução ou thumbnails ruins como capa final. Use foto real informativa quando existir; se não existir imagem válida, gere uma capa limpa sem inventar pessoas reais.
 - Hierarquia obrigatória da capa: 1) primeiro veja se o artigo fonte tem outra foto real no corpo/galeria, diferente de card, logo, banner ou poster, e use essa foto se servir; 2) se a notícia for muito específica, procure fonte direta semelhante sobre o mesmo fato e use uma foto real diferente quando houver; 3) se o tema não for específico, use imagem contextual real do assunto, território, pessoa, cidade ou objeto citado, sem repetir capa de referência quando houver alternativa boa; 4) se nada melhor existir, use a capa original da referência; 5) só depois use biblioteca contextual como Pexels; 6) IA é último recurso absoluto.
 - Nunca escolha como capa uma imagem que não apareça no artigo fonte, em fonte direta semelhante, em biblioteca contextual identificada ou em referência pública coerente. Asset solto de metadados, imagem antiga de outro artigo, logo de portal, og-image genérico e miniatura sem relação direta devem ser rejeitados.
+- A página-fonte pode conter fotos relacionadas, banners, anúncios, chamadas de outras matérias ou imagens antigas sem relação. A capa final só pode usar imagem da página quando ela representa visualmente o fato central, a pessoa, o lugar, o objeto ou a ação da notícia. Se URL, legenda, arquivo ou aparência indicarem outro tema, descarte.
 
 Regras obrigatórias do texto:
 - Todos os campos editoriais em espanhol precisam usar alfabeto latino/espanhol. Nunca misture caracteres de qualquer alfabeto não latino, como árabe, cirílico, grego, georgiano, hebraico, bengalí, devanágari, chinês, japonês ou coreano em títulos, resumo, tags, alt, legenda ou conteúdo.
@@ -3671,6 +3719,103 @@ Devuelve solo JSON:
   } catch (error) {
     console.warn(`QA visual de portada indisponível; não bloqueou a publicação: ${error.message}`);
     return { ok: true, reason: 'qa_failed_open' };
+  }
+}
+
+async function validateRawCoverCandidateRelevance(candidate = {}, article = {}) {
+  if (!candidate?.url) return { ok: false, reason: 'candidate_without_url' };
+  if (isManualRequestedCoverCandidate(candidate)) return { ok: true, reason: 'manual_requested_cover' };
+  if (candidateHasVisualDomainMismatch(candidate, article)) {
+    return { ok: false, reason: 'La URL, archivo o leyenda de la imagen apunta a otro tema visual que no coincide con la noticia.' };
+  }
+  if (!OPENAI_API_KEY) return { ok: true, reason: 'semantic_qa_unavailable' };
+
+  let previewBuffer;
+  try {
+    const response = await fetchWithTimeout(candidate.url, 16000, {
+      headers: {
+        Accept: 'image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8',
+        Referer: normalizePublicUrl(candidate.sourceUrl) || PORTAL_ORIGIN,
+        'User-Agent': EDITORIAL_USER_AGENT,
+      },
+    });
+    if (!response.ok) return { ok: false, reason: `No se pudo leer la imagen candidata (${response.status}).` };
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.startsWith('image/') || /svg/i.test(contentType)) {
+      return { ok: false, reason: 'La candidata no es una fotografía usable.' };
+    }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length < 1024) return { ok: false, reason: 'La candidata está vacía o corrupta.' };
+    previewBuffer = await sharp(buffer)
+      .rotate()
+      .resize(640, 360, { fit: 'cover', position: 'center' })
+      .jpeg({ quality: 76 })
+      .toBuffer();
+  } catch (error) {
+    console.warn(`QA semântico de capa não conseguiu ler candidata (${candidate.url}): ${error.message}`);
+    return { ok: !candidateHasVisualDomainMismatch(candidate, article), reason: 'semantic_qa_fetch_failed' };
+  }
+
+  const prompt = `
+Eres editor visual de AS Noticias. Decide si la imagen candidata puede ser portada directa de esta noticia.
+
+Noticia:
+Título: ${article.title || ''}
+Resumen: ${article.summary || article.subtitle || ''}
+Categoría/territorio/tags: ${[
+    article.categoryTopic,
+    article?.editorial_meta?.territory,
+    ...(Array.isArray(article.tags) ? article.tags : []),
+  ].filter(Boolean).join(', ')}
+
+Datos de la imagen:
+URL: ${candidate.url || ''}
+Leyenda/metadatos: ${candidate.caption || ''}
+Fuente: ${candidate.sourceName || ''} ${candidate.sourceUrl || ''}
+
+Reglas:
+- Acepta solo si la imagen representa directamente el hecho central, la persona, el lugar, el objeto o la acción de la noticia.
+- Rechaza si parece foto de otra noticia, anuncio, motor/coche, deporte, comida, salud, cartelera u otro tema no mencionado por el artículo.
+- Rechaza si es logo, icono, banner, card, flyer, collage, screenshot, publicidad o imagen genérica.
+- Si la noticia nombra personas públicas, la imagen debe mostrar esas personas o un contexto municipal/público directamente vinculado; no aceptes objetos ajenos.
+
+Devuelve solo JSON:
+{"ok":true|false,"reason":"motivo breve en español"}
+`.trim();
+
+  try {
+    const response = await fetchOpenAiWithRetry('QA semântico de imagem de capa', 'https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: OPENAI_CHAT_MODEL,
+        input: [{
+          role: 'user',
+          content: [
+            { type: 'input_text', text: prompt },
+            {
+              type: 'input_image',
+              image_url: `data:image/jpeg;base64,${previewBuffer.toString('base64')}`,
+              detail: 'low',
+            },
+          ],
+        }],
+      }),
+    }, 1);
+    const payload = await response.json();
+    const text = extractResponseText(payload);
+    const match = text.match(/\{[\s\S]*\}/);
+    const parsed = match ? JSON.parse(match[0]) : JSON.parse(text);
+    return {
+      ok: parsed?.ok === true,
+      reason: String(parsed?.reason || 'QA semántico rechazó la portada.').slice(0, 280),
+    };
+  } catch (error) {
+    console.warn(`QA semântico de capa indisponível: ${error.message}`);
+    return { ok: !candidateHasVisualDomainMismatch(candidate, article), reason: 'semantic_qa_failed_heuristic_only' };
   }
 }
 
@@ -5136,6 +5281,11 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
       console.log(`${label}: imagem rejeitada pelo padrão visual do portal: ${candidate.url}`);
       return null;
     }
+    const relevance = await validateRawCoverCandidateRelevance(candidate, article);
+    if (!relevance.ok) {
+      console.log(`${label}: imagem rejeitada por não ter relação visual direta com a pauta: ${candidate.url} (${relevance.reason})`);
+      return null;
+    }
     if (options.requireManualQuality === true && !(await shouldUseManualCandidateAsCover(candidate))) {
       console.log(`${label}: imagem rejeitada por qualidade/proporção insuficiente: ${candidate.url}`);
       return null;
@@ -5160,6 +5310,10 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     return null;
   };
   const availableCandidates = candidates.filter((candidate) => {
+    if (candidateHasVisualDomainMismatch(candidate, article)) {
+      console.log(`Capa candidata ignorada por domínio visual incompatível com a pauta: ${candidate.url}`);
+      return false;
+    }
     if (!candidateAlreadyUsed(candidate)) return true;
     console.log(`Capa candidata ignorada porque a imagem original já foi usada em outro post: ${candidate.url}`);
     return false;
@@ -5231,6 +5385,11 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
         console.log(`Imagem crua rejeitada como capa final; será apenas referência visual se a IA puder recompor: ${candidate.url}`);
         continue;
       }
+      const relevance = await validateRawCoverCandidateRelevance(candidate, article);
+      if (!relevance.ok) {
+        console.log(`Imagem crua rejeitada por não pertencer visualmente à pauta; será ignorada: ${candidate.url} (${relevance.reason})`);
+        continue;
+      }
       if (article.manualSuggestion === true && !(await shouldUseManualCandidateAsCover(candidate))) {
         console.log(`Pauta manual rejeitou imagem crua como capa e vai gerar 16:9 editorial: ${candidate.url}`);
         continue;
@@ -5273,6 +5432,11 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
           console.log(`Capa IA falhou; imagem crua rejeitada pelo padrão visual do portal: ${candidate.url}`);
           continue;
         }
+        const relevance = await validateRawCoverCandidateRelevance(candidate, article);
+        if (!relevance.ok) {
+          console.log(`Capa IA falhou; imagem crua rejeitada por não pertencer visualmente à pauta: ${candidate.url} (${relevance.reason})`);
+          continue;
+        }
         if (!(await shouldUseManualCandidateAsCover(candidate))) {
           console.log(`Capa IA falhou; imagem manual crua não será usada como capa: ${candidate.url}`);
           continue;
@@ -5303,6 +5467,11 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   for (const candidate of sortedCandidates.filter((item) => !candidateMissesArticleSubject(item, article))) {
     if (!shouldUseCandidateAsRawCover(candidate)) {
       console.log(`Imagem crua rejeitada como capa final: ${candidate.url}`);
+      continue;
+    }
+    const relevance = await validateRawCoverCandidateRelevance(candidate, article);
+    if (!relevance.ok) {
+      console.log(`Imagem crua rejeitada por não ter relação visual direta com a pauta: ${candidate.url} (${relevance.reason})`);
       continue;
     }
     const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
