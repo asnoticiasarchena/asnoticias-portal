@@ -38,6 +38,7 @@ const OPENAI_IMAGE_QUALITY = ['low', 'medium', 'high'].includes(String(readEnv('
 const OPENAI_TEXT_RETRY_ATTEMPTS = Number.parseInt(process.env.OPENAI_TEXT_RETRY_ATTEMPTS || '1', 10);
 const OPENAI_IMAGE_RETRY_ATTEMPTS = Number.parseInt(process.env.OPENAI_IMAGE_RETRY_ATTEMPTS || '1', 10);
 const OPENAI_REQUEST_TIMEOUT_MS = Number.parseInt(process.env.OPENAI_REQUEST_TIMEOUT_MS || '90000', 10);
+const PEXELS_API_KEY = readEnv('PEXELS_API_KEY', 'PEXELS_KEY');
 const DATABASE_URL = normalizeDatabaseUrlForPool(readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL'));
 const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL');
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
@@ -1121,12 +1122,20 @@ function shouldUseCandidateAsRawCover(candidate = {}) {
   if (isLikelyWeakCoverImageCandidate(candidate.url, candidate.caption)) return false;
   if (isLikelyPosterOrBannerCoverCandidate(candidate)) return false;
   if (isLikelySourceBrandingImage(candidate)) return false;
-  if (isThirdPartyEditorialSource(candidate)) return false;
+  if (isThirdPartyEditorialSource(candidate) && !isDirectSourceCoverCandidate(candidate) && !isReferenceCoverCandidate(candidate)) return false;
   return true;
 }
 
 function isManualRequestedCoverCandidate(candidate = {}) {
   return /manual_requested_cover/i.test(String(candidate?.source || ''));
+}
+
+function isDirectSourceCoverCandidate(candidate = {}) {
+  return /source_article_image|source_article_figure|source_article_img|source_similar_article_image|manual_source_image/i.test(String(candidate?.source || ''));
+}
+
+function isReferenceCoverCandidate(candidate = {}) {
+  return /source_reference_cover|source_og_image|source_image/i.test(String(candidate?.source || ''));
 }
 
 function isTransientDatabaseError(error) {
@@ -1693,7 +1702,7 @@ function extractSourceArticleText(markup) {
     .join('\n');
 }
 
-function extractImagesFromMarkup(markup, baseUrl) {
+function extractImagesFromMarkup(markup, baseUrl, options = {}) {
   const html = String(markup || '');
   const images = [];
   const seen = new Set();
@@ -1709,14 +1718,16 @@ function extractImagesFromMarkup(markup, baseUrl) {
     });
   };
 
-  add(extractImageUrlFromMarkup(html, baseUrl), extractMetaContent(html, ['og:title', 'twitter:title']), 'meta');
+  if (options.includeMeta === true) {
+    add(extractImageUrlFromMarkup(html, baseUrl), extractMetaContent(html, ['og:title', 'twitter:title']), 'meta');
+  }
 
   for (const figure of html.matchAll(/<figure\b[\s\S]*?<\/figure>/gi)) {
     const block = figure[0];
     const src = block.match(/<img[^>]+(?:data-src|data-original|data-lazy-src|src)=["']([^"']+)["'][^>]*>/i)?.[1]
       || block.match(/<img[^>]+srcset=["']([^"'\s,]+)[^"']*["'][^>]*>/i)?.[1];
     const caption = stripHtml(block.match(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/i)?.[1] || '');
-    add(src, caption, 'figure');
+    add(src, caption, 'source_article_figure');
   }
 
   for (const img of html.matchAll(/<img\b[^>]*>/gi)) {
@@ -1724,7 +1735,7 @@ function extractImagesFromMarkup(markup, baseUrl) {
     const src = tag.match(/(?:data-src|data-original|data-lazy-src|src)=["']([^"']+)["']/i)?.[1]
       || tag.match(/srcset=["']([^"'\s,]+)[^"']*["']/i)?.[1];
     const alt = tag.match(/alt=["']([^"']*)["']/i)?.[1] || '';
-    add(src, alt, 'img');
+    add(src, alt, 'source_article_img');
     if (images.length >= 8) break;
   }
 
@@ -2759,6 +2770,8 @@ Território e foco factual:
 - Busque contraste e contexto quando houver mais fontes disponíveis: priorize fonte oficial relacionada diretamente ao fato, publicação pública do órgão/entidade envolvida e uma segunda fonte jornalística quando existir. Fonte secundária precisa falar do mesmo assunto concreto, não apenas do mesmo território ou tema amplo. Use consultedSources apenas para fontes úteis realmente consultadas.
 - Não use portal estrangeiro como referência principal para uma notícia local espanhola quando houver fonte espanhola, oficial ou diretamente envolvida. Se só houver fonte estrangeira para um caso local sem impacto direto no portal, retorne "skip": true.
 - Capa: não use prints de tela, capturas com interface, imagens cheias de texto, posters recortados, frames de baixa resolução ou thumbnails ruins como capa final. Use foto real informativa quando existir; se não existir imagem válida, gere uma capa limpa sem inventar pessoas reais.
+- Hierarquia obrigatória da capa: 1) primeiro veja se o artigo fonte tem outra foto real no corpo/galeria, diferente de card, logo, banner ou poster, e use essa foto se servir; 2) se a notícia for muito específica, procure fonte direta semelhante sobre o mesmo fato e use uma foto real diferente quando houver; 3) se o tema não for específico, use imagem contextual real do assunto, território, pessoa, cidade ou objeto citado, sem repetir capa de referência quando houver alternativa boa; 4) se nada melhor existir, use a capa original da referência; 5) só depois use biblioteca contextual como Pexels; 6) IA é último recurso absoluto.
+- Nunca escolha como capa uma imagem que não apareça no artigo fonte, em fonte direta semelhante, em biblioteca contextual identificada ou em referência pública coerente. Asset solto de metadados, imagem antiga de outro artigo, logo de portal, og-image genérico e miniatura sem relação direta devem ser rejeitados.
 
 Regras obrigatórias do texto:
 - Todos os campos editoriais em espanhol precisam usar alfabeto latino/espanhol. Nunca misture caracteres de qualquer alfabeto não latino, como árabe, cirílico, grego, georgiano, hebraico, bengalí, devanágari, chinês, japonês ou coreano em títulos, resumo, tags, alt, legenda ou conteúdo.
@@ -3969,6 +3982,114 @@ async function mirrorReferenceImageToSupabase(imageUrl, slug, options = {}) {
   }
 }
 
+function articleLooksTooSpecificForStockCover(article = {}) {
+  const text = normalizeText([
+    article.title,
+    article.subtitle,
+    article.summary,
+    article.categoryTopic,
+    ...(Array.isArray(article.tags) ? article.tags : []),
+  ].filter(Boolean).join(' '));
+  return /\b(preg[oó]n|pregonera|fiestas?\s+patronales|inauguraci[oó]n|detenido|detenida|accidente|incendio|rescate|fallece|muere|corte\s+de\s+agua|obra\s+concreta|curso\s+gratuito|taller\s+de\s+dj|polvor[ií]n|feria\s+de\s+murcia|noria|concierto|torneo|partido|presentaci[oó]n|alcalde|alcaldesa|concejal|carmina|nombre\s+propio)\b/.test(text)
+    || extractNamedSubjects(text).length >= 3;
+}
+
+function buildPexelsCoverQueries(article = {}, researchItems = []) {
+  const queries = [];
+  const add = (value) => {
+    const cleaned = cleanMarkdownLabel(value, '')
+      .replace(/\b(ayuntamiento|noticia|noticias|regi[oó]n|region|seg[uú]n|hoy|ayer|ma[ñn]ana)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length >= 4 && !queries.some((query) => normalizeText(query) === normalizeText(cleaned))) {
+      queries.push(cleaned);
+    }
+  };
+
+  const text = normalizeText([
+    article.title,
+    article.subtitle,
+    article.summary,
+    article.categoryTopic,
+    ...(Array.isArray(article.tags) ? article.tags : []),
+  ].filter(Boolean).join(' '));
+  const territory = normalizeTerritoryLabel(article?.editorial_meta?.territory || article?.territory || (Array.isArray(article.tags) ? article.tags.find((tag) => TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(tag))) : ''), '');
+  if (territory && territory !== 'Interés general') add(`${territory} Murcia España`);
+
+  if (/\b(formaci[oó]n profesional|fp|alumnado|aula|educaci[oó]n|curso|estudiantes)\b/.test(text)) add('aula formación profesional España');
+  if (/\b(salud|sanidad|hospital|embarazo|alcohol fetal|prevenci[oó]n)\b/.test(text)) add('salud pública España');
+  if (/\b(murcia|regi[oó]n de murcia|carm)\b/.test(text)) add('Murcia España ciudad');
+  if (/\b(archena|valle de ricote|segura)\b/.test(text)) add('Murcia pueblo España');
+  if (/\b(empresa|comercio|supermercado|empleo|turismo|hosteler[ií]a)\b/.test(text)) add('comercio local España');
+  if (/\b(tecnolog[ií]a|ia|inteligencia artificial|ciberseguridad|digital)\b/.test(text)) add('tecnología aula España');
+  if (/\b(fiesta|feria|cultura|concierto|m[uú]sica)\b/.test(text)) add('fiesta local España');
+  if (/\b(trump|estados unidos|eeuu)\b/.test(text)) add('Donald Trump');
+
+  const subjects = extractNamedSubjects([
+    article.title,
+    article.summary,
+    ...(researchItems || []).map((item) => item?.title || ''),
+  ].join(' ')).slice(0, 2);
+  for (const subject of subjects) {
+    if (!/(as noticias|regi[oó]n de murcia|murcia|espa[ñn]a)/i.test(subject)) add(subject);
+  }
+
+  return queries.slice(0, 5);
+}
+
+async function searchPexelsCoverCandidates(article, researchItems = [], usedCoverImageKeys = new Set()) {
+  if (!PEXELS_API_KEY) return [];
+  const queries = buildPexelsCoverQueries(article, researchItems);
+  const candidates = [];
+  const seen = new Set();
+
+  for (const query of queries) {
+    try {
+      const endpoint = new URL('https://api.pexels.com/v1/search');
+      endpoint.searchParams.set('query', query);
+      endpoint.searchParams.set('orientation', 'landscape');
+      endpoint.searchParams.set('per_page', '8');
+      endpoint.searchParams.set('locale', 'es-ES');
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 12000);
+      const response = await fetch(endpoint, {
+        signal: controller.signal,
+        headers: {
+          Authorization: PEXELS_API_KEY,
+          Accept: 'application/json',
+          'User-Agent': EDITORIAL_USER_AGENT,
+        },
+      }).finally(() => clearTimeout(timeout));
+      if (!response.ok) {
+        console.warn(`Pexels não retornou candidatos para "${query}": ${response.status}`);
+        continue;
+      }
+      const payload = await response.json();
+      for (const photo of Array.isArray(payload?.photos) ? payload.photos : []) {
+        const imageUrl = normalizePublicUrl(photo?.src?.large2x || photo?.src?.large || photo?.src?.original || '');
+        const sourceUrl = normalizePublicUrl(photo?.url || '');
+        if (!imageUrl || seen.has(imageUrl)) continue;
+        const key = normalizeCoverImageIdentityUrl(imageUrl);
+        if (key && usedCoverImageKeys.has(key)) continue;
+        seen.add(imageUrl);
+        candidates.push({
+          url: imageUrl,
+          caption: `Foto de ${cleanMarkdownLabel(photo?.photographer || 'Pexels', 'Pexels')} en Pexels.`,
+          source: 'pexels_contextual_image',
+          sourceName: 'Pexels',
+          sourceUrl,
+          sourceTier: 'stock_contextual',
+          query,
+        });
+      }
+    } catch (error) {
+      console.warn(`Falha ao buscar capa no Pexels (${query}): ${error.message}`);
+    }
+    if (candidates.length >= 6) break;
+  }
+  return candidates.slice(0, 6);
+}
+
 function hasPortalLink(blocks) {
   return blocks.some((block) => /\[[^\]]+\]\((?:https:\/\/asnoticias\.es\/noticia\/|https:\/\/portal\.oformi\.com\.br\/noticia\/|\/noticia\/)[^)]+\)/i.test(String(block || '')));
 }
@@ -4730,12 +4851,13 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
       if (primaryUrl && url === primaryUrl) return true;
       return sourceDirectlyMatchesArticle(item, article);
     });
-  const addCandidate = (url, caption, source, baseUrl = '') => {
+  const addCandidate = (url, caption, source, baseUrl = '', extra = {}) => {
     const normalizedUrl = normalizePublicUrl(url, baseUrl);
     if (!normalizedUrl || seen.has(normalizedUrl)) return;
     seen.add(normalizedUrl);
     const sourceItem = sourcePool.find((item) => normalizePublicUrl(item?.link || item?.sourceUrl) === normalizePublicUrl(baseUrl));
     candidates.push({
+      ...extra,
       url: normalizedUrl,
       caption: cleanMarkdownLabel(caption, 'Imagem pública relacionada à pauta.'),
       source,
@@ -4786,15 +4908,18 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   }
 
   const primary = sourcePool.find((item) => normalizePublicUrl(item?.link || item?.sourceUrl) === primaryUrl) || sourcePool[0];
-  addSourceCandidate(primary, 'source_image');
+  addSourceCandidate(primary, 'source_reference_cover');
   for (const item of sourcePool.slice(0, 6)) {
     if (!Array.isArray(item?.sourceImages)) continue;
+    const itemUrl = normalizePublicUrl(item?.link || item?.sourceUrl);
+    const sourceKind = primaryUrl && itemUrl === primaryUrl ? 'source_article_image' : 'source_similar_article_image';
     for (const sourceImage of item.sourceImages.slice(0, 5)) {
       addCandidate(
         sourceImage.imageUrl,
         sourceImage.caption || `Imagen publicada por ${item.sourceName || 'la fuente'}.`,
-        'source_page_image',
+        sourceKind,
         item.link || item.sourceUrl,
+        { sourceImageKind: sourceImage.source || '' },
       );
     }
   }
@@ -4807,7 +4932,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
       candidates.push({
         url: normalizedUrl,
         caption: `Imagem pública relacionada à pauta em ${primary.sourceName}.`,
-        source: 'source_og_image',
+        source: 'source_reference_cover',
         sourceName: primary.sourceName || '',
         sourceUrl: normalizePublicUrl(primary.link || primary.sourceUrl),
         sourceTier: primary.sourceTier || '',
@@ -4816,7 +4941,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   }
 
   for (const item of sourcePool.slice(0, 10)) {
-    addSourceCandidate(item, 'source_image');
+    addSourceCandidate(item, 'source_reference_cover');
   }
 
   const scoreCoverCandidate = (candidate) => {
@@ -4824,7 +4949,9 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     let score = 0;
     if (/manual_requested_cover/i.test(candidate.source)) score += 120;
     if (/manual_inline_image/i.test(candidate.source)) score += 30;
-    if (/source_image|source_og_image|source_page_image/i.test(candidate.source)) score += 12;
+    if (/source_article_image|source_similar_article_image/i.test(candidate.source)) score += 34;
+    if (/source_reference_cover/i.test(candidate.source)) score += 7;
+    if (/pexels_contextual_image/i.test(candidate.source)) score += articleLooksTooSpecificForStockCover(article) ? -8 : 9;
     if (/visual_reference/i.test(candidate.source)) score += hasConcreteVisualSubject ? 7 : -4;
     if (candidateMatchesArticleSubject(candidate, article)) score += 12;
     if (!candidateMatchesArticleSubject(candidate, article) && isLikelySourceBrandingImage(candidate)) score -= 18;
@@ -4845,6 +4972,35 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const markCoverImageUsed = (value) => {
     const key = normalizeCoverImageIdentityUrl(value);
     if (key) usedCoverImageKeys.add(key);
+  };
+  const tryUseRawCoverCandidate = async (candidate, label, options = {}) => {
+    if (!candidate?.url) return null;
+    if (!shouldUseCandidateAsRawCover(candidate)) {
+      console.log(`${label}: imagem rejeitada pelo padrão visual do portal: ${candidate.url}`);
+      return null;
+    }
+    if (options.requireManualQuality === true && !(await shouldUseManualCandidateAsCover(candidate))) {
+      console.log(`${label}: imagem rejeitada por qualidade/proporção insuficiente: ${candidate.url}`);
+      return null;
+    }
+    const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug, { allowManualCover: options.allowManualCover === true });
+    if (!isSupabasePostImageUrl(mirroredUrl)) return null;
+    markCoverImageUsed(candidate.url);
+    markCoverImageUsed(mirroredUrl);
+    console.log(`${label}: ${article.title || 'sem titulo'}`);
+    return {
+      url: mirroredUrl,
+      caption: candidate.caption,
+      source: candidate.source,
+      originalUrl: candidate.url,
+    };
+  };
+  const tryUseRawCoverCandidates = async (candidateList, label, options = {}) => {
+    for (const candidate of candidateList) {
+      const result = await tryUseRawCoverCandidate(candidate, label, options);
+      if (result?.url) return result;
+    }
+    return null;
   };
   const availableCandidates = candidates.filter((candidate) => {
     if (!candidateAlreadyUsed(candidate)) return true;
@@ -4868,8 +5024,32 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     }
     console.log(`Imagem indicada pela redação como capa não pôde ser processada; gerador tentará recompor: ${manualRequestedCover.url}`);
   }
+
+  const primaryArticleImageCandidates = sortedCandidates
+    .filter((candidate) => /source_article_image/i.test(candidate.source))
+    .filter((candidate) => !candidateMissesArticleSubject(candidate, article) || normalizePublicUrl(candidate.sourceUrl) === primaryUrl);
+  const primaryArticleCover = await tryUseRawCoverCandidates(primaryArticleImageCandidates, 'Usou imagem real encontrada dentro do artigo como capa');
+  if (primaryArticleCover) return primaryArticleCover;
+
+  const similarArticleImageCandidates = sortedCandidates
+    .filter((candidate) => /source_similar_article_image/i.test(candidate.source))
+    .filter((candidate) => !candidateMissesArticleSubject(candidate, article));
+  const similarArticleCover = await tryUseRawCoverCandidates(similarArticleImageCandidates, 'Usou imagem real de fonte direta semelhante como capa');
+  if (similarArticleCover) return similarArticleCover;
+
+  const referenceCoverCandidates = sortedCandidates
+    .filter((candidate) => isReferenceCoverCandidate(candidate))
+    .filter((candidate) => !candidateMissesArticleSubject(candidate, article) || normalizePublicUrl(candidate.sourceUrl) === primaryUrl);
+  const referenceCover = await tryUseRawCoverCandidates(referenceCoverCandidates, 'Usou a capa original da referência como capa');
+  if (referenceCover) return referenceCover;
+
+  const pexelsCandidates = await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
+  const fallbackPexelsCover = await tryUseRawCoverCandidates(pexelsCandidates, 'Usou imagem contextual do Pexels como fallback antes da IA');
+  if (fallbackPexelsCover) return fallbackPexelsCover;
+
   const generationReferenceCandidates = sortedCandidates
     .filter((candidate) => !isLikelyWeakCoverImageCandidate(candidate.url, candidate.caption))
+    .filter((candidate) => !/pexels_contextual_image/i.test(candidate.source))
     .filter((candidate) => candidateMatchesArticleSubject(candidate, article) || !isLikelySourceBrandingImage(candidate))
     .filter((candidate) => scoreCoverCandidate(candidate) >= -90)
     .slice(0, 3);
