@@ -188,11 +188,12 @@ function configureWebPush() {
 
 async function sendPush(subscription: any, post: any) {
   if (!configureWebPush()) return false;
+  const title = compactText(post.title) || "AS Noticias";
   await webPush.sendNotification({
     endpoint: subscription.endpoint,
     keys: { p256dh: subscription.p256dh, auth: subscription.auth },
   }, JSON.stringify({
-    title: post.is_breaking ? "Última hora en AS Noticias" : "Nueva noticia en AS Noticias",
+    title,
     body: post.summary || "Nueva noticia publicada en AS Noticias.",
     url: `${SITE_URL}/noticia/${post.slug}`,
     image: absolutePortalUrl(post.image_url),
