@@ -2901,7 +2901,7 @@ Retorne somente JSON válido, sem texto fora do JSON, neste formato:
   "visualReferences": [{"label":"referência visual citada", "sourceUrl":"url pública da referência", "imageUrl":"url pública da imagem quando houver", "caption":"legenda factual"}],
   "inlineVisual": {"needed": false, "reason": "decisão editorial interna, não publicar no texto", "caption": "legenda factual se needed=true", "placementAfterParagraph": 2, "generateIfMissing": false, "prompt": "prompt em inglês para imagem de apoio se uma imagem no corpo for necessária e nenhuma referência pública boa estiver disponível"},
   "content": ["parágrafo 1 com [hiperlink](https://...)", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
-  "imagePrompt": "prompt em inglês para reimaginar a capa a partir das referências públicas da pauta; cite exatamente qual pessoa, marca, produto, logo, sede, embalagem, interface ou aplicação precisa aparecer; sem texto artificial, headline ou metáforas genéricas"
+  "imagePrompt": "prompt em inglês para reimaginar a capa a partir das referências públicas da pauta; cite exatamente qual pessoa, marca, produto, logo, sede, embalagem, interface ou aplicação precisa aparecer; exigir composição center-safe para recortes 9:16 Stories e 4:5 Feed, sem empurrar o sujeito para laterais; sem texto artificial, headline, flyer/card ou metáforas genéricas"
 }
 
 Pautas pesquisadas:
@@ -3214,7 +3214,7 @@ Retorne somente JSON válido:
   "visualReferences": [{"label":"Cartel oficial del evento", "sourceUrl":"${researchItem.link}", "imageUrl":"${researchItem.imageUrl || researchItem.link}", "caption":"Cartel del evento anunciado en Archena."}],
   "inlineVisual": {"needed": false, "reason": "no publicar", "caption": "", "placementAfterParagraph": 2, "generateIfMissing": false, "prompt": ""},
   "content": ["parágrafo 1", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
-  "imagePrompt": "Use the attached official event poster only as factual and visual reference. Create a clean polished 16:9 editorial cover for the local event in Archena, preserving the concrete subject from the poster, especially the named tribute/person and local event atmosphere. Do not reuse the text-heavy flyer layout. Do not invent a different singer, presenter or unrelated person. No fake text, no generic concert concept, no abstract symbolism."
+  "imagePrompt": "Use the attached official event poster only as factual and visual reference. Create a clean polished 16:9 editorial cover for the local event in Archena, preserving the concrete subject from the poster, especially the named tribute/person and local event atmosphere. The main subject must stay centered inside the central 9:16 Stories crop and 4:5 Feed crop; do not push the subject to the right or left for headline space. Do not reuse the text-heavy flyer layout. Do not invent a different singer, presenter or unrelated person. No fake text, no generic concert concept, no abstract symbolism."
 }
 `;
 
@@ -3588,6 +3588,92 @@ async function buildReferenceImageInputs(referenceImages = []) {
   return inputs;
 }
 
+function extractResponseText(payload) {
+  if (typeof payload?.output_text === 'string') return payload.output_text;
+  if (!Array.isArray(payload?.output)) return '';
+  return payload.output
+    .flatMap((item) => Array.isArray(item?.content) ? item.content : [])
+    .map((part) => part?.text || part?.output_text || '')
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+}
+
+async function validateCoverBufferForSocialCrops(buffer, article) {
+  if (!OPENAI_API_KEY || !Buffer.isBuffer(buffer) || buffer.length < 1024) {
+    return { ok: true, reason: 'qa_unavailable' };
+  }
+
+  if (await imageHasHardSplitCardSeam(buffer, 'imagem gerada por IA')) {
+    return { ok: false, reason: 'La imagen parece un card/flyer dividido en bloques o collage.' };
+  }
+
+  let previewBuffer;
+  try {
+    previewBuffer = await sharp(buffer)
+      .rotate()
+      .resize(768, 432, { fit: 'cover', position: 'center' })
+      .jpeg({ quality: 78 })
+      .toBuffer();
+  } catch (error) {
+    console.warn(`Falha ao preparar QA visual da capa: ${error.message}`);
+    return { ok: true, reason: 'qa_prepare_failed' };
+  }
+
+  const prompt = `
+Eres director visual de AS Noticias. Evalúa si esta portada 16:9 puede publicarse como master para web, Instagram feed 4:5 y Stories 9:16.
+
+Artículo:
+${article.title || ''}
+${article.summary || article.subtitle || ''}
+
+Criterios obligatorios:
+- Debe ser una foto/editorial realista, no flyer, cartel, card, collage, screenshot ni imagen llena de texto.
+- El sujeto principal debe quedar dentro del recorte central de Stories 9:16: cara, torso/objeto clave y la razón visual de la noticia deben seguir siendo claros si se recortan los laterales.
+- También debe funcionar en recorte central 4:5 para feed.
+- No aceptes sujetos principales pegados a la derecha/izquierda o dependientes de zonas laterales.
+- Si hay persona protagonista, su rostro y cuerpo principal deben estar centrados o dentro del área central segura; no basta con dejar espacio para texto.
+
+Devuelve solo JSON:
+{"ok":true|false,"reason":"motivo breve en español"}
+`.trim();
+
+  try {
+    const response = await fetchOpenAiWithRetry('QA visual de portada social-safe', 'https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: OPENAI_CHAT_MODEL,
+        input: [{
+          role: 'user',
+          content: [
+            { type: 'input_text', text: prompt },
+            {
+              type: 'input_image',
+              image_url: `data:image/jpeg;base64,${previewBuffer.toString('base64')}`,
+              detail: 'low',
+            },
+          ],
+        }],
+      }),
+    }, 1);
+    const payload = await response.json();
+    const text = extractResponseText(payload);
+    const match = text.match(/\{[\s\S]*\}/);
+    const parsed = match ? JSON.parse(match[0]) : JSON.parse(text);
+    return {
+      ok: parsed?.ok === true,
+      reason: String(parsed?.reason || 'QA visual rechazó la portada.').slice(0, 280),
+    };
+  } catch (error) {
+    console.warn(`QA visual de portada indisponível; não bloqueou a publicação: ${error.message}`);
+    return { ok: true, reason: 'qa_failed_open' };
+  }
+}
+
 function buildGeneratedCoverPrompt(article, referenceInputs = []) {
   const subjectType = classifyCoverSubject(article);
   const articleContext = [
@@ -3633,9 +3719,9 @@ Create a polished, premium editorial news cover in 16:9. The result must look li
 
 Hard requirements:
 - The cover must be photorealistic editorial photography, edge-to-edge filled 16:9, with no borders, no padding, no blurred side extensions, no poster collage and no letterboxing.
-- Center-safe composition is mandatory: the same image must still make editorial sense when center-cropped to 4:5 and 9:16 for social formats. Keep faces, bodies, logos, key objects and the reason for the story inside the central safe area.
-- Treat the 16:9 cover as a multi-format master: the essential subject must fit inside the central vertical Stories zone, the central Feed/WhatsApp crop and the horizontal page-hero reading band. Leave clean negative space near the far left/right edges and avoid placing the only important object in the top or bottom strips.
-- If the visual subject is a person, show a complete readable composition in the central safe area: no cropped torso-only image, no face cut off, no body sliced by the social crop, no unclear close-up.
+- Social crop safety is mandatory and has priority over hero text space: the same image must still make editorial sense when center-cropped to 4:5 and 9:16. Keep faces, bodies, logos, key objects and the reason for the story inside the central safe area.
+- Treat the 16:9 cover as a multi-format master for web, Feed and Stories. Do not push the main subject to the far right or far left to create empty headline space. The important subject must sit centered or near-centered inside the vertical Stories zone and the central Feed/WhatsApp crop.
+- If the visual subject is a person, show a complete readable composition in the central safe area: face, torso and key gesture/object visible in the central crop; no cropped torso-only image, no face cut off, no hand/key object cut off, no body sliced by the social crop, no unclear close-up.
 - Never create a generic scene.
 - Never create a conceptual cover when a concrete person, place, event, poster, official image or source visual exists.
 - Never use a poster, flyer, banner, text-heavy card, screenshot, event artwork or graphic announcement as the cover image.
@@ -3651,10 +3737,10 @@ Hard requirements:
 - If no usable real photo exists, create an organic documentary-style scene with people, place, object or action that feels like a natural local press photo, not a synthetic institutional illustration.
 - No readable text, no fake typography, no watermark and no made-up signage unless the visible logo/text is part of a real photographed public reference and is the subject of the story.
 - Before generating, answer the invisible reader questions implied by the article: who/what is the story about, why it matters, where it happens, and which concrete visual would make that immediately clear.
-- Compose for a 16:9 news cover crop with the essential subject centered, enough margin for responsive cropping and no important subject matter near the edges.`;
+- Compose for a 16:9 news cover crop with the essential subject centered for social crops first, then leave any extra space only if it does not harm the central 9:16 and 4:5 crops.`;
 }
 
-async function generateImage(article, referenceImages = []) {
+async function generateImage(article, referenceImages = [], qaAttempt = 1) {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return '';
   if (!OPENAI_API_KEY || !article.imagePrompt) return '';
 
@@ -3763,6 +3849,22 @@ async function generateImage(article, referenceImages = []) {
 
   const normalizedBuffer = await normalizeImageToSixteenByNine(generatedBuffer, 'imagem gerada por IA');
   if (!normalizedBuffer) return '';
+
+  const coverQa = await validateCoverBufferForSocialCrops(normalizedBuffer, article);
+  if (!coverQa.ok) {
+    console.warn(`Capa gerada rejeitada pelo QA visual (${qaAttempt}/2): ${coverQa.reason}`);
+    if (qaAttempt < 2) {
+      return generateImage({
+        ...article,
+        imagePrompt: [
+          article.imagePrompt,
+          `Previous cover rejected by AS Noticias visual QA: ${coverQa.reason}`,
+          'Regenerate the cover with the main subject centered inside the central 9:16 Stories crop and 4:5 Feed crop. Do not create side-heavy hero composition, flyer, card, poster, text, collage or subject pushed to the right/left.',
+        ].filter(Boolean).join('\n\n'),
+      }, referenceImages, qaAttempt + 1);
+    }
+    return '';
+  }
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
   const path = `automation/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${slugify(article.title)}.webp`;
