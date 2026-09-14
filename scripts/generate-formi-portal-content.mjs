@@ -1097,6 +1097,58 @@ function isLikelyPosterOrBannerCoverCandidate(candidate = {}) {
   return /(cartel|poster|flyer|banner|convocatoria|programaci[oó]n|programacion|story|stories|arte\s+de\s+evento|imagen\s+con\s+texto|text-heavy|woutick|eventbrite|entradas|ticket|pregonera|preg[oó]n.*fiestas|feria\s+y\s+fiestas|fiestas?\s+20\d{2})/i.test(text);
 }
 
+async function imageHasHardSplitCardSeam(buffer, source = 'imagem') {
+  try {
+    if (!Buffer.isBuffer(buffer) || buffer.length < 1024) return false;
+    const { data, info } = await sharp(buffer)
+      .rotate()
+      .resize(320, 180, { fit: 'fill' })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const width = Number(info.width || 0);
+    const height = Number(info.height || 0);
+    const channels = Number(info.channels || 0);
+    if (width < 120 || height < 70 || channels < 3) return false;
+
+    const columnStats = [];
+    for (let x = 0; x < width - 1; x += 1) {
+      let diffSum = 0;
+      let strongRows = 0;
+      for (let y = 0; y < height; y += 1) {
+        const index = (y * width + x) * channels;
+        const nextIndex = index + channels;
+        const diff = (
+          Math.abs(data[index] - data[nextIndex])
+          + Math.abs(data[index + 1] - data[nextIndex + 1])
+          + Math.abs(data[index + 2] - data[nextIndex + 2])
+        ) / 3;
+        diffSum += diff;
+        if (diff > 45) strongRows += 1;
+      }
+      columnStats.push({
+        x,
+        avg: diffSum / height,
+        strongRatio: strongRows / height,
+      });
+    }
+
+    const globalAvg = columnStats.reduce((total, item) => total + item.avg, 0) / Math.max(1, columnStats.length);
+    const centralBand = columnStats.filter((item) => item.x > width * 0.30 && item.x < width * 0.70);
+    const strongest = centralBand.reduce((best, item) => (item.avg > best.avg ? item : best), centralBand[0] || { avg: 0, strongRatio: 0 });
+    const isHardSplit = strongest.avg > Math.max(26, globalAvg * 2.2) && strongest.strongRatio > 0.45;
+
+    if (isHardSplit) {
+      console.warn(`Imagem rejeitada por parecer card/flyer dividido em blocos (${source}).`);
+    }
+    return isHardSplit;
+  } catch (error) {
+    console.warn(`Falha ao analisar divisão visual da capa (${source}): ${error.message}`);
+    return false;
+  }
+}
+
 function isOfficialVisualSource(candidate = {}) {
   const text = normalizeText([
     candidate?.sourceTier,
@@ -3948,6 +4000,9 @@ async function mirrorReferenceImageToSupabase(imageUrl, slug, options = {}) {
     if (!buffer.length) return imageUrl;
     const metadata = await sharp(buffer).metadata().catch(() => ({}));
     if (!allowManualCover && ((metadata.width && metadata.width < 960) || (metadata.height && metadata.height < 540))) {
+      return '';
+    }
+    if (!allowManualCover && await imageHasHardSplitCardSeam(buffer, imageUrl)) {
       return '';
     }
     if (imageUrl.startsWith(`${SUPABASE_URL}/storage/v1/object/public/post-images/`)) {
