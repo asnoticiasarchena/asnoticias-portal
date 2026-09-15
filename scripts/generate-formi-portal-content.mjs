@@ -573,6 +573,17 @@ const CINEMA_TOPIC_GENERIC_TOKENS = new Set([
   'llega',
   'sesion',
   'pase',
+  'tiene',
+  'prevista',
+  'previsto',
+  'preve',
+  'prevé',
+  'proyeccion',
+  'proyección',
+  'segun',
+  'según',
+  'publicada',
+  'publicado',
   'martes',
   'miercoles',
   'jueves',
@@ -629,6 +640,7 @@ function extractCinemaMovieKey(value) {
     .filter((token) => !STOP_WORDS.has(token))
     .filter((token) => !CINEMA_TOPIC_GENERIC_TOKENS.has(token))
     .filter((token) => !/^\d+$/.test(token))
+    .filter((token, index, list) => list.indexOf(token) === index)
     .slice(0, 6);
 
   return tokens.join('-').replace(/^-+|-+$/g, '').slice(0, 80);
@@ -878,7 +890,14 @@ function isStrongPublishedTopicDuplicate(candidateText, existingText) {
 }
 
 function findPublishedTopicDuplicate(item, recentTopics) {
-  const itemText = `${item.title || ''} ${item.description || ''}`;
+  const itemText = [
+    item.title,
+    item.description,
+    item.summary,
+    item.link,
+    item.sourceUrl,
+    item.sourceName,
+  ].filter(Boolean).join(' ');
   return recentTopics.find((topic) => isStrongPublishedTopicDuplicate(itemText, topic)) || '';
 }
 
@@ -2528,7 +2547,13 @@ function topicAlreadyCovered(item, recentTopics) {
 }
 
 function articleAlreadyCovered(article, recentTopics) {
-  const articleText = String(article.title || '');
+  const articleText = [
+    article.title,
+    article.subtitle,
+    article.summary,
+    article.primarySourceUrl,
+    article.primarySourceName,
+  ].filter(Boolean).join(' ');
   if (!articleText.trim()) return false;
   return recentTopics.some((topic) => isStrongPublishedTopicDuplicate(articleText, topic));
 }
@@ -4481,6 +4506,20 @@ function articleLooksTooSpecificForStockCover(article = {}) {
     || extractNamedSubjects(text).length >= 3;
 }
 
+function articleRequiresConcreteCoverBeforeAi(article = {}) {
+  const text = normalizeText([
+    article.title,
+    article.subtitle,
+    article.summary,
+    article.primarySourceName,
+    article.primarySourceUrl,
+    article.categoryTopic,
+    ...(Array.isArray(article.tags) ? article.tags : []),
+  ].filter(Boolean).join(' '));
+  return /\b(cine de verano|cine aroca|cinearoca|cartelera|pelicula|peliculas|film|largometraje|proyeccion|sesion|estreno|producto|packaging|envase|logo|logotipo|marca|persona|alcalde|alcaldesa|concejal|pregonera|detenido|accidente|incendio|rescate|fallece|muere)\b/.test(text)
+    || articleLooksTooSpecificForStockCover(article);
+}
+
 function buildPexelsCoverQueries(article = {}, researchItems = []) {
   const queries = [];
   const add = (value) => {
@@ -5533,15 +5572,15 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const similarArticleCover = await tryUseRawCoverCandidates(similarArticleImageCandidates, 'Usou imagem real de fonte direta semelhante como capa');
   if (similarArticleCover) return similarArticleCover;
 
+  const pexelsCandidates = await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
+  const fallbackPexelsCover = await tryUseRawCoverCandidates(pexelsCandidates, 'Usou imagem contextual do Pexels como fallback antes da IA');
+  if (fallbackPexelsCover) return fallbackPexelsCover;
+
   const referenceCoverCandidates = sortedCandidates
     .filter((candidate) => isReferenceCoverCandidate(candidate))
     .filter((candidate) => !candidateMissesArticleSubject(candidate, article) || normalizePublicUrl(candidate.sourceUrl) === primaryUrl);
   const referenceCover = await tryUseRawCoverCandidates(referenceCoverCandidates, 'Usou a capa original da referência como capa');
   if (referenceCover) return referenceCover;
-
-  const pexelsCandidates = await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
-  const fallbackPexelsCover = await tryUseRawCoverCandidates(pexelsCandidates, 'Usou imagem contextual do Pexels como fallback antes da IA');
-  if (fallbackPexelsCover) return fallbackPexelsCover;
 
   const generationReferenceCandidates = sortedCandidates
     .filter((candidate) => !isLikelyWeakCoverImageCandidate(candidate.url, candidate.caption))
@@ -5670,6 +5709,16 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
         originalUrl: candidate.url,
       };
     }
+  }
+
+  if (articleRequiresConcreteCoverBeforeAi(article)) {
+    console.log(`Capa IA sem referência bloqueada para pauta específica; post será rejeitado: ${article.title || 'sem titulo'}`);
+    return {
+      url: '',
+      caption: '',
+      source: 'missing',
+      originalUrl: '',
+    };
   }
 
   const generatedUrl = await generateImage(article);

@@ -343,7 +343,8 @@ const TOPIC_STOPWORDS = new Set([
   'cine', 'verano', 'cinearoca', 'aroca', 'cartelera', 'pelicula', 'peliculas', 'film',
   'largometraje', 'proyecta', 'programa', 'programada', 'programado', 'figura', 'llega',
   'sesion', 'pase', 'septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', 'febrero',
-  'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
+  'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'tiene', 'prevista', 'previsto',
+  'preve', 'prevé', 'proyeccion', 'proyección', 'segun', 'según', 'publicada', 'publicado',
 ]);
 
 function normalizeTopicText(value) {
@@ -375,6 +376,7 @@ function extractCinemaMovieKey(value) {
     .filter((token) => token.length >= 3)
     .filter((token) => !TOPIC_STOPWORDS.has(token))
     .filter((token) => !/^\d+$/.test(token))
+    .filter((token, index, list) => list.indexOf(token) === index)
     .slice(0, 6)
     .join('-')
     .replace(/^-+|-+$/g, '')
@@ -421,7 +423,13 @@ function topicTokensFromText(value) {
 }
 
 function topicProfile(item) {
-  const fullText = `${item?.title || ''} ${item?.summary || ''}`;
+  const fullText = [
+    item?.title,
+    item?.summary,
+    item?.source_url,
+    item?.sourceUrl,
+    item?.link,
+  ].filter(Boolean).join(' ');
   const tokens = topicTokensFromText(fullText);
   return {
     title: normalizeTopicText(item?.title || ''),
@@ -832,13 +840,13 @@ async function fetchSource(source) {
 
 async function fetchExistingTopics(pool) {
   const result = await pool.query(`
-    select title, summary, territory
+    select title, summary, territory, source_url
     from public.editorial_suggestions
     where status in ('new', 'accepted')
       and coalesce(source_name, '') <> 'Pauta manual'
       and discovered_at >= now() - interval '14 days'
     union all
-    select title, coalesce(subtitle, ''), coalesce(editorial_meta->>'territory', '')
+    select title, coalesce(subtitle, ''), coalesce(editorial_meta->>'territory', ''), coalesce(editorial_meta->>'primaryUrl', '')
     from public.posts
     where status in ('published'::public.post_status, 'scheduled'::public.post_status, 'pending_review'::public.post_status)
       and deleted_at is null
@@ -863,13 +871,13 @@ async function supabaseQuery(sql) {
 
 async function fetchExistingTopicsViaSupabase() {
   return supabaseQuery(`
-    select title, summary, territory
+    select title, summary, territory, source_url
     from public.editorial_suggestions
     where status in ('new', 'accepted')
       and coalesce(source_name, '') <> 'Pauta manual'
       and discovered_at >= now() - interval '14 days'
     union all
-    select title, coalesce(subtitle, '') as summary, coalesce(editorial_meta->>'territory', '') as territory
+    select title, coalesce(subtitle, '') as summary, coalesce(editorial_meta->>'territory', '') as territory, coalesce(editorial_meta->>'primaryUrl', '') as source_url
     from public.posts
     where status in ('published'::public.post_status, 'scheduled'::public.post_status, 'pending_review'::public.post_status)
       and deleted_at is null
