@@ -990,6 +990,46 @@ function sourceDirectlyMatchesArticle(source, article) {
   );
 }
 
+function manualPublicSourceMatchesRequest(source, researchItem) {
+  if (sourceDirectlyMatchesArticle(source, {
+    title: researchItem?.sourceTitle || researchItem?.title || '',
+    subtitle: '',
+    summary: researchItem?.sourceDescription || researchItem?.description || '',
+    categoryTopic: researchItem?.category || '',
+    tags: [researchItem?.territory, researchItem?.sourceName].filter(Boolean),
+  })) {
+    return true;
+  }
+
+  const sourceUrl = normalizePublicUrl(source?.url || source?.link || source?.sourceUrl);
+  if (!isAllowedPublicEditorialUrl(sourceUrl)) return false;
+  const territory = normalizeTerritoryLabel(researchItem?.territory || inferItemTerritory(researchItem));
+  if (territory && !BROAD_TERRITORIES.has(territory) && !sourceMentionsTerritory(territory, [source])) return false;
+
+  const anchorText = [
+    researchItem?.sourceTitle,
+    researchItem?.title,
+    researchItem?.sourceDescription,
+    researchItem?.description,
+    researchItem?.category,
+  ].filter(Boolean).join(' ');
+  const sourceText = [
+    source?.title,
+    source?.name,
+    source?.sourceName,
+    source?.description,
+    source?.sourceTitle,
+    source?.sourceDescription,
+    source?.sourceArticleText,
+    sourceUrl,
+  ].filter(Boolean).join(' ');
+  const sourceTokens = new Set(getSpecificContentTokens(sourceText));
+  const sharedTokens = getSpecificContentTokens(anchorText).filter((token) => sourceTokens.has(token));
+  const eventAnchor = /cine\s+de\s+verano|cine\s+aroca|cartelera|programaci[oó]n|fiestas?|preg[oó]n|procesi[oó]n|concierto|feria/i;
+  const hasEventAnchor = eventAnchor.test(anchorText) && eventAnchor.test(sourceText);
+  return sharedTokens.length >= 3 && (hasEventAnchor || sharedTokens.some((token) => token.length >= 7));
+}
+
 function resolvedSourceMatchesOriginalItem(originalItem, resolvedItem) {
   const originalText = [
     originalItem?.sourceTitle,
@@ -3092,17 +3132,13 @@ Devuelve solo JSON:
     const matching = enriched.filter((item) => {
       if (item?.sourceResolutionRejected) return false;
       if (!isAllowedPublicEditorialUrl(item?.link || item?.sourceUrl)) return false;
-      return sourceDirectlyMatchesArticle(item, {
-        title,
-        subtitle: '',
-        summary,
-        categoryTopic: researchItem?.category || '',
-        tags: [territory, researchItem?.sourceName].filter(Boolean),
-      });
+      return manualPublicSourceMatchesRequest(item, researchItem);
     });
     const unique = dedupeAndRankResearchItems(matching).slice(0, 4);
     if (unique.length) {
       console.log(`Busca GPT/web da pauta manual encontrou ${unique.length} fonte(s) direta(s): ${unique.map((item) => item.title).join(' | ').slice(0, 700)}`);
+    } else {
+      console.log('Busca GPT/web da pauta manual não encontrou fonte pública direta compatível.');
     }
     return unique;
   } catch (error) {
@@ -3766,16 +3802,11 @@ async function discoverManualSecondarySources(visualDescription, researchItem) {
         const normalizedFinalUrl = normalizePublicUrl(enrichedItem?.link || item.link);
         if (!normalizedFinalUrl || normalizedFinalUrl === primaryUrl) continue;
         if (/news\.google\.com$/i.test(new URL(normalizedFinalUrl).hostname)) continue;
-        if (!sourceDirectlyMatchesArticle({
+        if (!manualPublicSourceMatchesRequest({
           ...enrichedItem,
           url: normalizedFinalUrl,
           link: normalizedFinalUrl,
-        }, {
-          title: researchItem?.sourceTitle || researchItem?.title || '',
-          subtitle: '',
-          summary: researchItem?.sourceDescription || researchItem?.description || '',
-          tags: [researchItem?.territory, researchItem?.sourceName].filter(Boolean),
-        })) continue;
+        }, researchItem)) continue;
         const sourceName = inferSourceNameFromUrl(normalizedFinalUrl, item.sourceName || item.title || 'Fuente consultada');
         results.push({
           ...enrichedItem,
@@ -4938,6 +4969,57 @@ function pickPrimaryPublicSource(article, researchItems, consultedSources = []) 
     };
   }
   return { name: '', url: '' };
+}
+
+function getPublicEditorialSourceItems(items = []) {
+  const seen = new Set();
+  const sources = [];
+  for (const item of items) {
+    const url = normalizePublicUrl(item?.link || item?.sourceUrl);
+    if (!url || seen.has(url)) continue;
+    if (!isAllowedPublicEditorialUrl(url)) continue;
+    const name = inferSourceNameFromUrl(url, item?.sourceName || item?.title || 'Fuente consultada');
+    if (!isPublicEditorialReference(name, url)) continue;
+    seen.add(url);
+    sources.push({
+      name,
+      url,
+      title: item?.title || item?.sourceTitle || '',
+      description: item?.description || item?.sourceDescription || '',
+    });
+  }
+  return sources;
+}
+
+function ensureArticlePublicReferences(article, researchItems = []) {
+  if (!article || typeof article !== 'object') return article;
+  const publicSources = getPublicEditorialSourceItems(researchItems);
+  if (!publicSources.length) return article;
+
+  const consulted = Array.isArray(article.consultedSources) ? [...article.consultedSources] : [];
+  const knownUrls = new Set(consulted.map((source) => normalizePublicUrl(
+    typeof source === 'string' ? source : source?.url || source?.link,
+  )).filter(Boolean));
+
+  for (const source of publicSources) {
+    if (knownUrls.has(source.url)) continue;
+    consulted.push({ name: source.name, url: source.url });
+    knownUrls.add(source.url);
+  }
+
+  const primaryUrl = normalizePublicUrl(article.primarySourceUrl);
+  const hasPublicPrimary = primaryUrl && isPublicEditorialReference(article.primarySourceName, primaryUrl);
+  const primary = hasPublicPrimary ? {
+    name: article.primarySourceName,
+    url: primaryUrl,
+  } : publicSources[0];
+
+  return {
+    ...article,
+    primarySourceName: primary.name,
+    primarySourceUrl: primary.url,
+    consultedSources: consulted,
+  };
 }
 
 function ensureHyperlinks(content) {
@@ -6536,6 +6618,13 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     console.log(`Pesquisa secundaria da pauta manual encontrou ${secondarySources.length} fonte(s): ${secondarySources.map((item) => item.title).join(' | ').slice(0, 700)}`);
   }
   const manualResearchItems = [researchItem, ...secondarySources];
+  const manualPublicSources = getPublicEditorialSourceItems(manualResearchItems);
+  if (!manualPublicSources.length) {
+    await writeSkippedManifest('manual_suggestion_missing_public_reference');
+    await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_public_reference');
+    console.log(`Pauta manual sem fonte pública direta após busca secundária/GPT: ${suggestion.title} (${suggestionId})`);
+    return { status: 'skipped', reason: 'manual_suggestion_missing_public_reference' };
+  }
 
   activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
   console.log(`Geracao manual acionada pela pauta: ${suggestion.title} (${suggestionId})`);
@@ -6566,6 +6655,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   }
   article = applyManualAttachmentDirectivesToArticle(article, researchItem, suggestion);
   article = ensureManualArticleImagePrompt(article, researchItem);
+  article = ensureArticlePublicReferences(article, manualResearchItems);
 
   const usedCoverImageKeys = await fetchUsedCoverImageKeys(pool);
   const post = await normalizeArticle({
