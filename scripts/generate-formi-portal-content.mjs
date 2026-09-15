@@ -1438,6 +1438,74 @@ function parsePublishedAt(value) {
   return timestamp;
 }
 
+function normalizeTwoDigitYear(value) {
+  const year = Number(value);
+  if (year >= 100) return year;
+  return year >= 70 ? 1900 + year : 2000 + year;
+}
+
+function buildUtcDate(year, month, day) {
+  const timestamp = Date.UTC(Number(year), Number(month) - 1, Number(day));
+  const date = new Date(timestamp);
+  if (
+    date.getUTCFullYear() !== Number(year)
+    || date.getUTCMonth() !== Number(month) - 1
+    || date.getUTCDate() !== Number(day)
+  ) {
+    return null;
+  }
+  return timestamp;
+}
+
+function parseSpanishDateFromText(value) {
+  const normalized = stripHtml(decodeBasicEntities(value));
+  const monthNames = {
+    enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6,
+    julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12,
+    ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, oct: 10, nov: 11, dic: 12,
+  };
+
+  let match = normalized.match(/\b([0-3]?\d)[/.-]([01]?\d)[/.-](20\d{2}|\d{2})\b/);
+  if (match) return buildUtcDate(normalizeTwoDigitYear(match[3]), match[2], match[1]);
+
+  match = normalized.match(/\b([0-3]?\d)\s*(?:de\s*)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)\s*,?\s*(?:de\s*)?(20\d{2}|\d{2})\b/i);
+  if (match) return buildUtcDate(normalizeTwoDigitYear(match[3]), monthNames[match[2].toLowerCase()] || 1, match[1]);
+
+  return null;
+}
+
+function parseMachineDateFromText(value) {
+  const raw = String(value || '');
+  const match = raw.match(/\b(?:datetime|datePublished|published_time|article:published_time|pubdate|publishdate|date_created)=["']([^"']+)["']/i)
+    || raw.match(/\b(20\d{2}-[01]\d-[0-3]\d(?:[T\s][0-2]\d:[0-5]\d(?::[0-5]\d)?(?:\.\d+)?(?:Z|[+-][0-2]\d:?[0-5]\d)?)?)\b/);
+  if (!match) return null;
+  const timestamp = Date.parse(match[1]);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function extractPublishedAtFromSourceHtml(html, title = '', url = '') {
+  const raw = String(html || '');
+  const articleFocusedPatterns = [
+    /publicado\s*:?\s*(?:el\s*)?([0-3]?\d\s*(?:de\s*)?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)\s*,?\s*(?:de\s*)?(?:20\d{2}|\d{2}))/i,
+    /publicado\s*:?\s*(?:el\s*)?([0-3]?\d[/.-][01]?\d[/.-](?:20\d{2}|\d{2}))/i,
+    /<time[^>]+datetime=["']([^"']+)["'][^>]*>/i,
+  ];
+  for (const pattern of articleFocusedPatterns) {
+    const match = raw.match(pattern);
+    const timestamp = match ? (Date.parse(match[1]) || parseSpanishDateFromText(match[1])) : null;
+    if (timestamp) return new Date(timestamp).toISOString();
+  }
+
+  const headSnippet = raw.slice(0, 20000);
+  const machineDate = parseMachineDateFromText(headSnippet);
+  if (machineDate) return new Date(machineDate).toISOString();
+
+  const textDate = parseSpanishDateFromText(`${title}\n${headSnippet}`);
+  if (textDate) return new Date(textDate).toISOString();
+
+  return inferPublishedAtFromUrl(url);
+}
+
 function inferPublishedAtFromUrl(value) {
   const normalized = String(value || '');
   const monthNames = {
@@ -1461,6 +1529,34 @@ function isFromNewsWindow(item, minutes = activeRecentNewsWindowMinutes) {
   if (!timestamp) return false;
   const ageMs = Date.now() - timestamp;
   return ageMs >= 0 && ageMs <= getRecentNewsWindowMs(minutes);
+}
+
+function validateAutomaticSourceFreshness(item) {
+  if (!item) return { ok: false, reason: 'missing_source_item' };
+  const sourcePublishedAt = item.sourcePublishedAt || item.publishedAt || '';
+  const sourceTimestamp = parsePublishedAt(sourcePublishedAt);
+  const requiresFinalSourceDate = item.sourceResolvedFromGoogleNews === true;
+  if (requiresFinalSourceDate && !item.sourcePublishedAt) {
+    return {
+      ok: false,
+      reason: 'resolved_source_missing_real_publication_date',
+      detail: 'Google News entregó la pauta, pero la página final no expuso fecha real verificable.',
+    };
+  }
+  if (!sourceTimestamp) {
+    return { ok: true, reason: '', detail: '' };
+  }
+  const ageMs = Date.now() - sourceTimestamp;
+  const windowMinutes = getFallbackRecentNewsWindowMinutes();
+  if (ageMs < 0) return { ok: true, reason: '', detail: '' };
+  if (ageMs > getRecentNewsWindowMs(windowMinutes)) {
+    return {
+      ok: false,
+      reason: 'source_publication_date_outside_window',
+      detail: `Fuente publicada en ${new Date(sourceTimestamp).toISOString()}, fuera de la ventana de ${windowMinutes} minutos.`,
+    };
+  }
+  return { ok: true, reason: '', detail: '' };
 }
 
 const TERRITORY_RULES = [
@@ -2102,6 +2198,7 @@ async function enrichResearchItemFromSource(item) {
     const sourceTitle = extractMetaContent(html, ['og:title', 'twitter:title']) || stripHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
     const sourceDescription = extractMetaContent(html, ['og:description', 'twitter:description', 'description']);
     const sourceArticleText = extractSourceArticleText(html);
+    const sourcePublishedAt = extractPublishedAtFromSourceHtml(html, sourceTitle || item?.title || '', url);
     const sourceImages = extractImagesFromMarkup(html, url);
     const sourceImage = sourceImages[0]?.imageUrl || '';
     const sourceEmbeds = extractEmbedsFromMarkup(html, url);
@@ -2114,6 +2211,7 @@ async function enrichResearchItemFromSource(item) {
     const contextParts = [
       item.description,
       sourceTitle ? `Título original de la fuente: ${sourceTitle}.` : '',
+      sourcePublishedAt ? `Fecha real publicada por la fuente: ${sourcePublishedAt}.` : '',
       sourceDescription ? `Descripción de la fuente: ${sourceDescription}.` : '',
       sourceArticleText ? `Contexto ampliado leído en la fuente:\n${sourceArticleText}` : '',
       imageContext,
@@ -2128,6 +2226,8 @@ async function enrichResearchItemFromSource(item) {
       sourceTitle,
       sourceDescription,
       sourceArticleText,
+      sourcePublishedAt,
+      publishedAt: sourcePublishedAt || item.publishedAt,
       sourceEnriched: true,
     };
   } catch (error) {
@@ -2148,6 +2248,8 @@ async function enrichResearchItemsFromSources(items = []) {
       item.link = finalSourceUrl;
       item.sourceUrl = finalSourceUrl;
       item.sourceName = inferSourceNameFromUrl(finalSourceUrl, item.sourceName || item.title || 'Fuente consultada');
+      item.sourceResolvedFromGoogleNews = isNewsGoogleUrl(originalUrl);
+      item.originalPublishedAt = item.publishedAt || '';
     }
     const enrichedItem = (finalUrlChanged || index === 0 || !item?.description || !item?.imageUrl)
       ? await enrichResearchItemFromSource(item)
@@ -6085,6 +6187,7 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
     editorial_meta: {
       primarySource: suppressManualPrimarySourceName ? '' : (primaryPublicSource.name || article.primarySourceName || primary?.sourceName || ''),
       primaryUrl: primaryPublicSource.url,
+      sourcePublishedAt: primary?.sourcePublishedAt || primary?.publishedAt || '',
       consultedSources,
       territory,
       internalLinks: internalLinks.slice(0, 6),
@@ -6814,6 +6917,13 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
         await markAnchorFailed(lastSkipReason);
         continue;
       }
+    }
+    const freshnessIssue = validateAutomaticSourceFreshness(selectedItems[0]);
+    if (!freshnessIssue.ok) {
+      lastSkipReason = freshnessIssue.reason;
+      console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada por data real da fonte: ${anchor.title} (${freshnessIssue.detail})`);
+      await markAnchorFailed(`${freshnessIssue.reason}:${String(freshnessIssue.detail || '').slice(0, 180)}`);
+      continue;
     }
     const contrastSources = await discoverSecondarySourcesForResearchItem(selectedItems[0]);
     if (contrastSources.length) {
