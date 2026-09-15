@@ -340,6 +340,10 @@ const TOPIC_STOPWORDS = new Set([
   'recibe', 'segun', 'hoy', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado',
   'domingo', 'consulta', 'nuevo', 'nueva', 'nuevos', 'nuevas', 'refuerza', 'impulsa',
   'bate', 'record', 'frente', 'pasado', 'ano', 'anos', 'trabajadores', 'euros',
+  'cine', 'verano', 'cinearoca', 'aroca', 'cartelera', 'pelicula', 'peliculas', 'film',
+  'largometraje', 'proyecta', 'programa', 'programada', 'programado', 'figura', 'llega',
+  'sesion', 'pase', 'septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', 'febrero',
+  'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
 ]);
 
 function normalizeTopicText(value) {
@@ -356,17 +360,33 @@ function normalizeTopicText(value) {
     .trim();
 }
 
+function extractCinemaMovieKey(value) {
+  const raw = String(value || '');
+  const urlMovie = raw.match(/[?&#]movie=([a-z0-9-]+)/i)?.[1];
+  if (urlMovie && !/cartelera|empty|placeholder/i.test(urlMovie)) {
+    return urlMovie.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
+  }
+
+  const text = normalizeTopicText(raw);
+  if (!/\bcine\b/.test(text) || !/\bverano\b/.test(text) || !/\barchena\b/.test(text)) return '';
+  return text
+    .split(/\s+/)
+    .map((token) => token.replace(/^-+|-+$/g, ''))
+    .filter((token) => token.length >= 3)
+    .filter((token) => !TOPIC_STOPWORDS.has(token))
+    .filter((token) => !/^\d+$/.test(token))
+    .slice(0, 6)
+    .join('-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+}
+
 function topicEventKey(value) {
   const text = normalizeTopicText(value);
   const has = (pattern) => pattern.test(text);
 
   if (has(/\bcine\b/) && has(/\bverano\b/) && has(/\barchena\b/)) {
-    const movie = text
-      .replace(/\bcine\b|\bverano\b|\barchena\b|\bproyecta\b|\bpelicula\b|\bcartelera\b|\blas\b|\bel\b|\bla\b|\blos\b|\bun\b|\buna\b/g, ' ')
-      .split(/\s+/)
-      .filter((word) => word.length > 3 && !TOPIC_STOPWORDS.has(word))
-      .slice(0, 5)
-      .join('-');
+    const movie = extractCinemaMovieKey(value);
     return `archena-cine-verano-${movie || 'cartelera'}`;
   }
   if (has(/\bcieza\b/) && (has(/\bfiesta/) || has(/\bsan\b/) && has(/\bbartolome\b/))) return 'cieza-fiestas-san-bartolome';

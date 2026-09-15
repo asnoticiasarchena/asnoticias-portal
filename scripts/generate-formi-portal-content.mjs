@@ -554,6 +554,92 @@ function getDirectSourceMatchTokens(value) {
     .filter((token) => !/^(noche|manana|tarde|viernes|sabado|domingo|lunes|martes|miercoles|jueves|fecha|programa|programacion)$/.test(token));
 }
 
+const CINEMA_TOPIC_GENERIC_TOKENS = new Set([
+  'cine',
+  'verano',
+  'archena',
+  'cinearoca',
+  'aroca',
+  'cartelera',
+  'pelicula',
+  'peliculas',
+  'film',
+  'largometraje',
+  'proyecta',
+  'programa',
+  'programada',
+  'programado',
+  'figura',
+  'llega',
+  'sesion',
+  'pase',
+  'martes',
+  'miercoles',
+  'jueves',
+  'viernes',
+  'sabado',
+  'domingo',
+  'lunes',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'este',
+  'esta',
+  'para',
+  'las',
+  'los',
+  'una',
+  'uno',
+  'del',
+]);
+
+function normalizeTopicEventText(value) {
+  return normalizeText(value)
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/\b\d{1,2}[:/.-]\d{1,2}(?:[:/.-]\d{2,4})?\b/g, ' ')
+    .replace(/\b20\d{2}\b/g, ' ')
+    .replace(/[^a-z0-9ñ\s=&_-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractCinemaMovieKey(value) {
+  const raw = String(value || '');
+  const urlMovie = raw.match(/[?&#]movie=([a-z0-9-]+)/i)?.[1];
+  if (urlMovie && !/cartelera|empty|placeholder/i.test(urlMovie)) {
+    return urlMovie.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
+  }
+
+  const text = normalizeTopicEventText(raw);
+  if (!/\bcine\b/.test(text) || !/\bverano\b/.test(text) || !/\barchena\b/.test(text)) return '';
+
+  const tokens = text
+    .split(/\s+/)
+    .map((token) => token.replace(/^-+|-+$/g, ''))
+    .filter((token) => token.length >= 3)
+    .filter((token) => !STOP_WORDS.has(token))
+    .filter((token) => !CINEMA_TOPIC_GENERIC_TOKENS.has(token))
+    .filter((token) => !/^\d+$/.test(token))
+    .slice(0, 6);
+
+  return tokens.join('-').replace(/^-+|-+$/g, '').slice(0, 80);
+}
+
+function topicEventKey(value) {
+  const movieKey = extractCinemaMovieKey(value);
+  if (movieKey) return `archena-cine-verano-${movieKey}`;
+  return '';
+}
+
 function getDirectSubjectTokenGroups(value) {
   return extractNamedSubjects(value)
     .map((subject) => subject
@@ -768,6 +854,10 @@ function isStrongPublishedTopicDuplicate(candidateText, existingText) {
   if (!normalizedCandidate || !normalizedExisting) return false;
   if (normalizedCandidate === normalizedExisting) return true;
 
+  const candidateEventKey = topicEventKey(candidateText);
+  const existingEventKey = topicEventKey(existingText);
+  if (candidateEventKey && existingEventKey && candidateEventKey === existingEventKey) return true;
+
   const candidateTokens = getTopicDedupTokens(candidateText);
   const existingTokens = getTopicDedupTokens(existingText);
   if (candidateTokens.length < 3 || existingTokens.length < 3) return false;
@@ -798,6 +888,9 @@ function isSameCandidateTopic(a, b) {
   if (aUrl && bUrl && aUrl === bUrl) return true;
   const aText = `${a?.title || ''} ${a?.description || ''}`;
   const bText = `${b?.title || ''} ${b?.description || ''}`;
+  const aEventKey = topicEventKey(`${aText} ${aUrl}`);
+  const bEventKey = topicEventKey(`${bText} ${bUrl}`);
+  if (aEventKey && bEventKey && aEventKey === bEventKey) return true;
   const aTerritory = normalizeTerritoryLabel(a?.territory || inferItemTerritory(a));
   const bTerritory = normalizeTerritoryLabel(b?.territory || inferItemTerritory(b));
   const sameTerritory = aTerritory && bTerritory && aTerritory === bTerritory;
@@ -1757,6 +1850,24 @@ function extractImageUrlFromMarkup(markup, baseUrl) {
   return '';
 }
 
+function extractImageUrlFromImgTag(tag, baseUrl) {
+  const html = String(tag || '');
+  const candidates = [
+    html.match(/(?:data-src|data-original|data-lazy-src)=["']([^"']+)["']/i)?.[1],
+    html.match(/srcset=["']([^"'\s,]+)[^"']*["']/i)?.[1],
+    html.match(/src=["']([^"']+)["']/i)?.[1],
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (/^data:image\//i.test(candidate)) continue;
+    const imageUrl = normalizePublicUrl(candidate, baseUrl);
+    if (!imageUrl) continue;
+    const isConfirmedMoviePoster = /cartel\s+de/i.test(html) && /(?:^|\/\/)[^/]*acsta\.net\//i.test(imageUrl);
+    if (!isConfirmedMoviePoster && isLikelyWeakCoverImageCandidate(imageUrl, html)) continue;
+    return imageUrl;
+  }
+  return '';
+}
+
 function extractMetaContent(markup, names = []) {
   const html = String(markup || '');
   for (const name of names) {
@@ -2139,44 +2250,60 @@ function extractFeedItems(xml, sourceName, sourceUrl, sourceTier) {
 
 function extractHtmlItems(html, sourceName, sourceUrl, sourceTier) {
   if (/SensaCine Cine de Verano de Archena/i.test(sourceName)) {
-    const movieTitle = stripHtml(String(html || '').match(/<h2 class="meta-title">[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)?.[1] || '');
-    const synopsis = stripHtml(String(html || '').match(/<div class="synopsis">([\s\S]*?)<\/div>\s*<\/div>/i)?.[1] || '');
-    const imageUrl = normalizePublicUrl(String(html || '').match(/<img[^>]+class="thumbnail-img"[^>]+src=["']([^"']+)["']/i)?.[1] || '', sourceUrl);
-    const showtimes = [...String(html || '').matchAll(/data-showtime-time=["']([^"']+)["'][\s\S]*?<span class="showtimes-hours-item-value">([^<]+)<\/span>/gi)];
+    const sourceHtml = String(html || '');
+    const movieBlocks = [...sourceHtml.matchAll(/<div\b[^>]+class=["'][^"']*movie-card-theater[^"']*["'][\s\S]*?(?=<div\b[^>]+class=["'][^"']*movie-card-theater[^"']*["']|$)/gi)]
+      .map((match) => match[0]);
+    const blocks = movieBlocks.length ? movieBlocks : [sourceHtml];
     const seen = new Set();
-    return showtimes.map((match) => {
-      const showtime = new Date(match[1]);
-      if (!movieTitle || Number.isNaN(showtime.getTime())) return null;
-      const dateKey = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Europe/Madrid',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(showtime);
-      const dateText = new Intl.DateTimeFormat('es-ES', {
-        dateStyle: 'long',
-        timeZone: 'Europe/Madrid',
-      }).format(showtime);
-      const timeText = new Intl.DateTimeFormat('es-ES', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-        timeZone: 'Europe/Madrid',
-      }).format(showtime);
-      const title = `Cine de Verano de Archena proyecta ${movieTitle} el ${dateText} a las ${timeText}`;
-      if (seen.has(title)) return null;
-      seen.add(title);
-      return {
-        sourceName,
-        sourceUrl,
-        sourceTier,
-        title,
-        link: `${sourceUrl.replace(/#.*$/, '')}#shwt_date=${dateKey}`,
-        description: `${movieTitle} figura en la cartelera del Cine de Verano de Archena para el ${dateText} a las ${timeText}. ${synopsis}`,
-        publishedAt: new Date().toISOString(),
-        imageUrl,
-      };
-    }).filter(Boolean);
+    const items = [];
+    for (const block of blocks) {
+      const movieTitle = stripHtml(block.match(/<a[^>]+class=["'][^"']*meta-title-link[^"']*["'][^>]*>([\s\S]*?)<\/a>/i)?.[1]
+        || block.match(/<h2 class="meta-title">[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)?.[1]
+        || '');
+      if (!movieTitle) continue;
+      const synopsis = stripHtml(block.match(/<div class="synopsis">([\s\S]*?)<\/div>\s*<\/div>/i)?.[1] || '');
+      const posterTag = block.match(/<figure\b[\s\S]*?<img\b[^>]*>/i)?.[0]
+        || block.match(/<img\b[^>]+class=["'][^"']*thumbnail-img[^"']*["'][^>]*>/i)?.[0]
+        || '';
+      const imageUrl = extractImageUrlFromImgTag(posterTag, sourceUrl);
+      const showtimes = [...block.matchAll(/data-showtime-time=["']([^"']+)["'][\s\S]*?<span class="showtimes-hours-item-value">([^<]+)<\/span>/gi)];
+      for (const match of showtimes) {
+        const showtime = new Date(match[1]);
+        if (Number.isNaN(showtime.getTime())) continue;
+        const dateKey = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Europe/Madrid',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(showtime);
+        const dateText = new Intl.DateTimeFormat('es-ES', {
+          dateStyle: 'long',
+          timeZone: 'Europe/Madrid',
+        }).format(showtime);
+        const timeText = new Intl.DateTimeFormat('es-ES', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+          timeZone: 'Europe/Madrid',
+        }).format(showtime);
+        const movieKey = extractCinemaMovieKey(`Cine de Verano de Archena ${movieTitle}`) || slugify(movieTitle).slice(0, 80);
+        const title = `Cine de Verano de Archena proyecta ${movieTitle} el ${dateText} a las ${timeText}`;
+        const uniqueKey = `${movieKey}-${dateKey}-${timeText}`;
+        if (seen.has(uniqueKey)) continue;
+        seen.add(uniqueKey);
+        items.push({
+          sourceName,
+          sourceUrl,
+          sourceTier,
+          title,
+          link: `${sourceUrl.replace(/#.*$/, '')}#shwt_date=${dateKey}&movie=${movieKey}`,
+          description: `${movieTitle} figura en la cartelera del Cine de Verano de Archena para el ${dateText} a las ${timeText}. ${synopsis}`,
+          publishedAt: new Date().toISOString(),
+          imageUrl,
+        });
+      }
+    }
+    return items;
   }
   const titleMatches = [...html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]{20,240}?)<\/a>/gi)]
     .slice(0, 60)
@@ -2313,7 +2440,12 @@ async function fetchRecentTopics(pool) {
   if (!pool) return [];
   const { rows } = await queryWithRetry(pool,
     `
-    select title
+    select
+      title,
+      summary,
+      category,
+      tags,
+      editorial_meta->>'primaryUrl' as primary_url
     from public.posts
     where deleted_at is null
       and status in ('published'::public.post_status, 'draft'::public.post_status, 'pending_review'::public.post_status)
@@ -2324,7 +2456,13 @@ async function fetchRecentTopics(pool) {
     [],
     'temas recentes',
   );
-  return rows.map((row) => row.title || '').filter(Boolean);
+  return rows.map((row) => [
+    row.title || '',
+    row.summary || '',
+    row.category || '',
+    Array.isArray(row.tags) ? row.tags.join(' ') : '',
+    row.primary_url || '',
+  ].filter(Boolean).join(' ')).filter(Boolean);
 }
 
 async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
