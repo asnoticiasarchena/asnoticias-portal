@@ -39,7 +39,8 @@ declare
     'jueves','viernes','sabado','domingo','lunes','septiembre','octubre','noviembre','diciembre','enero',
     'febrero','marzo','abril','mayo','junio','julio','agosto','este','esta','para','las','los','una','uno',
     'del','al','con','por','desde','hasta','hoy','manana','tarde','noche','00','22','tiene','prevista',
-    'previsto','preve','prevé','proyeccion','proyección','segun','según','publicada','publicado'
+    'previsto','preve','prevé','proyeccion','proyección','segun','según','publicada','publicado',
+    'incluye','incluida','incluido','abierta','abierto','publico','público','nuevo','nueva','nuevos','nuevas'
   ];
 begin
   if normalized !~ '\mcine\M' or normalized !~ '\mverano\M' or normalized !~ '\marchena\M' then

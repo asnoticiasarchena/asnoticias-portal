@@ -53,6 +53,8 @@ const EDITORIAL_AI_TRIAGE_MIN_SCORE = Number.parseInt(process.env.EDITORIAL_AI_T
 const EDITORIAL_MIN_ARTICLE_WORDS = Number.parseInt(process.env.EDITORIAL_MIN_ARTICLE_WORDS || '500', 10);
 const EDITORIAL_TARGET_ARTICLE_WORDS = Number.parseInt(process.env.EDITORIAL_TARGET_ARTICLE_WORDS || '650', 10);
 const EDITORIAL_MAX_CONTENT_BLOCKS = Number.parseInt(process.env.EDITORIAL_MAX_CONTENT_BLOCKS || '30', 10);
+const PORTAL_TOPIC_DEDUP_LOOKBACK_DAYS = Number.parseInt(process.env.PORTAL_TOPIC_DEDUP_LOOKBACK_DAYS || '90', 10);
+const PORTAL_TOPIC_DEDUP_LIMIT = Number.parseInt(process.env.PORTAL_TOPIC_DEDUP_LIMIT || '250', 10);
 const EDITORIAL_AI_TRIAGE_DISABLED = process.env.EDITORIAL_AI_TRIAGE_DISABLED === '1';
 const EDITORIAL_AI_SEARCH_DISABLED = process.env.EDITORIAL_AI_SEARCH_DISABLED === '1';
 const MANUAL_SUGGESTION_ID = readEnv('MANUAL_SUGGESTION_ID', 'EDITORIAL_SUGGESTION_ID', 'SUGGESTION_ID');
@@ -2457,6 +2459,12 @@ async function fetchUsedCoverImageKeys(pool) {
 
 async function fetchRecentTopics(pool) {
   if (!pool) return [];
+  const lookbackDays = Number.isFinite(PORTAL_TOPIC_DEDUP_LOOKBACK_DAYS) && PORTAL_TOPIC_DEDUP_LOOKBACK_DAYS > 0
+    ? Math.min(PORTAL_TOPIC_DEDUP_LOOKBACK_DAYS, 365)
+    : 90;
+  const resultLimit = Number.isFinite(PORTAL_TOPIC_DEDUP_LIMIT) && PORTAL_TOPIC_DEDUP_LIMIT > 0
+    ? Math.min(PORTAL_TOPIC_DEDUP_LIMIT, 500)
+    : 250;
   const { rows } = await queryWithRetry(pool,
     `
     select
@@ -2467,12 +2475,12 @@ async function fetchRecentTopics(pool) {
       editorial_meta->>'primaryUrl' as primary_url
     from public.posts
     where deleted_at is null
-      and status in ('published'::public.post_status, 'draft'::public.post_status, 'pending_review'::public.post_status)
-      and coalesce(published_at, created_at) >= now() - interval '21 days'
+      and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'draft'::public.post_status, 'pending_review'::public.post_status)
+      and coalesce(published_at, created_at) >= now() - ($1::text || ' days')::interval
     order by coalesce(published_at, created_at) desc
-    limit 80
+    limit $2
     `,
-    [],
+    [lookbackDays, resultLimit],
     'temas recentes',
   );
   return rows.map((row) => [
@@ -2482,6 +2490,94 @@ async function fetchRecentTopics(pool) {
     Array.isArray(row.tags) ? row.tags.join(' ') : '',
     row.primary_url || '',
   ].filter(Boolean).join(' ')).filter(Boolean);
+}
+
+async function findActivePostTopicDuplicate(pool, post) {
+  if (!pool || !post) return null;
+  try {
+    const { rows } = await queryWithRetry(pool,
+      `
+      with candidate as (
+        select
+          public.asnoticias_active_post_topic_key(
+            $1,
+            $2,
+            $3::public.post_category,
+            $4::text[],
+            $5::jsonb
+          ) as topic_key,
+          public.asnoticias_primary_source_key(
+            $1,
+            $2,
+            $5::jsonb
+          ) as source_key
+      )
+      select
+        post.id,
+        post.title,
+        candidate.topic_key,
+        candidate.source_key
+      from candidate
+      join public.posts post on post.deleted_at is null
+      where (candidate.topic_key is not null or candidate.source_key is not null)
+        and post.status in (
+          'draft'::public.post_status,
+          'pending_review'::public.post_status,
+          'scheduled'::public.post_status,
+          'published'::public.post_status
+        )
+        and coalesce(post.published_at, post.created_at) >= now() - interval '120 days'
+        and (
+          (
+            candidate.topic_key is not null
+            and public.asnoticias_active_post_topic_key(post.title, post.summary, post.category, post.tags, post.editorial_meta) = candidate.topic_key
+          )
+          or (
+            candidate.source_key is not null
+            and public.asnoticias_primary_source_key(post.title, post.summary, post.editorial_meta) = candidate.source_key
+          )
+        )
+      order by coalesce(post.published_at, post.created_at) desc
+      limit 1
+      `,
+      [
+        post.title || '',
+        post.summary || '',
+        post.category || 'noticias',
+        Array.isArray(post.tags) ? post.tags : [],
+        JSON.stringify(post.editorial_meta || {}),
+      ],
+      'verificação de duplicidade ativa por chave editorial',
+    );
+    return rows[0] || null;
+  } catch (error) {
+    if (/asnoticias_active_post_topic_key|does not exist|undefined_function|42883/i.test(String(error?.message || error))) {
+      console.warn('Trava geral de topicKey ainda não disponível no banco; seguindo com dedupe local.');
+      return null;
+    }
+    throw error;
+  }
+}
+
+function buildTopicDuplicateCandidateFromArticle(article, researchItems) {
+  const title = String(article?.title || '').trim();
+  const summary = String(article?.summary || article?.subtitle || '').trim();
+  const territory = resolveArticleTerritory(article, researchItems);
+  const tags = sanitizeArticleTags(article, researchItems, territory);
+  const category = mapTopicToDbCategory([article?.categoryTopic, title, summary, ...tags].join(' '));
+  const consultedSources = normalizeConsultedSources(article, researchItems);
+  const primaryPublicSource = pickPrimaryPublicSource(article, researchItems, consultedSources);
+  return {
+    title,
+    summary,
+    category,
+    tags,
+    editorial_meta: {
+      territory,
+      primarySource: primaryPublicSource.name || article?.primarySourceName || '',
+      primaryUrl: primaryPublicSource.url || article?.primarySourceUrl || '',
+    },
+  };
 }
 
 async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
@@ -6648,6 +6744,14 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       lastSkipReason = 'duplicate_topic_after_generation';
       console.log(`Tentativa ${attempt + 1}/${attempts} duplicada apos geracao do texto: ${article.title || 'sem titulo'}`);
       await markAnchorFailed(lastSkipReason);
+      continue;
+    }
+
+    const activeTopicDuplicate = await findActivePostTopicDuplicate(pool, buildTopicDuplicateCandidateFromArticle(article, selectedItems));
+    if (activeTopicDuplicate) {
+      lastSkipReason = 'duplicate_active_topic';
+      console.log(`Tentativa ${attempt + 1}/${attempts} bloqueada por pauta já existente no portal: ${article.title || 'sem titulo'} -> ${activeTopicDuplicate.title || activeTopicDuplicate.id}`);
+      await markAnchorFailed(`${lastSkipReason}:${String(activeTopicDuplicate.title || activeTopicDuplicate.id || '').slice(0, 160)}`);
       continue;
     }
 

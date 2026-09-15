@@ -11,6 +11,7 @@ const missing = [
   ['DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL', 'SUPABASE_ACCESS_TOKEN'],
   ['SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL'],
   ['SUPABASE_SERVICE_ROLE_KEY'],
+  ['PEXELS_API_KEY', 'PEXELS_KEY'],
 ].filter((names) => !readEnv(...names)).map((names) => names.join(' ou '));
 
 if (missing.length) {
