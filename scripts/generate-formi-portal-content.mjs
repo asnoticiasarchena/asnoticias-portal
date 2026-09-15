@@ -4841,6 +4841,16 @@ function hasDirectPublicArticleReference(articleOrPost) {
   ));
 }
 
+function isTrustedManualSuggestionArticle(articleOrPost) {
+  const meta = articleOrPost?.editorial_meta && typeof articleOrPost.editorial_meta === 'object'
+    ? articleOrPost.editorial_meta
+    : {};
+  return articleOrPost?.manualSuggestion === true
+    || meta.manualSuggestion === true
+    || meta.manualSourceTrustedByEditor === true
+    || meta.generationMode === 'manual_suggestion_github_action';
+}
+
 function validateGeneratedArticleStandard(articleOrPost) {
   const minWords = Number.isFinite(EDITORIAL_MIN_ARTICLE_WORDS) && EDITORIAL_MIN_ARTICLE_WORDS > 0
     ? EDITORIAL_MIN_ARTICLE_WORDS
@@ -4861,7 +4871,7 @@ function validateGeneratedArticleStandard(articleOrPost) {
       feedback: 'El artículo debe incluir al menos 3 subtítulos H2 en bloques separados dentro de content. Reestructura la pieza con secciones claras y párrafos completos debajo de cada H2.',
     };
   }
-  if (!hasDirectPublicArticleReference(articleOrPost)) {
+  if (!hasDirectPublicArticleReference(articleOrPost) && !isTrustedManualSuggestionArticle(articleOrPost)) {
     return {
       reason: 'missing_public_reference',
       detail: 'missing_public_reference',
@@ -4991,35 +5001,42 @@ function getPublicEditorialSourceItems(items = []) {
   return sources;
 }
 
-function ensureArticlePublicReferences(article, researchItems = []) {
+function sanitizeArticlePublicReferences(article, researchItems = []) {
   if (!article || typeof article !== 'object') return article;
-  const publicSources = getPublicEditorialSourceItems(researchItems);
-  if (!publicSources.length) return article;
 
-  const consulted = Array.isArray(article.consultedSources) ? [...article.consultedSources] : [];
-  const knownUrls = new Set(consulted.map((source) => normalizePublicUrl(
-    typeof source === 'string' ? source : source?.url || source?.link,
-  )).filter(Boolean));
+  const seen = new Set();
+  const sources = [];
+  const addSource = (name, url) => {
+    const normalizedUrl = normalizePublicUrl(url);
+    if (!normalizedUrl || seen.has(normalizedUrl)) return;
+    if (!isPublicEditorialReference(name, normalizedUrl)) return;
+    seen.add(normalizedUrl);
+    sources.push({ name: inferSourceNameFromUrl(normalizedUrl, name || 'Fuente consultada'), url: normalizedUrl });
+  };
 
-  for (const source of publicSources) {
-    if (knownUrls.has(source.url)) continue;
-    consulted.push({ name: source.name, url: source.url });
-    knownUrls.add(source.url);
+  addSource(article.primarySourceName, article.primarySourceUrl);
+  for (const source of Array.isArray(article.consultedSources) ? article.consultedSources : []) {
+    if (typeof source === 'string') {
+      addSource(source, source);
+    } else if (source && typeof source === 'object') {
+      addSource(source.name || source.title || source.sourceName, source.url || source.link || source.sourceUrl);
+    }
+  }
+  for (const source of getPublicEditorialSourceItems(researchItems)) {
+    addSource(source.name, source.url);
   }
 
-  const primaryUrl = normalizePublicUrl(article.primarySourceUrl);
-  const hasPublicPrimary = primaryUrl && isPublicEditorialReference(article.primarySourceName, primaryUrl);
-  const primary = hasPublicPrimary ? {
-    name: article.primarySourceName,
-    url: primaryUrl,
-  } : publicSources[0];
-
+  const primary = sources[0] || { name: '', url: '' };
   return {
     ...article,
     primarySourceName: primary.name,
     primarySourceUrl: primary.url,
-    consultedSources: consulted,
+    consultedSources: sources,
   };
+}
+
+function ensureArticlePublicReferences(article, researchItems = []) {
+  return sanitizeArticlePublicReferences(article, researchItems);
 }
 
 function ensureHyperlinks(content) {
@@ -6040,6 +6057,7 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
   const coverWasGenerated = String(coverImage.source || '').startsWith('generated');
   const consultedSources = normalizeConsultedSources(article, researchItems);
   const primaryPublicSource = pickPrimaryPublicSource(article, researchItems, consultedSources);
+  const suppressManualPrimarySourceName = article.manualSuggestion === true && !primaryPublicSource.url;
   const contentWithReferences = await insertVisualReferenceBlocks(baseContent.length ? baseContent : [summary], visualReferences, article, coverImage);
   const contentWithSourceLinks = ensureHyperlinks(contentWithReferences, article, researchItems);
   const content = ensureInternalPortalLinks(contentWithSourceLinks, article, internalLinks);
@@ -6065,7 +6083,7 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
     is_featured: shouldMarkFeatured(article, researchItems),
     published_at: new Date().toISOString(),
     editorial_meta: {
-      primarySource: primaryPublicSource.name || article.primarySourceName || primary?.sourceName || '',
+      primarySource: suppressManualPrimarySourceName ? '' : (primaryPublicSource.name || article.primarySourceName || primary?.sourceName || ''),
       primaryUrl: primaryPublicSource.url,
       consultedSources,
       territory,
@@ -6620,10 +6638,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const manualResearchItems = [researchItem, ...secondarySources];
   const manualPublicSources = getPublicEditorialSourceItems(manualResearchItems);
   if (!manualPublicSources.length) {
-    await writeSkippedManifest('manual_suggestion_missing_public_reference');
-    await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_public_reference');
-    console.log(`Pauta manual sem fonte pública direta após busca secundária/GPT: ${suggestion.title} (${suggestionId})`);
-    return { status: 'skipped', reason: 'manual_suggestion_missing_public_reference' };
+    console.log(`Pauta manual sem fonte pública direta seguirá por garantia editorial do envio: ${suggestion.title} (${suggestionId})`);
   }
 
   activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
@@ -6658,11 +6673,12 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   article = ensureArticlePublicReferences(article, manualResearchItems);
 
   const usedCoverImageKeys = await fetchUsedCoverImageKeys(pool);
+  const primaryManualPublicSource = manualPublicSources[0] || null;
   const post = await normalizeArticle({
     ...article,
     manualSuggestion: true,
-    primarySourceName: article.primarySourceName || researchItem.sourceName,
-    primarySourceUrl: article.primarySourceUrl || researchItem.link,
+    primarySourceName: article.primarySourceName || primaryManualPublicSource?.name || '',
+    primarySourceUrl: article.primarySourceUrl || primaryManualPublicSource?.url || '',
   }, manualResearchItems, internalLinks, usedCoverImageKeys);
   const publicationOptions = parseManualSuggestionGenerationOptions(suggestion);
   post.status = publicationOptions.status;
@@ -6672,12 +6688,21 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     generatedFromSuggestionId: suggestion.id,
     generationMode: 'manual_suggestion_github_action',
     manualSuggestion: true,
+    manualSourceTrustedByEditor: true,
+    manualPublicReferenceRequired: false,
     publicationMode: publicationOptions.mode,
     publicationChannels: publicationOptions.channels,
     suggestionTerritory: suggestion.territory || '',
     suggestionScore: suggestion.score || null,
   };
-  post.editorial_meta.sourceSupport = evaluateSourceSupport(post, manualResearchItems);
+  post.editorial_meta.sourceSupport = manualPublicSources.length
+    ? evaluateSourceSupport(post, manualResearchItems)
+    : {
+        ok: true,
+        level: 'manual_editorial_attestation',
+        publicSourceCount: 0,
+        note: 'Pauta manual enviada por la redacción; el anexo o dato aportado por el editor se acepta como base editorial y no se muestra como fuente pública.',
+      };
 
   if (!post.image_url || ['missing'].includes(String(post.editorial_meta?.coverImageSource || ''))) {
     await writeSkippedManifest('manual_suggestion_missing_concrete_cover_image');
