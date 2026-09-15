@@ -5668,15 +5668,15 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const similarArticleCover = await tryUseRawCoverCandidates(similarArticleImageCandidates, 'Usou imagem real de fonte direta semelhante como capa');
   if (similarArticleCover) return similarArticleCover;
 
-  const pexelsCandidates = await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
-  const fallbackPexelsCover = await tryUseRawCoverCandidates(pexelsCandidates, 'Usou imagem contextual do Pexels como fallback antes da IA');
-  if (fallbackPexelsCover) return fallbackPexelsCover;
-
   const referenceCoverCandidates = sortedCandidates
     .filter((candidate) => isReferenceCoverCandidate(candidate))
     .filter((candidate) => !candidateMissesArticleSubject(candidate, article) || normalizePublicUrl(candidate.sourceUrl) === primaryUrl);
   const referenceCover = await tryUseRawCoverCandidates(referenceCoverCandidates, 'Usou a capa original da referência como capa');
   if (referenceCover) return referenceCover;
+
+  const pexelsCandidates = await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
+  const fallbackPexelsCover = await tryUseRawCoverCandidates(pexelsCandidates, 'Usou imagem contextual do Pexels como fallback antes da IA');
+  if (fallbackPexelsCover) return fallbackPexelsCover;
 
   const generationReferenceCandidates = sortedCandidates
     .filter((candidate) => !isLikelyWeakCoverImageCandidate(candidate.url, candidate.caption))
