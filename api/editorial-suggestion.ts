@@ -1076,7 +1076,7 @@ export default async function handler(request, response) {
           const kind = attachmentKinds[index] ? ` [${attachmentKinds[index]}]` : '';
           return `${index + 1}. ${url}${name}${kind}`;
         }).join('\n')}` : '',
-        attachmentUrls.length ? 'Regla editorial para anexos: si el prompt pide usar una imagen como portada/capa, crear galería o insertar fotos dentro del artículo, el generador debe obedecer esa instrucción y usar esos archivos como material visual de la pieza, sin tratarlos como fuente pública en las referencias.' : '',
+        attachmentUrls.length ? 'Regla editorial para anexos: si el prompt pide usar una imagen como portada/capa, esa imagen debe usarse solo como portada del artículo, no como imagen dentro del cuerpo. Solo crear galería o insertar fotos dentro del artículo cuando el prompt lo pida explícitamente; incluso en ese caso, no repetir en el cuerpo la imagen elegida como portada. Los anexos no son fuente pública en las referencias.' : '',
         referenceUrl ? `Referencia principal: ${referenceUrl}` : '',
         !referenceUrl && promptUrl ? `Referencia detectada en el prompt: ${promptUrl}` : '',
         !firstAttachmentUrl && !referenceUrl ? 'Pauta manual enviada solo con prompt. El generador debe investigar fuentes secundarias recientes y verificar hechos antes de publicar.' : '',

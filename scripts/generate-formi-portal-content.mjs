@@ -3365,6 +3365,7 @@ Regras obrigatórias do texto:
 - Para marcas/produtos, a marca/logo/embalagem precisa aparecer aplicada na imagem final, como no padrão aprovado para Eskort. Para pessoas, as pessoas reais precisam aparecer/reaparecer na imagem final, como no padrão aprovado para DAVID.
 - Para notícias sobre alcaldes, alcaldesas, concejales, pregoneros, deportistas, artistas, autoridades ou vizinhos citados nominalmente, é proibido usar rosto/pessoa inventada. Se não houver foto pública concreta, use capa alternativa factual sem rosto identificável inventado ou retorne skip quando a imagem for indispensável.
 - Depois de escrever a matéria, avalie caso a caso se uma imagem no meio do texto realmente melhora a compreensão do leitor. Não decida por categoria fixa: pense no fato, no texto, no que a capa já mostra e no que o leitor precisa visualizar. Use inlineVisual.needed=true só quando a ausência da imagem deixaria a matéria menos clara ou menos verificável. Use false quando a imagem seria apenas decoração, contexto genérico, cópia fraca da fonte ou repetição da capa.
+- Se a redação pedir "usar esta imagem como capa/portada", use a imagem só como capa do artigo. Não insira essa mesma imagem no corpo, não crie bloco Markdown com ela e não marque inlineVisual.needed=true por causa da capa. Só insira imagens no corpo quando o pedido disser explicitamente galería, insertar fotos, colocar imagens no artigo ou equivalente; mesmo assim, não repita no corpo a imagem escolhida como capa.
 - Nunca insira imagem de fonte genérica, contextual, baixa qualidade, cidade, escritório, mesa, celular, ilustração solta ou captions do tipo "Referência visual pública citada pela fonte...". Não mencione esta decisão nem a lógica visual dentro do texto da matéria.
 - A capa precisa sair em formato 16:9 no resultado final da publicação.
 - Não invente texto artificial, headline ou mockup genérico dentro da imagem. Texto só é aceitável quando faz parte da referência pública real citada.
@@ -3682,6 +3683,7 @@ Regras:
 - isBreaking deve ser false salvo urgência real.
 - isFeatured deve ser true se for evento relevante para Archena.
 	- Use a imagem anexada como referência visual, mas arquivo/anexo enviado à redação NÃO é fonte pública e não deve aparecer em consultedSources.
+	- Se a imagem anexada for pedida como capa/portada, ela não deve aparecer também em content. Capa é image_url do artigo, não bloco Markdown no corpo. Só use imagem no corpo se o pedido mencionar explicitamente galería ou inserir fotos no artigo, e nunca duplique a capa no corpo.
 	- Em primarySourceName/consultedSources, inclua apenas URLs públicas de fonte jornalística, órgão oficial, post público de Instagram/Facebook ou página oficial. Se só houver anexo interno, deixe consultedSources vazio e use a referência visual apenas em visualReferences.
 
 Matérias internas disponíveis:
@@ -5385,6 +5387,29 @@ function shouldKeepContentImageBlock(value, article) {
   return normalizeInlineVisualDecision(article).needed;
 }
 
+function isManualRequestedCoverReference(reference = {}) {
+  return /manual_requested_cover/i.test(String(reference?.source || ''));
+}
+
+function removeCoverAndDuplicateImageBlocks(content, coverImage = {}, article = {}) {
+  const coverKeys = new Set([
+    coverImage?.url,
+    coverImage?.originalUrl,
+    article?.manualCoverImageUrl,
+  ].map((value) => normalizeCoverImageIdentityUrl(value)).filter(Boolean));
+  const seenImageKeys = new Set();
+  return content.filter((block) => {
+    const image = parseMarkdownImageBlock(String(block || '').trim());
+    if (!image) return true;
+    const imageKey = normalizeCoverImageIdentityUrl(image.url) || normalizePublicUrl(image.url);
+    if (!imageKey) return true;
+    if (coverKeys.has(imageKey)) return false;
+    if (seenImageKeys.has(imageKey)) return false;
+    seenImageKeys.add(imageKey);
+    return true;
+  });
+}
+
 function toArticleSourceItems(article) {
   const sources = [];
   const addSource = (source) => {
@@ -5616,7 +5641,7 @@ async function insertVisualReferenceBlocks(content, visualReferences, article, c
   });
   if (!decision.needed || hasVisualBlock) return content;
   const manualVisualReferences = visualReferences
-    .filter((reference) => /manual_inline_image|manual_requested_cover/i.test(String(reference?.source || '')))
+    .filter((reference) => /manual_inline_image/i.test(String(reference?.source || '')))
     .filter((reference) => reference?.embedKind === 'image' && reference.imageUrl);
   if (manualVisualReferences.length) {
     const insertAt = Math.min(decision.placementAfterParagraph, Math.max(1, content.length));
@@ -5633,12 +5658,13 @@ async function insertVisualReferenceBlocks(content, visualReferences, article, c
     const insertAt = Math.min(decision.placementAfterParagraph, Math.max(1, content.length));
     return [...content.slice(0, insertAt), `![${alt}](${generatedUrl})`, ...content.slice(insertAt)];
   }
-	  const reference = visualReferences[0];
-	  if (reference?.embedKind === 'instagram' && isInstagramPermalink(reference.sourceUrl)) {
-	    const insertAt = Math.min(decision.placementAfterParagraph, Math.max(1, content.length));
-	    const caption = cleanMarkdownLabel(reference.caption || reference.label || `${article.title || 'Referencia visual de la noticia'}.`, 'Referencia visual de la noticia.');
-	    return [...content.slice(0, insertAt), `[instagram](${normalizePublicUrl(reference.sourceUrl)})\n${caption}`, ...content.slice(insertAt)];
-	  }
+  const reference = visualReferences.find((item) => !isManualRequestedCoverReference(item));
+  if (!reference) return content;
+  if (reference?.embedKind === 'instagram' && isInstagramPermalink(reference.sourceUrl)) {
+    const insertAt = Math.min(decision.placementAfterParagraph, Math.max(1, content.length));
+    const caption = cleanMarkdownLabel(reference.caption || reference.label || `${article.title || 'Referencia visual de la noticia'}.`, 'Referencia visual de la noticia.');
+    return [...content.slice(0, insertAt), `[instagram](${normalizePublicUrl(reference.sourceUrl)})\n${caption}`, ...content.slice(insertAt)];
+  }
   if (shouldInsertInlineVisualReference(article, reference, coverImage)) {
     const referenceUrl = normalizePublicUrl(reference.imageUrl, reference.sourceUrl);
     const alt = decision.caption || cleanMarkdownLabel(reference.caption || reference.label || 'Imagem da pauta', 'Imagem da pauta');
@@ -6161,7 +6187,8 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
   const primaryPublicSource = pickPrimaryPublicSource(article, researchItems, consultedSources);
   const suppressManualPrimarySourceName = article.manualSuggestion === true && !primaryPublicSource.url;
   const contentWithReferences = await insertVisualReferenceBlocks(baseContent.length ? baseContent : [summary], visualReferences, article, coverImage);
-  const contentWithSourceLinks = ensureHyperlinks(contentWithReferences, article, researchItems);
+  const contentWithoutCoverDuplicates = removeCoverAndDuplicateImageBlocks(contentWithReferences, coverImage, article);
+  const contentWithSourceLinks = ensureHyperlinks(contentWithoutCoverDuplicates, article, researchItems);
   const content = ensureInternalPortalLinks(contentWithSourceLinks, article, internalLinks);
   const coverText = buildFallbackCoverText(article, coverImage, primaryPublicSource);
 
@@ -6451,10 +6478,12 @@ function applyManualAttachmentDirectivesToArticle(article, researchItem, suggest
   }
 
   const inlineImages = useGallery
-    ? images.map((image, index) => ({
-      imageUrl: image.imageUrl,
-      caption: image.caption || `Imagen adjunta por la redacción ${index + 1}.`,
-    }))
+    ? images
+      .filter((image) => !(useCover && normalizePublicUrl(image.imageUrl) === normalizePublicUrl(coverImage?.imageUrl)))
+      .map((image, index) => ({
+        imageUrl: image.imageUrl,
+        caption: image.caption || `Imagen adjunta por la redacción ${index + 1}.`,
+      }))
     : [];
 
   return {
@@ -6464,14 +6493,23 @@ function applyManualAttachmentDirectivesToArticle(article, researchItem, suggest
     manualInlineImages: inlineImages,
     inlineVisual: useGallery
       ? {
-        needed: true,
+        needed: inlineImages.length > 0,
         reason: 'La redacción pidió insertar las imágenes adjuntas en el artículo.',
         caption: inlineImages[0]?.caption || 'Imagen adjunta por la redacción.',
         placementAfterParagraph: 2,
         generateIfMissing: false,
         prompt: '',
       }
-      : article.inlineVisual,
+      : useCover
+        ? {
+          needed: false,
+          reason: 'La imagen adjunta fue indicada como portada, no como imagen de cuerpo.',
+          caption: '',
+          placementAfterParagraph: 2,
+          generateIfMissing: false,
+          prompt: '',
+        }
+        : article.inlineVisual,
     imagePrompt: useCover
       ? [
         article.imagePrompt,
