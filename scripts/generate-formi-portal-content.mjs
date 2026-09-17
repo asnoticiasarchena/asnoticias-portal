@@ -1235,7 +1235,7 @@ async function normalizeImageToSixteenByNine(inputBuffer, source = 'imagem') {
 
 function isLikelyWeakCoverImageCandidate(candidateUrl = '', candidateCaption = '') {
   const text = normalizeText(`${candidateUrl} ${candidateCaption}`);
-  return /(placeholder|default|favicon|avatar|icone|icon|perfil|profile|author|image not found|not found|generic|stock|template|newsletter|plantillas|plantilla|podcast|esquelas|hamburguesa|modulo_|m[oó]dulo_|educar en la verdad|qui[eé]n es qui[eé]n|talento femenino|screenshot|screen|captura|pantalla|whatsapp|telegram|tweet|post-card|card-noticia|text-heavy|texto sobreimpreso|infograf[ií]a|cartela|placa|frame|thumbnail)/i.test(text)
+  return /(placeholder|default|favicon|avatar|icone|icon|perfil|profile|author|image not found|not found|generic|stock|template|newsletter|plantillas|plantilla|podcast|esquelas|hamburguesa|modulo_|m[oó]dulo_|educar en la verdad|qui[eé]n es qui[eé]n|talento femenino|screenshot|screen|captura|pantalla|whatsapp|telegram|tweet|post-card|card-noticia|text-heavy|texto sobreimpreso|infograf[ií]a|cartela|frame|thumbnail)/i.test(text)
     || /\.svg(?:$|[?#])/i.test(String(candidateUrl || ''));
 }
 
@@ -1346,6 +1346,85 @@ async function imageHasHardSplitCardSeam(buffer, source = 'imagem') {
     return isHardSplit;
   } catch (error) {
     console.warn(`Falha ao analisar divisão visual da capa (${source}): ${error.message}`);
+    return false;
+  }
+}
+
+async function imageLooksLikeTextDominatedGraphic(buffer, source = 'imagem') {
+  try {
+    if (!Buffer.isBuffer(buffer) || buffer.length < 1024) return false;
+    const { data, info } = await sharp(buffer)
+      .rotate()
+      .resize(320, 180, { fit: 'fill' })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const width = Number(info.width || 0);
+    const height = Number(info.height || 0);
+    const channels = Number(info.channels || 0);
+    if (width < 120 || height < 70 || channels < 3) return false;
+
+    let nearWhite = 0;
+    let darkLowSat = 0;
+    let lowSaturation = 0;
+    const grayscale = new Float32Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const pixelIndex = (y * width + x) * channels;
+        const r = data[pixelIndex];
+        const g = data[pixelIndex + 1];
+        const b = data[pixelIndex + 2];
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        const brightness = (r + g + b) / 3;
+        const saturation = max - min;
+        grayscale[y * width + x] = brightness;
+        if (brightness > 185 && saturation < 55) nearWhite += 1;
+        if (brightness < 105 && saturation < 90) darkLowSat += 1;
+        if (saturation < 35) lowSaturation += 1;
+      }
+    }
+
+    let edgeCount = 0;
+    let strongEdgeCount = 0;
+    const edgeTotal = Math.max(1, (width - 1) * (height - 1));
+    for (let y = 0; y < height - 1; y += 1) {
+      for (let x = 0; x < width - 1; x += 1) {
+        const index = y * width + x;
+        const diff = Math.max(
+          Math.abs(grayscale[index] - grayscale[index + 1]),
+          Math.abs(grayscale[index] - grayscale[index + width]),
+        );
+        if (diff > 24) edgeCount += 1;
+        if (diff > 52) strongEdgeCount += 1;
+      }
+    }
+
+    const totalPixels = Math.max(1, width * height);
+    const nearWhiteRatio = nearWhite / totalPixels;
+    const darkLowSatRatio = darkLowSat / totalPixels;
+    const lowSaturationRatio = lowSaturation / totalPixels;
+    const edgeRatio = edgeCount / edgeTotal;
+    const strongEdgeRatio = strongEdgeCount / edgeTotal;
+    const obviousTextCard = nearWhiteRatio > 0.68
+      && lowSaturationRatio > 0.88
+      && strongEdgeRatio > 0.12
+      && darkLowSatRatio > 0.05;
+    const likelyPlaqueOrDocument = nearWhiteRatio > 0.52
+      && lowSaturationRatio > 0.90
+      && edgeRatio > 0.13
+      && strongEdgeRatio > 0.08
+      && darkLowSatRatio > 0.04
+      && darkLowSatRatio < 0.20;
+
+    if (obviousTextCard || likelyPlaqueOrDocument) {
+      console.warn(`Imagem rejeitada por parecer placa/cartaz/documento dominado por texto (${source}).`);
+      return true;
+    }
+    return false;
+  } catch (error) {
+    console.warn(`Falha ao analisar texto dominante da capa (${source}): ${error.message}`);
     return false;
   }
 }
@@ -4691,6 +4770,9 @@ async function mirrorReferenceImageToSupabase(imageUrl, slug, options = {}) {
       return '';
     }
     if (!allowManualCover && await imageHasHardSplitCardSeam(buffer, imageUrl)) {
+      return '';
+    }
+    if (!allowManualCover && await imageLooksLikeTextDominatedGraphic(buffer, imageUrl)) {
       return '';
     }
     if (imageUrl.startsWith(`${SUPABASE_URL}/storage/v1/object/public/post-images/`)) {
