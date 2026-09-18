@@ -100,6 +100,30 @@ function editorialSuggestionActivityTime(suggestion: Record<string, unknown>) {
   );
 }
 
+async function expireStaleEditorialSuggestionGenerations() {
+  if (!pool) return;
+  try {
+    await pool.query(`
+      update public.editorial_suggestions
+      set generation_status = 'failed',
+          generation_finished_at = now(),
+          generation_error = 'generation_timeout_stale_running',
+          reason = concat(
+            coalesce(reason, ''),
+            case when coalesce(reason, '') = '' then '' else E'\n' end,
+            'Generación marcada como fallida automáticamente: permaneció en curso durante más de 6 horas sin crear contenido.'
+          ),
+          updated_at = now()
+      where generation_status = 'running'
+        and generated_post_id is null
+        and generation_started_at is not null
+        and generation_started_at < now() - interval '6 hours'
+    `);
+  } catch (error) {
+    console.error('asnoticias-editorial-analytics stale generation cleanup error', error);
+  }
+}
+
 async function loadEditorialSuggestions(radarDate: string, options: { includeHistory?: boolean } = {}) {
   if (!supabaseAdmin) return [];
 
@@ -396,6 +420,7 @@ export default async function handler(request, response) {
     const days = clampDays(request.query?.days);
     const radarDate = normalizeDateKey(request.query?.radarDate);
     const includeSuggestionHistory = shouldLoadAllSuggestions(request.query?.suggestionScope);
+    await expireStaleEditorialSuggestionGenerations();
     const [metrics, overview, dailyViews, topPosts, categoryPerformance, statusBreakdown, accountTypes, adClickSources, suggestions, publicSuggestions] = await Promise.all([
       pool.query(`
         select
