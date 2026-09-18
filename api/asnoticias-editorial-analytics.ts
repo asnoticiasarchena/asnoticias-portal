@@ -111,13 +111,13 @@ async function expireStaleEditorialSuggestionGenerations() {
           reason = concat(
             coalesce(reason, ''),
             case when coalesce(reason, '') = '' then '' else E'\n' end,
-            'Generación marcada como fallida automáticamente: permaneció en curso durante más de 6 horas sin crear contenido.'
+            'Generación marcada como fallida automáticamente: permaneció en curso durante más de 30 minutos sin crear contenido.'
           ),
           updated_at = now()
       where generation_status = 'running'
         and generated_post_id is null
         and generation_started_at is not null
-        and generation_started_at < now() - interval '6 hours'
+        and generation_started_at < now() - interval '30 minutes'
     `);
   } catch (error) {
     console.error('asnoticias-editorial-analytics stale generation cleanup error', error);
