@@ -179,6 +179,13 @@ function parseLimit(value: unknown) {
   return Math.max(1, Math.min(parsed, 10));
 }
 
+function parseCleanupLimit(value: unknown) {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const parsed = Number.parseInt(String(raw || 25), 10);
+  if (!Number.isFinite(parsed)) return 25;
+  return Math.max(1, Math.min(parsed, 100));
+}
+
 function decodeBasicHtmlEntities(value: unknown) {
   return String(value || '')
     .replace(/&nbsp;/gi, ' ')
@@ -2396,6 +2403,201 @@ async function processDueScheduledReelsSupabase(limit = 5) {
   };
 }
 
+
+function storageObjectFromUrl(value: unknown) {
+  const raw = compactText(value);
+  if (!raw) return null;
+  try {
+    const url = new URL(raw, siteUrl.replace(/\/+$/, '') || 'https://asnoticias.es');
+    const supabasePublicMatch = url.pathname.match(/\/storage\/v1\/object\/public\/([^/]+)\/(.+)$/);
+    if (supabasePublicMatch) {
+      return { bucket: decodeURIComponent(supabasePublicMatch[1]), path: decodeURIComponent(supabasePublicMatch[2]) };
+    }
+    const portalStorageMatch = url.pathname.match(/^\/storage\/([^/]+)\/(.+)$/);
+    if (portalStorageMatch) {
+      return { bucket: decodeURIComponent(portalStorageMatch[1]), path: decodeURIComponent(portalStorageMatch[2]) };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function normalizeUrlList(value: unknown) {
+  return Array.isArray(value)
+    ? value.map((item) => compactText(item)).filter(Boolean)
+    : [];
+}
+
+function hasPublishedReelSocialState(generationOptions: Record<string, any>, suggestion: any) {
+  const reelSocial = parseJsonObject(generationOptions.reelSocial);
+  const states = Object.values(reelSocial).map((value) => parseJsonObject(value));
+  if (states.some((state) => compactText(state.status) === 'published' || compactText(state.providerUrl))) return true;
+  return Boolean(compactText(suggestion?.generated_reel_provider_url) || compactText(suggestion?.generated_reel_provider_id));
+}
+
+function hasOpenReelSocialState(generationOptions: Record<string, any>) {
+  const reelSocial = parseJsonObject(generationOptions.reelSocial);
+  return Object.values(reelSocial).some((value) => {
+    const status = compactText(parseJsonObject(value).status);
+    return ['pending', 'scheduled', 'publishing', 'failed'].includes(status);
+  });
+}
+
+async function isStorageObjectReferenced(client: pg.PoolClient | null, objectPath: string, currentSuggestionId?: string) {
+  if (!client || !objectPath) return true;
+  const objectNeedle = `%${objectPath.replace(/[%_]/g, '\\$&')}%`;
+  const params: unknown[] = [objectNeedle];
+  let suggestionFilter = '';
+  if (currentSuggestionId) {
+    params.push(currentSuggestionId);
+    suggestionFilter = `and id <> $${params.length}::uuid`;
+  }
+  const { rows } = await client.query(
+    `
+    select exists (
+      select 1
+      from public.posts
+      where deleted_at is null
+        and (
+          coalesce(image_url, '') ilike $1 escape '\\'
+          or coalesce(content::text, '') ilike $1 escape '\\'
+          or coalesce(editorial_meta::text, '') ilike $1 escape '\\'
+        )
+    ) as in_posts,
+    exists (
+      select 1
+      from public.editorial_suggestions
+      where (
+          coalesce(generated_reel_url, '') ilike $1 escape '\\'
+          or coalesce(attachment_urls::text, '') ilike $1 escape '\\'
+          or coalesce(generation_options::text, '') ilike $1 escape '\\'
+        )
+        ${suggestionFilter}
+    ) as in_other_suggestions
+    `,
+    params,
+  );
+  const row = rows[0] || {};
+  return Boolean(row.in_posts || row.in_other_suggestions);
+}
+
+async function removeStorageObjectIfUnreferenced(supabase: ReturnType<typeof getSupabaseAdmin>, client: pg.PoolClient | null, url: string, currentSuggestionId?: string) {
+  if (!supabase) return { removed: false, reason: 'supabase_admin_missing' };
+  const object = storageObjectFromUrl(url);
+  if (!object) return { removed: false, reason: 'not_storage_url' };
+  if (!['post-videos', 'studio-attachments-raw', 'public-suggestion-attachments'].includes(object.bucket)) {
+    return { removed: false, reason: 'bucket_not_cleanup_target', bucket: object.bucket, path: object.path };
+  }
+  const referenced = await isStorageObjectReferenced(client, object.path, currentSuggestionId);
+  if (referenced) return { removed: false, reason: 'still_referenced', bucket: object.bucket, path: object.path };
+  const { error } = await supabase.storage.from(object.bucket).remove([object.path]);
+  if (error) return { removed: false, reason: error.message, bucket: object.bucket, path: object.path };
+  return { removed: true, bucket: object.bucket, path: object.path };
+}
+
+async function cleanupPublishedVideoAssets(limit = 25) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) throw new Error('Supabase admin nao configurado.');
+  const client = pool ? await pool.connect() : null;
+  const removed: any[] = [];
+  const skipped: any[] = [];
+  const updatedSuggestions: string[] = [];
+  try {
+    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: suggestions, error } = await supabase
+      .from('editorial_suggestions')
+      .select('id,generated_reel_url,attachment_urls,generation_options,generation_finished_at,updated_at,created_at,generated_reel_provider_url,generated_reel_provider_id,status,generation_status,generated_post_id')
+      .or(`generated_reel_url.not.is.null,attachment_urls.not.is.null`)
+      .lte('updated_at', cutoff)
+      .order('updated_at', { ascending: true })
+      .limit(limit);
+    if (error) throw error;
+
+    for (const suggestion of suggestions || []) {
+      const generationOptions = parseJsonObject(suggestion.generation_options);
+      const cleanup = parseJsonObject(generationOptions.storageCleanup);
+      const shouldCleanPublishedReel = compactText(suggestion.generated_reel_url)
+        && hasPublishedReelSocialState(generationOptions, suggestion)
+        && !hasOpenReelSocialState(generationOptions)
+        && !cleanup.generatedReelCleanedAt;
+      const shouldCleanUnusedAttachments = normalizeUrlList(suggestion.attachment_urls).length > 0
+        && (
+          shouldCleanPublishedReel
+          || ['failed', 'archived', 'rejected', 'discarded'].includes(compactText(suggestion.generation_status || suggestion.status))
+          || Boolean(suggestion.generated_post_id)
+        );
+
+      if (!shouldCleanPublishedReel && !shouldCleanUnusedAttachments) continue;
+
+      const cleanedUrls: string[] = [];
+      if (shouldCleanPublishedReel) {
+        const reelUrl = compactText(suggestion.generated_reel_url);
+        const result = await removeStorageObjectIfUnreferenced(supabase, client, reelUrl, String(suggestion.id));
+        if (result.removed) {
+          removed.push({ suggestionId: suggestion.id, kind: 'generated_reel', ...result });
+          cleanedUrls.push(reelUrl);
+          generationOptions.storageCleanup = {
+            ...cleanup,
+            generatedReelUrl: reelUrl,
+            generatedReelCleanedAt: new Date().toISOString(),
+          };
+        } else {
+          skipped.push({ suggestionId: suggestion.id, kind: 'generated_reel', url: reelUrl, ...result });
+        }
+      }
+
+      const attachmentUrls = normalizeUrlList(suggestion.attachment_urls);
+      const remainingAttachments: string[] = [];
+      for (const attachmentUrl of shouldCleanUnusedAttachments ? attachmentUrls : []) {
+        if (cleanedUrls.includes(attachmentUrl)) continue;
+        const result = await removeStorageObjectIfUnreferenced(supabase, client, attachmentUrl, String(suggestion.id));
+        if (result.removed) {
+          removed.push({ suggestionId: suggestion.id, kind: 'attachment', ...result });
+          cleanedUrls.push(attachmentUrl);
+        } else {
+          remainingAttachments.push(attachmentUrl);
+          skipped.push({ suggestionId: suggestion.id, kind: 'attachment', url: attachmentUrl, ...result });
+        }
+      }
+
+      if (cleanedUrls.length) {
+        const previousCleaned = Array.isArray(cleanup.cleanedAttachmentUrls) ? cleanup.cleanedAttachmentUrls : [];
+        generationOptions.storageCleanup = {
+          ...parseJsonObject(generationOptions.storageCleanup),
+          cleanedAttachmentUrls: Array.from(new Set([...previousCleaned, ...cleanedUrls])),
+          updatedAt: new Date().toISOString(),
+        };
+        const updatePayload: Record<string, unknown> = {
+          generation_options: generationOptions,
+          updated_at: new Date().toISOString(),
+        };
+        if (shouldCleanPublishedReel && cleanedUrls.includes(compactText(suggestion.generated_reel_url))) {
+          updatePayload.generated_reel_url = null;
+        }
+        if (shouldCleanUnusedAttachments) updatePayload.attachment_urls = remainingAttachments;
+        const { error: updateError } = await supabase
+          .from('editorial_suggestions')
+          .update(updatePayload)
+          .eq('id', suggestion.id);
+        if (updateError) throw updateError;
+        updatedSuggestions.push(String(suggestion.id));
+      }
+    }
+  } finally {
+    client?.release();
+  }
+
+  return {
+    scanned: removed.length + skipped.length,
+    removed: removed.length,
+    skipped: skipped.length,
+    updatedSuggestions: updatedSuggestions.length,
+    removedItems: removed.slice(0, 50),
+    skippedItems: skipped.slice(0, 50),
+  };
+}
+
 async function refreshInstagramToken(client: pg.PoolClient, account: any, accessToken: string) {
   const expiresAt = account.token_expires_at ? new Date(account.token_expires_at).getTime() : 0;
   if (expiresAt && expiresAt > Date.now() + 5 * 60 * 1000) return accessToken;
@@ -3209,6 +3411,24 @@ export default async function handler(request, response) {
       response.status(401).json({ success: false, error: 'Nao autorizado.' });
       return;
     }
+    if (action === 'publish-due-scheduled') {
+      const scheduled = await publishDueScheduledPostsSupabase();
+      const scheduledReels = await processDueScheduledReelsSupabase(limit);
+      response.status(200).json({
+        success: true,
+        scheduled,
+        scheduledReels,
+        processed: 0,
+        results: [],
+      });
+      return;
+    }
+    if (action === 'cleanup-published-video-assets') {
+      const cleanup = await cleanupPublishedVideoAssets(parseCleanupLimit(body.limit || request.query?.limit));
+      response.status(200).json({ success: true, cleanup });
+      return;
+    }
+
     const scheduled = postId
       ? { published: 0, notified: 0, failedNotifications: 0, postIds: [] as string[] }
       : await publishDueScheduledPostsSupabase();
