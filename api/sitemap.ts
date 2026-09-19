@@ -8,19 +8,7 @@ const STATIC_URLS: Array<[string, string, string]> = [
   ['/terms-and-conditions', 'monthly', '0.5'],
   ['/privacy-policy', 'monthly', '0.5'],
   ['/cookie-policy', 'monthly', '0.5'],
-  ['/conta', 'daily', '0.5'],
-  ['/categoria/noticias', 'hourly', '0.9'],
-  ['/categoria/deporte', 'hourly', '0.9'],
-  ['/categoria/salud', 'hourly', '0.9'],
-  ['/categoria/comercio', 'hourly', '0.9'],
-  ['/categoria/opinion', 'daily', '0.8'],
-  ['/categoria/entretenimiento', 'daily', '0.8'],
-  ['/categoria/politica', 'hourly', '0.9'],
-  ['/categoria/sucesos', 'hourly', '0.9'],
-  ['/categoria/cultura', 'daily', '0.8'],
-  ['/categoria/educacion', 'daily', '0.8'],
-  ['/categoria/tecnologia', 'daily', '0.7'],
-  ['/categoria/juegos', 'daily', '0.7'],
+  ['/sugerir-pauta', 'weekly', '0.6'],
 ];
 
 function buildSitemap() {
