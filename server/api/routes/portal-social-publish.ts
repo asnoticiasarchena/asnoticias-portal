@@ -1466,12 +1466,11 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const logoWidth = isStory ? 100 : 96;
   const headlineSize = isStory ? 50 : 46;
   const headlineLineHeight = isStory ? 60 : 55;
-  const titleLines = wrapText(post.title, isStory ? 24 : 27, isStory ? 4 : 5);
+  const titleLines = wrapText(post.title, isStory ? 24 : 27, 5);
   const ctaY = height - (isStory ? 112 : 92);
   const adjustedCtaY = ctaY - (isStory ? 238 : 44);
-  const headlineAnchorY = isStory && !includeCta ? 1418 : adjustedCtaY;
   const headlineHeight = titleLines.length * headlineLineHeight;
-  const headlineY = headlineAnchorY - headlineHeight - (isStory ? 54 : 42);
+  const headlineY = adjustedCtaY - headlineHeight - (isStory ? 54 : 42);
   const chipY = headlineY - 118;
   const watermarkWidth = isStory ? 780 : 690;
 
