@@ -1,8 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { pgPoolConfig } from '../server/api/_database.js';
-import { readEnv } from '../server/api/_env.js';
+import { pgPoolConfig } from '../_database.js';
+import { readEnv } from '../_env.js';
 
 const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL');
 const supabaseServiceRoleKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');

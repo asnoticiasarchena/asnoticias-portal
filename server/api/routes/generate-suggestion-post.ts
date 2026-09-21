@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { readEnv } from '../server/api/_env.js';
+import { readEnv } from '../_env.js';
 
 const supabaseUrl = readEnv('VITE_PUBLIC_SUPABASE_URL', 'SUPABASE_URL').replace(/\/+$/, '');
 const supabaseAnonKey = readEnv('VITE_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY');

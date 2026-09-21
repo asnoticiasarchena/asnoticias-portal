@@ -1,12 +1,12 @@
 import pg from 'pg';
-import { pgPoolConfig } from '../server/api/_database.js';
-import { readEnv } from '../server/api/_env.js';
+import { pgPoolConfig } from '../_database.js';
+import { readEnv } from '../_env.js';
 import {
   demoArtalyPlacement,
   resolveContextualSponsorForPost,
   resolveFixedSponsorPlacements,
   trackAdvertisingEvent,
-} from '../server/api/_advertising.js';
+} from '../_advertising.js';
 
 const { Pool } = pg;
 

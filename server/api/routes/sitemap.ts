@@ -1,4 +1,4 @@
-import { collectPublishedPosts, escapeXml, PORTAL_URL, PUBLICATION_NAME, toIsoDate } from '../server/api/_seo.js';
+import { collectPublishedPosts, escapeXml, PORTAL_URL, PUBLICATION_NAME, toIsoDate } from '../_seo.js';
 
 const STATIC_URLS: Array<[string, string, string]> = [
   ['/', 'hourly', '1.0'],

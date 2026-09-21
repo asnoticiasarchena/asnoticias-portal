@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import pg from 'pg';
-import { pgPoolConfig } from '../server/api/_database.js';
-import { readEnv } from '../server/api/_env.js';
-import { sendPaymentConfirmationEmail } from '../server/api/_advertising-emails.js';
+import { pgPoolConfig } from '../_database.js';
+import { readEnv } from '../_env.js';
+import { sendPaymentConfirmationEmail } from '../_advertising-emails.js';
 
 const { Pool } = pg;
 

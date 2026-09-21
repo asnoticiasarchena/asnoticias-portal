@@ -2,15 +2,15 @@ import crypto from 'node:crypto';
 import pg from 'pg';
 import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
-import { pgPoolConfig } from '../server/api/_database.js';
-import { readEnv } from '../server/api/_env.js';
-import { sendPaymentConfirmationEmail } from '../server/api/_advertising-emails.js';
+import { pgPoolConfig } from '../_database.js';
+import { readEnv } from '../_env.js';
+import { sendPaymentConfirmationEmail } from '../_advertising-emails.js';
 import {
   ADVERTISING_BLOCKED_CATEGORIES,
   ADVERTISING_CATEGORIES,
   ADVERTISING_TERRITORIES,
   normalizeAdvertisingSlug,
-} from '../server/api/_advertising.js';
+} from '../_advertising.js';
 
 const { Pool } = pg;
 
@@ -1398,7 +1398,7 @@ export default async function handler(request, response) {
             adHomeImageUrl: single(currentMetadata.adHomeImageUrl, 900),
             adArticleImageUrl: single(currentMetadata.adArticleImageUrl, 900),
           })
-        : { adImageUrl: '', adSquareImageUrl: '' };
+        : { adImageUrl: '', adSquareImageUrl: '', adHomeImageUrl: '', adArticleImageUrl: '' };
       if (hasFixedProduct && premiumPlacements.includes('home') && !adImages.adHomeImageUrl) throw new Error('Sube la imagen horizontal para el espacio Home.');
       if (hasFixedProduct && premiumPlacements.includes('article') && !adImages.adArticleImageUrl) throw new Error('Sube la imagen para la página de lectura.');
       const priceCents = calculatePriceCents(categories, territories, days, productTypes, premiumPlacements);
@@ -1516,7 +1516,7 @@ export default async function handler(request, response) {
     }
     const adImages = hasFixedProduct
       ? await uploadSponsorAdImage(payload, companyName)
-      : { adImageUrl: '', adSquareImageUrl: '' };
+      : { adImageUrl: '', adSquareImageUrl: '', adHomeImageUrl: '', adArticleImageUrl: '' };
     if (hasFixedProduct && premiumPlacements.includes('home') && !adImages.adHomeImageUrl) {
       json(response, 400, { success: false, error: 'Sube la imagen horizontal para el espacio Home.' });
       return;

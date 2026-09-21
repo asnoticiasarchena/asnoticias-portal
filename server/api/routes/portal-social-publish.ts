@@ -5,14 +5,14 @@ import path from 'node:path';
 import pg from 'pg';
 import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
-import { pgPoolConfig } from '../server/api/_database.js';
-import { readEnv, readUrlEnv } from '../server/api/_env.js';
+import { pgPoolConfig } from '../_database.js';
+import { readEnv, readUrlEnv } from '../_env.js';
 import {
   demoArtalyPlacement,
   resolveContextualSponsorForPost,
   trackAdvertisingEvent,
   type AdvertisingSponsorPlacement,
-} from '../server/api/_advertising.js';
+} from '../_advertising.js';
 
 const { Pool } = pg;
 const requireModule = createRequire(import.meta.url);

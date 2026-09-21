@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
-import { pgPoolConfig } from '../server/api/_database.js';
-import { readEnv } from '../server/api/_env.js';
+import { pgPoolConfig } from '../_database.js';
+import { readEnv } from '../_env.js';
 
 const { Pool } = pg;
 
@@ -75,7 +75,7 @@ export default async function handler(request, response) {
     if (!pool) {
       const supabase = createClient(supabaseUrl!, supabaseKey!, {
         auth: { persistSession: false, autoRefreshToken: false },
-      });
+      }) as any;
       let query = supabase
         .from('posts')
         .select(summaryView ? publicPostSummarySelectFields : publicPostSelectFields, { count: lookup ? undefined : 'exact' })
@@ -178,7 +178,7 @@ export default async function handler(request, response) {
 
       const supabase = createClient(supabaseUrl!, supabaseKey!, {
         auth: { persistSession: false, autoRefreshToken: false },
-      });
+      }) as any;
       let query = supabase
         .from('posts')
         .select(summaryView ? publicPostSummarySelectFields : publicPostSelectFields, { count: lookup ? undefined : 'exact' })
