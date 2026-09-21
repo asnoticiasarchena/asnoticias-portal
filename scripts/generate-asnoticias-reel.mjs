@@ -94,6 +94,7 @@ const TARGET_SECONDS = Math.min(Math.max(20, Number.parseInt(process.env.ASNOTIC
 const POST_VIDEOS_BUCKET = 'post-videos';
 const COMMAND_TIMEOUT_MS = Number.parseInt(process.env.ASNOTICIAS_REEL_COMMAND_TIMEOUT_MS || '720000', 10);
 const REEL_FOLLOW_CTA = 'Para más noticias como esta, sigue nuestro perfil.';
+const PORTAL_ORIGIN = (readEnv('PORTAL_PUBLIC_URL', 'SITE_URL', 'VITE_SITE_URL') || 'https://asnoticias.es').replace(/\/+$/, '');
 let xOAuth1CredentialsCache = null;
 let cachedStorritoTikTokAccountId = '';
 
@@ -114,6 +115,13 @@ function normalizeConfiguredUrl(value, fallback = '') {
   } catch {
     return fallback;
   }
+}
+
+function absolutePortalUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return `${PORTAL_ORIGIN}${raw.startsWith('/') ? raw : `/${raw}`}`;
 }
 
 function escapeHtmlAttribute(value) {
@@ -758,6 +766,14 @@ async function renderTemplate(montage, narration, brief) {
   process.env.ASNOTICIAS_REEL_HEADLINE = brief.headline;
   process.env.ASNOTICIAS_REEL_CHIPS_JSON = JSON.stringify(brief.chips);
   process.env.ASNOTICIAS_REEL_NARRATION_TAIL_SECONDS = '2';
+  if (brief.sponsor) {
+    process.env.ASNOTICIAS_REEL_SPONSOR_JSON = JSON.stringify({
+      ...brief.sponsor,
+      logoUrl: absolutePortalUrl(brief.sponsor.logoUrl),
+    });
+  } else {
+    delete process.env.ASNOTICIAS_REEL_SPONSOR_JSON;
+  }
   run(process.execPath, [
     path.join(ROOT, 'scripts', 'render-asnoticias-video-template.mjs'),
     montage,
@@ -765,6 +781,27 @@ async function renderTemplate(montage, narration, brief) {
     narration,
   ], 'render AS Noticias reel');
   return output;
+}
+
+async function loadReelSponsor(suggestion) {
+  const postId = String(suggestion?.generated_post_id || '').trim();
+  const slug = String(suggestion?.generated_post_slug || '').trim();
+  if (!postId && !slug) return null;
+  const url = new URL('/api/advertising-placement', PORTAL_ORIGIN);
+  if (postId) url.searchParams.set('post_id', postId);
+  if (slug) url.searchParams.set('slug', slug);
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(12000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data?.sponsor) return null;
+    return data.sponsor;
+  } catch (error) {
+    console.warn(`Patrocinio de reel indisponible: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
 }
 
 async function ensureVideoBucket(supabase) {
@@ -1305,6 +1342,7 @@ async function main() {
     if (!mediaItems.length) throw new Error('reel_missing_valid_video_attachments');
     await markReelProgress(supabase, suggestion, 'brief', 'Escribiendo guion', 26);
     const brief = await generateReelBrief(suggestion, prompt);
+    brief.sponsor = await loadReelSponsor(suggestion);
     await markReelProgress(supabase, suggestion, 'montage', 'Montando escenas', 42);
     const selectedMediaItems = selectMediaItemsForMontage(mediaItems);
     if (!selectedMediaItems.length) throw new Error('reel_missing_valid_video_attachments');
@@ -1335,6 +1373,7 @@ async function main() {
             : {}),
           reelTitle: brief.headline,
           reelCaption: brief.caption,
+          reelSponsor: brief.sponsor || null,
         },
       }, {
         stage: DRY_RUN ? 'completed' : 'publishing',
@@ -1382,6 +1421,7 @@ async function main() {
     });
     generationOptions.reelTitle = brief.headline;
     generationOptions.reelCaption = brief.caption;
+    generationOptions.reelSponsor = brief.sponsor || null;
 
     await markSuggestion(supabase, {
       status: 'accepted',

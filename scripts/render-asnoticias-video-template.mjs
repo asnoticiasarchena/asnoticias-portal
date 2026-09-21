@@ -38,6 +38,7 @@ const FRAME_DIR = path.join(OUTPUT_DIR, 'overlay-frames');
 const FONTCONFIG_DIR = path.join(OUTPUT_DIR, 'fontconfig');
 const FONTCONFIG_FILE = path.join(FONTCONFIG_DIR, 'fonts.conf');
 let logoDataUri = '';
+let sponsorLogoDataUri = '';
 
 const inputVideo = process.argv[2] || '/Users/formi/Downloads/Persecución por vía aérea y marítima.mp4';
 const outputVideo = process.argv[3] || path.join(OUTPUT_DIR, 'persecucion-aerea-maritima-stories-template.mp4');
@@ -60,11 +61,95 @@ function readStoryChips() {
   })).filter((chip) => chip.label);
 }
 
+function readSponsor() {
+  const raw = process.env.ASNOTICIAS_REEL_SPONSOR_JSON;
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    const companyName = String(parsed.companyName || parsed.company_name || '').trim();
+    const tagline = String(parsed.tagline || '').trim();
+    if (!companyName || !tagline) return null;
+    return {
+      companyName,
+      tagline,
+      disclosure: sponsorDisclosureLabel(parsed.disclosure),
+      logoUrl: String(parsed.logoUrl || parsed.logo_url || '').trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function sponsorDisclosureLabel(value) {
+  const clean = String(value || '').trim();
+  if (!clean || /^con el apoyo de$/i.test(clean) || /^patrocinado por$/i.test(clean)) return 'Patrocinado';
+  return clean;
+}
+
+function truncate(value, max) {
+  const clean = String(value || '').trim();
+  return clean.length > max ? `${clean.slice(0, Math.max(0, max - 1)).trimEnd()}…` : clean;
+}
+
+function isWhiteBackgroundPixel(data, offset) {
+  const alpha = data[offset + 3];
+  if (alpha < 18) return true;
+  const red = data[offset];
+  const green = data[offset + 1];
+  const blue = data[offset + 2];
+  return red > 238 && green > 238 && blue > 238 && Math.max(red, green, blue) - Math.min(red, green, blue) < 18;
+}
+
+async function cleanSponsorLogoBuffer(buffer, maxSize = 256) {
+  const { data, info } = await sharp(buffer)
+    .rotate()
+    .trim({ threshold: 18 })
+    .resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const width = info.width;
+  const height = info.height;
+  const pixels = Buffer.from(data);
+  const visited = new Uint8Array(width * height);
+  const stack = [];
+  const pushIfBackground = (x, y) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const index = y * width + x;
+    if (visited[index]) return;
+    visited[index] = 1;
+    if (isWhiteBackgroundPixel(pixels, index * 4)) stack.push(index);
+  };
+  for (let x = 0; x < width; x += 1) {
+    pushIfBackground(x, 0);
+    pushIfBackground(x, height - 1);
+  }
+  for (let y = 1; y < height - 1; y += 1) {
+    pushIfBackground(0, y);
+    pushIfBackground(width - 1, y);
+  }
+  while (stack.length) {
+    const index = stack.pop();
+    pixels[index * 4 + 3] = 0;
+    const x = index % width;
+    const y = Math.floor(index / width);
+    pushIfBackground(x + 1, y);
+    pushIfBackground(x - 1, y);
+    pushIfBackground(x, y + 1);
+    pushIfBackground(x, y - 1);
+  }
+  return sharp(pixels, { raw: { width, height, channels: 4 } })
+    .trim({ threshold: 8 })
+    .png()
+    .toBuffer();
+}
+
 const story = {
   chips: readStoryChips(),
   headline: process.env.ASNOTICIAS_REEL_HEADLINE || 'Detenido tras una persecución aérea y marítima por una lancha de lujo en Mallorca',
   ctaPrefix: process.env.ASNOTICIAS_REEL_CTA_PREFIX || 'Saber más en',
   ctaBold: process.env.ASNOTICIAS_REEL_CTA_BOLD || 'asnoticias.es',
+  sponsor: readSponsor(),
 };
 
 function run(command, args, label) {
@@ -223,6 +308,27 @@ function watermarkSvg({ opacity, headlineY }) {
       transform="rotate(25 354 ${headlineY + 190})" preserveAspectRatio="xMidYMid meet"/>`;
 }
 
+function sponsorSvg({ opacity }) {
+  if (!story.sponsor) return '';
+  const x = 76;
+  const y = HEIGHT - 184;
+  const width = 560;
+  const height = 86;
+  const logoBox = 54;
+  const textX = x + (sponsorLogoDataUri ? 82 : 18);
+  const name = truncate(story.sponsor.companyName, 24);
+  const tagline = truncate(story.sponsor.tagline, 40);
+  return `
+    <g opacity="${opacity.toFixed(3)}">
+      <rect x="${x}" y="${y + 4}" width="${width}" height="${height}" rx="18" fill="#000" opacity="0.22"/>
+      <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="18" fill="#020617" opacity="0.68"/>
+      ${sponsorLogoDataUri ? `<image href="${sponsorLogoDataUri}" x="${x + 16}" y="${y + 16}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>` : ''}
+      <text x="${textX}" y="${y + 25}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="10" font-weight="500" fill="#fff" opacity="0.68" letter-spacing="0">${esc(story.sponsor.disclosure)}</text>
+      <text x="${textX}" y="${y + 51}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="20" font-weight="800" fill="#fff" letter-spacing="0">${esc(name)}</text>
+      <text x="${textX}" y="${y + 72}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="14" font-weight="500" fill="#fff" opacity="0.72" letter-spacing="0">${esc(tagline)}</text>
+    </g>`;
+}
+
 function visibleLines(lines, progress) {
   let remaining = Math.floor(lines.join('\n').length * clamp(progress, 0, 1));
   return lines.map((line, index) => {
@@ -253,7 +359,7 @@ function mainOverlaySvg(t) {
   const logoWidth = 100;
   const headlineFont = 62;
   const headlineLineHeight = 76;
-  const adjustedCtaY = HEIGHT - 112 - 238;
+  const adjustedCtaY = HEIGHT - 112 - 238 - (story.sponsor ? 114 : 0);
   const headlineLines = wrapTextByChars(story.headline, 22, 5);
   const headlineY = adjustedCtaY - (headlineLines.length * headlineLineHeight) - 54;
   const chipY = headlineY - 118;
@@ -300,6 +406,7 @@ function mainOverlaySvg(t) {
     <text x="${margin}" y="${adjustedCtaY}" opacity="${ctaOpacity.toFixed(3)}"
       font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="28" font-weight="500"
       fill="#fff" letter-spacing="0">${ctaText}</text>
+    ${sponsorSvg({ opacity: ctaOpacity })}
   </svg>`;
 }
 
@@ -357,6 +464,18 @@ async function main() {
   await configureFonts();
   const logoBuffer = await fs.readFile(LOGO_PATH);
   logoDataUri = `data:image/png;base64,${logoBuffer.toString('base64')}`;
+  if (story.sponsor?.logoUrl) {
+    try {
+      const response = await fetch(story.sponsor.logoUrl);
+      if (response.ok && String(response.headers.get('content-type') || '').startsWith('image/')) {
+        const buffer = Buffer.from(await response.arrayBuffer());
+        const trimmed = await cleanSponsorLogoBuffer(buffer, 256);
+        sponsorLogoDataUri = `data:image/png;base64,${trimmed.toString('base64')}`;
+      }
+    } catch {
+      sponsorLogoDataUri = '';
+    }
+  }
   const inputDuration = probeDuration(inputVideo);
   const inputHasAudio = hasAudioStream(inputVideo);
   const hasNarration = await fileExists(narrationAudio);

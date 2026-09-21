@@ -83,6 +83,7 @@ export default function Footer() {
               <li><Link to="/noticias" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Últimas noticias</Link></li>
               <li><Link to="/destaques" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Destacados</Link></li>
               <li><Link to={suggestionPath} className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Sugerir pauta</Link></li>
+              <li><Link to="/anunciar" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Anúnciate con nosotros</Link></li>
               <li><a href="mailto:support@asnoticias.es" className="text-sm text-white/40 transition-colors hover:text-[#087ea4]">Contacto</a></li>
             </ul>
           </div>

@@ -21,6 +21,8 @@ import {
 } from '@/lib/formiAppSession';
 import { ensurePortalSupabaseSessionFromFormiApp } from '@/lib/portalAuth';
 import { getRelativeTime } from '@/lib/timeUtils';
+import AdvertisingAdminPage from '@/pages/advertising-admin/page';
+import AdvertisingClientPage from '@/pages/advertising-client/page';
 
 type PostStatus = 'draft' | 'pending_review' | 'published' | 'scheduled' | 'rejected' | 'archived' | 'cancelled';
 type PostCategory =
@@ -346,7 +348,7 @@ interface InviteFormState {
 }
 
 type EditorialUserAction = 'update_role' | 'revoke_access' | 'restore_access' | 'delete_account';
-type EditorialTab = 'posts' | 'studio' | 'review' | 'analytics' | 'team' | 'profile' | 'subscriptions' | 'notifications' | 'security';
+type EditorialTab = 'posts' | 'studio' | 'review' | 'analytics' | 'team' | 'advertising' | 'profile' | 'subscriptions' | 'notifications' | 'security';
 type StudioPanelTab = 'suggestions' | 'public' | 'manual' | 'reels';
 type ToastVariant = 'success' | 'error' | 'info';
 
@@ -358,12 +360,19 @@ interface EditorialTabItem {
   href?: string;
 }
 
+type EditorialNavItem = EditorialTabItem;
+
+function isEditorialLinkTab(item: EditorialNavItem): item is EditorialTabItem & { href: string } {
+  return typeof item.href === 'string';
+}
+
 const accountTabUrlSlugs: Record<EditorialTab, string> = {
   posts: 'contenidos',
   studio: 'studio',
   review: 'aprobaciones',
   analytics: 'analytics',
   team: 'equipo',
+  advertising: 'publicidad',
   profile: 'perfil',
   subscriptions: 'suscripciones',
   notifications: 'notificaciones',
@@ -383,6 +392,12 @@ const accountTabSlugMap: Record<string, EditorialTab> = {
   equipo: 'team',
   equipe: 'team',
   team: 'team',
+  publicidad: 'advertising',
+  anuncios: 'advertising',
+  campanhas: 'advertising',
+  campanas: 'advertising',
+  campañas: 'advertising',
+  advertising: 'advertising',
   perfil: 'profile',
   profile: 'profile',
   suscripciones: 'subscriptions',
@@ -472,6 +487,7 @@ function canAccessAccountTab(tab: EditorialTab, profile: EditorialProfile | null
   if (tab === 'posts') return profile.role !== 'reader';
   if (tab === 'review') return profile.role === 'admin';
   if (tab === 'analytics' || tab === 'team') return profile.role === 'admin';
+  if (tab === 'advertising') return true;
   return true;
 }
 
@@ -7967,14 +7983,15 @@ export default function EditorialPage() {
   const dailyViewTotal = dailyViewSeries.reduce((sum, point) => sum + point.views, 0);
   const dailyViewTicks = [1, 0.66, 0.33, 0].map((ratio) => Math.round(maxDailyViews * ratio));
   const hasDailyViews = dailyViewTotal > 0;
-  const editorialTabs: EditorialTabItem[] = ([
+  const editorialTabs: EditorialNavItem[] = ([
     { id: 'posts', label: isPartner ? 'Mis contenidos' : 'Contenidos', icon: 'ri-article-line', visible: hasEditorialAccess },
     { id: 'studio', label: 'Studio', icon: 'ri-magic-line', visible: isAdmin },
     { id: 'review', label: 'Aprobaciones', icon: 'ri-shield-check-line', visible: isAdmin },
     { id: 'analytics', label: 'Analytics', icon: 'ri-bar-chart-2-line', visible: isAdmin },
     { id: 'team', label: 'Equipo', icon: 'ri-team-line', visible: isAdmin },
+    { id: 'advertising', label: isAdmin ? 'Publicidad' : 'Mis campañas', icon: isAdmin ? 'ri-dashboard-3-line' : 'ri-briefcase-line', visible: true },
     { id: 'profile', label: 'Perfil', icon: 'ri-user-settings-line', visible: true },
-  ] satisfies EditorialTabItem[]).filter((tab) => tab.visible);
+  ] satisfies EditorialNavItem[]).filter((tab) => tab.visible);
   const profileMenuTabs: EditorialTabItem[] = [
     { id: 'profile', label: 'Perfil', icon: 'ri-user-settings-line', visible: true },
     { id: 'subscriptions', label: 'Suscripciones', icon: 'ri-bank-card-line', visible: true },
@@ -8129,7 +8146,8 @@ export default function EditorialPage() {
   const usesLockedPanelScroll = usesPostTableScroll
     || activeTab === 'studio'
     || activeTab === 'analytics'
-    || activeTab === 'team';
+    || activeTab === 'team'
+    || activeTab === 'advertising';
 
   const handleFormWheelCapture = (event: React.WheelEvent<HTMLElement>) => {
     if (!isFormRoute || event.deltaY <= 0) return;
@@ -8270,7 +8288,7 @@ export default function EditorialPage() {
 		                  </button>
 		                );
 		              }
-		              return tab.href ? (
+		              return isEditorialLinkTab(tab) ? (
 		                <Link
 		                  key={tab.id}
 		                  to={tab.href}
@@ -8338,7 +8356,7 @@ export default function EditorialPage() {
 		                </button>
 		              );
 		            }
-		            return tab.href ? (
+		            return isEditorialLinkTab(tab) ? (
 		              <Link key={tab.id} to={tab.href} className="relative inline-flex h-11 shrink-0 items-center gap-2 px-3 text-xs font-bold text-foreground-500">
 		                <i className={tab.icon} />
 		                {tab.label}
@@ -8767,8 +8785,10 @@ export default function EditorialPage() {
                   </div>
                 )}
 
-			                <div className={`min-h-0 flex-1 ${usesPostTableScroll ? 'flex flex-col overflow-hidden' : usesLockedPanelScroll ? 'overflow-hidden' : activeTab === 'profile' || activeTab === 'security' || activeTab === 'subscriptions' || activeTab === 'notifications' ? 'md:overflow-hidden' : 'overflow-auto px-4 py-5 md:px-6'}`}>
-		                  {activeTab === 'analytics' && isAdmin ? (
+		                <div className={`min-h-0 flex-1 ${usesPostTableScroll ? 'flex flex-col overflow-hidden' : usesLockedPanelScroll ? 'overflow-hidden' : activeTab === 'profile' || activeTab === 'security' || activeTab === 'subscriptions' || activeTab === 'notifications' ? 'md:overflow-hidden' : 'overflow-auto px-4 py-5 md:px-6'}`}>
+		                  {activeTab === 'advertising' ? (
+		                    isAdmin ? <AdvertisingAdminPage embedded /> : <AdvertisingClientPage embedded />
+		                  ) : activeTab === 'analytics' && isAdmin ? (
 		                    <div className="h-full min-h-0 overflow-auto bg-background-50">
 		                      <section className="overflow-x-auto border-b border-background-200 bg-background-50 scrollbar-hide">
 			                        <div className="flex min-w-max divide-x divide-background-200">

@@ -285,7 +285,7 @@ export default function ReaderAuthModal({
                   <button
                     type="button"
                     onClick={() => setCountryOpen((current) => !current)}
-                    className="flex h-full min-h-[42px] w-[92px] items-center justify-center gap-1 rounded-l-lg border-r border-background-200 bg-white px-2 text-sm font-bold text-foreground-900 outline-none hover:bg-background-50"
+                    className="flex h-full min-h-[42px] w-[92px] items-center justify-center gap-1 rounded-l-lg border-r border-background-200 bg-background-100 px-2 text-sm font-semibold text-foreground-700 outline-none transition hover:bg-background-150"
                     aria-label="Seleccionar país del teléfono"
                     aria-expanded={countryOpen}
                   >
@@ -367,7 +367,7 @@ export default function ReaderAuthModal({
             {fieldErrors.password && <span className="mt-1 block text-xs font-semibold text-red-600">{fieldErrors.password}</span>}
           </label>
           {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
-          <button disabled={loading} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-foreground-950 px-4 py-3 text-sm font-bold text-background-50 disabled:opacity-60">
+          <button disabled={loading} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full bg-foreground-950 px-4 py-3 text-sm font-bold text-background-50 disabled:opacity-60">
             {loading && <i className="ri-loader-4-line animate-spin" aria-hidden="true" />}
             {loading ? 'Espera...' : mode === 'signup' ? 'Crear cuenta y acceder' : 'Acceder'}
           </button>

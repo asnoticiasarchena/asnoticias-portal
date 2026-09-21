@@ -15,6 +15,7 @@ const AuthCallbackPage = lazy(() => import("../pages/auth/callback"));
 const LegacyEditRedirect = lazy(() => import("./LegacyEditRedirect"));
 const LegalPage = lazy(() => import("../pages/legal/page"));
 const SuggestionPage = lazy(() => import("../pages/suggestion/page"));
+const AdvertisePage = lazy(() => import("../pages/advertise/page"));
 
 const routes: RouteObject[] = [
   {
@@ -56,6 +57,10 @@ const routes: RouteObject[] = [
   {
     path: "/sugerir-pauta",
     element: <SuggestionPage />,
+  },
+  {
+    path: "/anunciar",
+    element: <AdvertisePage />,
   },
   {
     path: "/analises",
@@ -119,6 +124,18 @@ const routes: RouteObject[] = [
   },
   {
     path: "/conta/novo",
+    element: <EditorialPage />,
+  },
+  {
+    path: "/conta/anuncios",
+    element: <EditorialPage />,
+  },
+  {
+    path: "/conta/anuncios/:paymentState",
+    element: <EditorialPage />,
+  },
+  {
+    path: "/conta/publicidad",
     element: <EditorialPage />,
   },
   {

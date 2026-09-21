@@ -164,6 +164,65 @@ function createLocalApiResponse(res: any) {
   return response;
 }
 
+function readLocalRequestBody(req: any) {
+  return new Promise<unknown>((resolve) => {
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(req.method || 'GET').toUpperCase())) {
+      resolve(undefined);
+      return;
+    }
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw) {
+        resolve(undefined);
+        return;
+      }
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        resolve(raw);
+      }
+    });
+    req.on('error', () => resolve(undefined));
+  });
+}
+
+function formiLocalAdvertisingApi(): Plugin {
+  const routes = new Map([
+    ['/api/ad-click', '/api/ad-click.ts'],
+    ['/api/advertising-campaigns', '/api/advertising-campaigns.ts'],
+    ['/api/advertising-contract', '/api/advertising-contract.ts'],
+    ['/api/advertising-invoice', '/api/advertising-invoice.ts'],
+    ['/api/advertising-placement', '/api/advertising-placement.ts'],
+    ['/api/advertising-stripe-webhook', '/api/advertising-stripe-webhook.ts'],
+  ]);
+  return {
+    name: 'formi-local-advertising-api',
+    apply: 'serve',
+    configureServer(server) {
+      for (const [route, modulePath] of routes) {
+        server.middlewares.use(route, async (req, res) => {
+          try {
+            const module = await server.ssrLoadModule(modulePath) as { default: (request: unknown, response: unknown) => Promise<void> };
+            const body = await readLocalRequestBody(req);
+            const request = Object.assign(req, {
+              query: queryFromRequestUrl(req.url || '/'),
+              method: req.method || 'GET',
+              body,
+            });
+            await module.default(request, createLocalApiResponse(res));
+          } catch (error) {
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(JSON.stringify({ success: false, error: error instanceof Error ? error.message : 'Falha na API local de publicidade' }));
+          }
+        });
+      }
+    },
+  };
+}
+
 function formiLocalAnalyticsApi(): Plugin {
   return {
     name: 'formi-local-analytics-api',
@@ -399,6 +458,7 @@ export default defineConfig({
     formiLocalAccountApi(),
     formiLocalEditorialPostsApi(),
     formiLocalAnalyticsApi(),
+    formiLocalAdvertisingApi(),
     react(),
     AutoImport({
       imports: [

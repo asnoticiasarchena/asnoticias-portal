@@ -2270,7 +2270,21 @@ async function enrichResearchItemFromSource(item) {
         'User-Agent': EDITORIAL_USER_AGENT,
       },
     });
-    if (!response.ok) return item;
+    if ([404, 410].includes(response.status)) {
+      return {
+        ...item,
+        sourceResolutionRejected: true,
+        sourceResolutionError: `source_http_${response.status}`,
+        sourceHttpStatus: response.status,
+        sourceEnriched: true,
+      };
+    }
+    if (!response.ok) {
+      return {
+        ...item,
+        sourceHttpStatus: response.status,
+      };
+    }
     const contentType = response.headers.get('content-type') || '';
     if (!/html|xml|text/i.test(contentType)) return item;
     const html = await responseTextWithCharset(response);
@@ -4813,10 +4827,25 @@ function articleLooksTooSpecificForStockCover(article = {}) {
     article.subtitle,
     article.summary,
     article.categoryTopic,
+    article.category,
     ...(Array.isArray(article.tags) ? article.tags : []),
   ].filter(Boolean).join(' '));
-  return /\b(preg[oó]n|pregonera|fiestas?\s+patronales|inauguraci[oó]n|detenido|detenida|accidente|incendio|rescate|fallece|muere|corte\s+de\s+agua|obra\s+concreta|curso\s+gratuito|taller\s+de\s+dj|polvor[ií]n|feria\s+de\s+murcia|noria|concierto|torneo|partido|presentaci[oó]n|alcalde|alcaldesa|concejal|carmina|nombre\s+propio)\b/.test(text)
+  return /\b(preg[oó]n|pregonera|fiestas?\s+patronales|inauguraci[oó]n|detenido|detenida|accidente|incendio|rescate|fallece|muere|corte\s+de\s+agua|obra\s+concreta|curso\s+gratuito|taller\s+de\s+dj|polvor[ií]n|feria\s+de\s+murcia|noria|concierto|torneo|partido|presentaci[oó]n|alcalde|alcaldesa|concejal|carmina|nombre\s+propio|f[uú]tbol|club|equipo|liga|gol|marcador|descuento|jornada|derrota|victoria|empate|castellonense|cieza|[0-9]+\s*[-–]\s*[0-9]+)\b/.test(text)
     || extractNamedSubjects(text).length >= 3;
+}
+
+function isSpecificSportsResultArticle(article = {}) {
+  const text = normalizeText([
+    article.title,
+    article.subtitle,
+    article.summary,
+    article.categoryTopic,
+    article.category,
+    ...(Array.isArray(article.tags) ? article.tags : []),
+  ].filter(Boolean).join(' '));
+  const isSports = /\b(deporte|deportes|f[uú]tbol|club|equipo|liga|torneo|partido|jornada)\b/.test(text);
+  const hasResultSignal = /\b([0-9]+\s*[-–]\s*[0-9]+|gol(?:es)?|marcador|descuento|derrota|victoria|empate|cay[oó]|cae|pierde|gan[oó]|vence|ante|frente\s+a)\b/.test(text);
+  return Boolean(isSports && hasResultSignal);
 }
 
 function articleRequiresConcreteCoverBeforeAi(article = {}) {
@@ -4827,9 +4856,11 @@ function articleRequiresConcreteCoverBeforeAi(article = {}) {
     article.primarySourceName,
     article.primarySourceUrl,
     article.categoryTopic,
+    article.category,
     ...(Array.isArray(article.tags) ? article.tags : []),
   ].filter(Boolean).join(' '));
   return /\b(cine de verano|cine aroca|cinearoca|cartelera|pelicula|peliculas|film|largometraje|proyeccion|sesion|estreno|producto|packaging|envase|logo|logotipo|marca|persona|alcalde|alcaldesa|concejal|pregonera|detenido|accidente|incendio|rescate|fallece|muere)\b/.test(text)
+    || isSpecificSportsResultArticle(article)
     || articleLooksTooSpecificForStockCover(article);
 }
 
@@ -5948,6 +5979,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     return false;
   });
   const sortedCandidates = [...availableCandidates].sort((a, b) => scoreCoverCandidate(b) - scoreCoverCandidate(a));
+  const requiresConcreteCoverBeforeAi = articleRequiresConcreteCoverBeforeAi(article);
   const manualRequestedCover = sortedCandidates.find((candidate) => isManualRequestedCoverCandidate(candidate));
   if (manualRequestedCover?.url) {
     const mirroredUrl = await mirrorReferenceImageToSupabase(manualRequestedCover.url, slug, { allowManualCover: true });
@@ -5983,7 +6015,9 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const referenceCover = await tryUseRawCoverCandidates(referenceCoverCandidates, 'Usou a capa original da referência como capa');
   if (referenceCover) return referenceCover;
 
-  const pexelsCandidates = await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
+  const pexelsCandidates = requiresConcreteCoverBeforeAi
+    ? []
+    : await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
   const fallbackPexelsCover = await tryUseRawCoverCandidates(pexelsCandidates, 'Usou imagem contextual do Pexels como fallback antes da IA');
   if (fallbackPexelsCover) return fallbackPexelsCover;
 
@@ -6116,7 +6150,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     }
   }
 
-  if (articleRequiresConcreteCoverBeforeAi(article)) {
+  if (requiresConcreteCoverBeforeAi) {
     console.log(`Capa IA sem referência bloqueada para pauta específica; post será rejeitado: ${article.title || 'sem titulo'}`);
     return {
       url: '',
@@ -6235,6 +6269,69 @@ function evaluateSourceSupport(post, researchItems = []) {
     level: 'insufficient_source_support',
     publicSourceCount,
     note: 'La pauta automática no alcanzó dos fuentes públicas útiles ni una fuente primaria oficial/sustantiva.',
+  };
+}
+
+function isRadarAutomationPost(post = {}) {
+  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
+  const mode = String(meta.generationMode || '');
+  return mode === 'radar_suggestion_automation'
+    || (post?.source_kind === 'automation' && !isTrustedManualSuggestionArticle(post));
+}
+
+function getAutomationSuggestionScore(post = {}, researchItems = []) {
+  const metaScore = Number(post?.editorial_meta?.suggestionScore);
+  if (Number.isFinite(metaScore)) return metaScore;
+  const itemScore = Number(researchItems.find((item) => Number.isFinite(Number(item?.suggestionScore)))?.suggestionScore);
+  return Number.isFinite(itemScore) ? itemScore : null;
+}
+
+function hasConcreteRealCover(post = {}) {
+  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
+  const coverSource = String(meta.coverImageSource || '');
+  if (!post?.image_url) return false;
+  if (/^(source_article_image|source_similar_article_image|source_reference_cover|manual_source_image|manual_requested_cover)$/i.test(coverSource)) {
+    return Boolean(meta.coverImageOriginalUrl || /manual_requested_cover/i.test(coverSource));
+  }
+  return false;
+}
+
+function evaluateAutomaticPublicationGuard(post, researchItems = [], sourceSupport = {}) {
+  if (!isRadarAutomationPost(post)) {
+    return { ok: true, reasons: [] };
+  }
+
+  const reasons = new Set();
+  const score = getAutomationSuggestionScore(post, researchItems);
+  const sourceLevel = String(sourceSupport?.level || '');
+  const needsConcreteCover = articleRequiresConcreteCoverBeforeAi(post);
+  const specificSportsResult = isSpecificSportsResultArticle(post);
+  const hasConcreteCover = hasConcreteRealCover(post);
+
+  if (needsConcreteCover && !hasConcreteCover) {
+    reasons.add(specificSportsResult
+      ? 'specific_sports_result_requires_real_cover'
+      : 'specific_topic_requires_real_cover');
+  }
+
+  if (
+    sourceLevel === 'single_source_after_search'
+    && (
+      specificSportsResult
+      || articleLooksTooSpecificForStockCover(post)
+      || (Number.isFinite(score) && score < 55)
+    )
+  ) {
+    reasons.add('weak_single_source_for_automatic_topic');
+  }
+
+  return {
+    ok: reasons.size === 0,
+    reasons: Array.from(reasons),
+    score,
+    sourceLevel,
+    needsConcreteCover,
+    hasConcreteCover,
   };
 }
 
@@ -7132,6 +7229,17 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
     if (!sourceSupport.ok) {
       lastSkipReason = sourceSupport.level;
       console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada por suporte fraco de fontes (${sourceSupport.publicSourceCount}): ${post.title || 'sem titulo'}`);
+      await markAnchorFailed(lastSkipReason);
+      continue;
+    }
+    const publicationGuard = evaluateAutomaticPublicationGuard(post, selectedItems, sourceSupport);
+    post.editorial_meta = {
+      ...post.editorial_meta,
+      publicationGuard,
+    };
+    if (!publicationGuard.ok) {
+      lastSkipReason = publicationGuard.reasons[0] || 'automatic_publication_guard';
+      console.log(`Tentativa ${attempt + 1}/${attempts} bloqueada pela trava final (${publicationGuard.reasons.join(', ')}): ${post.title || 'sem titulo'}`);
       await markAnchorFailed(lastSkipReason);
       continue;
     }

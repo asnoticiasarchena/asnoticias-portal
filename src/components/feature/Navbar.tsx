@@ -147,6 +147,7 @@ export default function Navbar({ isHome = false }: NavbarProps) {
       links: [
         { to: BRAND.siteUrl, label: 'Portada', icon: 'ri-global-line', external: true },
         { to: suggestionPath, label: 'Sugerir pauta', icon: 'ri-lightbulb-flash-line' },
+        { to: '/anunciar', label: 'Anúnciate con nosotros', icon: 'ri-megaphone-line' },
         { to: '/conta', label: 'Mi cuenta', icon: 'ri-user-settings-line' },
       ],
     },
@@ -392,7 +393,11 @@ export default function Navbar({ isHome = false }: NavbarProps) {
                       <i className="ri-lightbulb-flash-line" />
                       Sugerir
                     </Link>
-                    <Link to={accountHref} onClick={() => setMobileOpen(false)} className="flex h-11 items-center justify-center gap-2 rounded-md bg-[#087ea4] text-sm font-bold text-white">
+                    <Link to="/anunciar" onClick={() => setMobileOpen(false)} className="flex h-11 items-center justify-center gap-2 rounded-md border border-background-200 text-sm font-semibold text-foreground-800">
+                      <i className="ri-megaphone-line" />
+                      Anúnciate
+                    </Link>
+                    <Link to={accountHref} onClick={() => setMobileOpen(false)} className="col-span-2 flex h-11 items-center justify-center gap-2 rounded-md bg-[#087ea4] text-sm font-bold text-white">
                       <i className="ri-user-line" />
                       {accountHref === '/conta' ? 'Mi cuenta' : 'Acceso'}
                     </Link>

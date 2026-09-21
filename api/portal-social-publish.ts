@@ -7,6 +7,12 @@ import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
 import { pgPoolConfig } from '../server/api/_database.js';
 import { readEnv, readUrlEnv } from '../server/api/_env.js';
+import {
+  demoArtalyPlacement,
+  resolveContextualSponsorForPost,
+  trackAdvertisingEvent,
+  type AdvertisingSponsorPlacement,
+} from '../server/api/_advertising.js';
 
 const { Pool } = pg;
 const requireModule = createRequire(import.meta.url);
@@ -83,12 +89,15 @@ const xTwitterOauth1AccessSecret = readEnv(
 );
 const xTwitterRequestTimeoutMs = Number(readEnv('ASNOTICIAS_X_REQUEST_TIMEOUT_MS', 'PORTAL_X_REQUEST_TIMEOUT_MS')) || 7000;
 const xTwitterPublishTimeoutMs = Number(readEnv('ASNOTICIAS_X_PUBLISH_TIMEOUT_MS', 'PORTAL_X_PUBLISH_TIMEOUT_MS')) || 55000;
+const advertisingDemoSponsor = readEnv('ASNOTICIAS_ADVERTISING_DEMO_SPONSOR', 'VITE_ASNOTICIAS_ADVERTISING_DEMO_SPONSOR');
 
 const SOCIAL_BUCKET = 'post-images';
 const FEED_WIDTH = 1080;
 const FEED_HEIGHT = 1350;
 const STORY_WIDTH = 1080;
 const STORY_HEIGHT = 1920;
+const WIDE_WIDTH = 1920;
+const WIDE_HEIGHT = 1080;
 const STORY_MAX_RECORDS = 5;
 const LINKEDIN_VERSION = '202607';
 const ENCRYPTED_TOKEN_PREFIX = 'enc:v1:';
@@ -360,6 +369,71 @@ async function fetchBuffer(url: string) {
     throw new Error(`Imagem indisponivel (${response.status})`);
   }
   return Buffer.from(await response.arrayBuffer());
+}
+
+async function fetchImageDataUri(url: string) {
+  const response = await fetch(url, {
+    headers: { Accept: 'image/avif,image/webp,image/png,image/jpeg,image/svg+xml,image/*,*/*' },
+  });
+  const contentType = String(response.headers.get('content-type') || '').toLowerCase().split(';')[0] || 'image/png';
+  if (!response.ok || !contentType.startsWith('image/')) {
+    throw new Error(`Imagem indisponivel (${response.status})`);
+  }
+  const buffer = Buffer.from(await response.arrayBuffer());
+  return `data:${contentType};base64,${buffer.toString('base64')}`;
+}
+
+function isWhiteBackgroundPixel(data: Buffer, offset: number) {
+  const alpha = data[offset + 3];
+  if (alpha < 18) return true;
+  const red = data[offset];
+  const green = data[offset + 1];
+  const blue = data[offset + 2];
+  return red > 238 && green > 238 && blue > 238 && Math.max(red, green, blue) - Math.min(red, green, blue) < 18;
+}
+
+async function cleanSponsorLogoBuffer(buffer: Buffer, maxSize = 256) {
+  const { data, info } = await sharp(buffer)
+    .rotate()
+    .trim({ threshold: 18 })
+    .resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const width = info.width;
+  const height = info.height;
+  const pixels = Buffer.from(data);
+  const visited = new Uint8Array(width * height);
+  const stack: number[] = [];
+  const pushIfBackground = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const index = y * width + x;
+    if (visited[index]) return;
+    visited[index] = 1;
+    if (isWhiteBackgroundPixel(pixels, index * 4)) stack.push(index);
+  };
+  for (let x = 0; x < width; x += 1) {
+    pushIfBackground(x, 0);
+    pushIfBackground(x, height - 1);
+  }
+  for (let y = 1; y < height - 1; y += 1) {
+    pushIfBackground(0, y);
+    pushIfBackground(width - 1, y);
+  }
+  while (stack.length) {
+    const index = stack.pop() as number;
+    pixels[index * 4 + 3] = 0;
+    const x = index % width;
+    const y = Math.floor(index / width);
+    pushIfBackground(x + 1, y);
+    pushIfBackground(x - 1, y);
+    pushIfBackground(x, y + 1);
+    pushIfBackground(x, y - 1);
+  }
+  return sharp(pixels, { raw: { width, height, channels: 4 } })
+    .trim({ threshold: 8 })
+    .png()
+    .toBuffer();
 }
 
 async function createSocialBackground(coverBuffer: Buffer, width: number, height: number, position: string = 'center') {
@@ -748,15 +822,15 @@ function regionLabel(post: any) {
 }
 
 function chipMarkup(label: string, x: number, y: number, color: string) {
-  const fontSize = 19;
-  const width = Math.max(112, label.length * 14 + 40);
+  const fontSize = 15;
+  const width = Math.max(84, label.length * 11 + 30);
   const textX = x + Math.max(0, (width - textWidth(label, fontSize, 600)) / 2);
   return {
     width,
     svg: `
       <g>
-        <rect x="${x}" y="${y}" width="${width}" height="42" rx="21" fill="${color}" opacity="0.96"/>
-        ${textPathMarkup(label, textX, y + 28, { size: fontSize, weight: 600 })}
+        <rect x="${x}" y="${y}" width="${width}" height="32" rx="16" fill="${color}" opacity="0.96"/>
+        ${textPathMarkup(label, textX, y + 22, { size: fontSize, weight: 600 })}
       </g>`,
   };
 }
@@ -850,19 +924,19 @@ async function publishFormiExternalNetwork(endpoint: string, description: string
 }
 
 async function publishLinkedInExternal(item: any) {
-  const imageUrl = absolutePortalUrl(item.post?.image_url);
+  const imageUrl = await uploadInstagramCreative(item.post, 'instagram_feed', { suffix: 'linkedin' });
   if (!imageUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para publicar no LinkedIn.');
   return publishFormiExternalNetwork(linkedInExternalPublishUrl, externalNetworkDescription(item.post), [imageUrl], 'LinkedIn');
 }
 
 async function publishThreadsExternal(item: any) {
-  const imageUrl = absolutePortalUrl(item.post?.image_url);
+  const imageUrl = await uploadWideSocialCreative(item.post, 'threads');
   if (!imageUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para publicar no Threads.');
   return publishFormiExternalNetwork(threadsExternalPublishUrl, externalNetworkDescription(item.post, 500), [imageUrl], 'Threads');
 }
 
 async function publishFacebookExternal(item: any) {
-  const imageUrl = absolutePortalUrl(item.post?.image_url);
+  const imageUrl = await uploadWideSocialCreative(item.post, 'facebook');
   return publishFormiExternalNetwork(facebookExternalPublishUrl, externalNetworkDescription(item.post), imageUrl ? [imageUrl] : [], 'Facebook');
 }
 
@@ -1235,14 +1309,152 @@ async function uploadXMediaFromUrl(mediaUrl: string, fallbackMimeType: string) {
   return uploadXMediaChunked(buffer, mimeType);
 }
 
+async function contextualSponsorForSocial(post: any, source = 'social_render'): Promise<AdvertisingSponsorPlacement | null> {
+  if (['artaly', 'artali', '1', 'true'].includes(String(advertisingDemoSponsor || '').toLowerCase())) {
+    return demoArtalyPlacement(post);
+  }
+  if (!pool || !post?.id) return null;
+  const client = await pool.connect();
+  try {
+    const sponsor = await resolveContextualSponsorForPost(client, post, { assign: true });
+    if (sponsor) {
+      await trackAdvertisingEvent(client, {
+        assignmentId: sponsor.assignmentId,
+        campaignId: sponsor.campaignId,
+        postId: String(post.id || ''),
+        eventType: 'social_render',
+        source,
+      }).catch(() => undefined);
+    }
+    return sponsor;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error || '');
+    if (/advertising_|does not exist|relation .* does not exist/i.test(message)) return null;
+    console.warn('contextual sponsor unavailable for social render', { postId: post?.id, error: message });
+    return null;
+  } finally {
+    client.release();
+  }
+}
+
+async function sponsorLogoDataUri(sponsor: AdvertisingSponsorPlacement | null) {
+  const logoUrl = absolutePortalUrl(sponsor?.logoUrl || '');
+  if (!logoUrl) return '';
+  try {
+    const buffer = await fetchBuffer(logoUrl);
+    const trimmed = await cleanSponsorLogoBuffer(buffer, 256);
+    return `data:image/png;base64,${trimmed.toString('base64')}`;
+  } catch (error) {
+    console.warn('sponsor logo unavailable', { sponsor: sponsor?.companyName, error: errorMessage(error) });
+    return '';
+  }
+}
+
+function sponsorLogoPlaceholderMarkup(x: number, y: number, size: number) {
+  const lineX = x + Math.round(size * 0.22);
+  const lineWidth = Math.round(size * 0.56);
+  return `
+    <g>
+      <rect x="${lineX}" y="${y + Math.round(size * 0.34)}" width="${lineWidth}" height="3" rx="1.5" fill="#ffffff" opacity="0.72"/>
+      <rect x="${lineX}" y="${y + Math.round(size * 0.48)}" width="${Math.round(lineWidth * 0.82)}" height="3" rx="1.5" fill="#ffffff" opacity="0.72"/>
+      <rect x="${lineX}" y="${y + Math.round(size * 0.62)}" width="${Math.round(lineWidth * 0.58)}" height="3" rx="1.5" fill="#ffffff" opacity="0.72"/>
+    </g>
+  `;
+}
+
+function sponsorSocialMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDataUri: string, width: number, height: number, margin: number, isStory: boolean) {
+  if (!sponsor) return '';
+  const cardHeight = isStory ? 74 : 64;
+  const label = sponsorDisclosureLabel(sponsor.disclosure);
+  const disclosure = sponsorDisclosureLabel(sponsor.disclosure);
+  const name = truncateText(sponsor.companyName, isStory ? 24 : 22);
+  const tagline = truncateText(sponsor.tagline || '', isStory ? 38 : 34);
+  const cardWidth = isStory ? 316 : 292;
+  const x = 0;
+  const asLogoY = isStory ? 122 : 104;
+  const asLogoSize = isStory ? 100 : 96;
+  const y = Math.round(asLogoY + (asLogoSize / 2) - (cardHeight / 2));
+  const logoBox = isStory ? 44 : 38;
+  const logoX = x + 16;
+  const logoY = y + Math.round((cardHeight - logoBox) / 2);
+  const textX = x + logoBox + 26;
+  const radius = isStory ? 18 : 16;
+  const path = `M0 ${y} H${cardWidth - radius} Q${cardWidth} ${y} ${cardWidth} ${y + radius} V${y + cardHeight - radius} Q${cardWidth} ${y + cardHeight} ${cardWidth - radius} ${y + cardHeight} H0 Z`;
+  return `
+    <g>
+      <path d="${path}" fill="#000000" opacity="0.22" transform="translate(0 4)"/>
+      <path d="${path}" fill="#020617" opacity="0.68"/>
+      ${logoDataUri ? `<image href="${logoDataUri}" x="${logoX}" y="${logoY}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>` : sponsorLogoPlaceholderMarkup(logoX, logoY, logoBox)}
+      ${textPathMarkup(disclosure, textX, y + (isStory ? 19 : 17), { size: isStory ? 9 : 8, weight: 500, fill: '#ffffff', opacity: 0.68 })}
+      ${textPathMarkup(name, textX, y + (isStory ? 40 : 36), { size: isStory ? 17 : 15, weight: 700, fill: '#ffffff' })}
+      ${tagline ? textPathMarkup(tagline, textX, y + (isStory ? 60 : 54), { size: isStory ? 11 : 9.5, weight: 500, fill: '#ffffff', opacity: 0.72 }) : ''}
+    </g>
+  `;
+}
+
+function sponsorDisclosureLabel(value: unknown) {
+  const clean = String(value || '').trim();
+  if (!clean || /^con el apoyo de$/i.test(clean) || /^patrocinado por$/i.test(clean)) return 'Patrocinado';
+  return clean;
+}
+
+function sponsorWideBadgeMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDataUri: string) {
+  if (!sponsor) return '';
+  const name = truncateText(sponsor.companyName, 22);
+  const tagline = truncateText(sponsor.tagline || '', 34);
+  const label = sponsorDisclosureLabel(sponsor.disclosure);
+  const badgeWidth = 292;
+  const badgeHeight = 64;
+  const y = 42;
+  const logoSize = 38;
+  const textX = 64;
+  const path = `M0 ${y} H${badgeWidth - 22} Q${badgeWidth} ${y} ${badgeWidth} ${y + 22} Q${badgeWidth} ${y + badgeHeight} ${badgeWidth - 22} ${y + badgeHeight} H0 Z`;
+  return `
+    <g>
+      <path d="${path}" fill="#000000" opacity="0.22" transform="translate(0 4)"/>
+      <path d="${path}" fill="#020617" opacity="0.68"/>
+      ${logoDataUri ? `<image href="${logoDataUri}" x="16" y="${y + 13}" width="${logoSize}" height="${logoSize}" preserveAspectRatio="xMidYMid meet"/>` : sponsorLogoPlaceholderMarkup(16, y + 13, logoSize)}
+      ${textPathMarkup(label, textX, y + 17, { size: 8, weight: 500, fill: '#ffffff', opacity: 0.68 })}
+      ${textPathMarkup(name, textX, y + 36, { size: 15, weight: 700, fill: '#ffffff' })}
+      ${tagline ? textPathMarkup(tagline, textX, y + 54, { size: 9.5, weight: 500, fill: '#ffffff', opacity: 0.72 }) : ''}
+    </g>
+  `;
+}
+
+async function buildWideSocialCreative(post: any, source: string) {
+  const coverUrl = absolutePortalUrl(post.image_url);
+  if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para 16:9.');
+
+  const sponsor = await contextualSponsorForSocial(post, source);
+  const [coverBuffer, sponsorLogo] = await Promise.all([
+    fetchBuffer(coverUrl),
+    sponsorLogoDataUri(sponsor),
+  ]);
+  const cropPosition = await chooseSocialCropPosition(coverBuffer, WIDE_WIDTH, WIDE_HEIGHT);
+  const base = await sharp(coverBuffer)
+    .resize(WIDE_WIDTH, WIDE_HEIGHT, { fit: 'cover', position: cropPosition })
+    .jpeg({ quality: 92, progressive: true })
+    .toBuffer();
+
+  const badge = sponsorWideBadgeMarkup(sponsor, sponsorLogo);
+  if (!badge) return base;
+  const overlay = `<svg width="${WIDE_WIDTH}" height="${WIDE_HEIGHT}" viewBox="0 0 ${WIDE_WIDTH} ${WIDE_HEIGHT}" xmlns="http://www.w3.org/2000/svg">${badge}</svg>`;
+  return sharp(base)
+    .composite([{ input: Buffer.from(overlay), left: 0, top: 0 }])
+    .jpeg({ quality: 92, progressive: true })
+    .toBuffer();
+}
+
 async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean } = {}) {
   assertSocialPostTextIsRenderable(post);
   const coverUrl = absolutePortalUrl(post.image_url);
   if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
 
-  const [coverBuffer, logoBuffer] = await Promise.all([
+  const sponsor = await contextualSponsorForSocial(post, placement);
+  const [coverBuffer, logoBuffer, sponsorLogo] = await Promise.all([
     fetchBuffer(coverUrl),
     loadLogoBuffer(),
+    sponsorLogoDataUri(sponsor),
   ]);
   const isStory = placement === 'instagram_story';
   const includeCta = options.includeCta !== false;
@@ -1250,11 +1462,11 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const height = isStory ? STORY_HEIGHT : FEED_HEIGHT;
   const margin = isStory ? 76 : 68;
   const logoWidth = isStory ? 100 : 96;
-  const headlineSize = isStory ? 62 : 58;
-  const headlineLineHeight = isStory ? 76 : 70;
-  const titleLines = wrapText(post.title, isStory ? 22 : 24, 5);
+  const headlineSize = isStory ? 50 : 46;
+  const headlineLineHeight = isStory ? 60 : 55;
+  const titleLines = wrapText(post.title, isStory ? 24 : 27, 5);
   const ctaY = height - (isStory ? 112 : 92);
-  const adjustedCtaY = ctaY - (isStory ? 238 : 30);
+  const adjustedCtaY = ctaY - (isStory ? 238 : 44);
   const headlineHeight = titleLines.length * headlineLineHeight;
   const headlineY = adjustedCtaY - headlineHeight - (isStory ? 54 : 42);
   const chipY = headlineY - 118;
@@ -1265,7 +1477,7 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
 
   const logoBase64 = logoBuffer.toString('base64');
   const ctaPrefix = 'Saber más en ';
-  const ctaSize = isStory ? 28 : 25;
+  const ctaSize = isStory ? 26 : 22;
   const ctaDomainX = margin + textWidth(ctaPrefix, ctaSize, 500) + 6;
   const overlaySvg = `
     <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
@@ -1284,6 +1496,7 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
       ${textSpans(titleLines, margin, headlineY, headlineLineHeight, headlineSize, 700)}
       ${includeCta ? textPathMarkup(ctaPrefix, margin, adjustedCtaY, { size: ctaSize, weight: 500 }) : ''}
       ${includeCta ? textPathMarkup('asnoticias.es', ctaDomainX, adjustedCtaY, { size: ctaSize, weight: 700 }) : ''}
+      ${sponsorSocialMarkup(sponsor, sponsorLogo, width, height, margin, isStory)}
     </svg>
   `;
 
@@ -1342,6 +1555,10 @@ function isXMediaAuthenticationError(error: unknown) {
 async function resolveXArticleMediaIds(item: any) {
   const media = xTwitterMediaForPost(item.post);
   if (!media?.url) return { mediaIds: [] as string[], assetUrl: '' };
+  if (media.mimeType.startsWith('image/')) {
+    media.url = await uploadWideSocialCreative(item.post, 'x-twitter');
+    media.mimeType = 'image/jpeg';
+  }
 
   try {
     return {
@@ -1589,6 +1806,25 @@ async function uploadInstagramCreative(post: any, placement: 'instagram_feed' | 
   const suffix = options.suffix ? `-${options.suffix.replace(/[^a-z0-9-]/gi, '')}` : '';
   const objectPath = `social-instagram/${placement}/${date}/${post.slug}-${post.id}${suffix}.jpg`;
   const { error } = await supabase.storage.from(SOCIAL_BUCKET).upload(objectPath, storyBuffer, {
+    contentType: 'image/jpeg',
+    cacheControl: '31536000',
+    upsert: true,
+  });
+  if (error) throw error;
+  const { data } = supabase.storage.from(SOCIAL_BUCKET).getPublicUrl(objectPath);
+  return data.publicUrl;
+}
+
+async function uploadWideSocialCreative(post: any, suffix: string) {
+  if (!supabaseUrl || !supabaseServiceRoleKey) throw new Error('Supabase Storage nao configurado.');
+  const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const imageBuffer = await buildWideSocialCreative(post, `social_wide_${suffix}`);
+  const date = new Date().toISOString().slice(0, 10);
+  const safeSuffix = suffix.replace(/[^a-z0-9-]/gi, '') || 'wide';
+  const objectPath = `social-wide/16x9/${date}/${post.slug}-${post.id}-${safeSuffix}.jpg`;
+  const { error } = await supabase.storage.from(SOCIAL_BUCKET).upload(objectPath, imageBuffer, {
     contentType: 'image/jpeg',
     cacheControl: '31536000',
     upsert: true,

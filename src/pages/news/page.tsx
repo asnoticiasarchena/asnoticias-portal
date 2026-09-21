@@ -19,6 +19,7 @@ import { AdSenseUnit } from '@/components/feature/AdSense';
 import { ADSENSE_SLOTS } from '@/lib/adsense';
 import NewsImage from '@/components/feature/NewsImage';
 import { SponsorSidebarStack } from '@/components/feature/SponsorPlacements';
+import ContextualSponsorCard from '@/components/feature/ContextualSponsorCard';
 import { BRAND, getFormCategoryLabel } from '@/lib/brand';
 import PageLoader from '@/components/feature/PageLoader';
 import { hasUsableNewsImage } from '@/lib/newsImages';
@@ -1619,6 +1620,8 @@ export default function NewsDetail() {
                       </p>
                     </div>
                   )}
+
+                  <ContextualSponsorCard news={news} />
 
                   {/* Article body */}
                   <div itemProp="articleBody">

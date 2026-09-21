@@ -1,41 +1,160 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { sponsors } from '@/lib/sponsors';
+import { sponsors, type SponsorItem } from '@/lib/sponsors';
 import { trackAdClick } from '@/lib/adTracking';
 import { supabase } from '@/lib/supabase';
 
 const asNoticiasAd = sponsors[0];
+const fallbackFixedSponsors = asNoticiasAd ? [asNoticiasAd] : [];
 
 type SiteToast = { text: string; variant: 'success' | 'error' };
+type FixedPlacement = 'home' | 'article';
 
-function AdCard({ compact = false }: { compact?: boolean }) {
-  if (!asNoticiasAd) return null;
+interface FixedSponsorPlacement {
+  assignmentId: string;
+  campaignId: string;
+  sponsorId: string;
+  companyName: string;
+  tagline: string;
+  logoUrl: string;
+  assetUrl?: string;
+  squareAssetUrl?: string;
+  targetUrl: string;
+  disclosure: string;
+  placement: string;
+  campaignName: string;
+  productType?: 'contextual' | 'fixed' | 'bundle';
+}
 
-  if (asNoticiasAd.bannerUrl) {
-    const bannerUrl = compact ? asNoticiasAd.squareBannerUrl || asNoticiasAd.bannerUrl : asNoticiasAd.bannerUrl;
+interface PlacementResponse {
+  success?: boolean;
+  sponsor?: FixedSponsorPlacement | null;
+  sponsors?: FixedSponsorPlacement[];
+}
+
+type DisplaySponsor = SponsorItem & {
+  assignmentId?: string;
+  campaignId?: string;
+  sourcePlacement?: FixedPlacement;
+  disclosure?: string;
+  dynamic?: boolean;
+};
+
+function fixedSponsorUrl(placement: FixedPlacement) {
+  const params = new URLSearchParams({ fixedPlacement: placement });
+  if (import.meta.env.VITE_ASNOTICIAS_ADVERTISING_DEMO_SPONSOR) {
+    params.set('demo', String(import.meta.env.VITE_ASNOTICIAS_ADVERTISING_DEMO_SPONSOR));
+  }
+  return `/api/advertising-placement?${params.toString()}`;
+}
+
+function fixedPlacementToSponsor(sponsor: FixedSponsorPlacement, placement: FixedPlacement): DisplaySponsor {
+  return {
+    id: 'artali_energy',
+    product: sponsor.companyName,
+    benefit: sponsor.tagline || sponsor.companyName,
+    description: sponsor.disclosure || 'Publicidad',
+    cta: 'Conocer más',
+    href: sponsor.targetUrl,
+    logoUrl: sponsor.logoUrl,
+    bannerUrl: sponsor.assetUrl || sponsor.squareAssetUrl || sponsor.logoUrl,
+    squareBannerUrl: sponsor.squareAssetUrl || sponsor.assetUrl || sponsor.logoUrl,
+    eyebrow: sponsor.disclosure || 'Publicidad',
+    assignmentId: sponsor.assignmentId,
+    campaignId: sponsor.campaignId,
+    sourcePlacement: placement,
+    disclosure: sponsor.disclosure,
+    dynamic: Boolean(sponsor.campaignId && sponsor.campaignId !== 'demo-artaly-campaign'),
+  };
+}
+
+function trackFixedSponsorEvent(sponsor: DisplaySponsor, eventType: 'impression' | 'click', source: string) {
+  if (!sponsor.dynamic || !sponsor.campaignId) return;
+  void fetch('/api/advertising-placement', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    keepalive: true,
+    body: JSON.stringify({
+      action: 'event',
+      assignmentId: sponsor.assignmentId || '',
+      campaignId: sponsor.campaignId,
+      eventType,
+      source,
+      href: sponsor.href,
+      pagePath: `${window.location.pathname}${window.location.search}`,
+      metadata: { placement: sponsor.sourcePlacement || source },
+    }),
+  }).catch(() => undefined);
+}
+
+function useFixedSponsorPlacements(placement: FixedPlacement) {
+  const [placements, setPlacements] = useState<DisplaySponsor[]>(fallbackFixedSponsors);
+
+  useEffect(() => {
+    let active = true;
+    void fetch(fixedSponsorUrl(placement))
+      .then(async (response) => {
+        const payload = await response.json().catch(() => null) as PlacementResponse | null;
+        if (!active) return;
+        const fixedRows = payload?.sponsors?.length ? payload.sponsors : payload?.sponsor ? [payload.sponsor] : [];
+        if (response.ok && payload?.success && fixedRows.length) {
+          setPlacements(fixedRows.map((fixedSponsor) => fixedPlacementToSponsor(fixedSponsor, placement)));
+          return;
+        }
+        setPlacements(fallbackFixedSponsors);
+      })
+      .catch(() => {
+        if (active) setPlacements(fallbackFixedSponsors);
+      });
+    return () => {
+      active = false;
+    };
+  }, [placement]);
+
+  return placements;
+}
+
+function AdCard({ sponsor, compact = false, source, trackActive = true }: { sponsor: DisplaySponsor | null; compact?: boolean; source: string; trackActive?: boolean }) {
+  const trackedRef = useRef('');
+
+  useEffect(() => {
+    if (!sponsor || !trackActive) return;
+    const key = `${sponsor.campaignId || sponsor.id}:${source}`;
+    if (trackedRef.current === key) return;
+    trackedRef.current = key;
+    trackFixedSponsorEvent(sponsor, 'impression', source);
+  }, [source, sponsor, trackActive]);
+
+  if (!sponsor) return null;
+
+  if (sponsor.bannerUrl) {
+    const bannerUrl = compact ? sponsor.squareBannerUrl || sponsor.bannerUrl : sponsor.bannerUrl;
 
     return (
       <a
-        href={asNoticiasAd.href}
+        href={sponsor.href}
         target="_blank"
         rel="sponsored noopener noreferrer"
-        onClick={() => void trackAdClick(asNoticiasAd.id, { source: compact ? 'article_sidebar' : 'home_band', href: asNoticiasAd.href })}
+        onClick={() => {
+          trackFixedSponsorEvent(sponsor, 'click', source);
+          if (!sponsor.dynamic) void trackAdClick(sponsor.id, { source, href: sponsor.href });
+        }}
         className={`group relative block overflow-hidden rounded-lg border border-background-200 bg-foreground-950 shadow-sm transition hover:border-[#d7b44f] hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087ea4] ${
           compact ? 'aspect-square w-full' : 'aspect-square w-full lg:aspect-auto lg:h-full lg:min-h-[156px]'
         }`}
-        aria-label={asNoticiasAd.benefit}
+        aria-label={sponsor.benefit}
       >
-        {!compact && asNoticiasAd.squareBannerUrl && (
+        {!compact && sponsor.squareBannerUrl && (
           <img
-            src={asNoticiasAd.squareBannerUrl}
-            alt={`${asNoticiasAd.product}: ${asNoticiasAd.benefit}`}
+            src={sponsor.squareBannerUrl}
+            alt={`${sponsor.product}: ${sponsor.benefit}`}
             className="absolute inset-0 h-full w-full object-cover object-center lg:hidden"
             loading="lazy"
           />
         )}
         <img
           src={bannerUrl}
-          alt={`${asNoticiasAd.product}: ${asNoticiasAd.benefit}`}
+          alt={`${sponsor.product}: ${sponsor.benefit}`}
           className={`absolute inset-0 h-full w-full ${compact ? 'object-contain' : 'hidden object-cover object-center lg:block'}`}
           loading="lazy"
         />
@@ -49,40 +168,43 @@ function AdCard({ compact = false }: { compact?: boolean }) {
 
   return (
     <a
-      href={asNoticiasAd.href}
+      href={sponsor.href}
       target="_blank"
       rel="sponsored noopener noreferrer"
-      onClick={() => void trackAdClick(asNoticiasAd.id, { source: compact ? 'article_sidebar' : 'home_band', href: asNoticiasAd.href })}
+      onClick={() => {
+        trackFixedSponsorEvent(sponsor, 'click', source);
+        if (!sponsor.dynamic) void trackAdClick(sponsor.id, { source, href: sponsor.href });
+      }}
       className={`group relative grid h-full overflow-hidden rounded-lg border border-background-200 bg-white text-foreground-950 shadow-sm transition hover:border-[#d7b44f] hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087ea4] ${
         compact ? `${layoutClass} grid-rows-[auto_1fr] gap-4` : `${layoutClass} grid-cols-[minmax(0,1fr)_112px] gap-5 md:grid-cols-[minmax(0,1fr)_132px]`
       }`}
-      aria-label={asNoticiasAd.benefit}
+      aria-label={sponsor.benefit}
     >
       <span className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,#b40f17,#f2c94c)]" aria-hidden="true"></span>
       <span className="pointer-events-none absolute -bottom-24 left-6 h-44 w-44 rounded-full bg-[#f2c94c]/10 blur-3xl" aria-hidden="true"></span>
       <div className={`relative z-10 min-w-0 ${compact ? 'pb-16' : 'pb-14'}`}>
         <div className="min-w-0">
-          {asNoticiasAd.eyebrow && (
+          {sponsor.eyebrow && (
             <p className="mb-2 inline-flex w-fit text-[11px] font-semibold text-foreground-400">
-              {asNoticiasAd.eyebrow}
+              {sponsor.eyebrow}
             </p>
           )}
           <h3 className={`font-heading font-bold leading-tight text-foreground-950 ${compact ? 'max-w-[285px] text-xl' : 'text-xl md:text-2xl'}`}>
-            {asNoticiasAd.benefit}
+            {sponsor.benefit}
           </h3>
           <p className={`mt-3 leading-relaxed text-foreground-600 ${compact ? 'max-w-[280px] text-sm' : 'max-w-[690px] text-sm md:text-[15px]'}`}>
-            {asNoticiasAd.description}
+            {sponsor.description}
           </p>
         </div>
       </div>
-      {asNoticiasAd.logoUrl && (
-        <div className={`relative z-10 flex items-center justify-center rounded-md border border-background-200 bg-background-50 px-3 ${
-          compact ? 'ml-auto mr-0 h-24 w-24 self-start' : 'h-full min-h-[110px] w-full'
+      {sponsor.logoUrl && (
+        <div className={`relative z-10 flex aspect-square shrink-0 items-center justify-center overflow-hidden ${
+          compact ? 'ml-auto h-24 w-24 self-start' : 'h-28 w-28 justify-self-end md:h-32 md:w-32'
         }`}>
           <img
-            src={asNoticiasAd.logoUrl}
-            alt={asNoticiasAd.product}
-            className="h-full max-h-[96px] w-full object-contain md:max-h-[112px]"
+            src={sponsor.logoUrl}
+            alt={sponsor.product}
+            className="h-full w-full object-contain"
             loading="lazy"
           />
         </div>
@@ -90,10 +212,68 @@ function AdCard({ compact = false }: { compact?: boolean }) {
       <span className={`absolute bottom-5 left-5 inline-flex w-fit items-center gap-2 rounded-full bg-foreground-950 font-bold text-background-50 transition group-hover:bg-[#087ea4] md:left-6 ${
         compact ? 'px-4 py-2.5 text-sm md:left-5' : 'px-4 py-2 text-sm'
       }`}>
-        {asNoticiasAd.cta}
+        {sponsor.cta}
         <i className="ri-arrow-right-line" aria-hidden="true"></i>
       </span>
     </a>
+  );
+}
+
+function SponsorCarousel({ sponsors: sponsorItems, compact = false, source }: { sponsors: DisplaySponsor[]; compact?: boolean; source: string }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const count = sponsorItems.length;
+
+  useEffect(() => {
+    setActiveIndex((current) => count ? Math.min(current, count - 1) : 0);
+  }, [count]);
+
+  useEffect(() => {
+    if (count <= 1) return undefined;
+    const timer = window.setInterval(() => {
+      setActiveIndex((current) => (current + 1) % count);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [count]);
+
+  if (!count) return null;
+
+  const goTo = (direction: -1 | 1) => {
+    setActiveIndex((current) => (current + direction + count) % count);
+  };
+
+  return (
+    <div className="group relative h-full overflow-hidden rounded-lg">
+      <div
+        className="flex h-full transition-transform duration-500 ease-out"
+        style={{ transform: `translateX(-${activeIndex * 100}%)` }}
+      >
+        {sponsorItems.map((sponsor, index) => (
+          <div key={`${sponsor.campaignId || sponsor.id}-${index}`} className="h-full min-w-full">
+            <AdCard sponsor={sponsor} compact={compact} source={source} trackActive={index === activeIndex} />
+          </div>
+        ))}
+      </div>
+      {count > 1 && (
+        <>
+          <button
+            type="button"
+            onClick={() => goTo(-1)}
+            className="absolute left-2 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-foreground-950 opacity-0 shadow-sm transition hover:bg-white group-hover:opacity-100"
+            aria-label="Anuncio anterior"
+          >
+            <i className="ri-arrow-left-s-line text-xl" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => goTo(1)}
+            className="absolute right-2 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-foreground-950 opacity-0 shadow-sm transition hover:bg-white group-hover:opacity-100"
+            aria-label="Siguiente anuncio"
+          >
+            <i className="ri-arrow-right-s-line text-xl" aria-hidden="true" />
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -160,6 +340,7 @@ function NewsletterCard({ onToast }: { onToast: (toast: SiteToast) => void }) {
 
 export function SponsorsBand() {
   const [toast, setToast] = useState<SiteToast | null>(null);
+  const fixedSponsors = useFixedSponsorPlacements('home');
 
   const showToast = (nextToast: SiteToast) => {
     setToast(nextToast);
@@ -170,7 +351,7 @@ export function SponsorsBand() {
     <section className="w-full border-y border-background-200/70 bg-background-50" aria-label="AS Noticias">
       <div className="mx-auto max-w-[1400px] px-4 py-3 md:px-6">
         <div className="grid gap-3 lg:grid-cols-2">
-          <AdCard />
+          <SponsorCarousel sponsors={fixedSponsors} source="home_fixed_slot" />
           <NewsletterCard onToast={showToast} />
         </div>
       </div>
@@ -187,10 +368,12 @@ export function SponsorsBand() {
 }
 
 export function SponsorSidebarStack({ className = '' }: { className?: string }) {
+  const fixedSponsors = useFixedSponsorPlacements('article');
+
   return (
     <aside className={className} aria-label="AS Noticias">
       <div className="overflow-hidden rounded-lg border border-background-200">
-        <AdCard compact />
+        <SponsorCarousel sponsors={fixedSponsors} compact source="article_fixed_slot" />
       </div>
     </aside>
   );
