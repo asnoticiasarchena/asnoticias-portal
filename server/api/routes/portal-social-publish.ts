@@ -35,6 +35,7 @@ const storritoApiBaseUrl = (readUrlEnv('STORRITO_API_BASE_URL', 'ASNOTICIAS_STOR
 const storritoApiToken = readEnv('STORRITO_API_TOKEN', 'ASNOTICIAS_STORRITO_API_TOKEN');
 const storritoInstagramUsername = readEnv('STORRITO_INSTAGRAM_USERNAME', 'ASNOTICIAS_STORRITO_INSTAGRAM_USERNAME')
   || 'asnoticias.es';
+const storritoFacebookDestinationId = readEnv('ASNOTICIAS_STORRITO_FACEBOOK_DESTINATION_ID', 'STORRITO_FACEBOOK_DESTINATION_ID');
 const whapiPublishUrl = readUrlEnv('ASNOTICIAS_WHAPI_IMAGE_URL', 'WHAPI_IMAGE_URL')
   || 'https://gate.whapi.cloud/messages/image';
 const whapiPublishToken = readEnv('ASNOTICIAS_WHAPI_TOKEN', 'WHAPI_TOKEN');
@@ -125,6 +126,7 @@ type XOAuth1Credentials = {
 
 let cachedXOAuth1Credentials: XOAuth1Credentials | null = null;
 let cachedStorritoTikTokAccountId = '';
+let cachedStorritoFacebookDestinationId = '';
 
 function getSupabaseAdmin() {
   if (!supabaseUrl || !supabaseServiceRoleKey) return null;
@@ -1464,11 +1466,12 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const logoWidth = isStory ? 100 : 96;
   const headlineSize = isStory ? 50 : 46;
   const headlineLineHeight = isStory ? 60 : 55;
-  const titleLines = wrapText(post.title, isStory ? 24 : 27, 5);
+  const titleLines = wrapText(post.title, isStory ? 24 : 27, isStory ? 4 : 5);
   const ctaY = height - (isStory ? 112 : 92);
   const adjustedCtaY = ctaY - (isStory ? 238 : 44);
+  const headlineAnchorY = isStory && !includeCta ? 1418 : adjustedCtaY;
   const headlineHeight = titleLines.length * headlineLineHeight;
-  const headlineY = adjustedCtaY - headlineHeight - (isStory ? 54 : 42);
+  const headlineY = headlineAnchorY - headlineHeight - (isStory ? 54 : 42);
   const chipY = headlineY - 118;
   const watermarkWidth = isStory ? 780 : 690;
 
@@ -1955,6 +1958,39 @@ async function getStorritoTikTokAccountId() {
   return accountId;
 }
 
+function extractStorritoFacebookDestinationId(payload: unknown) {
+  const explicit = compactText(storritoFacebookDestinationId);
+  if (explicit) return explicit;
+
+  const data = parseJsonObject(payload);
+  const users = Array.isArray(data.instagramUsers) ? data.instagramUsers : [];
+  const targetUsername = compactText(storritoInstagramUsername).toLowerCase();
+  for (const user of users) {
+    const item = parseJsonObject(user);
+    const username = compactText(item.instagramUsername || item.username).toLowerCase();
+    if (targetUsername && username && username !== targetUsername) continue;
+    const destinations = Array.isArray(item.facebookDestinations) ? item.facebookDestinations : [];
+    for (const destination of destinations) {
+      const destinationItem = parseJsonObject(destination);
+      const id = compactText(destinationItem.facebookDestinationId || destinationItem.id);
+      if (id) return id;
+    }
+  }
+  return '';
+}
+
+async function getStorritoFacebookDestinationId() {
+  const explicit = compactText(storritoFacebookDestinationId);
+  if (explicit) return explicit;
+  if (cachedStorritoFacebookDestinationId) return cachedStorritoFacebookDestinationId;
+
+  const data = await storritoRpc('list-instagram-users', {});
+  const destinationId = extractStorritoFacebookDestinationId(data);
+  if (!destinationId) throw new PermanentSocialPublishError('Destino Facebook Storrito ausente para Stories.');
+  cachedStorritoFacebookDestinationId = destinationId;
+  return destinationId;
+}
+
 function getStorritoStoryStatus(value: unknown) {
   const data = parseJsonObject(value);
   return compactText(
@@ -2024,6 +2060,7 @@ async function publishInstagramStoryWithStorrito(item: any, retryIndex = 0) {
   const mediaUrl = await uploadInstagramCreative(item.post, 'instagram_story', { includeCta: false, suffix: 'link-sticker' });
   const postUrl = buildPostUrl(item.post);
   const storyPostUuid = deterministicUuid(`asnoticias-storrito-story:${item.id}:${item.post_id}:${item.attempts || 0}:${retryIndex}:${Date.now()}`);
+  const facebookDestinationId = await getStorritoFacebookDestinationId();
   const html = `<insta-story>
     <img src="${escapeHtmlAttribute(mediaUrl)}" style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover" />
     <insta-link url="${escapeHtmlAttribute(postUrl)}" text="Saber más" design="black" style="position:absolute;left:76px;top:1518px;transform:scale(0.44) rotate(0deg);transform-origin:top left;text-transform:none"></insta-link>
@@ -2032,6 +2069,8 @@ async function publishInstagramStoryWithStorrito(item: any, retryIndex = 0) {
     html,
     instagramUsername: storritoInstagramUsername,
     storyPostUuid,
+    shareToFacebook: true,
+    facebookDestinationId,
   });
   const data = await waitForStorritoStoryExecution(storyPostUuid);
   return {
