@@ -15,7 +15,6 @@ import newsletterUnsubscribe from '../server/api/routes/newsletter-unsubscribe.j
 import portalSocialPublish from '../server/api/routes/portal-social-publish.js';
 import publicPosts from '../server/api/routes/public-posts.js';
 import sitemap from '../server/api/routes/sitemap.js';
-import storageImage from '../server/api/routes/storage-image.js';
 
 type ApiHandler = (request: any, response: any) => unknown | Promise<unknown>;
 
@@ -37,7 +36,6 @@ const routes: Record<string, ApiHandler> = {
   'portal-social-publish': portalSocialPublish,
   'public-posts': publicPosts,
   sitemap,
-  'storage-image': storageImage,
 };
 
 function getFirstQueryValue(value: unknown) {

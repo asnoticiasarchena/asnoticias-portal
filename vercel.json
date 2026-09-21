@@ -88,7 +88,7 @@
     },
     {
       "source": "/storage/:bucket/:path*",
-      "destination": "/api?apiRoute=storage-image&bucket=:bucket&path=:path*"
+      "destination": "/api/storage-image?bucket=:bucket&path=:path*"
     },
     {
       "source": "/noticia/:slug",
