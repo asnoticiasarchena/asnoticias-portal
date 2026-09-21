@@ -80,23 +80,27 @@
   "rewrites": [
     {
       "source": "/sitemap.xml",
-      "destination": "/api/sitemap"
+      "destination": "/api?apiRoute=sitemap"
     },
     {
       "source": "/news-sitemap.xml",
-      "destination": "/api/sitemap?type=news"
+      "destination": "/api?apiRoute=sitemap&type=news"
     },
     {
       "source": "/storage/:bucket/:path*",
-      "destination": "/api/storage-image?bucket=:bucket&path=:path*"
+      "destination": "/api?apiRoute=storage-image&bucket=:bucket&path=:path*"
     },
     {
       "source": "/noticia/:slug",
-      "destination": "/api/news-page?slug=:slug"
+      "destination": "/api?apiRoute=news-page&slug=:slug"
     },
     {
       "source": "/noticias/:slug",
-      "destination": "/api/news-page?slug=:slug"
+      "destination": "/api?apiRoute=news-page&slug=:slug"
+    },
+    {
+      "source": "/api/:apiRoute",
+      "destination": "/api?apiRoute=:apiRoute"
     },
     {
       "source": "/(.*)",

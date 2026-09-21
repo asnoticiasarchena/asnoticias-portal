@@ -40,10 +40,17 @@ const routes: Record<string, ApiHandler> = {
   'storage-image': storageImage,
 };
 
+function getFirstQueryValue(value: unknown) {
+  if (Array.isArray(value)) return String(value[0] || '').trim();
+  return String(value || '').trim();
+}
+
 function getRouteName(request: any) {
-  const rawPath = request.query?.apiPath;
-  const parts = Array.isArray(rawPath) ? rawPath : rawPath ? [rawPath] : [];
-  return parts.join('/').replace(/^\/+|\/+$/g, '');
+  const queryRoute = getFirstQueryValue(request.query?.apiRoute || request.query?.apiPath || request.query?.['...apiPath']);
+  if (queryRoute) return queryRoute.replace(/^\/+|\/+$/g, '');
+
+  const pathname = new URL(request.url || '/api', 'https://asnoticias.es').pathname;
+  return pathname.replace(/^\/api\/?/, '').replace(/^\/+|\/+$/g, '');
 }
 
 export default async function handler(request: any, response: any) {
