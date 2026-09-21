@@ -824,15 +824,15 @@ function regionLabel(post: any) {
 }
 
 function chipMarkup(label: string, x: number, y: number, color: string) {
-  const fontSize = 15;
-  const width = Math.max(84, label.length * 11 + 30);
+  const fontSize = 19;
+  const width = Math.max(112, label.length * 14 + 40);
   const textX = x + Math.max(0, (width - textWidth(label, fontSize, 600)) / 2);
   return {
     width,
     svg: `
       <g>
-        <rect x="${x}" y="${y}" width="${width}" height="32" rx="16" fill="${color}" opacity="0.96"/>
-        ${textPathMarkup(label, textX, y + 22, { size: fontSize, weight: 600 })}
+        <rect x="${x}" y="${y}" width="${width}" height="42" rx="21" fill="${color}" opacity="0.96"/>
+        ${textPathMarkup(label, textX, y + 28, { size: fontSize, weight: 600 })}
       </g>`,
   };
 }
@@ -926,19 +926,19 @@ async function publishFormiExternalNetwork(endpoint: string, description: string
 }
 
 async function publishLinkedInExternal(item: any) {
-  const imageUrl = await uploadInstagramCreative(item.post, 'instagram_feed', { suffix: 'linkedin' });
+  const imageUrl = absolutePortalUrl(item.post?.image_url);
   if (!imageUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para publicar no LinkedIn.');
   return publishFormiExternalNetwork(linkedInExternalPublishUrl, externalNetworkDescription(item.post), [imageUrl], 'LinkedIn');
 }
 
 async function publishThreadsExternal(item: any) {
-  const imageUrl = await uploadWideSocialCreative(item.post, 'threads');
+  const imageUrl = absolutePortalUrl(item.post?.image_url);
   if (!imageUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para publicar no Threads.');
   return publishFormiExternalNetwork(threadsExternalPublishUrl, externalNetworkDescription(item.post, 500), [imageUrl], 'Threads');
 }
 
 async function publishFacebookExternal(item: any) {
-  const imageUrl = await uploadWideSocialCreative(item.post, 'facebook');
+  const imageUrl = absolutePortalUrl(item.post?.image_url);
   return publishFormiExternalNetwork(facebookExternalPublishUrl, externalNetworkDescription(item.post), imageUrl ? [imageUrl] : [], 'Facebook');
 }
 
@@ -1452,11 +1452,9 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const coverUrl = absolutePortalUrl(post.image_url);
   if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
 
-  const sponsor = await contextualSponsorForSocial(post, placement);
-  const [coverBuffer, logoBuffer, sponsorLogo] = await Promise.all([
+  const [coverBuffer, logoBuffer] = await Promise.all([
     fetchBuffer(coverUrl),
     loadLogoBuffer(),
-    sponsorLogoDataUri(sponsor),
   ]);
   const isStory = placement === 'instagram_story';
   const includeCta = options.includeCta !== false;
@@ -1464,11 +1462,11 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const height = isStory ? STORY_HEIGHT : FEED_HEIGHT;
   const margin = isStory ? 76 : 68;
   const logoWidth = isStory ? 100 : 96;
-  const headlineSize = isStory ? 50 : 46;
-  const headlineLineHeight = isStory ? 60 : 55;
-  const titleLines = wrapText(post.title, isStory ? 24 : 27, 5);
+  const headlineSize = isStory ? 62 : 58;
+  const headlineLineHeight = isStory ? 76 : 70;
+  const titleLines = wrapText(post.title, isStory ? 22 : 24, 5);
   const ctaY = height - (isStory ? 112 : 92);
-  const adjustedCtaY = ctaY - (isStory ? 238 : 44);
+  const adjustedCtaY = ctaY - (isStory ? 238 : 30);
   const headlineHeight = titleLines.length * headlineLineHeight;
   const headlineY = adjustedCtaY - headlineHeight - (isStory ? 54 : 42);
   const chipY = headlineY - 118;
@@ -1479,7 +1477,7 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
 
   const logoBase64 = logoBuffer.toString('base64');
   const ctaPrefix = 'Saber más en ';
-  const ctaSize = isStory ? 26 : 22;
+  const ctaSize = isStory ? 28 : 25;
   const ctaDomainX = margin + textWidth(ctaPrefix, ctaSize, 500) + 6;
   const overlaySvg = `
     <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
@@ -1498,7 +1496,6 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
       ${textSpans(titleLines, margin, headlineY, headlineLineHeight, headlineSize, 700)}
       ${includeCta ? textPathMarkup(ctaPrefix, margin, adjustedCtaY, { size: ctaSize, weight: 500 }) : ''}
       ${includeCta ? textPathMarkup('asnoticias.es', ctaDomainX, adjustedCtaY, { size: ctaSize, weight: 700 }) : ''}
-      ${sponsorSocialMarkup(sponsor, sponsorLogo, width, height, margin, isStory)}
     </svg>
   `;
 
@@ -1557,10 +1554,6 @@ function isXMediaAuthenticationError(error: unknown) {
 async function resolveXArticleMediaIds(item: any) {
   const media = xTwitterMediaForPost(item.post);
   if (!media?.url) return { mediaIds: [] as string[], assetUrl: '' };
-  if (media.mimeType.startsWith('image/')) {
-    media.url = await uploadWideSocialCreative(item.post, 'x-twitter');
-    media.mimeType = 'image/jpeg';
-  }
 
   try {
     return {
