@@ -1302,9 +1302,12 @@ function isManualEditorialSuggestion(item: EditorialSuggestion) {
     || /\b(vamos|gerar|quero|publicar essa noticia|referencia do|referência do|prompt)\b/i.test(promptText);
 }
 
-function getManualSuggestionPrompt(summary: string) {
+function getManualSuggestionPrompt(summary: string, generationOptions?: Record<string, unknown>) {
+  const manualContext = parseRecord(generationOptions?.manualContext);
+  const userPrompt = String(manualContext.userPrompt || '').trim();
+  if (userPrompt) return userPrompt;
   return summary
-    .split(/\n\n(?:Material adjunto para análisis editorial|Referencia principal):/)[0]
+    .split(/\n\n(?:Material adjunto para análisis editorial|Materiales adjuntos de la redacción|Regla editorial para anexos|Referencia principal|Referencia detectada en el prompt|Pauta manual enviada solo con prompt)\b/)[0]
     .trim();
 }
 
@@ -10009,7 +10012,7 @@ export default function EditorialPage() {
 			                                const reelRetryAvailable = isArticleReels && !reelDone && !workflowRunning && (articleDone || item.generationStatus === 'failed');
 		                                const reelProgress = item.generationProgress?.percent || 0;
 		                                const reelProgressLabel = item.generationProgress?.label || 'Generando vídeo';
-		                                const promptText = getManualSuggestionPrompt(item.summary) || item.title;
+		                                const promptText = getManualSuggestionPrompt(item.summary, item.generationOptions) || item.title;
 	                                return (
 		                                  <div key={item.id} className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-3 overflow-hidden md:shrink-0 md:overflow-visible">
 	                                    <article className="ml-auto max-w-[82%] min-w-0 overflow-hidden rounded-2xl bg-[#087ea4] px-4 py-3 text-white shadow-sm">

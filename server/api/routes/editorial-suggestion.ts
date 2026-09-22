@@ -1068,19 +1068,20 @@ export default async function handler(request, response) {
         return;
       }
 
-      const summary = [
-        prompt,
-        attachmentUrl ? `Material adjunto para análisis editorial: ${attachmentUrl}` : '',
-        attachmentUrls.length ? `Materiales adjuntos de la redacción, en el orden enviado:\n${attachmentUrls.map((url, index) => {
-          const name = attachmentNames[index] ? ` (${attachmentNames[index]})` : '';
-          const kind = attachmentKinds[index] ? ` [${attachmentKinds[index]}]` : '';
-          return `${index + 1}. ${url}${name}${kind}`;
-        }).join('\n')}` : '',
-        attachmentUrls.length ? 'Regla editorial para anexos: si el prompt pide usar una imagen como portada/capa, esa imagen debe usarse solo como portada del artículo, no como imagen dentro del cuerpo. Solo crear galería o insertar fotos dentro del artículo cuando el prompt lo pida explícitamente; incluso en ese caso, no repetir en el cuerpo la imagen elegida como portada. Los anexos no son fuente pública en las referencias.' : '',
-        referenceUrl ? `Referencia principal: ${referenceUrl}` : '',
-        !referenceUrl && promptUrl ? `Referencia detectada en el prompt: ${promptUrl}` : '',
-        !firstAttachmentUrl && !referenceUrl ? 'Pauta manual enviada solo con prompt. El generador debe investigar fuentes secundarias recientes y verificar hechos antes de publicar.' : '',
-      ].filter(Boolean).join('\n\n').slice(0, 4000);
+      const summary = prompt.slice(0, 4000);
+      const manualContext = {
+        userPrompt: prompt,
+        referenceUrl: referenceUrl || '',
+        detectedReferenceUrl: !referenceUrl && promptUrl ? promptUrl : '',
+        attachmentUrl: attachmentUrl || '',
+        attachmentUrls,
+        attachmentNames,
+        attachmentKinds,
+        attachmentDirective: attachmentUrls.length
+          ? 'Si el prompt pide usar una imagen como portada/capa, esa imagen debe usarse solo como portada del artículo, no como imagen dentro del cuerpo. Solo crear galería o insertar fotos dentro del artículo cuando el prompt lo pida explícitamente; incluso en ese caso, no repetir en el cuerpo la imagen elegida como portada. Los anexos no son fuente pública en las referencias.'
+          : '',
+        requiresSecondaryResearch: !firstAttachmentUrl && !referenceUrl,
+      };
 
       const { rows } = await pool.query(
         `
@@ -1133,7 +1134,10 @@ export default async function handler(request, response) {
           `Pauta manual enviada desde el panel editorial.${attachmentKind ? ` Anexo: ${attachmentKind}.` : ''}`,
           ['Manual', contentKind, territory, category].filter(Boolean),
           contentKind,
-          JSON.stringify(publicationOptions),
+          JSON.stringify({
+            ...publicationOptions,
+            manualContext,
+          }),
           attachmentUrls.length ? attachmentUrls : (attachmentUrl ? [attachmentUrl] : []),
           attachmentNames.length ? attachmentNames : (request.body?.attachmentName ? [cleanText(request.body.attachmentName, 180)] : []),
           attachmentKinds.length ? attachmentKinds : (attachmentKind ? [attachmentKind] : []),
