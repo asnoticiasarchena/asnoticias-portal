@@ -68,6 +68,12 @@ jobs:
         if: steps.openai-preflight.outputs.skip_generation == '1'
         run: echo "Preflight sem geração."
 
+      - name: Marcar pauta manual como falha pelo preflight
+        if: steps.openai-preflight.outputs.skip_generation == '1' && env.MANUAL_SUGGESTION_ID != ''
+        env:
+          GENERATION_FAILURE_REASON: openai_quota_exhausted
+        run: node scripts/mark-manual-suggestion-failed.mjs
+
       - name: Encerrar apos preflight manual
         if: github.event.inputs.preflight_only == 'true'
         run: echo "Preflight concluido; geracao desativada nesta execucao manual."
