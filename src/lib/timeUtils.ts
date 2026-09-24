@@ -12,7 +12,7 @@ export function getRelativeTime(publishedAt: string | Date): string {
     const futureMonths = Math.floor(futureDays / 30);
     const futureYears = Math.floor(futureDays / 365);
 
-    if (futureSeconds < 60) return 'En menos de 1 minuto';
+    if (futureSeconds < 60) return '< 1 min';
     if (futureMinutes < 60) return futureMinutes === 1 ? 'En 1 minuto' : `En ${futureMinutes} minutos`;
     if (futureHours < 24) return futureHours === 1 ? 'En 1 hora' : `En ${futureHours} horas`;
     if (futureDays < 7) return futureDays === 1 ? 'En 1 día' : `En ${futureDays} días`;
@@ -28,9 +28,7 @@ export function getRelativeTime(publishedAt: string | Date): string {
   const diffMonths = Math.floor(diffDays / 30);
   const diffYears = Math.floor(diffDays / 365);
 
-  if (diffSeconds < 60) {
-    return 'Hace menos de 1 minuto';
-  }
+  if (diffSeconds < 60) return '< 1 min';
   if (diffMinutes < 60) {
     return diffMinutes === 1 ? 'Hace 1 minuto' : `Hace ${diffMinutes} minutos`;
   }
