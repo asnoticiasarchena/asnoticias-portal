@@ -4406,6 +4406,9 @@ export default function EditorialPage() {
   const [postsLoadError, setPostsLoadError] = useState('');
   const [message, setMessage] = useState('');
   const [toast, setToast] = useState<EditorialToast | null>(null);
+  const [copyLinkPost, setCopyLinkPost] = useState<DatabasePost | null>(null);
+  const [copyLinkShortUrl, setCopyLinkShortUrl] = useState('');
+  const [copyLinkShortLoading, setCopyLinkShortLoading] = useState(false);
   const [socialMediaPost, setSocialMediaPost] = useState<DatabasePost | null>(null);
   const [socialPublicationRows, setSocialPublicationRows] = useState<SocialPublicationStatus[]>([]);
   const [socialMediaReel, setSocialMediaReel] = useState<EditorialSuggestion | null>(null);
@@ -4831,15 +4834,30 @@ export default function EditorialPage() {
     return payload.link.shortUrl;
   }, []);
 
-  const copyPublishedShortLink = useCallback(async (post: DatabasePost) => {
+  const getAbsolutePostUrl = useCallback((post: Pick<DatabasePost, 'slug' | 'title'>) => `${BRAND.portalUrl}${getPostPath(post)}`, [getPostPath]);
+
+  const openCopyLinkDialog = useCallback((post: DatabasePost) => {
+    setCopyLinkPost(post);
+    setCopyLinkShortUrl('');
+    setCopyLinkShortLoading(true);
+    void resolveArticleShortUrl(post)
+      .then((shortUrl) => setCopyLinkShortUrl(shortUrl))
+      .catch((error) => {
+        setCopyLinkShortUrl('');
+        showToast(error instanceof Error ? error.message : 'No se pudo crear el link corto.', 'error');
+      })
+      .finally(() => setCopyLinkShortLoading(false));
+  }, [resolveArticleShortUrl, showToast]);
+
+  const copyDialogLink = useCallback(async (url: string) => {
     try {
-      const shortUrl = await resolveArticleShortUrl(post);
-      await navigator.clipboard.writeText(shortUrl);
-      showToast('Link corto copiado.');
+      await navigator.clipboard.writeText(url);
+      setCopyLinkPost(null);
+      showToast('Enlace copiado.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'No se pudo copiar el link.', 'error');
     }
-  }, [resolveArticleShortUrl, showToast]);
+  }, [showToast]);
 
 	  const openConfirmDialog = useCallback((dialog: ConfirmDialogState) => {
 	    setConfirmCurrentPassword('');
@@ -5707,6 +5725,12 @@ export default function EditorialPage() {
         setSocialPublishingPlatforms([]);
         return;
       }
+      if (copyLinkPost) {
+        setCopyLinkPost(null);
+        setCopyLinkShortUrl('');
+        setCopyLinkShortLoading(false);
+        return;
+      }
       if (confirmDialog) {
         setConfirmDialog(null);
         setConfirmCurrentPassword('');
@@ -5715,7 +5739,7 @@ export default function EditorialPage() {
     };
     document.addEventListener('keydown', closeTopPopupFromEscape);
     return () => document.removeEventListener('keydown', closeTopPopupFromEscape);
-  }, [confirmDialog, reelPreview, reelSocialPublishMenuOpen, socialMediaPost, socialMediaReel, studioScheduleDialog]);
+  }, [confirmDialog, copyLinkPost, reelPreview, reelSocialPublishMenuOpen, socialMediaPost, socialMediaReel, studioScheduleDialog]);
 
   const updateManualSuggestionPrompt = useCallback((value: string) => {
     setManualSuggestionForm((current) => ({ ...current, prompt: value }));
@@ -10737,7 +10761,7 @@ export default function EditorialPage() {
                                     onEdit={(targetPost) => navigate(`/conta/${targetPost.id}/editar`)}
                                     onDelete={confirmDeletePost}
                                     onDownloadPromotionKit={downloadPromotionKit}
-                                    onCopyShortLink={copyPublishedShortLink}
+                                    onOpenCopyLinkDialog={openCopyLinkDialog}
                                     onOpenSocialMedia={openSocialMediaPanel}
                                   />
                                 </td>
@@ -11243,6 +11267,56 @@ export default function EditorialPage() {
                 )}
               </div>
             </footer>
+          </section>
+        </div>
+      )}
+
+      {copyLinkPost && (
+        <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-foreground-950/40 px-4 py-6 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Copiar enlace de la noticia">
+          <section className="w-full max-w-md overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-2xl">
+            <header className="flex items-center justify-between border-b border-background-200 px-5 py-4">
+              <div>
+                <h2 className="font-heading text-lg font-bold text-foreground-950">Copiar enlace</h2>
+                <p className="mt-1 text-sm text-foreground-500">Elige el formato para compartir.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCopyLinkPost(null);
+                  setCopyLinkShortUrl('');
+                  setCopyLinkShortLoading(false);
+                }}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
+                aria-label="Cerrar"
+              >
+                <i className="ri-close-line text-lg" />
+              </button>
+            </header>
+            <div className="divide-y divide-background-200">
+              {[
+                { label: 'Link completo', value: getAbsolutePostUrl(copyLinkPost), icon: 'ri-links-line', loading: false },
+                { label: 'Link corto', value: copyLinkShortUrl, icon: 'ri-link-m', loading: copyLinkShortLoading },
+              ].map((item) => (
+                <div key={item.label} className="flex items-center gap-3 px-5 py-4">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-background-100 text-foreground-700">
+                    <i className={item.loading ? 'ri-loader-4-line animate-spin' : item.icon} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-foreground-950">{item.label}</p>
+                    <p className="mt-1 truncate text-xs text-foreground-500">{item.value || 'Generando enlace...'}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => item.value && void copyDialogLink(item.value)}
+                    disabled={!item.value}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-background-200 text-foreground-600 hover:border-foreground-400 hover:text-foreground-950 disabled:cursor-wait disabled:opacity-45"
+                    aria-label={`Copiar ${item.label.toLowerCase()}`}
+                  >
+                    <i className="ri-file-copy-line" />
+                  </button>
+                </div>
+              ))}
+            </div>
           </section>
         </div>
       )}

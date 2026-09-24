@@ -15,7 +15,7 @@ interface PostActionsMenuProps {
   onEdit: (post: DatabasePost) => void;
   onDelete: (post: DatabasePost) => void;
   onDownloadPromotionKit: (post: DatabasePost) => void;
-  onCopyShortLink: (post: DatabasePost) => void;
+  onOpenCopyLinkDialog: (post: DatabasePost) => void;
   onOpenSocialMedia: (post: DatabasePost) => void;
 }
 
@@ -31,7 +31,7 @@ export default function PostActionsMenu({
   onEdit,
   onDelete,
   onDownloadPromotionKit,
-  onCopyShortLink,
+  onOpenCopyLinkDialog,
   onOpenSocialMedia,
 }: PostActionsMenuProps) {
   const [open, setOpen] = useState(false);
@@ -148,9 +148,9 @@ export default function PostActionsMenu({
           {post.status === 'published' && (
             <>
               <div className="my-1 border-t border-background-200" />
-              <button type="button" onClick={() => { close(); onCopyShortLink(post); }} className="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-medium text-foreground-700 hover:bg-background-100">
+              <button type="button" onClick={() => { close(); onOpenCopyLinkDialog(post); }} className="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-medium text-foreground-700 hover:bg-background-100">
                 <i className="ri-link-m" />
-                Copiar link corto
+                Copiar enlace
               </button>
               <button type="button" onClick={() => { close(); onOpenSocialMedia(post); }} className="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-medium text-foreground-700 hover:bg-background-100">
                 <i className="ri-share-circle-line" />
