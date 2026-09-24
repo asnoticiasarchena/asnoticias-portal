@@ -932,6 +932,23 @@ function inferMediaMimeType(mediaUrl, fallback = 'video/mp4') {
   return header || 'video/mp4';
 }
 
+function absolutePortalMediaUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const portalOrigin = PORTAL_ORIGIN.replace(/\/+$/, '');
+  try {
+    const url = new URL(raw, portalOrigin || 'https://asnoticias.es');
+    const storageMatch = url.pathname.match(/\/storage\/v1\/object\/public\/([^/]+)\/(.+)$/);
+    if (storageMatch?.[1] && /\.supabase\.co$/i.test(url.hostname)) {
+      return `${portalOrigin}/storage/${decodeURIComponent(storageMatch[1])}/${storageMatch[2]}`;
+    }
+    if (url.pathname.startsWith('/storage/')) return `${portalOrigin}${url.pathname}${url.search}`;
+    return /^https?:\/\//i.test(raw) ? raw : `${portalOrigin}/${raw.replace(/^\/+/, '')}`;
+  } catch {
+    return /^https?:\/\//i.test(raw) ? raw : `${portalOrigin}/${raw.replace(/^\/+/, '')}`;
+  }
+}
+
 function oauthPercentEncode(value) {
   return encodeURIComponent(value)
     .replace(/[!*()']/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -1148,7 +1165,7 @@ async function publishYouTube(mediaUrl, brief) {
 }
 
 function buildExternalMediaPayload(mediaUrl) {
-  const media = [String(mediaUrl || '').trim()].filter(Boolean);
+  const media = [absolutePortalMediaUrl(mediaUrl)].filter(Boolean);
   const primaryMedia = media[0] || '';
   const mimeType = primaryMedia ? inferMediaMimeType(primaryMedia) : '';
   const isVideo = mimeType.startsWith('video/');

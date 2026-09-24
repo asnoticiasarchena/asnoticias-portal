@@ -912,7 +912,7 @@ function externalNetworkDescription(post: any, maxLength = 0) {
 }
 
 function buildExternalMediaPayload(media: string[]) {
-  const cleanMedia = media.map(compactText).filter(Boolean);
+  const cleanMedia = media.map((item) => absolutePortalUrl(item)).filter(Boolean);
   const primaryMedia = cleanMedia[0] || '';
   const mimeType = primaryMedia ? inferMediaMimeType(primaryMedia) : '';
   const isVideo = mimeType.startsWith('video/');
