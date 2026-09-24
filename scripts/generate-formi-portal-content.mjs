@@ -3439,6 +3439,7 @@ Regras obrigatórias do texto:
 - O título precisa parecer manchete factual para negócios: marca/empresa/plataforma + ação/notícia + consequência editorial. Evite agência como sujeito da manchete, exceto quando a notícia tiver impacto de negócio claro.
 - Não escreva frases como "a matéria cruza contexto", "a apuração parte de", "segundo [portal concorrente]" ou qualquer fórmula que dê protagonismo editorial a outro veículo. A notícia é do AS Noticias.
 - Não cite nomes de veículos concorrentes dentro do texto editorial, exceto quando o próprio veículo for o assunto da notícia. Fontes externas ficam apenas em consultedSources/editorial_meta para aparecerem pequenas no final da página.
+- Use negrito Markdown em "content" de forma seletiva para destacar informações principais: nomes de pessoas, instituições, empresas, entidades, eventos, serviços, datas, horários, valores, lugares e dados centrais da notícia. Destaque só a primeira menção útil ou as menções mais importantes; não use negrito em excesso e nunca envolva um link Markdown inteiro em negrito.
 - Dentro de "content", inclua pelo menos 3 hiperlinks internos do AS Noticias quando houver matérias internas disponíveis: um no começo, um no meio e um no fim. Use apenas palavras-chave ou frases que já pertencem naturalmente ao parágrafo. Não crie chamada, não escreva "leia também", não direcione o texto e não acrescente uma seção de links.
 - Estruture "content" com subtítulos H2 em Markdown usando blocos separados que começam com "## ". Use pelo menos 3 subtítulos objetivos e úteis para SEO.
 - Cada H2 deve ocupar um bloco sozinho, apenas com o texto do subtítulo. O parágrafo explicativo vem sempre no bloco seguinte, sem começar por "#".
@@ -3486,7 +3487,7 @@ Retorne somente JSON válido, sem texto fora do JSON, neste formato:
   "coverImageCaption": "legenda factual da imagem de capa, sem ficar vazia",
   "visualReferences": [{"label":"referência visual citada", "sourceUrl":"url pública da referência", "imageUrl":"url pública da imagem quando houver", "caption":"legenda factual"}],
   "inlineVisual": {"needed": false, "reason": "decisão editorial interna, não publicar no texto", "caption": "legenda factual se needed=true", "placementAfterParagraph": 2, "generateIfMissing": false, "prompt": "prompt em inglês para imagem de apoio se uma imagem no corpo for necessária e nenhuma referência pública boa estiver disponível"},
-  "content": ["parágrafo 1 com [hiperlink](https://...)", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
+  "content": ["parágrafo 1 com **informação principal** e [hiperlink](https://...)", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
   "imagePrompt": "prompt em inglês para reimaginar a capa a partir das referências públicas da pauta; cite exatamente qual pessoa, marca, produto, logo, sede, embalagem, interface ou aplicação precisa aparecer; exigir composição center-safe para recortes 9:16 Stories e 4:5 Feed, sem empurrar o sujeito para laterais; sem texto artificial, headline, flyer/card ou metáforas genéricas"
 }
 
@@ -3770,6 +3771,7 @@ Regras:
 - Cada H2 deve ocupar um bloco sozinho, apenas com o texto do subtítulo. O parágrafo explicativo vem sempre no bloco seguinte.
 - Nunca retorne dois H2 seguidos. Nunca coloque corpo da matéria dentro do mesmo bloco do H2.
 - O primeiro bloco de "content" deve ser um parágrafo de abertura jornalístico, não um subtítulo.
+- Use negrito Markdown em "content" de forma seletiva para destacar informações principais: nomes de pessoas, instituições, empresas, entidades, eventos, serviços, datas, horários, valores, lugares e dados centrais da notícia. Destaque só a primeira menção útil ou as menções mais importantes; não use negrito em excesso e nunca envolva um link Markdown inteiro em negrito.
 - Coloque 3 links internos do AS Noticias em palavras naturais quando houver links disponíveis.
 - Use foco SEO, metaDescription 135-158 caracteres, tags úteis, alt/caption factual.
 - Para evento cultural/local, normalmente categoryTopic deve ser "cultura"; use "noticias" só se for aviso público geral.
@@ -3800,7 +3802,7 @@ Retorne somente JSON válido:
   "coverImageCaption": "legenda factual da imagem de capa, sem ficar vazia",
   "visualReferences": [{"label":"Cartel oficial del evento", "sourceUrl":"${researchItem.link}", "imageUrl":"${researchItem.imageUrl || researchItem.link}", "caption":"Cartel del evento anunciado en Archena."}],
   "inlineVisual": {"needed": false, "reason": "no publicar", "caption": "", "placementAfterParagraph": 2, "generateIfMissing": false, "prompt": ""},
-  "content": ["parágrafo 1", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
+  "content": ["parágrafo 1 com **informação principal**", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
   "imagePrompt": "Use the attached official event poster only as factual and visual reference. Create a clean polished 16:9 editorial cover for the local event in Archena, preserving the concrete subject from the poster, especially the named tribute/person and local event atmosphere. The main subject must stay centered inside the central 9:16 Stories crop and 4:5 Feed crop; do not push the subject to the right or left for headline space. Do not reuse the text-heavy flyer layout. Do not invent a different singer, presenter or unrelated person. No fake text, no generic concert concept, no abstract symbolism."
 }
 `;
