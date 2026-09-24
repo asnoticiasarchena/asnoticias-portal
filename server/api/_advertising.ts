@@ -197,7 +197,7 @@ export async function resolveFixedSponsorPlacements(
       end as asset_url,
       case
         when $1 = 'article' then coalesce(campaign.metadata->>'adArticleImageUrl', campaign.metadata->>'adSquareImageUrl', campaign.metadata->>'adImageUrl', '')
-        else coalesce(campaign.metadata->>'adHomeImageUrl', campaign.metadata->>'adImageUrl', campaign.metadata->>'adArticleImageUrl', campaign.metadata->>'adSquareImageUrl', '')
+        else coalesce(campaign.metadata->>'adArticleImageUrl', campaign.metadata->>'adSquareImageUrl', campaign.metadata->>'adImageUrl', campaign.metadata->>'adHomeImageUrl', '')
       end as square_asset_url,
       case
         when coalesce(campaign.metadata->>'productType', '') in ('fixed', 'bundle') then campaign.metadata->>'productType'

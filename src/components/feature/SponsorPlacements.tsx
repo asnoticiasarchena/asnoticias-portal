@@ -139,7 +139,7 @@ function AdCard({ sponsor, compact = false, source, trackActive = true }: { spon
           trackFixedSponsorEvent(sponsor, 'click', source);
           if (!sponsor.dynamic) void trackAdClick(sponsor.id, { source, href: sponsor.href });
         }}
-        className={`group relative block overflow-hidden rounded-lg border border-background-200 bg-foreground-950 shadow-sm transition hover:border-[#d7b44f] hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087ea4] ${
+        className={`group relative block overflow-hidden rounded-lg bg-transparent transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087ea4] ${
           compact ? 'aspect-square w-full' : 'aspect-square w-full lg:aspect-auto lg:h-full lg:min-h-[156px]'
         }`}
         aria-label={sponsor.benefit}
@@ -155,7 +155,7 @@ function AdCard({ sponsor, compact = false, source, trackActive = true }: { spon
         <img
           src={bannerUrl}
           alt={`${sponsor.product}: ${sponsor.benefit}`}
-          className={`absolute inset-0 h-full w-full ${compact ? 'object-contain' : 'hidden object-cover object-center lg:block'}`}
+          className={`absolute inset-0 h-full w-full object-contain object-center ${compact ? '' : 'hidden lg:block'}`}
           loading="lazy"
         />
       </a>
@@ -221,6 +221,7 @@ function AdCard({ sponsor, compact = false, source, trackActive = true }: { spon
 
 function SponsorCarousel({ sponsors: sponsorItems, compact = false, source }: { sponsors: DisplaySponsor[]; compact?: boolean; source: string }) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
   const count = sponsorItems.length;
 
   useEffect(() => {
@@ -228,12 +229,12 @@ function SponsorCarousel({ sponsors: sponsorItems, compact = false, source }: { 
   }, [count]);
 
   useEffect(() => {
-    if (count <= 1) return undefined;
+    if (count <= 1 || paused) return undefined;
     const timer = window.setInterval(() => {
       setActiveIndex((current) => (current + 1) % count);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [count]);
+  }, [count, paused]);
 
   if (!count) return null;
 
@@ -242,7 +243,18 @@ function SponsorCarousel({ sponsors: sponsorItems, compact = false, source }: { 
   };
 
   return (
-    <div className="group relative h-full overflow-hidden rounded-lg">
+    <div
+      className="group relative h-full overflow-hidden rounded-lg"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onPointerDown={() => setPaused(true)}
+      onPointerUp={() => setPaused(false)}
+      onPointerCancel={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false);
+      }}
+    >
       <div
         className="flex h-full transition-transform duration-500 ease-out"
         style={{ transform: `translateX(-${activeIndex * 100}%)` }}
