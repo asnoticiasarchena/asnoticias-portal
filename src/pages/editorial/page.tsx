@@ -5912,12 +5912,28 @@ export default function EditorialPage() {
     }
   }, [showToast]);
 
-  const openSocialMediaPanel = useCallback((post: DatabasePost) => {
-    setSocialMediaPost(post);
+  const openSocialMediaPanel = useCallback(async (post: DatabasePost) => {
+    let currentPost = post;
     setSocialPublicationRows([]);
     setSelectedSocialPlatforms([]);
     setSocialPublishingPlatforms([]);
-    void loadSocialPublicationStatus(post);
+    try {
+      const { data, error: refreshError } = await supabase
+        .from('posts')
+        .select('*')
+        .eq('id', post.id)
+        .maybeSingle();
+
+      if (!refreshError && data) {
+        currentPost = data as DatabasePost;
+        setPosts((current) => current.map((item) => (item.id === currentPost.id ? currentPost : item)));
+      }
+    } catch {
+      // If the live refresh fails, keep the current row and still let the user see the social status.
+    }
+
+    setSocialMediaPost(currentPost);
+    void loadSocialPublicationStatus(currentPost);
   }, [loadSocialPublicationStatus]);
 
   const toggleSelectedSocialPlatform = useCallback((platform: SocialPublishPlatform) => {

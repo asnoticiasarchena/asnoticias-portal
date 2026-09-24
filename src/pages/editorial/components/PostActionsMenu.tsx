@@ -59,7 +59,7 @@ export default function PostActionsMenu({
     );
 
     setPosition({ top, left });
-  }, [canPublishNow, canReview]);
+  }, [canPublishNow, canReview, post.status]);
 
   const close = () => setOpen(false);
   const toggle = () => {
