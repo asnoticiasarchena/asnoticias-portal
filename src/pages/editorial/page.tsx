@@ -5947,7 +5947,6 @@ export default function EditorialPage() {
   const republishSocialChannels = useCallback(async (post: DatabasePost, platforms: SocialPublishPlatform[]) => {
     const availablePlatforms = socialPublishChannels
       .filter((channel) => !['youtube_video', 'tiktok_video'].includes(channel.platform) || postHasPublicVideo(post))
-      .filter((channel) => post.is_featured || !['instagram_feed', 'facebook'].includes(channel.platform))
       .map((channel) => channel.platform);
     const uniquePlatforms = availablePlatforms.filter((platform) => platforms.includes(platform));
     if (!uniquePlatforms.length) {
@@ -8094,8 +8093,7 @@ export default function EditorialPage() {
     : lastSavedPost;
   const availableFormSocialChannels = formSocialChannels;
   const availableSocialPublishChannels = socialPublishChannels
-    .filter((channel) => !['youtube_video', 'tiktok_video'].includes(channel.platform) || postHasPublicVideo(socialMediaPost))
-    .filter((channel) => socialMediaPost?.is_featured || !['instagram_feed', 'facebook'].includes(channel.platform));
+    .filter((channel) => !['youtube_video', 'tiktok_video'].includes(channel.platform) || postHasPublicVideo(socialMediaPost));
   const selectedArticleSocialHasPublished = selectedSocialPlatforms.some((platform) => socialStatusByPlatform[platform]?.status === 'published');
   const authorOptions = (() => {
     const profilesById = new Map<string, EditorialProfile>();
