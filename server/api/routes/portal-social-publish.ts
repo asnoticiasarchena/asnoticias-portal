@@ -110,6 +110,12 @@ const STORAGE_CLEANUP_TARGET_BUCKETS = new Set([
   'public-suggestion-attachments',
   'post-images',
 ]);
+const STORAGE_ORPHAN_CLEANUP_BUCKETS = [
+  'post-videos',
+  'studio-attachments-raw',
+  'public-suggestion-attachments',
+];
+const STORAGE_TERMINAL_SOCIAL_STATUSES = ['published', 'failed', 'cancelled', 'skipped'];
 
 const pool = databaseUrl
   ? new Pool({
@@ -2967,6 +2973,22 @@ async function isStorageObjectReferenced(client: pg.PoolClient | null, objectPat
   return Boolean(row.in_posts || row.in_social_publications || row.in_other_suggestions);
 }
 
+async function releaseTerminalSocialAssetReferences(client: pg.PoolClient | null, objectPath: string) {
+  if (!client || !objectPath) return 0;
+  const objectNeedle = `%${objectPath.replace(/[%_]/g, '\\$&')}%`;
+  const { rowCount } = await client.query(
+    `
+    update public.portal_social_publications
+    set asset_url = null,
+        updated_at = now()
+    where coalesce(asset_url, '') ilike $1 escape '\\'
+      and status::text = any($2::text[])
+    `,
+    [objectNeedle, STORAGE_TERMINAL_SOCIAL_STATUSES],
+  );
+  return rowCount || 0;
+}
+
 async function removeStorageObjectIfUnreferenced(supabase: ReturnType<typeof getSupabaseAdmin>, client: pg.PoolClient | null, url: string, currentSuggestionId?: string) {
   if (!supabase) return { removed: false, reason: 'supabase_admin_missing' };
   const object = storageObjectFromUrl(url);
@@ -2979,6 +3001,79 @@ async function removeStorageObjectIfUnreferenced(supabase: ReturnType<typeof get
   const { error } = await supabase.storage.from(object.bucket).remove([object.path]);
   if (error) return { removed: false, reason: error.message, bucket: object.bucket, path: object.path };
   return { removed: true, bucket: object.bucket, path: object.path };
+}
+
+async function listStorageObjectsRecursive(
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  bucket: string,
+  prefix = '',
+  objects: any[] = [],
+) {
+  const { data, error } = await supabase.storage
+    .from(bucket)
+    .list(prefix, { limit: 1000, sortBy: { column: 'name', order: 'asc' } });
+  if (error) throw error;
+
+  for (const item of data || []) {
+    const objectPath = prefix ? `${prefix}/${item.name}` : item.name;
+    if (item.id || item.metadata) {
+      objects.push({
+        bucket,
+        path: objectPath,
+        createdAt: item.created_at,
+        updatedAt: item.updated_at,
+        size: Number(item.metadata?.size || 0),
+      });
+    } else {
+      await listStorageObjectsRecursive(supabase, bucket, objectPath, objects);
+    }
+  }
+
+  return objects;
+}
+
+async function cleanupOrphanStorageObjects(
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  client: pg.PoolClient | null,
+  limit: number,
+) {
+  const removed: any[] = [];
+  const skipped: any[] = [];
+  const maxRemoved = Math.max(1, Math.min(limit, 100));
+
+  for (const bucket of STORAGE_ORPHAN_CLEANUP_BUCKETS) {
+    const objects = await listStorageObjectsRecursive(supabase, bucket);
+    for (const object of objects) {
+      if (removed.length >= maxRemoved) break;
+      const ageDate = object.updatedAt || object.createdAt;
+      if (!isPastStorageCleanupDelay(ageDate)) {
+        skipped.push({ kind: 'orphan_storage', bucket, path: object.path, reason: 'too_new' });
+        continue;
+      }
+
+      const releasedSocialReferences = await releaseTerminalSocialAssetReferences(client, object.path);
+      const referenced = await isStorageObjectReferenced(client, object.path);
+      if (referenced) {
+        skipped.push({
+          kind: 'orphan_storage',
+          bucket,
+          path: object.path,
+          releasedSocialReferences,
+          reason: 'still_referenced',
+        });
+        continue;
+      }
+
+      const { error } = await supabase.storage.from(bucket).remove([object.path]);
+      if (error) {
+        skipped.push({ kind: 'orphan_storage', bucket, path: object.path, releasedSocialReferences, reason: error.message });
+        continue;
+      }
+      removed.push({ kind: 'orphan_storage', bucket, path: object.path, releasedSocialReferences, size: object.size });
+    }
+  }
+
+  return { removed, skipped };
 }
 
 async function cleanupPublishedEditorialAssets(limit = 25) {
@@ -3070,6 +3165,9 @@ async function cleanupPublishedEditorialAssets(limit = 25) {
         updatedSuggestions.push(String(suggestion.id));
       }
     }
+    const orphanCleanup = await cleanupOrphanStorageObjects(supabase, client, limit);
+    removed.push(...orphanCleanup.removed);
+    skipped.push(...orphanCleanup.skipped);
   } finally {
     client?.release();
   }
