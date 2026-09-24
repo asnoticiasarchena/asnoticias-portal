@@ -3001,7 +3001,7 @@ async function cleanupPublishedEditorialAssets(limit = 25) {
       const openReelState = hasOpenReelSocialState(generationOptions);
       const suggestionReady = isPastStorageCleanupDelay(suggestion.generation_finished_at || suggestion.updated_at || suggestion.created_at);
       const shouldCleanPublishedReel = compactText(suggestion.generated_reel_url)
-        && hasPublishedReelSocialState(generationOptions, suggestion)
+        && (hasPublishedReelSocialState(generationOptions, suggestion) || generatedPostReady)
         && !openReelState
         && suggestionReady
         && !cleanup.generatedReelCleanedAt;
