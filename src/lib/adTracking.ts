@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 
-export type AdPlacement = 'asnoticias_whatsapp' | 'artali_energy';
+export type AdPlacement = 'asnoticias_whatsapp' | 'artali_energy' | 'asnoticias_house';
 
 interface TrackAdClickOptions {
   source?: string;

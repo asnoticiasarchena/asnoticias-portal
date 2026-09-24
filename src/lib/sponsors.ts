@@ -15,14 +15,15 @@ export interface SponsorItem {
 
 export const sponsors: SponsorItem[] = [
   {
-    id: 'artali_energy',
-    product: 'Artali Energy',
-    benefit: '¿Pagas de más en tus suministros?',
-    description: 'Revisamos tus facturas de energía, agua, teléfono e internet, y buscamos opciones para que pagues menos.',
-    cta: 'Quiero ahorrar',
-    href: 'https://api.whatsapp.com/send/?phone=34656985900&text=Hola%2C+vengo+del+portal+AS+Noticias.+Me+pongo+en+contacto+en+respuesta+al+anuncio+de+Artaly+Energy.+Me+gustar%C3%ADa+que+revisaran+mis+facturas+de+suministros+para+saber+si+puedo+ahorrar.+%C2%BFPodr%C3%ADan+darme+m%C3%A1s+informaci%C3%B3n%3F&type=phone_number&app_absent=0',
-    logoUrl: '/sponsors/artali-energy.png',
-    bannerUrl: '/storage/post-images/sponsors/artali-energy/ad-horizontal-20260825-v2.jpg',
-    squareBannerUrl: '/storage/post-images/sponsors/artali-energy/ad-square-20260825-v2.jpg',
+    id: 'asnoticias_house',
+    product: 'AS Noticias',
+    benefit: 'Anúnciate en AS Noticias',
+    description: 'Llega a lectores de Archena, Valle del Segura y Murcia con una presencia limpia, local y profesional.',
+    cta: 'Comprar cota',
+    href: 'https://asnoticias.es/anunciar',
+    logoUrl: '/brand/asnoticias-logo-positive.png',
+    bannerUrl: '/storage/post-images/sponsors/as-noticias/ads/house-20260924-home-1340x470.webp',
+    squareBannerUrl: '/storage/post-images/sponsors/as-noticias/ads/house-20260924-article-1000x1000.webp',
+    eyebrow: 'Publicidad',
   },
 ];
