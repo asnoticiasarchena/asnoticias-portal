@@ -9,12 +9,14 @@ import editorialPosts from '../server/api/routes/editorial-posts.js';
 import editorialSuggestion from '../server/api/routes/editorial-suggestion.js';
 import formiAccountProfile from '../server/api/routes/formi-account-profile.js';
 import formiAccountTeam from '../server/api/routes/formi-account-team.js';
+import generatePostReel from '../server/api/routes/generate-post-reel.js';
 import generateSuggestionPost from '../server/api/routes/generate-suggestion-post.js';
 import newsPage from '../server/api/routes/news-page.js';
 import newsletterUnsubscribe from '../server/api/routes/newsletter-unsubscribe.js';
 import portalSocialPublish from '../server/api/routes/portal-social-publish.js';
 import postView from '../server/api/routes/post-view.js';
 import publicPosts from '../server/api/routes/public-posts.js';
+import shortLink from '../server/api/routes/short-link.js';
 import sitemap from '../server/api/routes/sitemap.js';
 
 type ApiHandler = (request: any, response: any) => unknown | Promise<unknown>;
@@ -31,12 +33,14 @@ const routes: Record<string, ApiHandler> = {
   'editorial-suggestion': editorialSuggestion,
   'formi-account-profile': formiAccountProfile,
   'formi-account-team': formiAccountTeam,
+  'generate-post-reel': generatePostReel,
   'generate-suggestion-post': generateSuggestionPost,
   'news-page': newsPage,
   'newsletter-unsubscribe': newsletterUnsubscribe,
   'portal-social-publish': portalSocialPublish,
   'post-view': postView,
   'public-posts': publicPosts,
+  'short-link': shortLink,
   sitemap,
 };
 

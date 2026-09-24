@@ -156,6 +156,10 @@ function createLocalApiResponse(res: any) {
       res.end(JSON.stringify(payload));
       return response;
     },
+    send(payload?: unknown) {
+      res.end(payload);
+      return response;
+    },
     end(payload?: unknown) {
       res.end(payload);
       return response;
@@ -219,6 +223,22 @@ function formiLocalAdvertisingApi(): Plugin {
           }
         });
       }
+      server.middlewares.use('/api/short-link', async (req, res) => {
+        try {
+          const module = await server.ssrLoadModule('/api/index.ts') as { default: (request: unknown, response: unknown) => Promise<void> };
+          const body = await readLocalRequestBody(req);
+          const request = Object.assign(req, {
+            query: { ...queryFromRequestUrl(req.url || '/'), apiRoute: 'short-link' },
+            method: req.method || 'GET',
+            body,
+          });
+          await module.default(request, createLocalApiResponse(res));
+        } catch (error) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : 'Falha na API local de link curto' }));
+        }
+      });
     },
   };
 }

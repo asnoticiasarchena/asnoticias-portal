@@ -16,6 +16,7 @@ const LegacyEditRedirect = lazy(() => import("./LegacyEditRedirect"));
 const LegalPage = lazy(() => import("../pages/legal/page"));
 const SuggestionPage = lazy(() => import("../pages/suggestion/page"));
 const AdvertisePage = lazy(() => import("../pages/advertise/page"));
+const ShortLinkRedirectPage = lazy(() => import("../pages/short-link/page"));
 
 const routes: RouteObject[] = [
   {
@@ -61,6 +62,14 @@ const routes: RouteObject[] = [
   {
     path: "/anunciar",
     element: <AdvertisePage />,
+  },
+  {
+    path: "/l/:code",
+    element: <ShortLinkRedirectPage kind="l" />,
+  },
+  {
+    path: "/r/:code",
+    element: <ShortLinkRedirectPage kind="r" />,
   },
   {
     path: "/analises",

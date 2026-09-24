@@ -1092,6 +1092,9 @@ export default function NewsDetail() {
   const [heroImageLoaded, setHeroImageLoaded] = useState(false);
   const [pageReady, setPageReady] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copyDialogOpen, setCopyDialogOpen] = useState(false);
+  const [articleShortUrl, setArticleShortUrl] = useState('');
+  const [articleShortLoading, setArticleShortLoading] = useState(false);
   const [authorProfile, setAuthorProfile] = useState<PublicAuthorProfile | null>(null);
   const [previewNews, setPreviewNews] = useState<NewsItem | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -1400,6 +1403,26 @@ export default function NewsDetail() {
   const articleBlocks = news.content.flatMap((paragraph) => splitMarkdownDocument(paragraph));
   const articleLead = stripRawHtml(news.summary);
 
+  const resolveArticleShortUrl = async () => {
+    if (!news) return '';
+    if (articleShortUrl) return articleShortUrl;
+    setArticleShortLoading(true);
+    try {
+      const slug = news.slug || news.id;
+      const response = await fetch(`/api/short-link?action=article&slug=${encodeURIComponent(slug)}`, {
+        cache: 'no-store',
+      });
+      const payload = await response.json().catch(() => null) as { ok?: boolean; link?: { shortUrl?: string } } | null;
+      const nextUrl = payload?.ok && payload.link ? payload.link.shortUrl || '' : '';
+      if (nextUrl) setArticleShortUrl(nextUrl);
+      return nextUrl;
+    } catch {
+      return '';
+    } finally {
+      setArticleShortLoading(false);
+    }
+  };
+
   const handleShare = (platform: string) => {
     const url = window.location.href;
     const text = news.title;
@@ -1421,12 +1444,16 @@ export default function NewsDetail() {
     if (shareUrl) window.open(shareUrl, '_blank', 'noopener,noreferrer');
   };
 
-  const handleCopyLink = async () => {
+  const handleCopyLink = () => {
+    setCopyDialogOpen(true);
+    void resolveArticleShortUrl();
+  };
+
+  const copyArticleLink = async (url: string) => {
     try {
-      const url = window.location.href;
-      const textToCopy = `${news.title}\n\n${news.summary}\n\nLee más en: ${url}`;
-      await navigator.clipboard.writeText(textToCopy);
+      await navigator.clipboard.writeText(url);
       setCopied(true);
+      setCopyDialogOpen(false);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       // fallback silently
@@ -1833,6 +1860,51 @@ export default function NewsDetail() {
 
         <Footer />
       </div>
+      {copyDialogOpen && (
+        <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-foreground-950/40 px-4 py-6 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Copiar enlace de la noticia">
+          <div className="w-full max-w-md overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-background-200 px-5 py-4">
+              <div>
+                <h2 className="font-heading text-lg font-bold text-foreground-950">Copiar enlace</h2>
+                <p className="mt-1 text-sm text-foreground-500">Elige el formato para compartir.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCopyDialogOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-foreground-500 hover:bg-background-100 hover:text-foreground-950"
+                aria-label="Cerrar"
+              >
+                <i className="ri-close-line text-lg" />
+              </button>
+            </div>
+            <div className="divide-y divide-background-200">
+              {[
+                { label: 'Link completo', value: getNewsUrl(news), icon: 'ri-links-line', loading: false },
+                { label: 'Link corto', value: articleShortUrl, icon: 'ri-link-m', loading: articleShortLoading },
+              ].map((item) => (
+                <div key={item.label} className="flex items-center gap-3 px-5 py-4">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-background-100 text-foreground-700">
+                    <i className={item.loading ? 'ri-loader-4-line animate-spin' : item.icon} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-foreground-950">{item.label}</p>
+                    <p className="mt-1 truncate text-xs text-foreground-500">{item.value || 'Generando enlace...'}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => item.value && void copyArticleLink(item.value)}
+                    disabled={!item.value}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-background-200 text-foreground-600 hover:border-foreground-400 hover:text-foreground-950 disabled:cursor-wait disabled:opacity-45"
+                    aria-label={`Copiar ${item.label.toLowerCase()}`}
+                  >
+                    <i className="ri-file-copy-line" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
       {!pageReady && <PageLoader label="Cargando noticia" overlay />}
     </>
   );

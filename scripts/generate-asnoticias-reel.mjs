@@ -386,6 +386,39 @@ function extractMediaUrls(suggestion) {
   return Array.from(new Set(urls)).filter((url) => /^https?:\/\//i.test(url));
 }
 
+function normalizeMediaUrl(value) {
+  const url = String(value || '').replace(/[),.;\]]+$/g, '').trim();
+  return /^https?:\/\//i.test(url) ? url : '';
+}
+
+function isSupportedImageUrl(value) {
+  const url = normalizeMediaUrl(value);
+  return Boolean(url && /\/post-images\/|\/studio-attachments\/|\.(jpe?g|png|webp|avif)(\?|$)/i.test(url));
+}
+
+function extractContentImageUrls(content) {
+  const blocks = Array.isArray(content) ? content.map((item) => String(item || '')) : [String(content || '')];
+  const urls = [];
+  for (const block of blocks) {
+    for (const match of block.matchAll(/!\[[^\]]*]\((https?:\/\/[^)\s]+)\)/gi)) urls.push(match[1]);
+    for (const match of block.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)) urls.push(match[1]);
+  }
+  return urls.map(normalizeMediaUrl).filter(isSupportedImageUrl);
+}
+
+function extractGeneratedPostMediaUrls(post) {
+  if (!post) return [];
+  const meta = post.editorial_meta && typeof post.editorial_meta === 'object' && !Array.isArray(post.editorial_meta)
+    ? post.editorial_meta
+    : {};
+  const urls = [
+    post.image_url,
+    ...(Array.isArray(meta.sourceGalleryImages) ? meta.sourceGalleryImages : []),
+    ...extractContentImageUrls(post.content),
+  ].map(normalizeMediaUrl).filter(isSupportedImageUrl);
+  return Array.from(new Set(urls));
+}
+
 async function loadSuggestion(supabase) {
   if (!SUGGESTION_ID) throw new Error('MANUAL_SUGGESTION_ID ausente.');
   const { data, error } = await supabase
@@ -403,7 +436,7 @@ async function loadGeneratedPost(supabase, suggestion) {
   if (!postId) return null;
   const { data, error } = await supabase
     .from('posts')
-    .select('id,title,summary,category,tags,is_breaking,is_featured,editorial_meta,slug,status')
+    .select('id,title,summary,category,tags,image_url,content,is_breaking,is_featured,editorial_meta,slug,status')
     .eq('id', postId)
     .maybeSingle();
   if (error) throw error;
@@ -415,6 +448,10 @@ function suggestionForReel(suggestion, generatedPost) {
   const meta = generatedPost.editorial_meta && typeof generatedPost.editorial_meta === 'object' && !Array.isArray(generatedPost.editorial_meta)
     ? generatedPost.editorial_meta
     : {};
+  const attachmentUrls = Array.from(new Set([
+    ...(Array.isArray(suggestion.attachment_urls) ? suggestion.attachment_urls.map(normalizeMediaUrl).filter(Boolean) : []),
+    ...extractGeneratedPostMediaUrls(generatedPost),
+  ]));
   return {
     ...suggestion,
     title: generatedPost.title || suggestion.title,
@@ -425,7 +462,30 @@ function suggestionForReel(suggestion, generatedPost) {
     is_breaking: Boolean(generatedPost.is_breaking),
     is_featured: Boolean(generatedPost.is_featured),
     generated_post_slug: generatedPost.slug || suggestion.generated_post_slug,
+    attachment_urls: attachmentUrls,
   };
+}
+
+async function updateGeneratedPostReelUrl(supabase, generatedPost, publicUrl, brief) {
+  const postId = String(generatedPost?.id || '').trim();
+  if (!postId || !publicUrl) return;
+  const meta = generatedPost.editorial_meta && typeof generatedPost.editorial_meta === 'object' && !Array.isArray(generatedPost.editorial_meta)
+    ? generatedPost.editorial_meta
+    : {};
+  const nextMeta = {
+    ...meta,
+    generatedReelUrl: publicUrl,
+    generatedReelTitle: brief?.headline || meta.generatedReelTitle || null,
+    generatedReelCaption: brief?.caption || meta.generatedReelCaption || null,
+    generatedReelUpdatedAt: new Date().toISOString(),
+  };
+  const { error } = await supabase
+    .from('posts')
+    .update({ editorial_meta: nextMeta })
+    .eq('id', postId);
+  if (error) {
+    console.warn(`No se pudo actualizar generatedReelUrl del post ${postId}: ${error.message || error}`);
+  }
 }
 
 async function markSuggestion(supabase, patch) {
@@ -1354,6 +1414,7 @@ async function main() {
     const rendered = await renderTemplate(montage, narration, brief);
     await markReelProgress(supabase, suggestion, 'uploading', 'Subiendo vídeo', 88);
     const publicUrl = await uploadVideo(supabase, rendered, brief.headline);
+    await updateGeneratedPostReelUrl(supabase, generatedPost, publicUrl, brief);
     const articleMissingError = articleReelsWithoutArticle
       ? (originalGenerationError || 'article_reels_missing_article')
       : '';

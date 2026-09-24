@@ -932,9 +932,9 @@ async function publishLinkedInExternal(item: any) {
 }
 
 async function publishThreadsExternal(item: any) {
-  const imageUrl = absolutePortalUrl(item.post?.image_url);
-  if (!imageUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para publicar no Threads.');
-  return publishFormiExternalNetwork(threadsExternalPublishUrl, externalNetworkDescription(item.post, 500), [imageUrl], 'Threads');
+  const videoUrl = item.post?.is_breaking ? getPostVideoUrl(item.post) : '';
+  const imageUrl = item.post?.is_featured ? absolutePortalUrl(item.post?.image_url) : '';
+  return publishFormiExternalNetwork(threadsExternalPublishUrl, externalNetworkDescription(item.post, 500), [videoUrl || imageUrl].filter(Boolean), 'Threads');
 }
 
 async function publishFacebookExternal(item: any) {
@@ -3261,11 +3261,14 @@ async function enqueueManualSocialPublication(postId: string, platform: string, 
 
   const { data: post, error: postError } = await supabase
     .from('posts')
-    .select('id,status,deleted_at')
+    .select('id,status,deleted_at,is_featured')
     .eq('id', postId)
     .maybeSingle();
   if (postError) throw postError;
   if (!post || post.deleted_at || post.status !== 'published') throw new Error('Post publicado no encontrado.');
+  if (['instagram_feed', 'facebook'].includes(platform) && !post.is_featured) {
+    throw new Error('Feed de Instagram/Facebook solo está disponible para noticias destacadas.');
+  }
 
   const { data: existing, error: existingError } = await supabase
     .from('portal_social_publications')

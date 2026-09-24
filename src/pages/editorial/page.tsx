@@ -130,7 +130,7 @@ interface FormState {
   sourceKind: 'manual' | 'automation' | 'import';
 }
 
-type FormSocialChannelKey = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube' | 'tiktok' | 'linkedin' | 'threads' | 'facebook';
+type FormSocialChannelKey = 'instagram_story' | 'instagram_feed' | 'instagram_reel' | 'whatsapp_channel' | 'x_twitter' | 'youtube' | 'tiktok' | 'linkedin' | 'threads' | 'facebook';
 
 interface FormSocialPublishState {
   enabled: boolean;
@@ -640,10 +640,11 @@ const formSocialChannels: Array<{
 }> = [
   { key: 'instagram_story', platform: 'instagram_story', label: 'Stories', icon: 'ri-instagram-line', colorClass: 'border-pink-200 bg-pink-50 text-pink-600' },
   { key: 'instagram_feed', platform: 'instagram_feed', label: 'Feed', icon: 'ri-instagram-fill', colorClass: 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-600' },
+  { key: 'instagram_reel', label: 'Reels', icon: 'ri-movie-line', colorClass: 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-600' },
   { key: 'whatsapp_channel', platform: 'whatsapp_channel', label: 'Canal', icon: 'ri-whatsapp-line', colorClass: 'border-emerald-200 bg-emerald-50 text-emerald-600' },
   { key: 'x_twitter', platform: 'x_twitter', label: 'X', icon: 'ri-twitter-x-line', colorClass: 'border-foreground-200 bg-background-100 text-foreground-950' },
-  { key: 'youtube', platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'border-red-200 bg-red-50 text-red-600' },
-  { key: 'tiktok', platform: 'tiktok_video', label: 'TikTok', icon: 'ri-tiktok-line', colorClass: 'border-slate-200 bg-slate-100 text-slate-950' },
+  { key: 'youtube', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'border-red-200 bg-red-50 text-red-600' },
+  { key: 'tiktok', label: 'TikTok', icon: 'ri-tiktok-line', colorClass: 'border-slate-200 bg-slate-100 text-slate-950' },
   { key: 'linkedin', platform: 'linkedin', label: 'LinkedIn', icon: 'ri-linkedin-box-fill', colorClass: 'border-blue-200 bg-blue-50 text-[#0A66C2]' },
   { key: 'threads', platform: 'threads', label: 'Threads', icon: 'ri-threads-line', colorClass: 'border-foreground-200 bg-background-100 text-foreground-950' },
   { key: 'facebook', platform: 'facebook', label: 'Facebook', icon: 'ri-facebook-circle-fill', colorClass: 'border-blue-200 bg-blue-50 text-[#1877F2]' },
@@ -2432,6 +2433,7 @@ function buildPublicationChannelsPreference(state: FormSocialPublishState) {
   return {
     instagram_story: selected.has('instagram_story'),
     instagram_feed: selected.has('instagram_feed'),
+    instagram_reel: selected.has('instagram_reel'),
     whatsapp_channel: selected.has('whatsapp_channel'),
     x_twitter: selected.has('x_twitter'),
     youtube: selected.has('youtube'),
@@ -2440,6 +2442,26 @@ function buildPublicationChannelsPreference(state: FormSocialPublishState) {
     threads: selected.has('threads'),
     facebook: selected.has('facebook'),
   };
+}
+
+function articleVideoChannelsFromFormState(state: FormSocialPublishState, isBreaking: boolean) {
+  if (!state.enabled) {
+    return {
+      instagram_reel: false,
+      youtube: false,
+      tiktok: false,
+    };
+  }
+  const selected = new Set(state.channels);
+  return {
+    instagram_reel: selected.has('instagram_reel') || isBreaking,
+    youtube: selected.has('youtube') || isBreaking,
+    tiktok: selected.has('tiktok') || isBreaking,
+  };
+}
+
+function hasArticleVideoChannel(channels: ReturnType<typeof articleVideoChannelsFromFormState>) {
+  return channels.instagram_reel || channels.youtube || channels.tiktok;
 }
 
 function socialPlatformsFromFormState(state: FormSocialPublishState): SocialPublishPlatform[] {
@@ -4796,6 +4818,29 @@ export default function EditorialPage() {
     setToast({ text, variant, post: post || null });
   }, []);
 
+  const resolveArticleShortUrl = useCallback(async (post: Pick<DatabasePost, 'slug' | 'title'>) => {
+    const slug = post.slug || slugifyNewsTitle(post.title);
+    const response = await fetch(`/api/short-link?action=article&slug=${encodeURIComponent(slug)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    const payload = await response.json().catch(() => null) as { ok?: boolean; link?: { shortUrl?: string }; error?: string } | null;
+    if (!response.ok || !payload?.ok || !payload.link?.shortUrl) {
+      throw new Error(payload?.error || 'No se pudo crear el link corto.');
+    }
+    return payload.link.shortUrl;
+  }, []);
+
+  const copyPublishedShortLink = useCallback(async (post: DatabasePost) => {
+    try {
+      const shortUrl = await resolveArticleShortUrl(post);
+      await navigator.clipboard.writeText(shortUrl);
+      showToast('Link corto copiado.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo copiar el link.', 'error');
+    }
+  }, [resolveArticleShortUrl, showToast]);
+
 	  const openConfirmDialog = useCallback((dialog: ConfirmDialogState) => {
 	    setConfirmCurrentPassword('');
 	    setShowConfirmCurrentPassword(false);
@@ -5862,6 +5907,7 @@ export default function EditorialPage() {
   const republishSocialChannels = useCallback(async (post: DatabasePost, platforms: SocialPublishPlatform[]) => {
     const availablePlatforms = socialPublishChannels
       .filter((channel) => !['youtube_video', 'tiktok_video'].includes(channel.platform) || postHasPublicVideo(post))
+      .filter((channel) => post.is_featured || !['instagram_feed', 'facebook'].includes(channel.platform))
       .map((channel) => channel.platform);
     const uniquePlatforms = availablePlatforms.filter((platform) => platforms.includes(platform));
     if (!uniquePlatforms.length) {
@@ -5940,6 +5986,7 @@ export default function EditorialPage() {
   const enqueueSocialChannelsAfterSave = useCallback(async (post: DatabasePost, platforms: SocialPublishPlatform[]) => {
     const availablePlatforms = socialPublishChannels
       .filter((channel) => !['youtube_video', 'tiktok_video'].includes(channel.platform) || postHasPublicVideo(post))
+      .filter((channel) => post.is_featured || !['instagram_feed', 'facebook'].includes(channel.platform))
       .map((channel) => channel.platform);
     const uniquePlatforms = availablePlatforms.filter((platform) => platforms.includes(platform));
     if (!uniquePlatforms.length) return;
@@ -5963,6 +6010,33 @@ export default function EditorialPage() {
     const payload = await response.json().catch(() => null) as { success?: boolean; error?: string } | null;
     if (!response.ok || payload?.success === false) {
       throw new Error(payload?.error || 'No se pudo poner las redes en cola.');
+    }
+  }, []);
+
+  const requestArticleVideoGenerationAfterSave = useCallback(async (
+    post: DatabasePost,
+    channels: ReturnType<typeof articleVideoChannelsFromFormState>,
+  ) => {
+    if (!post.id || !hasArticleVideoChannel(channels)) return;
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (!accessToken) throw new Error('Sesión ausente.');
+
+    const response = await fetch('/api/generate-post-reel', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        post_id: post.id,
+        channels,
+        includeBreakingDefaults: Boolean(post.is_breaking),
+      }),
+    });
+    const payload = await response.json().catch(() => null) as { success?: boolean; skipped?: boolean; error?: string } | null;
+    if (!response.ok || payload?.success === false) {
+      throw new Error(payload?.error || 'No se pudo generar el vídeo del artículo.');
     }
   }, []);
 
@@ -6958,6 +7032,8 @@ export default function EditorialPage() {
           ...previousMeta,
           territory: editing.territory,
           publicationChannels: isAdmin ? publicationChannelsPreference : {},
+          sourceGalleryTitle: editing.sourceGalleryTitle.trim() || previousMeta.sourceGalleryTitle || null,
+          sourceGalleryImages: editing.sourceGalleryImages.map((url) => String(url || '').trim()).filter(Boolean),
           primarySource: primaryReference?.name || previousMeta.primarySource || null,
           primaryUrl: primaryReference?.url || previousMeta.primaryUrl || null,
           originalLink: previousMeta.originalLink || null,
@@ -7030,8 +7106,15 @@ export default function EditorialPage() {
       if (saveError) throw saveError;
 
       const savedPost = data as DatabasePost;
-      const selectedSocialPlatforms = socialPlatformsFromFormState(formSocialPublish);
+      const selectedSocialPlatforms = socialPlatformsFromFormState(formSocialPublish)
+        .filter((platform) => savedPost.is_featured || !['instagram_feed', 'facebook'].includes(platform));
+      const selectedArticleVideoChannels = articleVideoChannelsFromFormState(formSocialPublish, Boolean(savedPost.is_breaking));
       const shouldPublishSocial = isAdmin && payload.status === 'published' && selectedSocialPlatforms.length && (!editing.id || formSocialPublish.enabled);
+      const shouldGenerateArticleVideo = isAdmin
+        && payload.status === 'published'
+        && formSocialPublish.enabled
+        && hasArticleVideoChannel(selectedArticleVideoChannels)
+        && !postHasPublicVideo(savedPost);
       setLastSavedPost(savedPost);
       setPosts((current) => {
         const exists = current.some((post) => post.id === savedPost.id);
@@ -7039,7 +7122,7 @@ export default function EditorialPage() {
           ? current.map((post) => post.id === savedPost.id ? savedPost : post)
           : [savedPost, ...current];
       });
-      if (shouldNotifyNewPost || shouldPublishSocial) {
+      if (shouldNotifyNewPost || shouldPublishSocial || shouldGenerateArticleVideo) {
         setPostProcessingIds((current) => current.includes(savedPost.id) ? current : [...current, savedPost.id]);
       }
       showToast(
@@ -7066,6 +7149,9 @@ export default function EditorialPage() {
             await enqueueSocialChannelsAfterSave(savedPost, selectedSocialPlatforms);
           } else if (shouldNotifyNewPost) {
             await processQueuedSocialChannelsAfterPublish(savedPost.id);
+          }
+          if (shouldGenerateArticleVideo) {
+            await requestArticleVideoGenerationAfterSave(savedPost, selectedArticleVideoChannels);
           }
           await loadPosts();
           await loadEditorialMetrics();
@@ -7173,6 +7259,38 @@ export default function EditorialPage() {
       confirmLabel: nextValue ? 'Activar' : 'Quitar',
       tone: nextValue ? 'primary' : 'warning',
       onConfirm: () => applyFeaturedToggle(post),
+    });
+  };
+
+  const resetPostFeatureFlag = async (field: 'is_breaking' | 'is_featured') => {
+    if (!isAdmin) return;
+    const previousPosts = posts;
+    setPosts((current) => current.map((post) => ({ ...post, [field]: false })));
+    const { error: resetError } = await supabase
+      .from('posts')
+      .update({ [field]: false })
+      .eq(field, true)
+      .is('deleted_at', null);
+    if (resetError) {
+      setPosts(previousPosts);
+      showToast(field === 'is_breaking' ? 'No se pudieron resetear los breakings.' : 'No se pudieron resetear los destacados.', 'error');
+      return;
+    }
+    showToast(field === 'is_breaking' ? 'Breakings reseteados.' : 'Destacados reseteados.');
+    await loadPosts(undefined, { silent: true });
+  };
+
+  const confirmResetPostFeatureFlag = (field: 'is_breaking' | 'is_featured') => {
+    if (!isAdmin) return;
+    const isBreaking = field === 'is_breaking';
+    openConfirmDialog({
+      title: isBreaking ? 'Resetear todos los breakings?' : 'Resetear todos los destacados?',
+      description: isBreaking
+        ? 'Quita la marca Breaking de todas las noticias del portal.'
+        : 'Quita la marca Destacado de todas las noticias del portal.',
+      confirmLabel: isBreaking ? 'Resetear breaking' : 'Resetear destacado',
+      tone: 'warning',
+      onConfirm: () => resetPostFeatureFlag(field),
     });
   };
 
@@ -7934,8 +8052,10 @@ export default function EditorialPage() {
   const currentEditingPost = editing?.id
     ? (lastSavedPost?.id === editing.id ? lastSavedPost : posts.find((post) => post.id === editing.id) || null)
     : lastSavedPost;
-  const availableFormSocialChannels = formSocialChannels.filter((channel) => !['youtube', 'tiktok'].includes(channel.key) || postHasPublicVideo(currentEditingPost));
-  const availableSocialPublishChannels = socialPublishChannels.filter((channel) => !['youtube_video', 'tiktok_video'].includes(channel.platform) || postHasPublicVideo(socialMediaPost));
+  const availableFormSocialChannels = formSocialChannels;
+  const availableSocialPublishChannels = socialPublishChannels
+    .filter((channel) => !['youtube_video', 'tiktok_video'].includes(channel.platform) || postHasPublicVideo(socialMediaPost))
+    .filter((channel) => socialMediaPost?.is_featured || !['instagram_feed', 'facebook'].includes(channel.platform));
   const selectedArticleSocialHasPublished = selectedSocialPlatforms.some((platform) => socialStatusByPlatform[platform]?.status === 'published');
   const authorOptions = (() => {
     const profilesById = new Map<string, EditorialProfile>();
@@ -10500,11 +10620,37 @@ export default function EditorialPage() {
 	                              </th>
 	                            )}
 	                            <th className="sticky top-0 z-20 whitespace-nowrap border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
-	                              Breaking
+	                              <span className="inline-flex items-center gap-2">
+	                                Breaking
+	                                {isAdmin && (
+	                                  <button
+	                                    type="button"
+	                                    onClick={() => confirmResetPostFeatureFlag('is_breaking')}
+	                                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-foreground-400 hover:bg-background-200 hover:text-red-600"
+	                                    title="Resetear todos los breakings"
+	                                    aria-label="Resetear todos los breakings"
+	                                  >
+	                                    <i className="ri-refresh-line text-sm" />
+	                                  </button>
+	                                )}
+	                              </span>
 	                              {renderPostTableResizeHandle('breaking')}
 	                            </th>
 	                            <th className="sticky top-0 z-20 whitespace-nowrap border-b border-background-200 bg-background-100 px-3 py-3 pr-5 text-left font-semibold">
-	                              Destacado
+	                              <span className="inline-flex items-center gap-2">
+	                                Destacado
+	                                {isAdmin && (
+	                                  <button
+	                                    type="button"
+	                                    onClick={() => confirmResetPostFeatureFlag('is_featured')}
+	                                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-foreground-400 hover:bg-background-200 hover:text-accent-700"
+	                                    title="Resetear todos los destacados"
+	                                    aria-label="Resetear todos los destacados"
+	                                  >
+	                                    <i className="ri-refresh-line text-sm" />
+	                                  </button>
+	                                )}
+	                              </span>
 	                              {renderPostTableResizeHandle('featured')}
 	                            </th>
 	                            <th className="sticky right-0 top-0 z-30 border-b border-l border-background-200 bg-background-100 px-2 py-3 text-center font-semibold">Acciones</th>
@@ -10591,6 +10737,7 @@ export default function EditorialPage() {
                                     onEdit={(targetPost) => navigate(`/conta/${targetPost.id}/editar`)}
                                     onDelete={confirmDeletePost}
                                     onDownloadPromotionKit={downloadPromotionKit}
+                                    onCopyShortLink={copyPublishedShortLink}
                                     onOpenSocialMedia={openSocialMediaPanel}
                                   />
                                 </td>
