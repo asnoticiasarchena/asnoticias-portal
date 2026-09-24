@@ -103,6 +103,13 @@ const STORY_MAX_RECORDS = 5;
 const LINKEDIN_VERSION = '202607';
 const ENCRYPTED_TOKEN_PREFIX = 'enc:v1:';
 const STORRITO_TIKTOK_PUBLIC_PRIVACY = 'PUBLIC_TO_EVERYONE';
+const STORAGE_CLEANUP_DELAY_MS = 24 * 60 * 60 * 1000;
+const STORAGE_CLEANUP_TARGET_BUCKETS = new Set([
+  'post-videos',
+  'studio-attachments-raw',
+  'public-suggestion-attachments',
+  'post-images',
+]);
 
 const pool = databaseUrl
   ? new Pool({
@@ -904,23 +911,61 @@ function externalNetworkDescription(post: any, maxLength = 0) {
   ], maxLength);
 }
 
-async function publishFormiExternalNetwork(endpoint: string, description: string, media: string[], label: string) {
+function buildExternalMediaPayload(media: string[]) {
+  const cleanMedia = media.map(compactText).filter(Boolean);
+  const primaryMedia = cleanMedia[0] || '';
+  const mimeType = primaryMedia ? inferMediaMimeType(primaryMedia) : '';
+  const isVideo = mimeType.startsWith('video/');
+  const mediaKind = isVideo ? 'video' : primaryMedia ? 'image' : '';
+  const payload: Record<string, unknown> = { media: cleanMedia };
+  if (primaryMedia) {
+    payload.mediaUrl = primaryMedia;
+    payload.media_url = primaryMedia;
+    payload.contentType = mediaKind;
+    payload.content_type = mediaKind;
+    payload.mediaType = mediaKind;
+    payload.media_type = isVideo ? 'VIDEO' : 'IMAGE';
+    payload.mimeType = mimeType;
+    payload.mime_type = mimeType;
+    if (isVideo) {
+      payload.videoUrl = primaryMedia;
+      payload.video_url = primaryMedia;
+    } else {
+      payload.imageUrl = primaryMedia;
+      payload.image_url = primaryMedia;
+    }
+  }
+  return { cleanMedia, payload, mediaKind };
+}
+
+async function publishFormiExternalNetwork(endpoint: string, description: string, media: string[], label: string, extraPayload: Record<string, unknown> = {}) {
+  const { cleanMedia, payload } = buildExternalMediaPayload(media);
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      companyUid: portalCompanyUid,
+      company_uid: portalCompanyUid,
+      portalCompanyUid,
+      portal_company_uid: portalCompanyUid,
+      source: 'asnoticias',
       description,
-      media: media.filter(Boolean),
+      ...payload,
+      ...extraPayload,
     }),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.success === false || data?.ok === false || String(data?.status || '').toLowerCase() === 'failed') {
-    throw new Error(data?.error || data?.message || `${label} ${response.status}`);
+    const message = String(data?.error || data?.message || `${label} ${response.status}`);
+    if (/transient=false|does not exist|not found|forbidden|unauthorized|permission|token|inactive|inativa/i.test(message)) {
+      throw new PermanentSocialPublishError(`${label}: ${message}`);
+    }
+    throw new Error(message);
   }
   return {
     providerId: String(data?.postId || data?.publicationId || data?.id || data?.scheduleUid || data?.urn || ''),
     providerUrl: String(data?.postUrl || data?.url || data?.providerUrl || data?.permalink || ''),
-    assetUrl: media.find(Boolean) || '',
+    assetUrl: cleanMedia[0] || '',
     message: `${label} publicado.`,
   };
 }
@@ -934,7 +979,13 @@ async function publishLinkedInExternal(item: any) {
 async function publishThreadsExternal(item: any) {
   const videoUrl = item.post?.is_breaking ? getPostVideoUrl(item.post) : '';
   const imageUrl = item.post?.is_featured ? absolutePortalUrl(item.post?.image_url) : '';
-  return publishFormiExternalNetwork(threadsExternalPublishUrl, externalNetworkDescription(item.post, 500), [videoUrl || imageUrl].filter(Boolean), 'Threads');
+  const mediaUrl = videoUrl || imageUrl;
+  return publishFormiExternalNetwork(
+    threadsExternalPublishUrl,
+    externalNetworkDescription(item.post, 500),
+    mediaUrl ? [mediaUrl] : [],
+    'Threads',
+  );
 }
 
 async function publishFacebookExternal(item: any) {
@@ -2696,6 +2747,78 @@ function normalizeUrlList(value: unknown) {
     : [];
 }
 
+function timestampMs(value: unknown) {
+  const ms = new Date(String(value || '')).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function isPastStorageCleanupDelay(value: unknown) {
+  const ms = timestampMs(value);
+  return Boolean(ms && Date.now() - ms >= STORAGE_CLEANUP_DELAY_MS);
+}
+
+function suggestionIsTerminalForCleanup(suggestion: any) {
+  const status = compactText(suggestion?.generation_status || suggestion?.status);
+  return ['failed', 'archived', 'rejected', 'discarded'].includes(status)
+    && isPastStorageCleanupDelay(suggestion?.generation_finished_at || suggestion?.updated_at || suggestion?.created_at);
+}
+
+function postIsReadyForStorageCleanup(post: any) {
+  return Boolean(
+    post
+      && compactText(post.status) === 'published'
+      && !post.deleted_at
+      && isPastStorageCleanupDelay(post.published_at || post.updated_at || post.created_at),
+  );
+}
+
+async function loadCleanupCandidateSuggestions(client: pg.PoolClient | null, limit: number) {
+  if (!client) return [];
+  const { rows } = await client.query(
+    `
+    select
+      id,
+      generated_reel_url,
+      attachment_urls,
+      generation_options,
+      generation_finished_at,
+      updated_at,
+      created_at,
+      generated_reel_provider_url,
+      generated_reel_provider_id,
+      status,
+      generation_status,
+      generated_post_id
+    from public.editorial_suggestions
+    where nullif(btrim(coalesce(generated_reel_url, '')), '') is not null
+       or coalesce(cardinality(attachment_urls), 0) > 0
+    order by coalesce(updated_at, created_at) asc
+    limit $1
+    `,
+    [limit],
+  );
+  return rows;
+}
+
+async function loadGeneratedPostsForCleanup(client: pg.PoolClient | null, suggestions: any[]) {
+  if (!client) return new Map<string, any>();
+  const ids = Array.from(new Set(
+    suggestions
+      .map((suggestion) => compactText(suggestion.generated_post_id))
+      .filter((id) => /^[0-9a-f-]{36}$/i.test(id)),
+  ));
+  if (!ids.length) return new Map<string, any>();
+  const { rows } = await client.query(
+    `
+    select id, status, published_at, updated_at, created_at, deleted_at
+    from public.posts
+    where id = any($1::uuid[])
+    `,
+    [ids],
+  );
+  return new Map(rows.map((row) => [String(row.id), row]));
+}
+
 function hasPublishedReelSocialState(generationOptions: Record<string, any>, suggestion: any) {
   const reelSocial = parseJsonObject(generationOptions.reelSocial);
   const states = Object.values(reelSocial).map((value) => parseJsonObject(value));
@@ -2734,6 +2857,11 @@ async function isStorageObjectReferenced(client: pg.PoolClient | null, objectPat
     ) as in_posts,
     exists (
       select 1
+      from public.portal_social_publications
+      where coalesce(asset_url, '') ilike $1 escape '\\'
+    ) as in_social_publications,
+    exists (
+      select 1
       from public.editorial_suggestions
       where (
           coalesce(generated_reel_url, '') ilike $1 escape '\\'
@@ -2746,14 +2874,14 @@ async function isStorageObjectReferenced(client: pg.PoolClient | null, objectPat
     params,
   );
   const row = rows[0] || {};
-  return Boolean(row.in_posts || row.in_other_suggestions);
+  return Boolean(row.in_posts || row.in_social_publications || row.in_other_suggestions);
 }
 
 async function removeStorageObjectIfUnreferenced(supabase: ReturnType<typeof getSupabaseAdmin>, client: pg.PoolClient | null, url: string, currentSuggestionId?: string) {
   if (!supabase) return { removed: false, reason: 'supabase_admin_missing' };
   const object = storageObjectFromUrl(url);
   if (!object) return { removed: false, reason: 'not_storage_url' };
-  if (!['post-videos', 'studio-attachments-raw', 'public-suggestion-attachments'].includes(object.bucket)) {
+  if (!STORAGE_CLEANUP_TARGET_BUCKETS.has(object.bucket)) {
     return { removed: false, reason: 'bucket_not_cleanup_target', bucket: object.bucket, path: object.path };
   }
   const referenced = await isStorageObjectReferenced(client, object.path, currentSuggestionId);
@@ -2763,36 +2891,36 @@ async function removeStorageObjectIfUnreferenced(supabase: ReturnType<typeof get
   return { removed: true, bucket: object.bucket, path: object.path };
 }
 
-async function cleanupPublishedVideoAssets(limit = 25) {
+async function cleanupPublishedEditorialAssets(limit = 25) {
   const supabase = getSupabaseAdmin();
   if (!supabase) throw new Error('Supabase admin nao configurado.');
   const client = pool ? await pool.connect() : null;
   const removed: any[] = [];
   const skipped: any[] = [];
   const updatedSuggestions: string[] = [];
+  let candidates: any[] = [];
   try {
-    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const { data: suggestions, error } = await supabase
-      .from('editorial_suggestions')
-      .select('id,generated_reel_url,attachment_urls,generation_options,generation_finished_at,updated_at,created_at,generated_reel_provider_url,generated_reel_provider_id,status,generation_status,generated_post_id')
-      .or(`generated_reel_url.not.is.null,attachment_urls.not.is.null`)
-      .lte('updated_at', cutoff)
-      .order('updated_at', { ascending: true })
-      .limit(limit);
-    if (error) throw error;
+    candidates = await loadCleanupCandidateSuggestions(client, limit);
+    const generatedPostsById = await loadGeneratedPostsForCleanup(client, candidates);
 
-    for (const suggestion of suggestions || []) {
+    for (const suggestion of candidates) {
       const generationOptions = parseJsonObject(suggestion.generation_options);
       const cleanup = parseJsonObject(generationOptions.storageCleanup);
+      const generatedPost = generatedPostsById.get(compactText(suggestion.generated_post_id));
+      const generatedPostReady = postIsReadyForStorageCleanup(generatedPost);
+      const openReelState = hasOpenReelSocialState(generationOptions);
+      const suggestionReady = isPastStorageCleanupDelay(suggestion.generation_finished_at || suggestion.updated_at || suggestion.created_at);
       const shouldCleanPublishedReel = compactText(suggestion.generated_reel_url)
         && hasPublishedReelSocialState(generationOptions, suggestion)
-        && !hasOpenReelSocialState(generationOptions)
+        && !openReelState
+        && suggestionReady
         && !cleanup.generatedReelCleanedAt;
       const shouldCleanUnusedAttachments = normalizeUrlList(suggestion.attachment_urls).length > 0
+        && !openReelState
         && (
           shouldCleanPublishedReel
-          || ['failed', 'archived', 'rejected', 'discarded'].includes(compactText(suggestion.generation_status || suggestion.status))
-          || Boolean(suggestion.generated_post_id)
+          || suggestionIsTerminalForCleanup(suggestion)
+          || generatedPostReady
         );
 
       if (!shouldCleanPublishedReel && !shouldCleanUnusedAttachments) continue;
@@ -2856,7 +2984,7 @@ async function cleanupPublishedVideoAssets(limit = 25) {
   }
 
   return {
-    scanned: removed.length + skipped.length,
+    scanned: candidates.length,
     removed: removed.length,
     skipped: skipped.length,
     updatedSuggestions: updatedSuggestions.length,
@@ -3693,8 +3821,8 @@ export default async function handler(request, response) {
       });
       return;
     }
-    if (action === 'cleanup-published-video-assets') {
-      const cleanup = await cleanupPublishedVideoAssets(parseCleanupLimit(body.limit || request.query?.limit));
+    if (action === 'cleanup-published-video-assets' || action === 'cleanup-published-assets' || action === 'cleanup-published-editorial-assets') {
+      const cleanup = await cleanupPublishedEditorialAssets(parseCleanupLimit(body.limit || request.query?.limit));
       response.status(200).json({ success: true, cleanup });
       return;
     }

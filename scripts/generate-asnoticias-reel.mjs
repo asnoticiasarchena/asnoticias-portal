@@ -95,6 +95,7 @@ const POST_VIDEOS_BUCKET = 'post-videos';
 const COMMAND_TIMEOUT_MS = Number.parseInt(process.env.ASNOTICIAS_REEL_COMMAND_TIMEOUT_MS || '720000', 10);
 const REEL_FOLLOW_CTA = 'Para más noticias como esta, sigue nuestro perfil.';
 const PORTAL_ORIGIN = (readEnv('PORTAL_PUBLIC_URL', 'SITE_URL', 'VITE_SITE_URL') || 'https://asnoticias.es').replace(/\/+$/, '');
+const PORTAL_SOCIAL_COMPANY_UID = readEnv('PORTAL_SOCIAL_COMPANY_UID') || 'D_ABDETNpc';
 let xOAuth1CredentialsCache = null;
 let cachedStorritoTikTokAccountId = '';
 
@@ -1146,14 +1147,47 @@ async function publishYouTube(mediaUrl, brief) {
   return data;
 }
 
+function buildExternalMediaPayload(mediaUrl) {
+  const media = [String(mediaUrl || '').trim()].filter(Boolean);
+  const primaryMedia = media[0] || '';
+  const mimeType = primaryMedia ? inferMediaMimeType(primaryMedia) : '';
+  const isVideo = mimeType.startsWith('video/');
+  const mediaKind = isVideo ? 'video' : primaryMedia ? 'image' : '';
+  const payload = { media };
+  if (primaryMedia) {
+    payload.mediaUrl = primaryMedia;
+    payload.media_url = primaryMedia;
+    payload.contentType = mediaKind;
+    payload.content_type = mediaKind;
+    payload.mediaType = mediaKind;
+    payload.media_type = isVideo ? 'VIDEO' : 'IMAGE';
+    payload.mimeType = mimeType;
+    payload.mime_type = mimeType;
+    if (isVideo) {
+      payload.videoUrl = primaryMedia;
+      payload.video_url = primaryMedia;
+    } else {
+      payload.imageUrl = primaryMedia;
+      payload.image_url = primaryMedia;
+    }
+  }
+  return payload;
+}
+
 async function publishFormiExternalNetwork(endpoint, mediaUrl, brief, label) {
   if (DRY_RUN) return { success: true, status: 'dry_run', mediaUrl };
+  const mediaPayload = buildExternalMediaPayload(mediaUrl);
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      companyUid: PORTAL_SOCIAL_COMPANY_UID,
+      company_uid: PORTAL_SOCIAL_COMPANY_UID,
+      portalCompanyUid: PORTAL_SOCIAL_COMPANY_UID,
+      portal_company_uid: PORTAL_SOCIAL_COMPANY_UID,
+      source: 'asnoticias',
       description: brief.caption,
-      media: [mediaUrl].filter(Boolean),
+      ...mediaPayload,
     }),
   });
   const data = await response.json().catch(() => ({}));
