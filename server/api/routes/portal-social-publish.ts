@@ -2839,6 +2839,30 @@ function storageUrlMatchesObject(value: unknown, objectPath: string) {
   return Boolean(text && objectPath && text.includes(objectPath));
 }
 
+function removeGeneratedReelMetaReferences(meta: Record<string, any>, objectPath: string) {
+  const nextMeta = { ...meta };
+  let removed = false;
+  for (const key of [
+    'generatedReelUrl',
+    'generatedReelTitle',
+    'generatedReelCaption',
+    'generatedReelUpdatedAt',
+    'generatedReelSuggestionId',
+  ]) {
+    if (key in nextMeta) {
+      delete nextMeta[key];
+      removed = true;
+    }
+  }
+  for (const key of ['reelUrl', 'publicVideoUrl']) {
+    if (storageUrlMatchesObject(nextMeta[key], objectPath)) {
+      delete nextMeta[key];
+      removed = true;
+    }
+  }
+  return { nextMeta, removed };
+}
+
 async function releaseGeneratedReelStorageReferences(
   client: pg.PoolClient | null,
   url: string,
@@ -2872,16 +2896,16 @@ async function releaseGeneratedReelStorageReferences(
     const meta = parseJsonObject(row.editorial_meta);
     const suggestionMatches = !currentSuggestionId
       || compactText(meta.generatedReelSuggestionId) === currentSuggestionId
+      || storageUrlMatchesObject(meta.reelUrl, object.path)
+      || storageUrlMatchesObject(meta.publicVideoUrl, object.path)
       || storageUrlMatchesObject(meta.generatedReelUrl, object.path);
     if (!suggestionMatches) continue;
-    const generatedReelMatches = storageUrlMatchesObject(meta.generatedReelUrl, object.path);
+    const generatedReelMatches = storageUrlMatchesObject(meta.generatedReelUrl, object.path)
+      || storageUrlMatchesObject(meta.reelUrl, object.path)
+      || storageUrlMatchesObject(meta.publicVideoUrl, object.path);
     if (!generatedReelMatches) continue;
-    const nextMeta = { ...meta };
-    delete nextMeta.generatedReelUrl;
-    delete nextMeta.generatedReelTitle;
-    delete nextMeta.generatedReelCaption;
-    delete nextMeta.generatedReelUpdatedAt;
-    delete nextMeta.generatedReelSuggestionId;
+    const { nextMeta, removed: removedMetaReference } = removeGeneratedReelMetaReferences(meta, object.path);
+    if (!removedMetaReference) continue;
     await client.query(
       `
       update public.posts
