@@ -1307,16 +1307,25 @@ export default function NewsDetail() {
     const slug = newsSlugForTracking;
     if (isPreviewMode) return;
     if (!slug) return;
-    try {
-      const key = `formi_view_${slug}`;
-      if (window.sessionStorage.getItem(key)) return;
-      window.sessionStorage.setItem(key, '1');
-    } catch {
-      // segue sem deduplicação local quando o navegador bloquear storage
-    }
     const trackView = async () => {
       try {
-        await supabase.rpc('increment_post_view', { p_slug: slug });
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        try {
+          const { data } = await supabase.auth.getSession();
+          if (data.session?.access_token) {
+            headers.Authorization = `Bearer ${data.session.access_token}`;
+          }
+        } catch {
+          // La vista pública también se puede registrar sin sesión editorial.
+        }
+        await fetch('/api/post-view', {
+          method: 'POST',
+          headers,
+          credentials: 'include',
+          body: JSON.stringify({ slug }),
+        });
       } catch {
         // La métrica no debe interrumpir la lectura de la noticia.
       }

@@ -13,6 +13,7 @@ import generateSuggestionPost from '../server/api/routes/generate-suggestion-pos
 import newsPage from '../server/api/routes/news-page.js';
 import newsletterUnsubscribe from '../server/api/routes/newsletter-unsubscribe.js';
 import portalSocialPublish from '../server/api/routes/portal-social-publish.js';
+import postView from '../server/api/routes/post-view.js';
 import publicPosts from '../server/api/routes/public-posts.js';
 import sitemap from '../server/api/routes/sitemap.js';
 
@@ -34,6 +35,7 @@ const routes: Record<string, ApiHandler> = {
   'news-page': newsPage,
   'newsletter-unsubscribe': newsletterUnsubscribe,
   'portal-social-publish': portalSocialPublish,
+  'post-view': postView,
   'public-posts': publicPosts,
   sitemap,
 };
