@@ -2830,8 +2830,74 @@ function hasOpenReelSocialState(generationOptions: Record<string, any>) {
   const reelSocial = parseJsonObject(generationOptions.reelSocial);
   return Object.values(reelSocial).some((value) => {
     const status = compactText(parseJsonObject(value).status);
-    return ['pending', 'scheduled', 'publishing', 'failed'].includes(status);
+    return ['pending', 'scheduled', 'publishing'].includes(status);
   });
+}
+
+function storageUrlMatchesObject(value: unknown, objectPath: string) {
+  const text = compactText(value);
+  return Boolean(text && objectPath && text.includes(objectPath));
+}
+
+async function releaseGeneratedReelStorageReferences(
+  client: pg.PoolClient | null,
+  url: string,
+  currentSuggestionId?: string,
+) {
+  if (!client) return { socialReferences: 0, postMetaReferences: 0 };
+  const object = storageObjectFromUrl(url);
+  if (!object) return { socialReferences: 0, postMetaReferences: 0 };
+  const objectNeedle = `%${object.path.replace(/[%_]/g, '\\$&')}%`;
+  const terminalSocial = await client.query(
+    `
+    update public.portal_social_publications
+    set asset_url = null,
+        updated_at = now()
+    where coalesce(asset_url, '') ilike $1 escape '\\'
+      and status::text in ('published', 'failed', 'cancelled', 'skipped')
+    `,
+    [objectNeedle],
+  );
+
+  const { rows } = await client.query(
+    `
+    select id, editorial_meta
+    from public.posts
+    where editorial_meta::text ilike $1 escape '\\'
+    `,
+    [objectNeedle],
+  );
+  let postMetaReferences = 0;
+  for (const row of rows) {
+    const meta = parseJsonObject(row.editorial_meta);
+    const suggestionMatches = !currentSuggestionId
+      || compactText(meta.generatedReelSuggestionId) === currentSuggestionId
+      || storageUrlMatchesObject(meta.generatedReelUrl, object.path);
+    if (!suggestionMatches) continue;
+    const generatedReelMatches = storageUrlMatchesObject(meta.generatedReelUrl, object.path);
+    if (!generatedReelMatches) continue;
+    const nextMeta = { ...meta };
+    delete nextMeta.generatedReelUrl;
+    delete nextMeta.generatedReelTitle;
+    delete nextMeta.generatedReelCaption;
+    delete nextMeta.generatedReelUpdatedAt;
+    delete nextMeta.generatedReelSuggestionId;
+    await client.query(
+      `
+      update public.posts
+      set editorial_meta = $2::jsonb,
+          updated_at = now()
+      where id = $1::uuid
+      `,
+      [row.id, JSON.stringify(nextMeta)],
+    );
+    postMetaReferences += 1;
+  }
+
+  return {
+    socialReferences: terminalSocial.rowCount || 0,
+    postMetaReferences,
+  };
 }
 
 async function isStorageObjectReferenced(client: pg.PoolClient | null, objectPath: string, currentSuggestionId?: string) {
@@ -2928,9 +2994,10 @@ async function cleanupPublishedEditorialAssets(limit = 25) {
       const cleanedUrls: string[] = [];
       if (shouldCleanPublishedReel) {
         const reelUrl = compactText(suggestion.generated_reel_url);
+        const releasedReferences = await releaseGeneratedReelStorageReferences(client, reelUrl, String(suggestion.id));
         const result = await removeStorageObjectIfUnreferenced(supabase, client, reelUrl, String(suggestion.id));
         if (result.removed) {
-          removed.push({ suggestionId: suggestion.id, kind: 'generated_reel', ...result });
+          removed.push({ suggestionId: suggestion.id, kind: 'generated_reel', releasedReferences, ...result });
           cleanedUrls.push(reelUrl);
           generationOptions.storageCleanup = {
             ...cleanup,
@@ -2938,7 +3005,7 @@ async function cleanupPublishedEditorialAssets(limit = 25) {
             generatedReelCleanedAt: new Date().toISOString(),
           };
         } else {
-          skipped.push({ suggestionId: suggestion.id, kind: 'generated_reel', url: reelUrl, ...result });
+          skipped.push({ suggestionId: suggestion.id, kind: 'generated_reel', url: reelUrl, releasedReferences, ...result });
         }
       }
 
