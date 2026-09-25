@@ -167,7 +167,7 @@ async function isImageCoverIn16by9(url) {
 async function loadPost(pool, id) {
   const { rows } = await pool.query(
     `
-    select id, slug, title, subtitle, summary, content, category, tags, status, image_url, image_alt, image_caption, published_at, deleted_at
+    select id, slug, title, subtitle, summary, content, category, tags, status, image_url, image_alt, image_caption, published_at, deleted_at, editorial_meta
     from public.posts
     where id = $1
     limit 1
@@ -175,6 +175,109 @@ async function loadPost(pool, id) {
     [id],
   );
   return rows[0] || null;
+}
+
+function normalizeTopicText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[^a-z0-9ñ\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const TOPIC_STOP_WORDS = new Set([
+  'actualidad', 'agenda', 'abaran', 'archena', 'articulo', 'ayuntamiento', 'blanca', 'cieza', 'cotillas',
+  'cultura', 'desde', 'esta', 'este', 'estos', 'estas', 'fuente', 'general', 'local', 'lorqui', 'manana',
+  'miercoles', 'municipal', 'municipio', 'murcia', 'noticia', 'noticias', 'nueva', 'nuevo', 'para', 'publicado',
+  'region', 'regional', 'ricote', 'segun', 'servicio', 'servicios', 'sobre', 'torres', 'valle', 'vecinos',
+  'viernes', 'martes', 'jueves', 'sabado', 'domingo', 'lunes', 'enero', 'febrero', 'marzo', 'abril', 'mayo',
+  'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+]);
+
+const TOPIC_ANCHOR_TOKENS = new Set([
+  'asamblea', 'balneario', 'bienestar', 'campeonato', 'certamen', 'congreso', 'deportiva', 'deportivo',
+  'encuentro', 'festival', 'foro', 'jornada', 'jornadas', 'recuperacion', 'salud', 'termales', 'termalismo',
+  'termatalia', 'tratamientos', 'turismo', 'villas',
+]);
+
+function getTopicTokens(value) {
+  return [...new Set(normalizeTopicText(value)
+    .split(/\s+/)
+    .map((token) => token.replace(/^-+|-+$/g, ''))
+    .filter((token) => token.length >= 5 && !TOPIC_STOP_WORDS.has(token) && !/^\d+$/.test(token)))];
+}
+
+function postTopicText(post) {
+  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
+  return [
+    post?.title,
+    post?.subtitle,
+    post?.summary,
+    Array.isArray(post?.tags) ? post.tags.join(' ') : '',
+    Array.isArray(post?.content) ? post.content.join(' ') : '',
+    meta.primaryUrl,
+    meta.primarySource,
+    ...(Array.isArray(meta.consultedSources) ? meta.consultedSources.flatMap((source) => [source?.name, source?.url]) : []),
+  ].filter(Boolean).join(' ');
+}
+
+function isNearDuplicateTopic(candidateText, existingText) {
+  const candidateTokens = getTopicTokens(candidateText);
+  const existingTokens = getTopicTokens(existingText);
+  if (candidateTokens.length < 4 || existingTokens.length < 4) return false;
+  const existingSet = new Set(existingTokens);
+  const sharedTokens = candidateTokens.filter((token) => existingSet.has(token));
+  const overlapRatio = sharedTokens.length / Math.max(1, Math.min(candidateTokens.length, existingTokens.length));
+  const anchorCount = sharedTokens.filter((token) => TOPIC_ANCHOR_TOKENS.has(token)).length;
+  if (sharedTokens.length >= 9 && overlapRatio >= 0.5) return true;
+  if (sharedTokens.length >= 7 && overlapRatio >= 0.38 && anchorCount >= 4) return true;
+  return false;
+}
+
+async function findExistingTopicDuplicate(pool, post) {
+  if (post.status === 'published') return null;
+  const candidateText = postTopicText(post);
+  if (!candidateText.trim()) return null;
+  const { rows } = await pool.query(
+    `
+    select id, title, summary, category, tags, content, editorial_meta
+    from public.posts
+    where id <> $1
+      and deleted_at is null
+      and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'pending_review'::public.post_status)
+      and coalesce(published_at, created_at) >= now() - interval '180 days'
+    order by coalesce(published_at, created_at) desc
+    limit 350
+    `,
+    [post.id],
+  );
+  return rows.find((row) => isNearDuplicateTopic(candidateText, postTopicText(row))) || null;
+}
+
+function findPostTextQualityIssue(post) {
+  const fields = [
+    ['title', post?.title],
+    ['subtitle', post?.subtitle],
+    ['summary', post?.summary],
+    ['image_caption', post?.image_caption],
+  ];
+  if (Array.isArray(post?.content)) {
+    post.content.forEach((block, index) => fields.push([`content[${index}]`, block]));
+  }
+  for (const [field, value] of fields) {
+    const text = String(value || '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (/\b(de|del|en|con|por|para)\s+\1\b/i.test(text)) {
+      return { field, reason: 'repeated_preposition', sample: text.slice(0, 180) };
+    }
+    if (/\b(?:de|del|en|con|por|para)\s*[.;:!?](?:\s|$)/i.test(text)) {
+      return { field, reason: 'dangling_preposition', sample: text.slice(0, 180) };
+    }
+  }
+  return null;
 }
 
 async function validatePost(pool, post) {
@@ -194,6 +297,10 @@ async function validatePost(pool, post) {
   if (!(await isImageCoverIn16by9(post.image_url))) {
     throw new Error('Imagem principal não está em proporção 16:9 real, com mínimo de 960x540 (imagem de capa inválida).');
   }
+  const textQualityIssue = findPostTextQualityIssue(post);
+  if (textQualityIssue) {
+    throw new Error(`Texto editorial com frase quebrada em ${textQualityIssue.field}: ${textQualityIssue.sample}`);
+  }
 
   const { rows } = await pool.query(
     `
@@ -208,6 +315,9 @@ async function validatePost(pool, post) {
     [post.id, post.image_url],
   );
   if (rows[0]) throw new Error(`Imagem ja usada por outro post: ${rows[0].title}`);
+
+  const duplicate = await findExistingTopicDuplicate(pool, post);
+  if (duplicate) throw new Error(`Assunto ja coberto no portal: ${duplicate.title}`);
 }
 
 async function publishPost(pool, post) {

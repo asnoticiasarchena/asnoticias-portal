@@ -848,6 +848,30 @@ const TOPIC_DEDUP_GENERIC_TOKENS = new Set([
   'servicio',
 ]);
 
+const TOPIC_DUPLICATE_ANCHOR_TOKENS = new Set([
+  'asamblea',
+  'balneario',
+  'bienestar',
+  'campeonato',
+  'certamen',
+  'congreso',
+  'deportiva',
+  'deportivo',
+  'encuentro',
+  'festival',
+  'foro',
+  'jornada',
+  'jornadas',
+  'recuperacion',
+  'salud',
+  'termales',
+  'termalismo',
+  'termatalia',
+  'tratamientos',
+  'turismo',
+  'villas',
+]);
+
 function getTopicDedupTokens(value) {
   return [...new Set(getSpecificContentTokens(value)
     .map((token) => token.replace(/^-+|-+$/g, ''))
@@ -860,6 +884,11 @@ function hasSharedConcreteAnchor(candidateTokens, existingTokens) {
     existing.has(token)
     && (/\d/.test(token) || token.length >= 8)
   ));
+}
+
+function hasSharedSpecificTopicAnchors(sharedTokens) {
+  const anchors = sharedTokens.filter((token) => TOPIC_DUPLICATE_ANCHOR_TOKENS.has(token));
+  return anchors.length >= 4 && sharedTokens.some((token) => /\d/.test(token) || token.length >= 9);
 }
 
 function isStrongPublishedTopicDuplicate(candidateText, existingText) {
@@ -887,6 +916,7 @@ function isStrongPublishedTopicDuplicate(candidateText, existingText) {
 
   if (sharedSubjects.length >= 2 && sharedTokens.length >= 3 && overlapRatio >= 0.5) return true;
   if (sharedSubjects.length >= 1 && sharedTokens.length >= 5 && overlapRatio >= 0.62) return true;
+  if (sharedTokens.length >= 7 && overlapRatio >= 0.38 && hasSharedSpecificTopicAnchors(sharedTokens)) return true;
   if (sharedTokens.length >= 6 && overlapRatio >= 0.72 && hasSharedConcreteAnchor(candidateTokens, existingTokens)) return true;
   return false;
 }
@@ -896,6 +926,11 @@ function findPublishedTopicDuplicate(item, recentTopics) {
     item.title,
     item.description,
     item.summary,
+    item.sourceTitle,
+    item.sourceDescription,
+    item.sourceArticleText,
+    item.territory,
+    item.category,
     item.link,
     item.sourceUrl,
     item.sourceName,
@@ -2751,7 +2786,8 @@ async function fetchRecentTopics(pool) {
       summary,
       category,
       tags,
-      editorial_meta->>'primaryUrl' as primary_url
+      editorial_meta->>'primaryUrl' as primary_url,
+      left(coalesce(content::text, ''), 5000) as content_text
     from public.posts
     where deleted_at is null
       and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'draft'::public.post_status, 'pending_review'::public.post_status)
@@ -2768,6 +2804,7 @@ async function fetchRecentTopics(pool) {
     row.category || '',
     Array.isArray(row.tags) ? row.tags.join(' ') : '',
     row.primary_url || '',
+    row.content_text || '',
   ].filter(Boolean).join(' ')).filter(Boolean);
 }
 
@@ -2926,8 +2963,11 @@ function articleAlreadyCovered(article, recentTopics) {
     article.title,
     article.subtitle,
     article.summary,
+    Array.isArray(article.tags) ? article.tags.join(' ') : '',
+    Array.isArray(article.content) ? article.content.join(' ') : '',
     article.primarySourceUrl,
     article.primarySourceName,
+    ...(Array.isArray(article.consultedSources) ? article.consultedSources.flatMap((source) => [source?.name, source?.url]) : []),
   ].filter(Boolean).join(' ');
   if (!articleText.trim()) return false;
   return recentTopics.some((topic) => isStrongPublishedTopicDuplicate(articleText, topic));
@@ -5724,6 +5764,29 @@ function isTrustedManualSuggestionArticle(articleOrPost) {
     || meta.generationMode === 'manual_suggestion_github_action';
 }
 
+function findEditorialTextQualityIssue(articleOrPost) {
+  const fields = [
+    ['title', articleOrPost?.title],
+    ['subtitle', articleOrPost?.subtitle],
+    ['summary', articleOrPost?.summary],
+    ['image_caption', articleOrPost?.image_caption || articleOrPost?.coverImageCaption],
+  ];
+  if (Array.isArray(articleOrPost?.content)) {
+    articleOrPost.content.forEach((block, index) => fields.push([`content[${index}]`, block]));
+  }
+  for (const [field, value] of fields) {
+    const text = String(value || '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (/\b(de|del|en|con|por|para)\s+\1\b/i.test(text)) {
+      return { field, reason: 'repeated_preposition', sample: text.slice(0, 180) };
+    }
+    if (/\b(?:de|del|en|con|por|para)\s*[.;:!?](?:\s|$)/i.test(text)) {
+      return { field, reason: 'dangling_preposition', sample: text.slice(0, 180) };
+    }
+  }
+  return null;
+}
+
 function validateGeneratedArticleStandard(articleOrPost) {
   const minWords = Number.isFinite(EDITORIAL_MIN_ARTICLE_WORDS) && EDITORIAL_MIN_ARTICLE_WORDS > 0
     ? EDITORIAL_MIN_ARTICLE_WORDS
@@ -5749,6 +5812,14 @@ function validateGeneratedArticleStandard(articleOrPost) {
       reason: 'missing_public_reference',
       detail: 'missing_public_reference',
       feedback: 'Falta fuente pública directa. primarySourceUrl y consultedSources deben usar URL directa oficial, medio o publicación social pública que confirme exactamente el hecho central. No uses Google News, archivos internos, anexos subidos ni fuentes genéricas.',
+    };
+  }
+  const textQualityIssue = findEditorialTextQualityIssue(articleOrPost);
+  if (textQualityIssue) {
+    return {
+      reason: `article_text_quality_${textQualityIssue.reason}`,
+      detail: `article_text_quality_${textQualityIssue.reason}:${textQualityIssue.field}`,
+      feedback: `Hay una frase rota o mal ensamblada en ${textQualityIssue.field}: "${textQualityIssue.sample}". Revisa conectores, preposiciones repetidas y frases incompletas antes de devolver el JSON final.`,
     };
   }
   const coverSource = String(articleOrPost?.editorial_meta?.coverImageSource || '');
