@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import Navbar from '@/components/feature/Navbar';
 import ReaderAuthModal from '@/components/feature/ReaderAuthModal';
@@ -71,10 +70,9 @@ interface AudienceBenchmarks {
   territories: AudienceBenchmark[];
 }
 
-const ARTALY_TARGET = 'https://api.whatsapp.com/send/?phone=34656985900&text=Hola%2C+vengo+del+portal+AS+Noticias.+Me+pongo+en+contacto+en+respuesta+al+anuncio+de+Artaly+Energy.+Me+gustar%C3%ADa+que+revisaran+mis+facturas+de+suministros+para+saber+si+puedo+ahorrar.+%C2%BFPodr%C3%ADan+darme+m%C3%A1s+informaci%C3%B3n%3F&type=phone_number&app_absent=0';
 const CONTRACT_VERSION = 'Condiciones publicitarias AS Noticias - septiembre 2026';
 const AS_REEL_LOGO = '/brand/video-template/as-logo-white-blue.png';
-const AS_PROFILE_AVATAR = '/brand/asnoticias-profile-blue.jpg';
+const STORRITO_STORY_PREVIEW_BASE = '/advertising/storrito-story-preview-base.jpg';
 const TARGET_URL_DEFAULT = 'https://';
 const BRAND_VISIBLE_MAX_LENGTH = 24;
 const SPONSOR_PHRASE_MAX_LENGTH = 36;
@@ -698,8 +696,6 @@ function socialVariantsForPreview(mode: PreviewMode): SocialCreativeVariant[] {
 }
 
 export default function AdvertisePage() {
-  const location = useLocation();
-  const demo = new URLSearchParams(location.search).get('demo')?.toLowerCase() === 'artaly';
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -713,8 +709,8 @@ export default function AdvertisePage() {
   const [territories, setTerritories] = useState<string[]>(fallbackAdvertisingTerritories);
   const [audienceBenchmarks, setAudienceBenchmarks] = useState<AudienceBenchmarks | null>(null);
   const [buyerType, setBuyerType] = useState<BuyerType | ''>('');
-  const [legalName, setLegalName] = useState(demo ? 'Artaly Energy' : '');
-  const [tradeName, setTradeName] = useState(demo ? 'Artaly Energy' : '');
+  const [legalName, setLegalName] = useState('');
+  const [tradeName, setTradeName] = useState('');
   const [taxId, setTaxId] = useState('');
   const [billingEmail, setBillingEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -729,8 +725,8 @@ export default function AdvertisePage() {
   const [contactName, setContactName] = useState('');
   const [productTypes, setProductTypes] = useState<AdvertisingProductType[]>(['contextual']);
   const [premiumPlacements, setPremiumPlacements] = useState<PremiumPlacement[]>(['home', 'article']);
-  const [tagline, setTagline] = useState(demo ? 'Paga menos en tus suministros' : '');
-  const [targetUrl, setTargetUrl] = useState(demo ? ARTALY_TARGET : TARGET_URL_DEFAULT);
+  const [tagline, setTagline] = useState('');
+  const [targetUrl, setTargetUrl] = useState(TARGET_URL_DEFAULT);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedTerritories, setSelectedTerritories] = useState<string[]>([]);
   const [startDate, setStartDate] = useState(() => dateInputValue());
@@ -789,6 +785,8 @@ export default function AdvertisePage() {
       listener.subscription.unsubscribe();
     };
   }, []);
+
+  const sessionReady = Boolean(session);
 
   useEffect(() => {
     let active = true;
@@ -1530,223 +1528,239 @@ export default function AdvertisePage() {
     const isVertical = variant.format === '9:16';
     const isWide = variant.format === '16:9';
     const isStory = /stories/i.test(variant.label);
-    const isFeed = /feed/i.test(variant.label);
-    const isInstagramFeed = option.value === 'instagram' && isFeed;
     const isVerticalVideo = isVertical && !isStory;
-    const aspectClass = variant.format === '9:16'
-      ? 'aspect-[9/16]'
-      : variant.format === '4:5'
-        ? 'aspect-[4/5]'
-        : 'aspect-video';
-    const sizeClass = variant.format === '9:16'
-      ? 'w-[clamp(136px,15vw,178px)]'
-      : variant.format === '16:9'
-        ? 'w-[clamp(300px,34vw,460px)]'
-        : 'w-[clamp(168px,17vw,216px)]';
-    const mobileSizeClass = variant.format === '9:16'
-      ? 'w-[188px]'
-      : variant.format === '16:9'
-        ? 'w-full'
-        : 'w-[218px]';
-    const asLogoTopClass = isStory ? 'top-[58px]' : isVertical ? 'top-[30px]' : 'top-4';
-    const asLogoSizeClass = isVertical ? 'h-8 w-8' : 'h-7 w-7';
-    const sponsorTopClass = isStory ? 'top-[58px]' : isVertical ? 'top-[30px]' : 'top-[14px]';
-    const sponsorLogoClass = isVertical ? 'h-[24px] w-[24px]' : isWide ? 'h-4 w-4' : 'h-5 w-5';
-    const sponsorCardMaxWidthClass = isVertical ? 'max-w-[188px]' : isWide ? 'max-w-[162px]' : 'max-w-[178px]';
-    const sponsorCardHeightClass = isVertical ? 'h-[42px]' : isWide ? 'h-[27px]' : 'h-[34px]';
-    const headlineClass = isVertical ? 'text-[10.5px]' : 'text-[10px]';
-    const textBottomClass = isStory ? 'bottom-[76px]' : isVerticalVideo ? 'bottom-7' : 'bottom-6';
+    const canvas = isWide
+      ? { width: 1920, height: 1080 }
+      : isVertical
+        ? { width: 1080, height: 1920 }
+        : { width: 1080, height: 1350 };
+    const aspectClass = isVertical ? 'aspect-[9/16]' : isWide ? 'aspect-video' : 'aspect-[4/5]';
+    const sizeClass = isVertical
+      ? 'w-[clamp(250px,20vw,320px)]'
+      : isWide
+        ? 'w-[clamp(520px,48vw,760px)]'
+        : 'w-[clamp(330px,25vw,400px)]';
     const variantTitle = `${option.label} · ${variant.label}`;
 
-    const sponsorOverlayCard = (
-      <div className={`absolute left-0 ${sponsorTopClass} z-10 inline-grid ${sponsorCardHeightClass} ${sponsorCardMaxWidthClass} grid-cols-[auto_auto] items-center gap-1.5 overflow-hidden rounded-r-[10px] bg-black/72 py-1 pl-1.5 pr-2.5 text-white shadow-[0_12px_28px_rgba(0,0,0,0.38)] backdrop-blur-lg`}>
-        {sponsorLogo ? (
-          <img src={sponsorLogo} alt="" className={`${sponsorLogoClass} object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]`} />
-        ) : (
-          <span className={`${sponsorLogoClass} flex flex-col items-center justify-center gap-0.5`}>
-            <span className="h-0.5 w-3 rounded-full bg-white/70" />
-            <span className="h-0.5 w-4 rounded-full bg-white/70" />
-            <span className="h-0.5 w-2.5 rounded-full bg-white/70" />
-          </span>
-        )}
-        <div className="min-w-0">
-          <p className={`${isVertical ? 'text-[5.8px]' : isWide ? 'text-[3.6px]' : 'text-[4.8px]'} whitespace-nowrap font-medium leading-none text-white/72`}>Patrocinado</p>
-          <p className={`${isVertical ? 'text-[8.1px]' : isWide ? 'text-[5.5px]' : 'text-[6.9px]'} whitespace-nowrap font-heading font-bold leading-tight text-white`}>{sponsorName}</p>
-          <p className={`${isVertical ? 'text-[5.8px]' : isWide ? 'text-[4px]' : 'text-[5px]'} whitespace-nowrap font-medium leading-[1.05] text-white/72`}>{sponsorPhrase}</p>
-        </div>
-      </div>
-    );
-
-    const renderCreative = (fill = false) => {
-      const frameClass = fill ? 'h-full w-full rounded-none' : `${aspectClass} rounded-lg`;
-      return isWide ? (
-        <div className={`relative overflow-hidden bg-foreground-950 ${frameClass}`}>
-          <img src={PREVIEW_ARTICLE.coverUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />
-          {sponsorOverlayCard}
-        </div>
-      ) : (
-        <div className={`relative overflow-hidden bg-foreground-950 text-white ${frameClass}`}>
-          <img src={PREVIEW_ARTICLE.coverUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />
-          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0.05),rgba(0,0,0,0.18)_44%,rgba(0,0,0,0.88))]" />
-          <img src={AS_REEL_LOGO} alt="AS Noticias" className={`absolute right-4 ${asLogoTopClass} object-contain ${asLogoSizeClass}`} />
-          {sponsorOverlayCard}
-          <img src={AS_REEL_LOGO} alt="" className={`absolute -left-7 opacity-[0.105] ${isVertical ? 'bottom-[-8px] h-48 w-48 rotate-[25deg]' : 'bottom-[-8px] h-36 w-36 rotate-[25deg]'}`} />
-          <div className={`absolute left-4 right-4 ${textBottomClass}`}>
-            <div className="mb-1 flex gap-1">
-              <span className="rounded-full bg-[#087ea4] px-1.5 py-0.5 text-[6px] font-semibold leading-none text-white">{PREVIEW_ARTICLE.category}</span>
-              <span className="rounded-full bg-[#159947] px-1.5 py-0.5 text-[6px] font-semibold leading-none text-white">{PREVIEW_ARTICLE.territory}</span>
-            </div>
-            <h3 className={`line-clamp-4 font-heading font-bold leading-[1.06] tracking-normal ${headlineClass}`}>{PREVIEW_ARTICLE.title}</h3>
-            {!isVertical && <p className="mt-1.5 text-[7px] font-medium text-white/90">Saber más en <strong>asnoticias.es</strong></p>}
-          </div>
-          {isStory && (
-            <div className="absolute bottom-[50px] left-4 inline-flex items-center gap-1 rounded bg-white px-2 py-1 text-[8px] font-bold uppercase leading-none text-foreground-950 shadow-sm">
-              <i className="ri-link" aria-hidden="true" />
-              Saber más
-            </div>
-          )}
-        </div>
-      );
+    const percent = (value: number, total: number) => `${(value / total) * 100}%`;
+    const cqw = (value: number) => `${(value / canvas.width) * 100}cqw`;
+    const baselineTop = (baseline: number, fontSize: number) => percent(baseline - fontSize * 0.82, canvas.height);
+    const wrapPreviewText = (value: string, maxChars: number, maxLines: number) => {
+      const words = value.trim().split(/\s+/).filter(Boolean);
+      const lines: string[] = [];
+      let current = '';
+      for (const word of words) {
+        const next = current ? `${current} ${word}` : word;
+        if (next.length <= maxChars) {
+          current = next;
+          continue;
+        }
+        if (current) lines.push(current);
+        current = word;
+        if (lines.length >= maxLines) break;
+      }
+      if (current && lines.length < maxLines) lines.push(current);
+      if (words.length && lines.length === maxLines && lines.join(' ').length < value.trim().length) {
+        const last = lines[lines.length - 1];
+        lines[lines.length - 1] = last.length > 8 ? `${last.slice(0, -1).trimEnd()}...` : last;
+      }
+      return lines;
     };
-    const creative = renderCreative();
 
-    const labelRow = (
-      <div className="mb-1.5 flex items-center justify-between px-1 text-[10px] font-semibold text-foreground-500">
-        <span className="inline-flex items-center gap-1.5"><i className={variant.icon || option.icon} aria-hidden="true" />{variantTitle}</span>
-        <span>{variant.format}</span>
-      </div>
-    );
-
-    const phoneStatus = (
-      <div className="flex h-5 items-center justify-between px-3 text-[9px] font-semibold text-white/75">
-        <span>9:41</span>
-        <span className="h-1 w-12 rounded-full bg-white/30" aria-hidden="true" />
-        <span className="inline-flex items-center gap-1">
-          <i className="ri-signal-wifi-line" aria-hidden="true" />
-          <i className="ri-battery-2-charge-line" aria-hidden="true" />
+    const renderSponsorLogo = () => (
+      sponsorLogo ? (
+        <img src={sponsorLogo} alt="" className="h-full w-full object-contain" />
+      ) : (
+        <span className="flex h-full w-full flex-col items-center justify-center gap-[7%]" aria-hidden="true">
+          <span className="h-[8%] w-[42%] rounded-full bg-white/80" />
+          <span className="h-[8%] w-[56%] rounded-full bg-white/80" />
+          <span className="h-[8%] w-[36%] rounded-full bg-white/80" />
         </span>
+      )
+    );
+
+    const sponsorFooterHeight = isWide ? 112 : isStory ? 112 : isVerticalVideo ? 350 : 110;
+    const sponsorFooterTop = canvas.height - sponsorFooterHeight;
+    const sponsorLogoBox = isWide ? 82 : isVertical ? 86 : 78;
+    const sponsorMargin = isWide ? 92 : isVertical ? 76 : 68;
+    const sponsorContentRightInset = isVerticalVideo ? 176 : sponsorMargin;
+    const sponsorLogoExtraRight = isWide ? 0 : isVertical ? 0 : 10;
+    const sponsorLogoX = canvas.width - sponsorContentRightInset - sponsorLogoBox - sponsorLogoExtraRight;
+    const sponsorLogoY = sponsorFooterTop + Math.round((112 - sponsorLogoBox) / 2);
+    const sponsorCopyRightX = sponsorLogoX - (isWide ? 30 : 28);
+    const sponsorTextSize = isWide ? 22 : isVertical ? 21 : 20;
+    const sponsorLabelSize = isVertical ? 15 : 14;
+    const sponsorLabelBaseline = isWide ? 65 : isVertical ? 64 : 63;
+    const renderSponsorFooter = (
+      <div
+        className="absolute inset-x-0 bottom-0 z-20 bg-[#6f7378] text-white"
+        style={{ height: percent(sponsorFooterHeight, canvas.height) }}
+      >
+        <p
+          className="absolute font-semibold uppercase tracking-[0.18em] text-[#e5e7eb]"
+          style={{
+            left: percent(sponsorMargin, canvas.width),
+            top: percent(sponsorLabelBaseline - sponsorLabelSize * 0.82, sponsorFooterHeight),
+            fontSize: cqw(sponsorLabelSize),
+            lineHeight: 1,
+          }}
+        >
+          OFRECIMIENTO
+        </p>
+        <p
+          className="absolute truncate text-right font-heading font-bold"
+          style={{
+            right: percent(canvas.width - sponsorCopyRightX, canvas.width),
+            top: percent(45 - sponsorTextSize * 0.82, sponsorFooterHeight),
+            maxWidth: percent(isWide ? 540 : isVertical ? 500 : 420, canvas.width),
+            fontSize: cqw(sponsorTextSize),
+            lineHeight: 1,
+          }}
+        >
+          {sponsorName}
+        </p>
+        <p
+          className="absolute truncate text-right font-medium text-[#e5e7eb]"
+          style={{
+            right: percent(canvas.width - sponsorCopyRightX, canvas.width),
+            top: percent(75 - sponsorTextSize * 0.82, sponsorFooterHeight),
+            maxWidth: percent(isWide ? 540 : isVertical ? 500 : 420, canvas.width),
+            fontSize: cqw(sponsorTextSize),
+            lineHeight: 1,
+          }}
+        >
+          {sponsorPhrase}
+        </p>
+        <div
+          className="absolute"
+          style={{
+            left: percent(sponsorLogoX, canvas.width),
+            top: percent(sponsorLogoY - sponsorFooterTop, sponsorFooterHeight),
+            width: percent(sponsorLogoBox, canvas.width),
+            height: percent(sponsorLogoBox, sponsorFooterHeight),
+          }}
+        >
+          {renderSponsorLogo()}
+        </div>
       </div>
     );
 
-    const phoneFrame = (children: ReactNode, tone: 'dark' | 'light' = 'dark') => (
-      <section className="w-fit">
-        {labelRow}
-        <div className="rounded-[1.7rem] border-[7px] border-foreground-950 bg-foreground-950 p-1 shadow-xl">
-          <div className={`aspect-[9/16] w-[250px] overflow-hidden rounded-[1.15rem] ${tone === 'dark' ? 'bg-[#05080a] text-white' : 'bg-white text-foreground-950'}`}>
-            {phoneStatus}
-            {children}
-          </div>
-        </div>
-      </section>
+    const titleLines = wrapPreviewText(PREVIEW_ARTICLE.title, isVertical ? 22 : 24, 5);
+    const headlineSize = isVertical ? 62 : 58;
+    const headlineLineHeight = isVertical ? 76 : 70;
+    const ctaSize = isVertical ? 28 : 25;
+    const adjustedCtaY = isStory
+      ? 1518 + 50
+      : isVerticalVideo
+        ? sponsorFooterTop - 46 - 66
+        : sponsorFooterTop - 32 - 24;
+    const headlineGap = isStory ? 54 : isVerticalVideo ? 28 : 18;
+    const headlineY = adjustedCtaY - titleLines.length * headlineLineHeight - headlineGap;
+    const chipY = headlineY - 118;
+    const brandLogoWidth = isVertical ? 100 : 96;
+    const brandLogoLeft = isVertical ? canvas.width - 76 - brandLogoWidth - 136 : canvas.width - 68 - brandLogoWidth - 56;
+    const brandLogoTop = isVertical ? 270 : 104;
+    const watermarkLeft = isVertical ? -36 : -28;
+    const watermarkWidth = isVertical ? 780 : 690;
+    const watermarkTop = headlineY - (isVertical ? 160 : 145);
+    const chips = [
+      { label: PREVIEW_ARTICLE.category, color: '#087ea4' },
+      { label: PREVIEW_ARTICLE.territory, color: '#159947' },
+    ];
+
+    const renderCreative = (
+      <div
+        className={`relative isolate overflow-hidden rounded-2xl bg-foreground-950 text-white shadow-[0_18px_45px_rgba(15,23,42,0.16)] ${aspectClass}`}
+        style={{ containerType: 'inline-size' }}
+      >
+        <img src={isStory ? STORRITO_STORY_PREVIEW_BASE : PREVIEW_ARTICLE.coverUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />
+        {isWide || isStory ? null : (
+          <>
+            <div className="absolute inset-0 bg-black/10" />
+            <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,0.18)_46%,rgba(0,0,0,0.88))]" />
+            <img
+              src={AS_REEL_LOGO}
+              alt="AS Noticias"
+              className="absolute z-10 object-contain"
+              style={{
+                left: percent(brandLogoLeft, canvas.width),
+                top: percent(brandLogoTop, canvas.height),
+                width: percent(brandLogoWidth, canvas.width),
+              }}
+            />
+            <img
+              src={AS_REEL_LOGO}
+              alt=""
+              className="absolute z-0 rotate-[25deg] object-contain opacity-[0.105]"
+              style={{
+                left: percent(watermarkLeft, canvas.width),
+                top: percent(watermarkTop, canvas.height),
+                width: percent(watermarkWidth, canvas.width),
+              }}
+            />
+            <>
+              {chips.map((chip, index) => {
+                const chipWidth = Math.max(112, chip.label.length * 14 + 40);
+                const previousWidth = chips.slice(0, index).reduce((total, item) => total + Math.max(112, item.label.length * 14 + 40) + 14, 0);
+                return (
+                  <span
+                    key={chip.label}
+                    className="absolute z-10 inline-flex items-center justify-center rounded-full font-semibold leading-none text-white"
+                    style={{
+                      left: percent((isVertical ? 76 : 68) + previousWidth, canvas.width),
+                      top: percent(chipY, canvas.height),
+                      width: percent(chipWidth, canvas.width),
+                      height: percent(42, canvas.height),
+                      backgroundColor: chip.color,
+                      fontSize: cqw(19),
+                    }}
+                  >
+                    {chip.label}
+                  </span>
+                );
+              })}
+            </>
+            <h3
+              className="absolute z-10 font-heading font-bold tracking-normal text-white"
+              style={{
+                left: percent(isVertical ? 76 : 68, canvas.width),
+                right: percent(isVertical ? 76 : 68, canvas.width),
+                top: baselineTop(headlineY, headlineSize),
+                fontSize: cqw(headlineSize),
+                lineHeight: cqw(headlineLineHeight),
+              }}
+            >
+              {titleLines.map((line) => <span key={line} className="block">{line}</span>)}
+            </h3>
+            {!isStory && (
+              <p
+                className="absolute z-10 font-medium text-white/90"
+                style={{
+                  left: percent(isVertical ? 76 : 68, canvas.width),
+                  top: baselineTop(adjustedCtaY, ctaSize),
+                  fontSize: cqw(ctaSize),
+                  lineHeight: 1,
+                }}
+              >
+                Saber más en <strong>asnoticias.es</strong>
+              </p>
+            )}
+          </>
+        )}
+        {renderSponsorFooter}
+      </div>
     );
-
-    if (previewDevice === 'mobile') {
-      if (isInstagramFeed) {
-        return phoneFrame(
-          <div className="px-3 pb-3 pt-2">
-            <div className="mb-3 rounded-lg bg-white/[0.07] p-2">
-              <span className="block h-2 w-24 rounded-full bg-white/15" />
-              <span className="mt-1.5 block h-2 w-36 rounded-full bg-white/10" />
-            </div>
-            <div className="mb-2 flex items-center gap-2">
-              <img src={AS_PROFILE_AVATAR} alt="" className="h-7 w-7 rounded-full object-cover" />
-              <div className="min-w-0 flex-1">
-                <span className="block h-2.5 w-24 rounded-full bg-white/70" />
-                <span className="mt-1 block h-2 w-16 rounded-full bg-white/25" />
-              </div>
-              <i className="ri-more-fill text-white/80" aria-hidden="true" />
-            </div>
-            <div className="mx-auto w-full overflow-hidden rounded-md bg-black">{creative}</div>
-            <div className="mt-2 flex items-center justify-between text-lg text-white">
-              <span className="flex items-center gap-3">
-                <i className="ri-heart-line" aria-hidden="true" />
-                <i className="ri-chat-3-line" aria-hidden="true" />
-                <i className="ri-send-plane-line" aria-hidden="true" />
-              </span>
-              <i className="ri-bookmark-line" aria-hidden="true" />
-            </div>
-            <div className="mt-2 space-y-1.5">
-              <span className="block h-2 w-44 rounded-full bg-white/35" />
-              <span className="block h-2 w-32 rounded-full bg-white/18" />
-            </div>
-            <div className="mt-4 rounded-lg bg-white/[0.07] p-2">
-              <span className="block h-2 w-28 rounded-full bg-white/15" />
-              <span className="mt-1.5 block h-2 w-40 rounded-full bg-white/10" />
-            </div>
-          </div>,
-        );
-      }
-
-      if (isVertical) {
-        return (
-          <section className="w-fit">
-            {labelRow}
-            <div className="rounded-[1.7rem] border-[7px] border-foreground-950 bg-foreground-950 p-1 shadow-xl">
-              <div className="relative aspect-[9/16] w-[250px] overflow-hidden rounded-[1.15rem] bg-foreground-950">
-                {renderCreative(true)}
-                {isStory && (
-                  <div className="pointer-events-none absolute inset-x-3 top-3 z-30">
-                    <div className="flex items-center justify-between text-[10px] font-semibold text-white drop-shadow">
-                      <span className="inline-flex items-center gap-1.5"><img src={AS_PROFILE_AVATAR} alt="" className="h-5 w-5 rounded-full object-cover" />asnoticias.es</span>
-                      <i className="ri-close-line text-lg" aria-hidden="true" />
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
-        );
-      }
-
-      return phoneFrame(
-        <div className="bg-white px-3 pb-4 pt-3">
-          <div className="mb-2 flex items-center gap-2">
-            <img src={AS_PROFILE_AVATAR} alt="" className="h-7 w-7 rounded-full object-cover" />
-            <div className="flex-1">
-              <span className="block h-2.5 w-24 rounded-full bg-background-200" />
-              <span className="mt-1 block h-2 w-16 rounded-full bg-background-100" />
-            </div>
-          </div>
-          <div className={mobileSizeClass}>{creative}</div>
-          <div className="mt-3 space-y-1.5">
-            <span className="block h-2 w-40 rounded-full bg-background-200" />
-            <span className="block h-2 w-28 rounded-full bg-background-100" />
-          </div>
-        </div>,
-        'light',
-      );
-    }
 
     return (
-      <section className={variant.format === '9:16' ? 'w-[238px] max-w-full' : 'w-fit max-w-full'}>
-        {labelRow}
-        <div className="overflow-hidden rounded-2xl border border-background-200 bg-white shadow-xl">
-          <div className="flex h-8 items-center gap-2 border-b border-background-200 bg-white px-3">
-            <span className="h-2.5 w-2.5 rounded-full bg-red-300" />
-            <span className="h-2.5 w-2.5 rounded-full bg-yellow-300" />
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-300" />
-            <span className="ml-2 flex min-w-0 flex-1 items-center justify-center rounded-full bg-background-100 px-3 py-1 text-[10px] font-semibold text-foreground-400">
-              asnoticias.es
-            </span>
-          </div>
-          <div className="flex justify-center bg-background-50 p-3">
-            {isInstagramFeed ? (
-              <div className="w-[300px] rounded-xl bg-[#05080a] p-3 text-white">
-                <div className="mb-2 flex items-center gap-2">
-                  <img src={AS_PROFILE_AVATAR} alt="" className="h-7 w-7 rounded-full object-cover" />
-                  <span className="h-2.5 w-28 rounded-full bg-white/65" />
-                </div>
-                {creative}
-                <div className="mt-2 flex items-center justify-between text-base">
-                  <span className="flex gap-3"><i className="ri-heart-line" /><i className="ri-chat-3-line" /><i className="ri-send-plane-line" /></span>
-                  <i className="ri-bookmark-line" />
-                </div>
-              </div>
-            ) : (
-              <div className={sizeClass}>{creative}</div>
-            )}
-          </div>
+      <section className={`${sizeClass} max-w-full`} aria-label={`${option.label} ${variant.label} ${variant.format}`}>
+        <div className="mb-2 flex items-center justify-center gap-3 px-1 text-center text-[11px] font-semibold text-foreground-500">
+          <span className="inline-flex items-center gap-1.5">
+            <i className={variant.icon || option.icon} aria-hidden="true" />
+            {variantTitle}
+          </span>
+          <span>{variant.format}</span>
         </div>
+        {renderCreative}
       </section>
     );
   };
@@ -1754,7 +1768,7 @@ export default function AdvertisePage() {
   const renderSocialCreative = (option: PreviewOption) => {
     const variants = socialVariantsForPreview(option.value);
     return (
-      <div className="mx-auto flex max-w-6xl flex-wrap items-start justify-center gap-4">
+      <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-start justify-center gap-5 xl:flex-nowrap">
         {variants.map((variant) => (
           <div key={`${option.value}-${variant.label}-${variant.format}`}>
             {renderSocialCreativeVariant(option, variant)}
@@ -1770,7 +1784,7 @@ export default function AdvertisePage() {
     if (previewMode === 'home') return renderFixedPortalPreview('home', isMobilePreview);
     if (previewMode === 'reading') return renderFixedPortalPreview('article', isMobilePreview);
     if (selectedPreviewOption?.group === 'social') {
-      return isMobilePreview ? renderSocialCreative(selectedPreviewOption) : renderArticlePreview(false);
+      return renderSocialCreative(selectedPreviewOption);
     }
     return renderArticlePreview(false);
   };
@@ -1833,7 +1847,7 @@ export default function AdvertisePage() {
             Cargando contratación...
           </div>
         </main>
-      ) : !session ? (
+      ) : !sessionReady ? (
         <main className="grid min-h-[100dvh] place-items-center pt-[5.5rem]">
           {loginGate}
         </main>
@@ -2597,7 +2611,7 @@ export default function AdvertisePage() {
               </div>
             </div>
           </div>
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-background-50 px-4 py-4 md:px-8">
+          <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-background-50 px-4 py-6 md:px-8">
             {renderPreviewContent()}
           </div>
         </div>

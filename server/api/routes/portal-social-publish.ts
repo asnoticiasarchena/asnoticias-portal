@@ -102,11 +102,8 @@ const WIDE_HEIGHT = 1080;
 const STORY_BRAND_LOGO_TOP = 270;
 const STORY_BRAND_LOGO_INSET_EXTRA = 136;
 const STORY_SPONSOR_FOOTER_HEIGHT = 112;
-const STORY_SPONSOR_FOOTER_BOTTOM_SAFE = 378;
-const STORY_SPONSOR_EDITORIAL_LIFT = 40;
 const STORRITO_LINK_STICKER_LEFT = 76;
 const STORRITO_LINK_STICKER_TOP = 1518;
-const STORRITO_SPONSORED_LINK_STICKER_TOP = 1308 - STORY_SPONSOR_EDITORIAL_LIFT;
 const STORRITO_LINK_STICKER_SCALE = 0.44;
 const FEED_SPONSOR_FOOTER_HEIGHT = 110;
 const FEED_SPONSOR_FOOTER_BOTTOM = 0;
@@ -1451,7 +1448,7 @@ function hasRenderableSponsor(sponsor: AdvertisingSponsorPlacement | null, logoD
 }
 
 function sponsorFooterTop(height: number, isStory: boolean) {
-  return height - (isStory ? STORY_SPONSOR_FOOTER_BOTTOM_SAFE + STORY_SPONSOR_FOOTER_HEIGHT : FEED_SPONSOR_FOOTER_BOTTOM + FEED_SPONSOR_FOOTER_HEIGHT);
+  return height - (isStory ? STORY_SPONSOR_FOOTER_HEIGHT : FEED_SPONSOR_FOOTER_BOTTOM + FEED_SPONSOR_FOOTER_HEIGHT);
 }
 
 function sponsorSocialMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDataUri: string, width: number, height: number, margin: number, isStory: boolean) {
@@ -1513,7 +1510,7 @@ function sponsorSocialMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDa
   const taglineX = copyRightX - textWidth(tagline, sponsorTextSize, 500);
   return `
     <g>
-      <rect x="0" y="${y}" width="${width}" height="${height - y}" fill="#6f7378"/>
+      <rect x="0" y="${y}" width="${width}" height="${footerHeight}" fill="#6f7378"/>
       ${trackedTextPathMarkup(label, margin, y + 64, { size: labelSize, weight: 600, fill: '#e5e7eb', tracking: 2.4 })}
       ${textPathMarkup(name, nameX, y + 45, { size: sponsorTextSize, weight: 700, fill: '#ffffff' })}
       ${textPathMarkup(tagline, taglineX, y + 75, { size: sponsorTextSize, weight: 500, fill: '#e5e7eb' })}
@@ -1611,11 +1608,11 @@ async function buildInstagramCreativeRender(post: any, placement: 'instagram_fee
   const ctaY = height - (isStory ? 112 : 92);
   const sponsorMarkup = sponsorSocialMarkup(sponsor, sponsorLogo, width, height, margin, isStory);
   const sponsorTop = sponsorMarkup ? sponsorFooterTop(height, isStory) : 0;
-  const externalStoryStickerTop = isStory && sponsorMarkup && !includeCta ? STORRITO_SPONSORED_LINK_STICKER_TOP : 0;
+  const externalStoryStickerTop = isStory && !includeCta ? STORRITO_LINK_STICKER_TOP : 0;
   const externalStoryStickerAnchorY = externalStoryStickerTop ? externalStoryStickerTop + 50 : 0;
-  const sponsorCtaLift = sponsorMarkup ? (isStory ? 26 + STORY_SPONSOR_EDITORIAL_LIFT : 24) : 0;
-  const headlineCtaGap = sponsorMarkup ? (isStory ? 28 : 18) : (isStory ? 54 : 42);
-  const adjustedCtaY = externalStoryStickerAnchorY || (sponsorMarkup ? sponsorTop - (isStory ? 46 : 32) - sponsorCtaLift : ctaY - (isStory ? 238 : 30));
+  const sponsorCtaLift = sponsorMarkup && !isStory ? 24 : 0;
+  const headlineCtaGap = sponsorMarkup && !isStory ? 18 : (isStory ? 54 : 42);
+  const adjustedCtaY = externalStoryStickerAnchorY || (sponsorMarkup && !isStory ? sponsorTop - 32 - sponsorCtaLift : ctaY - (isStory ? 238 : 30));
   const headlineHeight = titleLines.length * headlineLineHeight;
   const headlineY = adjustedCtaY - headlineHeight - headlineCtaGap;
   const chipY = headlineY - 118;
@@ -2043,7 +2040,7 @@ function hasGeneratedReelSponsor(suggestion: any) {
 }
 
 function storritoLinkStickerMarkup(url: string, options: { hasSponsor?: boolean } = {}) {
-  const top = options.hasSponsor ? STORRITO_SPONSORED_LINK_STICKER_TOP : STORRITO_LINK_STICKER_TOP;
+  const top = STORRITO_LINK_STICKER_TOP;
   return `<insta-link url="${escapeHtmlAttribute(url)}" text="SABER MÁS" design="black" style="position:absolute;left:${STORRITO_LINK_STICKER_LEFT}px;top:${top}px;transform:scale(${STORRITO_LINK_STICKER_SCALE}) rotate(0deg);transform-origin:top left;text-transform:none"></insta-link>`;
 }
 
