@@ -99,6 +99,14 @@ const STORY_WIDTH = 1080;
 const STORY_HEIGHT = 1920;
 const WIDE_WIDTH = 1920;
 const WIDE_HEIGHT = 1080;
+const STORY_BRAND_LOGO_TOP = 270;
+const STORY_BRAND_LOGO_INSET_EXTRA = 136;
+const STORY_SPONSOR_FOOTER_HEIGHT = 112;
+const STORY_SPONSOR_FOOTER_BOTTOM_SAFE = 298;
+const FEED_SPONSOR_FOOTER_HEIGHT = 92;
+const FEED_SPONSOR_FOOTER_BOTTOM = 44;
+const WIDE_SPONSOR_FOOTER_HEIGHT = 112;
+const WIDE_SPONSOR_FOOTER_BOTTOM = 38;
 const STORY_MAX_RECORDS = 5;
 const LINKEDIN_VERSION = '202607';
 const ENCRYPTED_TOKEN_PREFIX = 'enc:v1:';
@@ -629,6 +637,19 @@ function fitHeadline(value: unknown, maxWidth: number, maxLines: number, initial
     lines,
     size,
     lineHeight: Math.round(size * 1.2),
+  };
+}
+
+function fitSingleLine(value: unknown, maxWidth: number, initialSize: number, minSize: number, weight: 500 | 600 | 700) {
+  const text = compactText(value);
+  for (let size = initialSize; size >= minSize; size -= 1) {
+    if (textWidth(text, size, weight) <= maxWidth) {
+      return { text, size };
+    }
+  }
+  return {
+    text: truncateLineToWidth(text, maxWidth, minSize, weight),
+    size: minSize,
   };
 }
 
@@ -1409,44 +1430,46 @@ async function sponsorLogoDataUri(sponsor: AdvertisingSponsorPlacement | null) {
   }
 }
 
-function sponsorLogoPlaceholderMarkup(x: number, y: number, size: number) {
-  const lineX = x + Math.round(size * 0.22);
-  const lineWidth = Math.round(size * 0.56);
-  return `
-    <g>
-      <rect x="${lineX}" y="${y + Math.round(size * 0.34)}" width="${lineWidth}" height="3" rx="1.5" fill="#ffffff" opacity="0.72"/>
-      <rect x="${lineX}" y="${y + Math.round(size * 0.48)}" width="${Math.round(lineWidth * 0.82)}" height="3" rx="1.5" fill="#ffffff" opacity="0.72"/>
-      <rect x="${lineX}" y="${y + Math.round(size * 0.62)}" width="${Math.round(lineWidth * 0.58)}" height="3" rx="1.5" fill="#ffffff" opacity="0.72"/>
-    </g>
-  `;
+function hasRenderableSponsor(sponsor: AdvertisingSponsorPlacement | null, logoDataUri: string): sponsor is AdvertisingSponsorPlacement {
+  return Boolean(sponsor && logoDataUri && compactText(sponsor.companyName) && compactText(sponsor.tagline));
+}
+
+function sponsorFooterTop(height: number, isStory: boolean) {
+  return height - (isStory ? STORY_SPONSOR_FOOTER_BOTTOM_SAFE + STORY_SPONSOR_FOOTER_HEIGHT : FEED_SPONSOR_FOOTER_BOTTOM + FEED_SPONSOR_FOOTER_HEIGHT);
 }
 
 function sponsorSocialMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDataUri: string, width: number, height: number, margin: number, isStory: boolean) {
-  if (!sponsor) return '';
-  const cardHeight = isStory ? 74 : 64;
-  const label = sponsorDisclosureLabel(sponsor.disclosure);
+  if (!hasRenderableSponsor(sponsor, logoDataUri)) return '';
+  const footerHeight = isStory ? STORY_SPONSOR_FOOTER_HEIGHT : FEED_SPONSOR_FOOTER_HEIGHT;
+  const y = sponsorFooterTop(height, isStory);
+  const logoBox = isStory ? 86 : 68;
+  const logoX = width - margin - logoBox;
+  const logoY = y + Math.round((footerHeight - logoBox) / 2);
+  const textX = margin;
+  const textRight = logoX - (isStory ? 34 : 28);
+  const textMaxWidth = Math.max(240, textRight - textX);
   const disclosure = sponsorDisclosureLabel(sponsor.disclosure);
-  const name = truncateText(sponsor.companyName, isStory ? 24 : 22);
-  const tagline = truncateText(sponsor.tagline || '', isStory ? 38 : 34);
-  const cardWidth = isStory ? 316 : 292;
-  const x = 0;
-  const asLogoY = isStory ? 122 : 104;
-  const asLogoSize = isStory ? 100 : 96;
-  const y = Math.round(asLogoY + (asLogoSize / 2) - (cardHeight / 2));
-  const logoBox = isStory ? 44 : 38;
-  const logoX = x + 16;
-  const logoY = y + Math.round((cardHeight - logoBox) / 2);
-  const textX = x + logoBox + 26;
-  const radius = isStory ? 18 : 16;
-  const path = `M0 ${y} H${cardWidth - radius} Q${cardWidth} ${y} ${cardWidth} ${y + radius} V${y + cardHeight - radius} Q${cardWidth} ${y + cardHeight} ${cardWidth - radius} ${y + cardHeight} H0 Z`;
+  const name = fitSingleLine(sponsor?.companyName || '', textMaxWidth, isStory ? 30 : 23, isStory ? 23 : 18, 700);
+  const tagline = fitSingleLine(sponsor?.tagline || '', textMaxWidth, isStory ? 20 : 15, isStory ? 16 : 12, 500);
+  const gradientId = isStory ? 'sponsorFooterFadeStory' : 'sponsorFooterFadeFeed';
+  const labelY = y + (isStory ? 27 : 20);
+  const nameY = y + (isStory ? 65 : 49);
+  const taglineY = y + (isStory ? 96 : 75);
   return `
     <g>
-      <path d="${path}" fill="#000000" opacity="0.22" transform="translate(0 4)"/>
-      <path d="${path}" fill="#020617" opacity="0.68"/>
-      ${logoDataUri ? `<image href="${logoDataUri}" x="${logoX}" y="${logoY}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>` : sponsorLogoPlaceholderMarkup(logoX, logoY, logoBox)}
-      ${textPathMarkup(disclosure, textX, y + (isStory ? 19 : 17), { size: isStory ? 9 : 8, weight: 500, fill: '#ffffff', opacity: 0.68 })}
-      ${textPathMarkup(name, textX, y + (isStory ? 40 : 36), { size: isStory ? 17 : 15, weight: 700, fill: '#ffffff' })}
-      ${tagline ? textPathMarkup(tagline, textX, y + (isStory ? 60 : 54), { size: isStory ? 11 : 9.5, weight: 500, fill: '#ffffff', opacity: 0.72 }) : ''}
+      <defs>
+        <linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#020617" stop-opacity="0"/>
+          <stop offset="1" stop-color="#020617" stop-opacity="0.62"/>
+        </linearGradient>
+      </defs>
+      <rect x="0" y="${y - (isStory ? 54 : 38)}" width="${width}" height="${isStory ? 54 : 38}" fill="url(#${gradientId})"/>
+      <rect x="0" y="${y}" width="${width}" height="${footerHeight}" fill="#020617" opacity="0.64"/>
+      <rect x="${margin}" y="${y}" width="${width - margin * 2}" height="1" fill="#ffffff" opacity="0.16"/>
+      ${textPathMarkup(disclosure, textX, labelY, { size: isStory ? 13 : 10, weight: 500, fill: '#ffffff', opacity: 0.70 })}
+      ${textPathMarkup(name.text, textX, nameY, { size: name.size, weight: 700, fill: '#ffffff' })}
+      ${textPathMarkup(tagline.text, textX, taglineY, { size: tagline.size, weight: 500, fill: '#ffffff', opacity: 0.80 })}
+      <image href="${logoDataUri}" x="${logoX}" y="${logoY}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>
     </g>
   `;
 }
@@ -1458,24 +1481,31 @@ function sponsorDisclosureLabel(value: unknown) {
 }
 
 function sponsorWideBadgeMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDataUri: string) {
-  if (!sponsor) return '';
-  const name = truncateText(sponsor.companyName, 22);
-  const tagline = truncateText(sponsor.tagline || '', 34);
+  if (!hasRenderableSponsor(sponsor, logoDataUri)) return '';
+  const margin = 92;
+  const y = WIDE_HEIGHT - WIDE_SPONSOR_FOOTER_BOTTOM - WIDE_SPONSOR_FOOTER_HEIGHT;
+  const logoSize = 82;
+  const logoX = WIDE_WIDTH - margin - logoSize;
+  const logoY = y + Math.round((WIDE_SPONSOR_FOOTER_HEIGHT - logoSize) / 2);
+  const textMaxWidth = logoX - margin - 44;
+  const name = fitSingleLine(sponsor?.companyName || '', textMaxWidth, 32, 24, 700);
+  const tagline = fitSingleLine(sponsor?.tagline || '', textMaxWidth, 22, 17, 500);
   const label = sponsorDisclosureLabel(sponsor.disclosure);
-  const badgeWidth = 292;
-  const badgeHeight = 64;
-  const y = 42;
-  const logoSize = 38;
-  const textX = 64;
-  const path = `M0 ${y} H${badgeWidth - 22} Q${badgeWidth} ${y} ${badgeWidth} ${y + 22} Q${badgeWidth} ${y + badgeHeight} ${badgeWidth - 22} ${y + badgeHeight} H0 Z`;
   return `
     <g>
-      <path d="${path}" fill="#000000" opacity="0.22" transform="translate(0 4)"/>
-      <path d="${path}" fill="#020617" opacity="0.68"/>
-      ${logoDataUri ? `<image href="${logoDataUri}" x="16" y="${y + 13}" width="${logoSize}" height="${logoSize}" preserveAspectRatio="xMidYMid meet"/>` : sponsorLogoPlaceholderMarkup(16, y + 13, logoSize)}
-      ${textPathMarkup(label, textX, y + 17, { size: 8, weight: 500, fill: '#ffffff', opacity: 0.68 })}
-      ${textPathMarkup(name, textX, y + 36, { size: 15, weight: 700, fill: '#ffffff' })}
-      ${tagline ? textPathMarkup(tagline, textX, y + 54, { size: 9.5, weight: 500, fill: '#ffffff', opacity: 0.72 }) : ''}
+      <defs>
+        <linearGradient id="sponsorFooterFadeWide" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#020617" stop-opacity="0"/>
+          <stop offset="1" stop-color="#020617" stop-opacity="0.62"/>
+        </linearGradient>
+      </defs>
+      <rect x="0" y="${y - 44}" width="${WIDE_WIDTH}" height="44" fill="url(#sponsorFooterFadeWide)"/>
+      <rect x="0" y="${y}" width="${WIDE_WIDTH}" height="${WIDE_SPONSOR_FOOTER_HEIGHT}" fill="#020617" opacity="0.64"/>
+      <rect x="${margin}" y="${y}" width="${WIDE_WIDTH - margin * 2}" height="1" fill="#ffffff" opacity="0.16"/>
+      ${textPathMarkup(label, margin, y + 29, { size: 15, weight: 500, fill: '#ffffff', opacity: 0.70 })}
+      ${textPathMarkup(name.text, margin, y + 68, { size: name.size, weight: 700, fill: '#ffffff' })}
+      ${textPathMarkup(tagline.text, margin, y + 100, { size: tagline.size, weight: 500, fill: '#ffffff', opacity: 0.80 })}
+      <image href="${logoDataUri}" x="${logoX}" y="${logoY}" width="${logoSize}" height="${logoSize}" preserveAspectRatio="xMidYMid meet"/>
     </g>
   `;
 }
@@ -1509,11 +1539,13 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const coverUrl = absolutePortalUrl(post.image_url);
   if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
 
-  const [coverBuffer, logoBuffer] = await Promise.all([
+  const isStory = placement === 'instagram_story';
+  const [coverBuffer, logoBuffer, sponsor] = await Promise.all([
     fetchBuffer(coverUrl),
     loadLogoBuffer(),
+    contextualSponsorForSocial(post, `instagram_${isStory ? 'story' : 'feed'}_render`),
   ]);
-  const isStory = placement === 'instagram_story';
+  const sponsorLogo = await sponsorLogoDataUri(sponsor);
   const includeCta = options.includeCta !== false;
   const width = isStory ? STORY_WIDTH : FEED_WIDTH;
   const height = isStory ? STORY_HEIGHT : FEED_HEIGHT;
@@ -1523,7 +1555,9 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const headlineLineHeight = isStory ? 76 : 70;
   const titleLines = wrapText(post.title, isStory ? 22 : 24, 5);
   const ctaY = height - (isStory ? 112 : 92);
-  const adjustedCtaY = ctaY - (isStory ? 238 : 30);
+  const sponsorMarkup = sponsorSocialMarkup(sponsor, sponsorLogo, width, height, margin, isStory);
+  const sponsorTop = sponsorMarkup ? sponsorFooterTop(height, isStory) : 0;
+  const adjustedCtaY = sponsorMarkup ? sponsorTop - (isStory ? 46 : 32) : ctaY - (isStory ? 238 : 30);
   const headlineHeight = titleLines.length * headlineLineHeight;
   const headlineY = adjustedCtaY - headlineHeight - (isStory ? 54 : 42);
   const chipY = headlineY - 118;
@@ -1536,6 +1570,8 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const ctaPrefix = 'Saber más en ';
   const ctaSize = isStory ? 28 : 25;
   const ctaDomainX = margin + textWidth(ctaPrefix, ctaSize, 500) + 6;
+  const brandLogoX = isStory ? width - margin - logoWidth - STORY_BRAND_LOGO_INSET_EXTRA : width - margin - logoWidth - 56;
+  const brandLogoY = isStory ? STORY_BRAND_LOGO_TOP : 104;
   const overlaySvg = `
     <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
       <defs>
@@ -1547,12 +1583,13 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
       </defs>
       <rect width="${width}" height="${height}" fill="#000" opacity="0.10" />
       <rect width="${width}" height="${height}" fill="url(#shade)" />
-      <image href="data:image/png;base64,${logoBase64}" x="${width - margin - logoWidth - (isStory ? 76 : 56)}" y="${isStory ? 122 : 104}" width="${logoWidth}" height="${logoWidth}" preserveAspectRatio="xMidYMid meet"/>
+      <image href="data:image/png;base64,${logoBase64}" x="${brandLogoX}" y="${brandLogoY}" width="${logoWidth}" height="${logoWidth}" preserveAspectRatio="xMidYMid meet"/>
       <image href="data:image/png;base64,${logoBase64}" x="${isStory ? -36 : -28}" y="${headlineY - (isStory ? 160 : 145)}" width="${watermarkWidth}" height="${watermarkWidth}" opacity="0.105" transform="rotate(25 ${isStory ? 354 : 317} ${headlineY + (isStory ? 190 : 170)})" preserveAspectRatio="xMidYMid meet"/>
       ${renderSocialChips(post, margin, chipY)}
       ${textSpans(titleLines, margin, headlineY, headlineLineHeight, headlineSize, 700)}
       ${includeCta ? textPathMarkup(ctaPrefix, margin, adjustedCtaY, { size: ctaSize, weight: 500 }) : ''}
       ${includeCta ? textPathMarkup('asnoticias.es', ctaDomainX, adjustedCtaY, { size: ctaSize, weight: 700 }) : ''}
+      ${sponsorMarkup}
     </svg>
   `;
 

@@ -12,6 +12,10 @@ const FFPROBE = process.env.FFPROBE_PATH || requireModule('ffprobe-static').path
 
 const WIDTH = 1080;
 const HEIGHT = 1920;
+const BRAND_LOGO_TOP = 270;
+const BRAND_LOGO_INSET_EXTRA = 136;
+const SPONSOR_FOOTER_HEIGHT = 112;
+const SPONSOR_FOOTER_BOTTOM_SAFE = 350;
 const FPS = 30;
 const rawOverlayFps = Number.parseFloat(process.env.ASNOTICIAS_REEL_OVERLAY_FPS || '15');
 const OVERLAY_FPS = Math.min(Math.max(Number.isFinite(rawOverlayFps) ? rawOverlayFps : 15, 8), FPS);
@@ -68,12 +72,13 @@ function readSponsor() {
     const parsed = JSON.parse(raw);
     const companyName = String(parsed.companyName || parsed.company_name || '').trim();
     const tagline = String(parsed.tagline || '').trim();
-    if (!companyName || !tagline) return null;
+    const logoUrl = String(parsed.logoUrl || parsed.logo_url || '').trim();
+    if (!companyName || !tagline || !logoUrl) return null;
     return {
       companyName,
       tagline,
       disclosure: sponsorDisclosureLabel(parsed.disclosure),
-      logoUrl: String(parsed.logoUrl || parsed.logo_url || '').trim(),
+      logoUrl,
     };
   } catch {
     return null;
@@ -309,23 +314,32 @@ function watermarkSvg({ opacity, headlineY }) {
 }
 
 function sponsorSvg({ opacity }) {
-  if (!story.sponsor) return '';
+  if (!story.sponsor || !sponsorLogoDataUri) return '';
   const x = 76;
-  const y = HEIGHT - 184;
-  const width = 560;
-  const height = 86;
-  const logoBox = 54;
-  const textX = x + (sponsorLogoDataUri ? 82 : 18);
+  const y = HEIGHT - SPONSOR_FOOTER_BOTTOM_SAFE - SPONSOR_FOOTER_HEIGHT;
+  const width = WIDTH - x * 2;
+  const height = SPONSOR_FOOTER_HEIGHT;
+  const logoBox = 86;
+  const logoX = WIDTH - x - logoBox;
+  const logoY = y + Math.round((height - logoBox) / 2);
+  const textX = x;
   const name = truncate(story.sponsor.companyName, 24);
   const tagline = truncate(story.sponsor.tagline, 40);
   return `
     <g opacity="${opacity.toFixed(3)}">
-      <rect x="${x}" y="${y + 4}" width="${width}" height="${height}" rx="18" fill="#000" opacity="0.22"/>
-      <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="18" fill="#020617" opacity="0.68"/>
-      ${sponsorLogoDataUri ? `<image href="${sponsorLogoDataUri}" x="${x + 16}" y="${y + 16}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>` : ''}
-      <text x="${textX}" y="${y + 25}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="10" font-weight="500" fill="#fff" opacity="0.68" letter-spacing="0">${esc(story.sponsor.disclosure)}</text>
-      <text x="${textX}" y="${y + 51}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="20" font-weight="800" fill="#fff" letter-spacing="0">${esc(name)}</text>
-      <text x="${textX}" y="${y + 72}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="14" font-weight="500" fill="#fff" opacity="0.72" letter-spacing="0">${esc(tagline)}</text>
+      <defs>
+        <linearGradient id="sponsorFooterFade" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#020617" stop-opacity="0"/>
+          <stop offset="1" stop-color="#020617" stop-opacity="0.62"/>
+        </linearGradient>
+      </defs>
+      <rect x="0" y="${y - 54}" width="${WIDTH}" height="54" fill="url(#sponsorFooterFade)"/>
+      <rect x="0" y="${y}" width="${WIDTH}" height="${height}" fill="#020617" opacity="0.64"/>
+      <rect x="${x}" y="${y}" width="${width}" height="1" fill="#fff" opacity="0.16"/>
+      <text x="${textX}" y="${y + 27}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="13" font-weight="500" fill="#fff" opacity="0.70" letter-spacing="0">${esc(story.sponsor.disclosure)}</text>
+      <text x="${textX}" y="${y + 65}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="30" font-weight="800" fill="#fff" letter-spacing="0">${esc(name)}</text>
+      <text x="${textX}" y="${y + 96}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="20" font-weight="500" fill="#fff" opacity="0.80" letter-spacing="0">${esc(tagline)}</text>
+      <image href="${sponsorLogoDataUri}" x="${logoX}" y="${logoY}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>
     </g>`;
 }
 
@@ -359,7 +373,8 @@ function mainOverlaySvg(t) {
   const logoWidth = 100;
   const headlineFont = 62;
   const headlineLineHeight = 76;
-  const adjustedCtaY = HEIGHT - 112 - 238 - (story.sponsor ? 114 : 0);
+  const sponsorTop = story.sponsor && sponsorLogoDataUri ? HEIGHT - SPONSOR_FOOTER_BOTTOM_SAFE - SPONSOR_FOOTER_HEIGHT : 0;
+  const adjustedCtaY = sponsorTop ? sponsorTop - 46 : HEIGHT - 112 - 238;
   const headlineLines = wrapTextByChars(story.headline, 22, 5);
   const headlineY = adjustedCtaY - (headlineLines.length * headlineLineHeight) - 54;
   const chipY = headlineY - 118;
@@ -394,9 +409,9 @@ function mainOverlaySvg(t) {
       <rect x="0" y="760" width="${WIDTH}" height="1160" fill="url(#bottomFade)"/>
     </g>
     ${watermarkSvg({ opacity: watermarkOpacity, headlineY })}
-    <image href="${logoDataUri}" x="${WIDTH - margin - logoWidth - 76}" y="122" width="${logoWidth}" height="${logoWidth}"
+    <image href="${logoDataUri}" x="${WIDTH - margin - logoWidth - BRAND_LOGO_INSET_EXTRA}" y="${BRAND_LOGO_TOP}" width="${logoWidth}" height="${logoWidth}"
       opacity="${logoOpacity.toFixed(3)}"
-      transform="translate(${WIDTH - margin - 76 - logoWidth / 2} ${122 + logoWidth / 2}) scale(${logoScale.toFixed(3)}) translate(${-WIDTH + margin + 76 + logoWidth / 2} ${-122 - logoWidth / 2})" preserveAspectRatio="xMidYMid meet"/>
+      transform="translate(${WIDTH - margin - BRAND_LOGO_INSET_EXTRA - logoWidth / 2} ${BRAND_LOGO_TOP + logoWidth / 2}) scale(${logoScale.toFixed(3)}) translate(${-WIDTH + margin + BRAND_LOGO_INSET_EXTRA + logoWidth / 2} ${-BRAND_LOGO_TOP - logoWidth / 2})" preserveAspectRatio="xMidYMid meet"/>
     ${chips}
     <g opacity="${headlineOpacity.toFixed(3)}">
       ${lines.map((line, index) => `
