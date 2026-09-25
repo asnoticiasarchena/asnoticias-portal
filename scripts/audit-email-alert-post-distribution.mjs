@@ -136,13 +136,37 @@ function normalizeText(value) {
     .trim();
 }
 
+function isInternalPortalUrl(value) {
+  try {
+    const host = new URL(String(value || ''), PORTAL_ORIGIN).hostname.replace(/^www\./i, '').toLowerCase();
+    const portalHost = new URL(PORTAL_ORIGIN).hostname.replace(/^www\./i, '').toLowerCase();
+    return host === portalHost || host === 'asnoticias.es';
+  } catch {
+    return false;
+  }
+}
+
+function stripInternalPortalReferences(value) {
+  let output = String(value || '');
+  output = output.replace(/\[([^\]]+)]\((https?:\/\/[^)\s]+)\)/gi, (match, _label, url) => (
+    isInternalPortalUrl(url) ? ' ' : match
+  ));
+  output = output.replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>[\s\S]*?<\/a>/gi, (match, url) => (
+    isInternalPortalUrl(url) ? ' ' : match
+  ));
+  output = output.replace(/https?:\/\/[^\s)]+/gi, (url) => (
+    isInternalPortalUrl(url) ? ' ' : url
+  ));
+  return output;
+}
+
 function postText(post) {
   const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
   return [
     post?.title,
     post?.subtitle,
     post?.summary,
-    Array.isArray(post?.content) ? post.content.slice(0, 5).join(' ') : '',
+    stripInternalPortalReferences(Array.isArray(post?.content) ? post.content.slice(0, 5).join(' ') : ''),
     post?.category,
     Array.isArray(post?.tags) ? post.tags.join(' ') : '',
     meta.territory,
