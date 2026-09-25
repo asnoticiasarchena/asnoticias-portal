@@ -17,7 +17,13 @@ const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const OPENAI_API_KEY = readEnv('OPENAI_API_KEY');
 const OPENAI_CHAT_MODEL = readEnv('OPENAI_TEXT_MODEL', 'OPENAI_CHAT_MODEL') || 'gpt-5.6-terra';
+const GITHUB_DISPATCH_TOKEN = readEnv('GITHUB_ACTIONS_DISPATCH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN');
+const GITHUB_OWNER = readEnv('ASNOTICIAS_GITHUB_OWNER', 'GITHUB_REPOSITORY_OWNER') || 'asnoticiasarchena';
+const GITHUB_REPO = readEnv('ASNOTICIAS_GITHUB_REPO') || String(process.env.GITHUB_REPOSITORY || '').split('/')[1] || 'asnoticias-portal';
+const GITHUB_REF = readEnv('ASNOTICIAS_GITHUB_REF', 'GITHUB_REF_NAME') || 'main';
+const GITHUB_REELS_WORKFLOW = readEnv('ASNOTICIAS_REELS_WORKFLOW', 'ASNOTICIAS_GITHUB_REELS_WORKFLOW') || 'asnoticias-portal-reels.yml';
 const GENERATED_ARTICLE_MANIFEST = process.env.GENERATED_ARTICLE_MANIFEST || path.join(process.cwd(), '.asnoticias-portal', 'latest-generated-post.json');
+const PORTAL_ORIGIN = (readEnv('PORTAL_PUBLIC_URL', 'SITE_URL', 'VITE_SITE_URL') || 'https://asnoticias.es').replace(/\/+$/, '');
 
 const ALL_CHANNELS = [
   'push',
@@ -107,6 +113,9 @@ function channelsForDecision(decision) {
       ...featuredSocialChannels(),
       push: true,
       email: true,
+      instagram_reel: true,
+      youtube: true,
+      tiktok: true,
     };
   }
   return emptyChannels();
@@ -300,7 +309,7 @@ function heuristicDecision(post, duplicate) {
 async function loadPost(pool, id) {
   const { rows } = await pool.query(
     `
-    select id, slug, title, subtitle, summary, content, category, tags, status, is_breaking, is_featured, published_at, created_at, deleted_at, editorial_meta
+    select id, slug, title, subtitle, summary, content, category, tags, status, image_url, is_breaking, is_featured, published_at, created_at, deleted_at, editorial_meta
     from public.posts
     where id = $1
     limit 1
@@ -462,6 +471,126 @@ async function notifyPost(postId) {
   return response.json().catch(() => ({ skipped: `notify_response_${response.status}` }));
 }
 
+function getPostTerritory(post) {
+  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
+  return text(meta.territory || '');
+}
+
+function reelSuggestionSourceUrl(post) {
+  const slug = text(post?.slug);
+  if (slug) return `${PORTAL_ORIGIN}/noticia/${slug}#breaking-reel`;
+  return `${PORTAL_ORIGIN}/breaking-reel/${post.id}`;
+}
+
+async function upsertBreakingReelSuggestion(pool, post) {
+  const sourceUrl = reelSuggestionSourceUrl(post);
+  const channels = {
+    instagram_reel: true,
+    instagram_feed: false,
+    youtube: true,
+    tiktok: true,
+    x_twitter: false,
+    linkedin: false,
+    threads: false,
+    facebook: false,
+  };
+  const generationOptions = {
+    mode: 'now',
+    source: 'breaking_distribution_audit',
+    trigger: 'breaking_reel',
+    generatedFromPostId: post.id,
+    articleSlug: post.slug || '',
+    channels,
+    reelTemplate: 'breaking',
+  };
+  const { rows } = await pool.query(
+    `
+    insert into public.editorial_suggestions
+      (title, summary, category, source_name, source_url, source_published_at, territory, score, status, reason, tags, content_kind, attachment_urls, attachment_names, attachment_kinds, generation_status, generated_post_id, generation_options)
+    values
+      ($1, $2, $3, $4, $5, $6, $7, 100, 'accepted', $8, $9::text[], 'reels', $10::text[], $11::text[], $12::text[], 'idle', $13::uuid, $14::jsonb)
+    on conflict (lower(source_url)) where source_url <> '' do update
+    set title = excluded.title,
+        summary = excluded.summary,
+        category = excluded.category,
+        source_published_at = excluded.source_published_at,
+        territory = excluded.territory,
+        reason = excluded.reason,
+        tags = excluded.tags,
+        content_kind = 'reels',
+        attachment_urls = excluded.attachment_urls,
+        attachment_names = excluded.attachment_names,
+        attachment_kinds = excluded.attachment_kinds,
+        generated_post_id = excluded.generated_post_id,
+        generation_options = coalesce(public.editorial_suggestions.generation_options, '{}'::jsonb) || excluded.generation_options,
+        generation_status = case
+          when public.editorial_suggestions.generation_status in ('running', 'completed') then public.editorial_suggestions.generation_status
+          else 'idle'
+        end,
+        updated_at = now()
+    returning id, generation_status, generated_reel_url
+    `,
+    [
+      post.title,
+      post.summary || post.subtitle || post.title,
+      post.category || 'noticias',
+      'AS Noticias',
+      sourceUrl,
+      post.published_at || post.created_at || new Date().toISOString(),
+      getPostTerritory(post),
+      `Reel automático por breaking news del post ${post.id}.`,
+      Array.from(new Set([...(Array.isArray(post.tags) ? post.tags : []), 'breaking', 'reels'].filter(Boolean))),
+      post.image_url ? [post.image_url] : [],
+      post.image_url ? ['Portada de la noticia'] : [],
+      post.image_url ? ['image/jpeg'] : [],
+      post.id,
+      JSON.stringify(generationOptions),
+    ],
+  );
+  return rows[0] || null;
+}
+
+async function dispatchReelsWorkflow(suggestionId) {
+  if (!suggestionId) return { skipped: 'missing_reel_suggestion_id' };
+  if (!GITHUB_DISPATCH_TOKEN) return { skipped: 'github_dispatch_token_missing' };
+  const response = await fetch(
+    `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/actions/workflows/${GITHUB_REELS_WORKFLOW}/dispatches`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${GITHUB_DISPATCH_TOKEN}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+        'User-Agent': 'AS-Noticias-Reach-Audit',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+      body: JSON.stringify({
+        ref: GITHUB_REF,
+        inputs: {
+          suggestion_id: suggestionId,
+          dry_run: 'false',
+        },
+      }),
+    },
+  );
+  if (!response.ok) {
+    return { skipped: `github_dispatch_failed_${response.status}`, error: (await response.text()).slice(0, 500) };
+  }
+  return { dispatched: true, workflow: GITHUB_REELS_WORKFLOW, suggestionId };
+}
+
+async function ensureBreakingReel(pool, post) {
+  const suggestion = await upsertBreakingReelSuggestion(pool, post);
+  if (!suggestion?.id) return { skipped: 'reel_suggestion_not_created' };
+  if (suggestion.generation_status === 'completed' && suggestion.generated_reel_url) {
+    return { skipped: 'reel_already_completed', suggestionId: suggestion.id, reelUrl: suggestion.generated_reel_url };
+  }
+  if (suggestion.generation_status === 'running') {
+    return { skipped: 'reel_already_running', suggestionId: suggestion.id };
+  }
+  return dispatchReelsWorkflow(suggestion.id);
+}
+
 async function applyDecision(pool, post, decision) {
   const finalDecision = clampDecision(decision.decision, post);
   const channels = channelsForDecision(finalDecision);
@@ -504,7 +633,28 @@ async function applyDecision(pool, post, decision) {
   }
   const queued = await queueSocialPublications(pool, { ...post, editorial_meta: nextMeta }, channels);
   const notified = channels.push || channels.email ? await notifyPost(post.id) : { skipped: 'notifications_not_enabled_for_reach_decision' };
-  return { updated, queued, notified };
+  const reel = finalDecision === 'breaking' ? await ensureBreakingReel(pool, { ...post, ...updated, editorial_meta: nextMeta }) : { skipped: 'not_breaking' };
+  if (finalDecision === 'breaking') {
+    const patchedMeta = {
+      ...nextMeta,
+      distributionAudit: {
+        ...nextMeta.distributionAudit,
+        breakingReel: reel,
+      },
+    };
+    const { rows: patchedRows } = await pool.query(
+      `
+      update public.posts
+      set editorial_meta = $2::jsonb,
+          updated_at = now()
+      where id = $1
+      returning id, slug, title, status, is_breaking, is_featured, editorial_meta
+      `,
+      [post.id, JSON.stringify(patchedMeta)],
+    );
+    return { updated: patchedRows[0] || updated, queued, notified, reel };
+  }
+  return { updated, queued, notified, reel };
 }
 
 async function main() {
@@ -535,6 +685,7 @@ async function main() {
       reason: result.updated?.editorial_meta?.distributionAudit?.reason,
       queuedSocialPublications: result.queued,
       notification: result.notified?.skipped || { sent: result.notified?.sent || 0, pushSent: result.notified?.pushSent || 0 },
+      breakingReel: result.reel,
     }, null, 2));
   } finally {
     await pool.end();

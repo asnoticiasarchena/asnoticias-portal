@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: asnoticias-portal-editorial-${{ github.ref }}
@@ -127,4 +128,9 @@ jobs:
         env:
           OPENAI_TEXT_MODEL: gpt-5.6-terra
           OPENAI_CHAT_MODEL: gpt-5.6-terra
+          GITHUB_ACTIONS_DISPATCH_TOKEN: ${{ github.token }}
+          ASNOTICIAS_GITHUB_OWNER: ${{ github.repository_owner }}
+          ASNOTICIAS_GITHUB_REPO: ${{ github.event.repository.name }}
+          ASNOTICIAS_GITHUB_REF: ${{ github.ref_name }}
+          ASNOTICIAS_REELS_WORKFLOW: asnoticias-portal-reels.yml
         run: npm run audit:generated-post-distribution
