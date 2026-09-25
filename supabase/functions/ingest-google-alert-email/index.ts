@@ -11,8 +11,6 @@ const GITHUB_OWNER = Deno.env.get("ASNOTICIAS_GITHUB_OWNER") || Deno.env.get("FO
 const GITHUB_REPO = Deno.env.get("ASNOTICIAS_GITHUB_REPO") || Deno.env.get("FORMI_PORTAL_GITHUB_REPO") || "asnoticias-portal";
 const GITHUB_WORKFLOW = Deno.env.get("ASNOTICIAS_GITHUB_WORKFLOW") || Deno.env.get("FORMI_PORTAL_GITHUB_WORKFLOW") || "asnoticias-portal-editorial-hourly.yml";
 const GITHUB_REF = Deno.env.get("ASNOTICIAS_GITHUB_REF") || Deno.env.get("FORMI_PORTAL_GITHUB_REF") || "main";
-const MAX_LINKS_PER_EMAIL = clampInteger(Deno.env.get("GOOGLE_ALERT_MAX_LINKS_PER_EMAIL"), 1, 12, 6);
-const MAX_DISPATCHES_PER_EMAIL = clampInteger(Deno.env.get("GOOGLE_ALERT_MAX_DISPATCHES_PER_EMAIL"), 3, 12, Math.min(MAX_LINKS_PER_EMAIL, 3));
 const DEFAULT_ALERT_SCORE = clampInteger(Deno.env.get("GOOGLE_ALERT_DEFAULT_SCORE"), 35, 100, 88);
 const MIN_ALERT_QUALIFICATION_SCORE = clampInteger(Deno.env.get("GOOGLE_ALERT_MIN_QUALIFICATION_SCORE"), 0, 100, 65);
 const FORWARD_CONFIRMATION_TO = Deno.env.get("GOOGLE_ALERT_FORWARD_CONFIRMATION_TO") || "";
@@ -531,7 +529,7 @@ function buildAlertItems(payload: Record<string, unknown>) {
       score,
       tags: [territoryRule.territory],
     }];
-  }).slice(0, MAX_LINKS_PER_EMAIL);
+  });
 }
 
 async function dispatchWorkflow(suggestionId: string) {
@@ -839,8 +837,7 @@ Deno.serve(async (req) => {
     }
 
     const dispatchTargets = [...dispatchable]
-      .sort((a, b) => dispatchPriority(b) - dispatchPriority(a))
-      .slice(0, MAX_DISPATCHES_PER_EMAIL);
+      .sort((a, b) => dispatchPriority(b) - dispatchPriority(a));
     const dispatched: InsertedSuggestion[] = [];
     for (const suggestion of dispatchTargets) {
       await dispatchWorkflow(suggestion.id);
