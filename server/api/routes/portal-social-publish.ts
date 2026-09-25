@@ -102,11 +102,16 @@ const WIDE_HEIGHT = 1080;
 const STORY_BRAND_LOGO_TOP = 270;
 const STORY_BRAND_LOGO_INSET_EXTRA = 136;
 const STORY_SPONSOR_FOOTER_HEIGHT = 112;
-const STORY_SPONSOR_FOOTER_BOTTOM_SAFE = 298;
+const STORY_SPONSOR_FOOTER_BOTTOM_SAFE = 378;
+const STORY_SPONSOR_EDITORIAL_LIFT = 40;
+const STORRITO_LINK_STICKER_LEFT = 76;
+const STORRITO_LINK_STICKER_TOP = 1518;
+const STORRITO_SPONSORED_LINK_STICKER_TOP = 1308 - STORY_SPONSOR_EDITORIAL_LIFT;
+const STORRITO_LINK_STICKER_SCALE = 0.44;
 const FEED_SPONSOR_FOOTER_HEIGHT = 110;
 const FEED_SPONSOR_FOOTER_BOTTOM = 0;
 const WIDE_SPONSOR_FOOTER_HEIGHT = 112;
-const WIDE_SPONSOR_FOOTER_BOTTOM = 38;
+const WIDE_SPONSOR_FOOTER_BOTTOM = 0;
 const STORY_MAX_RECORDS = 5;
 const LINKEDIN_VERSION = '202607';
 const ENCRYPTED_TOKEN_PREFIX = 'enc:v1:';
@@ -1488,30 +1493,30 @@ function sponsorSocialMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDa
   const logoBox = isStory ? 86 : 68;
   const logoX = width - margin - logoBox;
   const logoY = y + Math.round((footerHeight - logoBox) / 2);
-  const textX = margin;
-  const textRight = logoX - (isStory ? 34 : 28);
-  const textMaxWidth = Math.max(240, textRight - textX);
-  const disclosure = sponsorDisclosureLabel(sponsor.disclosure);
-  const name = fitSingleLine(sponsor?.companyName || '', textMaxWidth, isStory ? 30 : 23, isStory ? 23 : 18, 700);
-  const tagline = fitSingleLine(sponsor?.tagline || '', textMaxWidth, isStory ? 20 : 15, isStory ? 16 : 12, 500);
-  const gradientId = isStory ? 'sponsorFooterFadeStory' : 'sponsorFooterFadeFeed';
-  const labelY = y + (isStory ? 27 : 20);
-  const nameY = y + (isStory ? 65 : 49);
-  const taglineY = y + (isStory ? 96 : 75);
+  const label = 'OFRECIMIENTO';
+  const labelSize = 15;
+  const copyRightX = logoX - 28;
+  const textMaxWidth = Math.min(500, Math.max(300, copyRightX - margin - 270));
+  let sponsorTextSize = 21;
+  while (
+    sponsorTextSize > 16
+    && (
+      textWidth(compactText(sponsor.companyName), sponsorTextSize, 700) > textMaxWidth
+      || textWidth(compactText(sponsor.tagline), sponsorTextSize, 500) > textMaxWidth
+    )
+  ) {
+    sponsorTextSize -= 1;
+  }
+  const name = truncateLineToWidth(compactText(sponsor.companyName), textMaxWidth, sponsorTextSize, 700);
+  const tagline = truncateLineToWidth(compactText(sponsor.tagline), textMaxWidth, sponsorTextSize, 500);
+  const nameX = copyRightX - textWidth(name, sponsorTextSize, 700);
+  const taglineX = copyRightX - textWidth(tagline, sponsorTextSize, 500);
   return `
     <g>
-      <defs>
-        <linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#020617" stop-opacity="0"/>
-          <stop offset="1" stop-color="#020617" stop-opacity="0.62"/>
-        </linearGradient>
-      </defs>
-      <rect x="0" y="${y - (isStory ? 54 : 38)}" width="${width}" height="${isStory ? 54 : 38}" fill="url(#${gradientId})"/>
-      <rect x="0" y="${y}" width="${width}" height="${footerHeight}" fill="#020617" opacity="0.64"/>
-      <rect x="${margin}" y="${y}" width="${width - margin * 2}" height="1" fill="#ffffff" opacity="0.16"/>
-      ${textPathMarkup(disclosure, textX, labelY, { size: isStory ? 13 : 10, weight: 500, fill: '#ffffff', opacity: 0.70 })}
-      ${textPathMarkup(name.text, textX, nameY, { size: name.size, weight: 700, fill: '#ffffff' })}
-      ${textPathMarkup(tagline.text, textX, taglineY, { size: tagline.size, weight: 500, fill: '#ffffff', opacity: 0.80 })}
+      <rect x="0" y="${y}" width="${width}" height="${height - y}" fill="#6f7378"/>
+      ${trackedTextPathMarkup(label, margin, y + 64, { size: labelSize, weight: 600, fill: '#e5e7eb', tracking: 2.4 })}
+      ${textPathMarkup(name, nameX, y + 45, { size: sponsorTextSize, weight: 700, fill: '#ffffff' })}
+      ${textPathMarkup(tagline, taglineX, y + 75, { size: sponsorTextSize, weight: 500, fill: '#e5e7eb' })}
       <image href="${logoDataUri}" x="${logoX}" y="${logoY}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>
     </g>
   `;
@@ -1530,24 +1535,30 @@ function sponsorWideBadgeMarkup(sponsor: AdvertisingSponsorPlacement | null, log
   const logoSize = 82;
   const logoX = WIDE_WIDTH - margin - logoSize;
   const logoY = y + Math.round((WIDE_SPONSOR_FOOTER_HEIGHT - logoSize) / 2);
-  const textMaxWidth = logoX - margin - 44;
-  const name = fitSingleLine(sponsor?.companyName || '', textMaxWidth, 32, 24, 700);
-  const tagline = fitSingleLine(sponsor?.tagline || '', textMaxWidth, 22, 17, 500);
-  const label = sponsorDisclosureLabel(sponsor.disclosure);
+  const label = 'OFRECIMIENTO';
+  const labelSize = 14;
+  const copyRightX = logoX - 30;
+  const textMaxWidth = 540;
+  let sponsorTextSize = 22;
+  while (
+    sponsorTextSize > 16
+    && (
+      textWidth(compactText(sponsor.companyName), sponsorTextSize, 700) > textMaxWidth
+      || textWidth(compactText(sponsor.tagline), sponsorTextSize, 500) > textMaxWidth
+    )
+  ) {
+    sponsorTextSize -= 1;
+  }
+  const name = truncateLineToWidth(compactText(sponsor.companyName), textMaxWidth, sponsorTextSize, 700);
+  const tagline = truncateLineToWidth(compactText(sponsor.tagline), textMaxWidth, sponsorTextSize, 500);
+  const nameX = copyRightX - textWidth(name, sponsorTextSize, 700);
+  const taglineX = copyRightX - textWidth(tagline, sponsorTextSize, 500);
   return `
     <g>
-      <defs>
-        <linearGradient id="sponsorFooterFadeWide" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#020617" stop-opacity="0"/>
-          <stop offset="1" stop-color="#020617" stop-opacity="0.62"/>
-        </linearGradient>
-      </defs>
-      <rect x="0" y="${y - 44}" width="${WIDE_WIDTH}" height="44" fill="url(#sponsorFooterFadeWide)"/>
-      <rect x="0" y="${y}" width="${WIDE_WIDTH}" height="${WIDE_SPONSOR_FOOTER_HEIGHT}" fill="#020617" opacity="0.64"/>
-      <rect x="${margin}" y="${y}" width="${WIDE_WIDTH - margin * 2}" height="1" fill="#ffffff" opacity="0.16"/>
-      ${textPathMarkup(label, margin, y + 29, { size: 15, weight: 500, fill: '#ffffff', opacity: 0.70 })}
-      ${textPathMarkup(name.text, margin, y + 68, { size: name.size, weight: 700, fill: '#ffffff' })}
-      ${textPathMarkup(tagline.text, margin, y + 100, { size: tagline.size, weight: 500, fill: '#ffffff', opacity: 0.80 })}
+      <rect x="0" y="${y}" width="${WIDE_WIDTH}" height="${WIDE_SPONSOR_FOOTER_HEIGHT}" fill="#6f7378"/>
+      ${trackedTextPathMarkup(label, margin, y + 65, { size: labelSize, weight: 600, fill: '#e5e7eb', tracking: 2.4 })}
+      ${textPathMarkup(name, nameX, y + 46, { size: sponsorTextSize, weight: 700, fill: '#ffffff' })}
+      ${textPathMarkup(tagline, taglineX, y + 76, { size: sponsorTextSize, weight: 500, fill: '#e5e7eb' })}
       <image href="${logoDataUri}" x="${logoX}" y="${logoY}" width="${logoSize}" height="${logoSize}" preserveAspectRatio="xMidYMid meet"/>
     </g>
   `;
@@ -1577,7 +1588,7 @@ async function buildWideSocialCreative(post: any, source: string) {
     .toBuffer();
 }
 
-async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean } = {}) {
+async function buildInstagramCreativeRender(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean } = {}) {
   assertSocialPostTextIsRenderable(post);
   const coverUrl = absolutePortalUrl(post.image_url);
   if (!coverUrl) throw new PermanentSocialPublishError('Post sem imagem de capa para Instagram.');
@@ -1600,9 +1611,13 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
   const ctaY = height - (isStory ? 112 : 92);
   const sponsorMarkup = sponsorSocialMarkup(sponsor, sponsorLogo, width, height, margin, isStory);
   const sponsorTop = sponsorMarkup ? sponsorFooterTop(height, isStory) : 0;
-  const adjustedCtaY = sponsorMarkup ? sponsorTop - (isStory ? 46 : 32) : ctaY - (isStory ? 238 : 30);
+  const externalStoryStickerTop = isStory && sponsorMarkup && !includeCta ? STORRITO_SPONSORED_LINK_STICKER_TOP : 0;
+  const externalStoryStickerAnchorY = externalStoryStickerTop ? externalStoryStickerTop + 50 : 0;
+  const sponsorCtaLift = sponsorMarkup ? (isStory ? 26 + STORY_SPONSOR_EDITORIAL_LIFT : 24) : 0;
+  const headlineCtaGap = sponsorMarkup ? (isStory ? 28 : 18) : (isStory ? 54 : 42);
+  const adjustedCtaY = externalStoryStickerAnchorY || (sponsorMarkup ? sponsorTop - (isStory ? 46 : 32) - sponsorCtaLift : ctaY - (isStory ? 238 : 30));
   const headlineHeight = titleLines.length * headlineLineHeight;
-  const headlineY = adjustedCtaY - headlineHeight - (isStory ? 54 : 42);
+  const headlineY = adjustedCtaY - headlineHeight - headlineCtaGap;
   const chipY = headlineY - 118;
   const watermarkWidth = isStory ? 780 : 690;
 
@@ -1636,10 +1651,15 @@ async function buildInstagramCreative(post: any, placement: 'instagram_feed' | '
     </svg>
   `;
 
-  return sharp(background)
+  const buffer = await sharp(background)
     .composite([{ input: Buffer.from(overlaySvg), top: 0, left: 0 }])
     .jpeg({ quality: 90, progressive: true })
     .toBuffer();
+  return { buffer, hasSponsor: Boolean(sponsorMarkup) };
+}
+
+async function buildInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean } = {}) {
+  return (await buildInstagramCreativeRender(post, placement, options)).buffer;
 }
 
 function whatsappPromotionDescription(post: any) {
@@ -1928,23 +1948,27 @@ async function handleSocialStatus(request, response) {
   response.status(200).json({ success: true, items: data || [] });
 }
 
-async function uploadInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean; suffix?: string } = {}) {
+async function uploadInstagramCreativeWithInfo(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean; suffix?: string } = {}) {
   if (!supabaseUrl || !supabaseServiceRoleKey) throw new Error('Supabase Storage nao configurado.');
   const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const storyBuffer = await buildInstagramCreative(post, placement, { includeCta: options.includeCta });
+  const render = await buildInstagramCreativeRender(post, placement, { includeCta: options.includeCta });
   const date = new Date().toISOString().slice(0, 10);
   const suffix = options.suffix ? `-${options.suffix.replace(/[^a-z0-9-]/gi, '')}` : '';
   const objectPath = `social-instagram/${placement}/${date}/${post.slug}-${post.id}${suffix}.jpg`;
-  const { error } = await supabase.storage.from(SOCIAL_BUCKET).upload(objectPath, storyBuffer, {
+  const { error } = await supabase.storage.from(SOCIAL_BUCKET).upload(objectPath, render.buffer, {
     contentType: 'image/jpeg',
     cacheControl: '31536000',
     upsert: true,
   });
   if (error) throw error;
   const { data } = supabase.storage.from(SOCIAL_BUCKET).getPublicUrl(objectPath);
-  return data.publicUrl;
+  return { publicUrl: data.publicUrl, hasSponsor: render.hasSponsor };
+}
+
+async function uploadInstagramCreative(post: any, placement: 'instagram_feed' | 'instagram_story', options: { includeCta?: boolean; suffix?: string } = {}) {
+  return (await uploadInstagramCreativeWithInfo(post, placement, options)).publicUrl;
 }
 
 async function uploadWideSocialCreative(post: any, suffix: string) {
@@ -2010,6 +2034,17 @@ function escapeHtmlAttribute(value: unknown) {
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function hasGeneratedReelSponsor(suggestion: any) {
+  const generationOptions = parseJsonObject(suggestion?.generation_options);
+  const sponsor = parseJsonObject(generationOptions.reelSponsor);
+  return Boolean(compactText(sponsor.companyName || sponsor.company_name) && compactText(sponsor.tagline) && compactText(sponsor.logoUrl || sponsor.logo_url));
+}
+
+function storritoLinkStickerMarkup(url: string, options: { hasSponsor?: boolean } = {}) {
+  const top = options.hasSponsor ? STORRITO_SPONSORED_LINK_STICKER_TOP : STORRITO_LINK_STICKER_TOP;
+  return `<insta-link url="${escapeHtmlAttribute(url)}" text="SABER MÁS" design="black" style="position:absolute;left:${STORRITO_LINK_STICKER_LEFT}px;top:${top}px;transform:scale(${STORRITO_LINK_STICKER_SCALE}) rotate(0deg);transform-origin:top left;text-transform:none"></insta-link>`;
 }
 
 async function storritoRpc(procedure: string, params: Record<string, unknown>) {
@@ -2186,13 +2221,14 @@ async function waitForStorritoStoryExecution(storyPostUuid: string) {
 }
 
 async function publishInstagramStoryWithStorrito(item: any, retryIndex = 0) {
-  const mediaUrl = await uploadInstagramCreative(item.post, 'instagram_story', { includeCta: false, suffix: 'link-sticker' });
+  const storyAsset = await uploadInstagramCreativeWithInfo(item.post, 'instagram_story', { includeCta: false, suffix: 'link-sticker' });
+  const mediaUrl = storyAsset.publicUrl;
   const postUrl = buildPostUrl(item.post);
   const storyPostUuid = deterministicUuid(`asnoticias-storrito-story:${item.id}:${item.post_id}:${item.attempts || 0}:${retryIndex}:${Date.now()}`);
   const facebookDestinationId = await getStorritoFacebookDestinationId();
   const html = `<insta-story>
     <img src="${escapeHtmlAttribute(mediaUrl)}" style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover" />
-    <insta-link url="${escapeHtmlAttribute(postUrl)}" text="Saber más" design="black" style="position:absolute;left:76px;top:1518px;transform:scale(0.44) rotate(0deg);transform-origin:top left;text-transform:none"></insta-link>
+    ${storritoLinkStickerMarkup(postUrl, { hasSponsor: storyAsset.hasSponsor })}
   </insta-story>`;
   await storritoRpc('schedule-instagram-story', {
     html,
@@ -2364,7 +2400,7 @@ async function publishGeneratedReelStoryWithStorrito(suggestion: any, retryIndex
   const storyPostUuid = deterministicUuid(`asnoticias-storrito-reel-story:${suggestion.id}:${retryIndex}:${Date.now()}`);
   const html = `<insta-story>
     <video src="${escapeHtmlAttribute(mediaUrl)}" autoplay muted loop playsinline style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover"></video>
-    <insta-link url="${escapeHtmlAttribute(buildSuggestionPostUrl(suggestion))}" text="Saber más" design="black" style="position:absolute;left:76px;top:1518px;transform:scale(0.44) rotate(0deg);transform-origin:top left;text-transform:none"></insta-link>
+    ${storritoLinkStickerMarkup(buildSuggestionPostUrl(suggestion), { hasSponsor: hasGeneratedReelSponsor(suggestion) })}
   </insta-story>`;
   await storritoRpc('schedule-instagram-story', {
     html,

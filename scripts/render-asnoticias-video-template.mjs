@@ -15,13 +15,16 @@ const HEIGHT = 1920;
 const BRAND_LOGO_TOP = 270;
 const BRAND_LOGO_INSET_EXTRA = 136;
 const SPONSOR_FOOTER_HEIGHT = 112;
-const SPONSOR_FOOTER_BOTTOM_SAFE = 350;
+const SPONSOR_FOOTER_BOTTOM_SAFE = 378;
+const SPONSOR_EDITORIAL_LIFT = 40;
 const FPS = 30;
 const rawOverlayFps = Number.parseFloat(process.env.ASNOTICIAS_REEL_OVERLAY_FPS || '15');
 const OVERLAY_FPS = Math.min(Math.max(Number.isFinite(rawOverlayFps) ? rawOverlayFps : 15, 8), FPS);
 const rawOverlayStaticAfter = Number.parseFloat(process.env.ASNOTICIAS_REEL_OVERLAY_STATIC_AFTER_SECONDS || '5.35');
 const OVERLAY_STATIC_AFTER_SECONDS = Math.max(3, Number.isFinite(rawOverlayStaticAfter) ? rawOverlayStaticAfter : 5.35);
 const OPENING_SECONDS = 2;
+const SPONSOR_SLIDE_LOCAL_START_SECONDS = 1.78;
+const SPONSOR_SLIDE_DURATION_SECONDS = 0.62;
 const NARRATION_SPEED = 1.2;
 const MUSIC_DUCK_VOLUME = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_VOLUME || '0.1');
 const MUSIC_DUCK_FADE_SECONDS = Number.parseFloat(process.env.ASNOTICIAS_REEL_MUSIC_DUCK_FADE_SECONDS || '1.15');
@@ -313,32 +316,25 @@ function watermarkSvg({ opacity, headlineY }) {
       transform="rotate(25 354 ${headlineY + 190})" preserveAspectRatio="xMidYMid meet"/>`;
 }
 
-function sponsorSvg({ opacity }) {
+function sponsorSvg({ progress }) {
   if (!story.sponsor || !sponsorLogoDataUri) return '';
   const x = 76;
   const y = HEIGHT - SPONSOR_FOOTER_BOTTOM_SAFE - SPONSOR_FOOTER_HEIGHT;
-  const width = WIDTH - x * 2;
   const height = SPONSOR_FOOTER_HEIGHT;
+  const blockHeight = HEIGHT - y;
+  const offsetY = Math.round(blockHeight * (1 - clamp(progress, 0, 1)));
   const logoBox = 86;
   const logoX = WIDTH - x - logoBox;
   const logoY = y + Math.round((height - logoBox) / 2);
-  const textX = x;
-  const name = truncate(story.sponsor.companyName, 24);
-  const tagline = truncate(story.sponsor.tagline, 40);
+  const copyRightX = logoX - 28;
+  const name = truncate(story.sponsor.companyName, 28);
+  const tagline = truncate(story.sponsor.tagline, 42);
   return `
-    <g opacity="${opacity.toFixed(3)}">
-      <defs>
-        <linearGradient id="sponsorFooterFade" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#020617" stop-opacity="0"/>
-          <stop offset="1" stop-color="#020617" stop-opacity="0.62"/>
-        </linearGradient>
-      </defs>
-      <rect x="0" y="${y - 54}" width="${WIDTH}" height="54" fill="url(#sponsorFooterFade)"/>
-      <rect x="0" y="${y}" width="${WIDTH}" height="${height}" fill="#020617" opacity="0.64"/>
-      <rect x="${x}" y="${y}" width="${width}" height="1" fill="#fff" opacity="0.16"/>
-      <text x="${textX}" y="${y + 27}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="13" font-weight="500" fill="#fff" opacity="0.70" letter-spacing="0">${esc(story.sponsor.disclosure)}</text>
-      <text x="${textX}" y="${y + 65}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="30" font-weight="800" fill="#fff" letter-spacing="0">${esc(name)}</text>
-      <text x="${textX}" y="${y + 96}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="20" font-weight="500" fill="#fff" opacity="0.80" letter-spacing="0">${esc(tagline)}</text>
+    <g transform="translate(0 ${offsetY})">
+      <rect x="0" y="${y}" width="${WIDTH}" height="${HEIGHT - y}" fill="#6f7378"/>
+      <text x="${x}" y="${y + 64}" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="15" font-weight="600" fill="#e5e7eb" letter-spacing="2.4">OFRECIMIENTO</text>
+      <text x="${copyRightX}" y="${y + 45}" text-anchor="end" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="21" font-weight="800" fill="#fff" letter-spacing="0">${esc(name)}</text>
+      <text x="${copyRightX}" y="${y + 75}" text-anchor="end" font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="21" font-weight="500" fill="#e5e7eb" letter-spacing="0">${esc(tagline)}</text>
       <image href="${sponsorLogoDataUri}" x="${logoX}" y="${logoY}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>
     </g>`;
 }
@@ -358,7 +354,7 @@ function mainOverlaySvg(t) {
   const logoIn = clamp((local - 0.08) / 0.62, 0, 1);
   const chipIn = clamp((local - 0.42) / 0.42, 0, 1);
   const headlineIn = clamp((local - 0.72) / 1.35, 0, 1);
-  const ctaIn = clamp((local - 1.78) / 0.62, 0, 1);
+  const ctaIn = clamp((local - SPONSOR_SLIDE_LOCAL_START_SECONDS) / SPONSOR_SLIDE_DURATION_SECONDS, 0, 1);
 
   const logoScale = 0.72 + easeOutBack(logoIn) * 0.28;
   const logoOpacity = logoIn ? 1 : 0;
@@ -374,9 +370,11 @@ function mainOverlaySvg(t) {
   const headlineFont = 62;
   const headlineLineHeight = 76;
   const sponsorTop = story.sponsor && sponsorLogoDataUri ? HEIGHT - SPONSOR_FOOTER_BOTTOM_SAFE - SPONSOR_FOOTER_HEIGHT : 0;
-  const adjustedCtaY = sponsorTop ? sponsorTop - 46 : HEIGHT - 112 - 238;
+  const sponsorCtaLift = sponsorTop ? 26 + SPONSOR_EDITORIAL_LIFT : 0;
+  const headlineCtaGap = sponsorTop ? 28 : 54;
+  const adjustedCtaY = sponsorTop ? sponsorTop - 46 - sponsorCtaLift : HEIGHT - 112 - 238;
   const headlineLines = wrapTextByChars(story.headline, 22, 5);
-  const headlineY = adjustedCtaY - (headlineLines.length * headlineLineHeight) - 54;
+  const headlineY = adjustedCtaY - (headlineLines.length * headlineLineHeight) - headlineCtaGap;
   const chipY = headlineY - 118;
   const lines = visibleLines(headlineLines, headlineIn);
   const ctaFullText = `${story.ctaPrefix} ${story.ctaBold}`;
@@ -421,7 +419,7 @@ function mainOverlaySvg(t) {
     <text x="${margin}" y="${adjustedCtaY}" opacity="${ctaOpacity.toFixed(3)}"
       font-family="Montserrat, Arial, Helvetica, sans-serif" font-size="28" font-weight="500"
       fill="#fff" letter-spacing="0">${ctaText}</text>
-    ${sponsorSvg({ opacity: ctaOpacity })}
+    ${sponsorSvg({ progress: ctaOpacity })}
   </svg>`;
 }
 
@@ -516,6 +514,14 @@ async function main() {
   const renderOutput = Number.isFinite(FIRST_FRAME_THUMB_SECONDS) && FIRST_FRAME_THUMB_SECONDS > 0
     ? renderPathWithSuffix(outputVideo, '.render-tmp')
     : outputVideo;
+  const sponsorFooterTop = story.sponsor && sponsorLogoDataUri ? HEIGHT - SPONSOR_FOOTER_BOTTOM_SAFE - SPONSOR_FOOTER_HEIGHT : HEIGHT;
+  const backgroundLift = Math.round((HEIGHT - sponsorFooterTop) / 2);
+  const sponsorSlideStart = OPENING_SECONDS + SPONSOR_SLIDE_LOCAL_START_SECONDS;
+  const sponsorSlideEnd = sponsorSlideStart + SPONSOR_SLIDE_DURATION_SECONDS;
+  // Keep this entrance on the same visual take: the sponsor bar and background lift slide together.
+  const backgroundLiftExpression = backgroundLift
+    ? `if(lt(t\\,${sponsorSlideStart.toFixed(3)})\\,0\\,if(gt(t\\,${sponsorSlideEnd.toFixed(3)})\\,-${backgroundLift}\\,-${backgroundLift}*(t-${sponsorSlideStart.toFixed(3)})/${SPONSOR_SLIDE_DURATION_SECONDS.toFixed(3)}))`
+    : '0';
   await renderOverlayFrames(duration);
 
   const audioFilter = [];
@@ -557,7 +563,7 @@ async function main() {
     `color=c=black:s=${WIDTH}x${HEIGHT}:d=${duration.toFixed(3)}[base]`,
     `[0:v]trim=duration=${duration.toFixed(3)},setpts=PTS-STARTPTS,scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},setsar=1[vid]`,
     `[${openingInputIndex}:v]scale=${WIDTH}:${HEIGHT},format=rgba[opening]`,
-    `[base][vid]overlay=0:0:eof_action=repeat[bg]`,
+    `[base][vid]overlay=0:${backgroundLiftExpression}:eof_action=repeat[bg]`,
     `[bg][opening]overlay=0:0:format=auto:eof_action=pass[with_opening]`,
     `[with_opening][1:v]overlay=0:0:format=auto:eof_action=repeat:repeatlast=1[v]`,
     ...audioFilter,
