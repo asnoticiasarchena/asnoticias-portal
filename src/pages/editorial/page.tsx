@@ -1277,6 +1277,22 @@ function isManualEditorialSuggestion(item: EditorialSuggestion) {
     || /\b(vamos|gerar|quero|publicar essa noticia|referencia do|referência do|prompt)\b/i.test(promptText);
 }
 
+function isEmailAlertEditorialSuggestion(item: EditorialSuggestion) {
+  const options = parseRecord(item.generationOptions);
+  const normalizedMarkers = [
+    options.trigger,
+    options.source,
+    options.sourceLabel,
+    item.sourceName,
+    item.reason,
+    item.sourceUrl,
+    ...item.tags,
+  ].map((value) => String(value || '').trim().toLowerCase()).join(' ');
+
+  return options.trigger === 'email_arrival'
+    || /email[_\s-]?alert|google[_\s-]?alert|google alerts|alerta de google|alerta do google/.test(normalizedMarkers);
+}
+
 function getManualSuggestionPrompt(summary: string, generationOptions?: Record<string, unknown>) {
   const manualContext = parseRecord(generationOptions?.manualContext);
   const userPrompt = String(manualContext.userPrompt || '').trim();
@@ -4627,7 +4643,7 @@ export default function EditorialPage() {
   }, [postMetrics, posts, query, sortDirection, sortKey, statusFilter]);
 
   const radarSourceSuggestions = useMemo(() => (
-    editorialSuggestions.filter((item) => !isManualEditorialSuggestion(item))
+    editorialSuggestions.filter((item) => !isManualEditorialSuggestion(item) && !isEmailAlertEditorialSuggestion(item))
   ), [editorialSuggestions]);
 
   const radarTerritoryOptions = useMemo(() => (

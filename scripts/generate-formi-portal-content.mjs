@@ -42,7 +42,6 @@ const PEXELS_API_KEY = readEnv('PEXELS_API_KEY', 'PEXELS_KEY');
 const DATABASE_URL = normalizeDatabaseUrlForPool(readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL'));
 const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL');
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
-const MIN_INTERVAL_MINUTES = Number.parseInt(process.env.AUTOMATION_MIN_INTERVAL_MINUTES || '10', 10);
 const EDITORIAL_MAX_ATTEMPTS = Number.parseInt(process.env.EDITORIAL_MAX_ATTEMPTS || '5', 10);
 const EDITORIAL_ATTEMPT_BATCH_SIZE = Number.parseInt(process.env.EDITORIAL_ATTEMPT_BATCH_SIZE || '5', 10);
 const DB_QUERY_RETRY_ATTEMPTS = Number.parseInt(process.env.DB_QUERY_RETRY_ATTEMPTS || '5', 10);
@@ -2806,17 +2805,6 @@ async function collectResearchItemWindows() {
     primary: { minutes: primaryMinutes, label: formatRecentNewsWindowLabel(primaryMinutes), items: primaryItems },
     fallback: { minutes: fallbackMinutes, label: formatRecentNewsWindowLabel(fallbackMinutes), items: fallbackItems },
   };
-}
-
-async function shouldSkipForInterval(pool) {
-  if (!pool || !Number.isFinite(MIN_INTERVAL_MINUTES) || MIN_INTERVAL_MINUTES <= 0) return false;
-  const { rows } = await queryWithRetry(pool,
-    "select max(created_at) as last_created_at from public.posts where source_kind = 'automation' and deleted_at is null",
-    [],
-    'intervalo da automação',
-  );
-  const last = rows[0]?.last_created_at ? new Date(rows[0].last_created_at).getTime() : 0;
-  return Boolean(last && Date.now() - last < MIN_INTERVAL_MINUTES * 60 * 1000);
 }
 
 async function sourceAlreadyUsed(pool, url) {
@@ -8560,12 +8548,6 @@ async function main() {
       const recentTopics = await fetchRecentTopics(pool);
       const usedSourceUrls = await fetchUsedSourceUrls(pool);
       await generatePostFromManualSuggestion(pool, MANUAL_SUGGESTION_ID, internalLinks, recentTopics, usedSourceUrls);
-      return;
-    }
-
-    if (await shouldSkipForInterval(pool)) {
-      console.log(`Última automação tem menos de ${MIN_INTERVAL_MINUTES} minutos. Nada a fazer.`);
-      await writeSkippedManifest('min_interval');
       return;
     }
 
