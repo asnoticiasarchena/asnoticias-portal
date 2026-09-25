@@ -1235,7 +1235,7 @@ async function normalizeImageToSixteenByNine(inputBuffer, source = 'imagem') {
 
 function isLikelyWeakCoverImageCandidate(candidateUrl = '', candidateCaption = '') {
   const text = normalizeText(`${candidateUrl} ${candidateCaption}`);
-  return /(placeholder|default|favicon|avatar|icone|icon|perfil|profile|author|image not found|not found|generic|stock|template|newsletter|plantillas|plantilla|podcast|esquelas|hamburguesa|modulo_|m[oó]dulo_|educar en la verdad|qui[eé]n es qui[eé]n|talento femenino|screenshot|screen|captura|pantalla|whatsapp|telegram|tweet|post-card|card-noticia|text-heavy|texto sobreimpreso|infograf[ií]a|cartela|frame|thumbnail)/i.test(text)
+  return /(1px|spacer|placeholder|default|favicon|avatar|icone|icon|perfil|profile|author|image not found|not found|generic|stock|template|newsletter|plantillas|plantilla|podcast|esquelas|hamburguesa|modulo_|m[oó]dulo_|educar en la verdad|qui[eé]n es qui[eé]n|talento femenino|screenshot|screen|captura|pantalla|whatsapp|telegram|tweet|post-card|card-noticia|text-heavy|texto sobreimpreso|infograf[ií]a|cartela|frame|thumbnail)/i.test(text)
     || /\.svg(?:$|[?#])/i.test(String(candidateUrl || ''));
 }
 
@@ -1463,7 +1463,7 @@ function isManualRequestedCoverCandidate(candidate = {}) {
 }
 
 function isDirectSourceCoverCandidate(candidate = {}) {
-  return /source_article_image|source_article_figure|source_article_img|source_similar_article_image|manual_source_image|subject_visual_search_image/i.test(String(candidate?.source || ''));
+  return /source_article_image|source_article_figure|source_article_img|source_similar_article_image|manual_source_image|subject_visual_search_image|public_subject_image|ai_public_visual_image/i.test(String(candidate?.source || ''));
 }
 
 function isReferenceCoverCandidate(candidate = {}) {
@@ -2237,6 +2237,46 @@ function extractImagesFromMarkup(markup, baseUrl, options = {}) {
   }
 
   return images.slice(0, 8);
+}
+
+function extractPublicImagesFromFullMarkup(markup, baseUrl) {
+  const html = String(markup || '');
+  const images = [];
+  const seen = new Set();
+  const add = (url, caption = '', source = 'public_subject_page_image') => {
+    const normalizedUrl = normalizePublicUrl(url, baseUrl);
+    if (!normalizedUrl || seen.has(normalizedUrl)) return;
+    if (isLikelyWeakCoverImageCandidate(normalizedUrl, caption)) return;
+    seen.add(normalizedUrl);
+    images.push({
+      imageUrl: normalizedUrl,
+      caption: cleanMarkdownLabel(caption, 'Imagen pública relacionada al tema.'),
+      source,
+    });
+  };
+
+  const metaImage = extractImageUrlFromMarkup(html, baseUrl);
+  const metaCaption = extractMetaContent(html, ['og:title', 'twitter:title']);
+  add(metaImage, metaCaption, 'public_subject_page_meta_image');
+
+  for (const img of html.matchAll(/<img\b[^>]*>/gi)) {
+    const tag = img[0];
+    if (/<(?:svg|use)\b/i.test(tag)) continue;
+    const src = tag.match(/(?:data-src|data-original|data-lazy-src|src)=["']([^"']+)["']/i)?.[1]
+      || tag.match(/srcset=["']([^"'\s,]+)[^"']*["']/i)?.[1];
+    const alt = tag.match(/alt=["']([^"']*)["']/i)?.[1] || '';
+    const title = tag.match(/title=["']([^"']*)["']/i)?.[1] || '';
+    let fileName = '';
+    try {
+      fileName = decodeURIComponent(new URL(normalizePublicUrl(src, baseUrl)).pathname.split('/').pop() || '');
+    } catch {
+      fileName = '';
+    }
+    add(src, [alt, title, fileName].filter(Boolean).join(' · '), 'public_subject_page_image');
+    if (images.length >= 18) break;
+  }
+
+  return images.slice(0, 18);
 }
 
 function extractEmbedsFromMarkup(markup, baseUrl) {
@@ -4157,6 +4197,310 @@ function subjectVisualItemLooksRelevant(item = {}, article = {}, query = '') {
   return false;
 }
 
+function publicSubjectImageLooksRelevant(candidate = {}, article = {}, researchItems = []) {
+  const articleText = getArticleVisualSearchText(article, researchItems);
+  const candidateText = normalizeText([
+    candidate.url,
+    candidate.caption,
+    candidate.sourceName,
+    candidate.sourceUrl,
+    candidate.query,
+  ].filter(Boolean).join(' '));
+  if (!candidateText) return false;
+
+  const territory = getArticleTerritoryLabel(article, researchItems);
+  const territoryKey = normalizeText(territory);
+  const subjects = getArticleSubjects(article)
+    .filter((subject) => !/(as noticias|regi[oó]n de murcia|murcia|espa[ñn]a|valle de ricote|google news)/i.test(subject))
+    .filter((subject) => !territoryKey || normalizeText(subject) !== territoryKey);
+  const tokens = getSpecificContentTokens([
+    article.title,
+    article.subtitle,
+    article.summary,
+  ].filter(Boolean).join(' ')).slice(0, 8);
+  const hits = tokens.filter((token) => candidateText.includes(normalizeText(token))).length;
+  const hasSubjectHit = subjects.some((subject) => candidateText.includes(subject));
+  const hasTerritoryHit = Boolean(territoryKey && candidateText.includes(territoryKey));
+  const contextualAllowed = articleCanUseContextualPublicSubjectImage(article, researchItems);
+  const officialLocalVisual = /official_government|territory_public|public_subject|ayuntamiento|municipio|turismo|plaza|pueblo|ciudad|sede|fachada/i.test([
+    candidate.source,
+    candidate.sourceTier,
+    candidate.sourceName,
+    candidate.caption,
+    candidate.url,
+  ].filter(Boolean).join(' '));
+
+  if (hasSubjectHit && (contextualAllowed || hits >= 1)) return true;
+  if (hits >= 3) return true;
+  if (isMunicipalAdministrativeArticle(article, researchItems) && hasTerritoryHit && officialLocalVisual) return true;
+  if (contextualAllowed && hasTerritoryHit && hits >= 1 && officialLocalVisual) return true;
+  if (contextualAllowed && /municipal|ayuntamiento|pleno|servicio publico|servicio p[uú]blico|tasa|ibi|residuos|fiscal|tribut/i.test(articleText) && officialLocalVisual) return true;
+  return false;
+}
+
+function buildPublicSubjectImagePageUrls(article = {}, researchItems = []) {
+  const urls = new Map();
+  const add = (url, label = '', tier = '') => {
+    const normalizedUrl = normalizePublicUrl(url);
+    if (!normalizedUrl) return;
+    urls.set(normalizedUrl, { url: normalizedUrl, label, tier });
+  };
+  const territory = getArticleTerritoryLabel(article, researchItems);
+  const territoryKey = normalizeTerritoryKey(territory);
+  const primaryHost = (() => {
+    try {
+      const primaryUrl = normalizePublicUrl(article.primarySourceUrl || researchItems[0]?.link || researchItems[0]?.sourceUrl);
+      return primaryUrl ? new URL(primaryUrl).hostname.replace(/^www\./i, '') : '';
+    } catch {
+      return '';
+    }
+  })();
+
+  for (const item of researchItems.slice(0, 5)) {
+    const itemUrl = normalizePublicUrl(item?.link || item?.sourceUrl);
+    if (!itemUrl) continue;
+    if (/official_government|official_social|local_priority|regional_media/i.test(String(item?.sourceTier || ''))) {
+      add(itemUrl, item.sourceName || item.title || '', item.sourceTier || '');
+      try {
+        const origin = new URL(itemUrl).origin;
+        add(origin, item.sourceName || item.title || '', item.sourceTier || '');
+      } catch {
+        // Ignore invalid URLs already normalized above.
+      }
+    }
+  }
+
+  for (const [name, url, tier] of SOURCES) {
+    const sourceTerritory = normalizeTerritoryLabel(name.replace(/^(?:Ayuntamiento|Instagram oficial Ayuntamiento|Facebook oficial Ayuntamiento|X oficial Ayuntamiento|YouTube oficial Ayuntamiento)\s+de\s+/i, ''), '');
+    const nameKey = normalizeTerritoryKey(name);
+    const sourceHost = (() => {
+      try { return new URL(url).hostname.replace(/^www\./i, ''); } catch { return ''; }
+    })();
+    const matchesTerritory = territoryKey && (nameKey.includes(territoryKey) || normalizeTerritoryKey(sourceTerritory) === territoryKey);
+    const matchesPrimaryHost = primaryHost && sourceHost && (primaryHost === sourceHost || primaryHost.endsWith(`.${sourceHost}`) || sourceHost.endsWith(`.${primaryHost}`));
+    if (!matchesTerritory && !matchesPrimaryHost) continue;
+    if (!/official_government|local_priority|regional_media/i.test(tier)) continue;
+    add(url, name, tier);
+  }
+
+  const expanded = new Map(urls);
+  for (const item of urls.values()) {
+    try {
+      const base = new URL(item.url).origin;
+      if (territory && CORE_PUEBLOS.has(territory)) {
+        add(`${base}/turismo/`, item.label, item.tier);
+        add(`${base}/municipio/`, item.label, item.tier);
+        add(`${base}/galeria/`, item.label, item.tier);
+      }
+    } catch {
+      // Ignore.
+    }
+  }
+
+  return Array.from(new Map([...expanded, ...urls]).values()).slice(0, 10);
+}
+
+async function discoverPublicSubjectImageCandidates(article = {}, researchItems = [], usedCoverImageKeys = new Set()) {
+  const pages = buildPublicSubjectImagePageUrls(article, researchItems);
+  const candidates = [];
+  const seen = new Set();
+
+  for (const page of pages) {
+    try {
+      const response = await fetchWithTimeout(page.url, 14000, {
+        headers: {
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'User-Agent': EDITORIAL_USER_AGENT,
+        },
+      });
+      if (!response.ok) continue;
+      const contentType = response.headers.get('content-type') || '';
+      if (!/html|xml|text/i.test(contentType)) continue;
+      const html = await responseTextWithCharset(response);
+      const images = extractPublicImagesFromFullMarkup(html, page.url);
+      for (const image of images) {
+        const imageUrl = normalizePublicUrl(image.imageUrl, page.url);
+        if (!imageUrl || seen.has(imageUrl)) continue;
+        const key = normalizeCoverImageIdentityUrl(imageUrl);
+        if (key && usedCoverImageKeys.has(key)) continue;
+        const candidate = {
+          url: imageUrl,
+          caption: cleanMarkdownLabel(
+            image.caption || `Imagen pública localizada en ${page.label || inferSourceNameFromUrl(page.url, 'fuente pública')}.`,
+            'Imagen pública relacionada al tema.',
+          ),
+          source: 'public_subject_image',
+          sourceName: page.label || inferSourceNameFromUrl(page.url, 'fuente pública'),
+          sourceUrl: page.url,
+          sourceTier: page.tier || 'public_subject_search',
+          query: page.label || page.url,
+        };
+        if (!publicSubjectImageLooksRelevant(candidate, article, researchItems)) continue;
+        seen.add(imageUrl);
+        candidates.push(candidate);
+      }
+    } catch (error) {
+      console.warn(`Falha ao buscar imagem pública do assunto (${page.url}): ${error.message}`);
+    }
+    if (candidates.length >= 10) break;
+  }
+
+  return candidates.slice(0, 10);
+}
+
+function normalizeAiPublicVisualCandidate(candidate = {}) {
+  const genericUrl = candidate?.url || '';
+  const genericUrlLooksImage = /\.(?:jpe?g|png|webp|avif)(?:[?#].*)?$/i.test(String(genericUrl || ''));
+  const rawImageUrl = candidate?.imageUrl || candidate?.image || candidate?.image_url || (genericUrlLooksImage ? genericUrl : '');
+  const rawPageUrl = candidate?.pageUrl || candidate?.sourceUrl || candidate?.source_url || (genericUrlLooksImage ? '' : genericUrl);
+  const sourceUrl = normalizePublicUrl(rawPageUrl);
+  const imageUrl = normalizePublicUrl(rawImageUrl, sourceUrl || undefined);
+  if (!sourceUrl && !imageUrl) return null;
+  return {
+    imageUrl,
+    sourceUrl: sourceUrl || imageUrl,
+    title: cleanMarkdownLabel(candidate?.title || candidate?.caption || candidate?.description || '', '').slice(0, 220),
+    sourceName: cleanMarkdownLabel(candidate?.sourceName || inferSourceNameFromUrl(sourceUrl || imageUrl, 'Búsqueda visual pública'), '').slice(0, 120),
+    caption: cleanMarkdownLabel(candidate?.caption || candidate?.description || candidate?.title || '', '').slice(0, 260),
+    reason: cleanMarkdownLabel(candidate?.reason || '', '').slice(0, 260),
+  };
+}
+
+async function discoverAiPublicVisualCandidates(article = {}, researchItems = [], usedCoverImageKeys = new Set()) {
+  if (EDITORIAL_AI_SEARCH_DISABLED || !OPENAI_API_KEY) return [];
+  const title = cleanMarkdownLabel(article.title || '', '').slice(0, 220);
+  const summary = cleanMarkdownLabel(article.summary || article.subtitle || '', '').slice(0, 520);
+  if (!title && !summary) return [];
+  const territory = getArticleTerritoryLabel(article, researchItems);
+  const sourceContext = (researchItems || []).slice(0, 4).map((item, index) => {
+    const itemUrl = normalizePublicUrl(item?.link || item?.sourceUrl);
+    return `${index + 1}. ${item?.sourceName || inferSourceNameFromUrl(itemUrl, 'Fuente')} - ${item?.title || item?.sourceTitle || ''}\n${itemUrl || ''}`;
+  }).join('\n');
+  const prompt = `
+Busca en la web imágenes públicas reales que puedan servir como portada editorial de AS Noticias.
+
+La búsqueda debe ser por el asunto concreto de la noticia, no solo por el territorio. Puede ser una persona, institución, edificio, evento, equipo, producto, calle, servicio público, objeto o lugar citado.
+
+Orden editorial:
+- Prioriza imágenes publicadas dentro del artículo/fuente, galerías oficiales, páginas institucionales, perfiles oficiales o páginas públicas directamente relacionadas.
+- Si no hay imagen exacta, busca una imagen pública contextual claramente relacionada con el tema.
+- No devuelvas carteles, flyers, screenshots, logos aislados, banners, imágenes genéricas, imágenes de otra noticia que contradigan el contexto ni fotos solo porque son del mismo pueblo.
+- Para accidentes, sucesos, detenciones, incendios, emergencias o resultados deportivos, exige relación visual concreta; no sirve una foto genérica del municipio.
+- Si encuentras una URL directa de imagen real, úsala en imageUrl. Si solo encuentras la página donde está la imagen, usa pageUrl. No inventes URLs.
+- No uses Pexels ni bancos de stock en esta etapa.
+
+Noticia:
+Título: ${title}
+Resumen: ${summary}
+Territorio: ${territory || 'no indicado'}
+Categoría/tags: ${[
+    article.categoryTopic,
+    article.category,
+    ...(Array.isArray(article.tags) ? article.tags : []),
+  ].filter(Boolean).join(', ')}
+
+Fuentes conocidas:
+${sourceContext || 'Sin fuentes adicionales.'}
+
+Devuelve solo JSON:
+{
+  "candidates": [
+    {
+      "title": "qué muestra la imagen",
+      "imageUrl": "URL directa de imagen si existe",
+      "pageUrl": "URL pública donde aparece la imagen",
+      "sourceName": "fuente pública",
+      "caption": "leyenda breve",
+      "reason": "por qué representa esta noticia"
+    }
+  ]
+}
+`;
+
+  try {
+    const response = await fetchOpenAiWithRetry('busca visual pública assistida', 'https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: OPENAI_CHAT_MODEL,
+        input: prompt,
+        tools: [{ type: 'web_search_preview' }],
+        tool_choice: 'auto',
+        max_output_tokens: 1500,
+      }),
+    }, 1);
+    const payload = await response.json();
+    const text = extractResponsesText(payload);
+    let parsed = {};
+    try {
+      parsed = JSON.parse(text || '{}');
+    } catch {
+      const jsonText = extractFirstJsonObject(text);
+      parsed = jsonText ? JSON.parse(jsonText) : {};
+    }
+    const normalizedCandidates = (Array.isArray(parsed?.candidates) ? parsed.candidates : [])
+      .map(normalizeAiPublicVisualCandidate)
+      .filter(Boolean)
+      .slice(0, 8);
+    const candidates = [];
+    const seen = new Set();
+    const addCandidate = (url, candidate, caption = '') => {
+      const imageUrl = normalizePublicUrl(url, candidate.sourceUrl);
+      if (!imageUrl || seen.has(imageUrl)) return;
+      const key = normalizeCoverImageIdentityUrl(imageUrl);
+      if (key && usedCoverImageKeys.has(key)) return;
+      const visualCandidate = {
+        url: imageUrl,
+        caption: cleanMarkdownLabel(
+          caption || candidate.caption || candidate.title || candidate.reason || 'Imagen pública relacionada al tema.',
+          'Imagen pública relacionada al tema.',
+        ),
+        source: 'ai_public_visual_image',
+        sourceName: candidate.sourceName || inferSourceNameFromUrl(candidate.sourceUrl, 'Búsqueda visual pública'),
+        sourceUrl: candidate.sourceUrl,
+        sourceTier: 'ai_public_visual_search',
+        query: `${title} ${territory}`.trim(),
+      };
+      if (!publicSubjectImageLooksRelevant(visualCandidate, article, researchItems)) return;
+      seen.add(imageUrl);
+      candidates.push(visualCandidate);
+    };
+
+    for (const candidate of normalizedCandidates) {
+      if (candidate.imageUrl) {
+        addCandidate(candidate.imageUrl, candidate);
+      }
+      if (!candidate.sourceUrl || candidates.length >= 10) continue;
+      try {
+        const responseFromPage = await fetchWithTimeout(candidate.sourceUrl, 12000, {
+          headers: {
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'User-Agent': EDITORIAL_USER_AGENT,
+          },
+        });
+        if (!responseFromPage.ok) continue;
+        const contentType = responseFromPage.headers.get('content-type') || '';
+        if (!/html|xml|text/i.test(contentType)) continue;
+        const html = await responseTextWithCharset(responseFromPage);
+        const pageImages = extractPublicImagesFromFullMarkup(html, candidate.sourceUrl);
+        for (const image of pageImages.slice(0, 6)) {
+          addCandidate(image.imageUrl, candidate, image.caption || candidate.caption);
+        }
+      } catch (error) {
+        console.warn(`Falha ao abrir página de busca visual pública (${candidate.sourceUrl}): ${error.message}`);
+      }
+      if (candidates.length >= 10) break;
+    }
+    return candidates.slice(0, 10);
+  } catch (error) {
+    console.warn(`Busca visual pública assistida indisponível: ${error.message}`);
+    return [];
+  }
+}
+
 async function discoverSubjectVisualCandidates(article = {}, researchItems = [], usedCoverImageKeys = new Set()) {
   const queries = buildSubjectVisualSearchQueries(article, researchItems);
   const primaryUrls = new Set(
@@ -4458,6 +4802,8 @@ Reglas:
 - Rechaza si parece foto de otra noticia, anuncio, motor/coche, deporte, comida, salud, cartelera u otro tema no mencionado por el artículo.
 - Rechaza si es logo, icono, banner, card, flyer, collage, screenshot, publicidad o imagen genérica.
 - Si la fuente es subject_visual_search_image, acepta solo si la imagen se relaciona con el asunto concreto buscado. No basta que sea del mismo municipio o de la misma persona si el contexto visual contradice el hecho central; por ejemplo, no aceptes una foto de accidente para un evento cultural ni una foto de evento para una emergencia.
+- Si la fuente es ai_public_visual_image, aplica el mismo criterio de búsqueda visual pública: debe representar el asunto, persona, institución, lugar, evento, equipo, producto, objeto o acción de la noticia, con buena calidad y proporción usable. Rechaza coincidencias flojas o solo territoriales.
+- Si la fuente es public_subject_image, acepta una imagen pública real del asunto, lugar, institución, persona, evento u objeto citado. Para temas municipales/administrativos rutinarios, una foto real del ayuntamiento, sede, plaza o municipio citado es preferible a documentos falsos o IA. Rechaza si solo coincide el municipio pero contradice el contexto sensible de la noticia.
 - Si la fuente es Pexels o stock_contextual, acepta una fotografía real contextual cuando representa de forma limpia la categoría, el lugar general o la acción principal de la noticia sin inventar identidades, logos, equipos, marcadores ni detalles factuales.
 - Si la noticia nombra personas públicas, la imagen debe mostrar esas personas o un contexto municipal/público directamente vinculado; no aceptes objetos ajenos.
 
@@ -4523,6 +4869,7 @@ function buildGeneratedCoverPrompt(article, referenceInputs = []) {
     article.primarySourceUrl,
     Array.isArray(article.tags) ? article.tags.join(' ') : '',
   ].join(' '));
+  const municipalAdministrativeCover = isMunicipalAdministrativeArticle(article);
 
   const noReferenceRule = subjectType === 'person'
     ? 'No public image file was available in the payload. If the story names a public person but no real visual reference was found, do not fabricate a recognizable face or pretend to show that exact person. Create a concrete documentary-style contextual scene tied to the office, place, institution, action or public setting of the story, without fake identity details.'
@@ -4544,6 +4891,7 @@ ${articleContext}
 
 ${referenceRule}
 ${subjectRule}
+${municipalAdministrativeCover ? 'For municipal administrative, fiscal, tax, public notice or waste-service stories, do not create staged paperwork, fake forms, fake stamps, symbolic desks, castle backgrounds, abstract offices or invented documents. If AI is unavoidable, create a realistic local press photo of the named municipality: town hall exterior, municipal public-service setting, street/plaza context, or citizens at a real-looking municipal office, with no readable fake text.' : ''}
 
 Create a polished, premium editorial news cover in 16:9. The result must look like the approved AS Noticias standard: specific subject, brand/person/product visible, tasteful composition, realistic light, no generic stock look.
 
@@ -4990,6 +5338,56 @@ function articleLooksTooSpecificForStockCover(article = {}) {
     || extractNamedSubjects(text).length >= 3;
 }
 
+function getArticleVisualSearchText(article = {}, researchItems = []) {
+  return normalizeText([
+    article.title,
+    article.subtitle,
+    article.summary,
+    article.primarySourceName,
+    article.primarySourceUrl,
+    article.categoryTopic,
+    article.category,
+    article?.editorial_meta?.territory,
+    ...(Array.isArray(article.tags) ? article.tags : []),
+    ...(Array.isArray(researchItems) ? researchItems.slice(0, 4).flatMap((item) => [
+      item?.title,
+      item?.description,
+      item?.sourceName,
+      item?.territory,
+      item?.link,
+      item?.sourceUrl,
+    ]) : []),
+  ].filter(Boolean).join(' '));
+}
+
+function getArticleTerritoryLabel(article = {}, researchItems = []) {
+  const fromMeta = normalizeTerritoryLabel(article?.editorial_meta?.territory || article?.territory || '', '');
+  if (fromMeta && fromMeta !== 'Interés general') return fromMeta;
+  const fromTags = Array.isArray(article.tags)
+    ? article.tags.map((tag) => normalizeTerritoryLabel(tag, '')).find((label) => label && label !== 'Interés general')
+    : '';
+  if (fromTags) return fromTags;
+  const fromItems = Array.isArray(researchItems)
+    ? researchItems.map((item) => normalizeTerritoryLabel(item?.territory || inferItemTerritory(item), '')).find((label) => label && label !== 'Interés general')
+    : '';
+  return fromItems || '';
+}
+
+function isMunicipalAdministrativeArticle(article = {}, researchItems = []) {
+  const text = getArticleVisualSearchText(article, researchItems);
+  const hasMunicipalSource = /\b(ayuntamiento|borm|bolet[ií]n oficial|sede electr[oó]nica|padr[oó]n|padrones|municipal|tribut|fiscal|impuesto|ibi|tasa|tasas|residuos|recogida de residuos|catastro|liquidaci[oó]n|aprobaci[oó]n inicial|aprobaci[oó]n definitiva)\b/i.test(text);
+  const hasLocalTerritory = CORE_PUEBLOS.has(getArticleTerritoryLabel(article, researchItems));
+  return hasMunicipalSource && hasLocalTerritory;
+}
+
+function articleCanUseContextualPublicSubjectImage(article = {}, researchItems = []) {
+  const text = getArticleVisualSearchText(article, researchItems);
+  if (isSpecificSportsResultArticle(article)) return false;
+  if (/\b(accidente|incendio|rescate|detenido|detenida|fallece|muere|desaparecid|herid[oa]s?|atraco|agresi[oó]n|violencia|delito|guardia civil|polic[ií]a|112|emergencia)\b/i.test(text)) return false;
+  if (/\b(partido|marcador|gol|descuento|victoria|derrota|empate|jornada|liga|torneo|campeonato)\b/i.test(text)) return false;
+  return true;
+}
+
 function isSpecificSportsResultArticle(article = {}) {
   const text = normalizeText([
     article.title,
@@ -5016,6 +5414,7 @@ function articleRequiresConcreteCoverBeforeAi(article = {}) {
     ...(Array.isArray(article.tags) ? article.tags : []),
   ].filter(Boolean).join(' '));
   return /\b(cine de verano|cine aroca|cinearoca|cartelera|pelicula|peliculas|film|largometraje|proyeccion|sesion|estreno|producto|packaging|envase|logo|logotipo|marca|persona|alcalde|alcaldesa|concejal|pregonera|detenido|accidente|incendio|rescate|fallece|muere)\b/.test(text)
+    || isMunicipalAdministrativeArticle(article)
     || isSpecificSportsResultArticle(article)
     || articleLooksTooSpecificForStockCover(article);
 }
@@ -5024,7 +5423,7 @@ function buildPexelsCoverQueries(article = {}, researchItems = []) {
   const queries = [];
   const add = (value) => {
     const cleaned = cleanMarkdownLabel(value, '')
-      .replace(/\b(ayuntamiento|noticia|noticias|regi[oó]n|region|seg[uú]n|hoy|ayer|ma[ñn]ana)\b/gi, ' ')
+      .replace(/\b(noticia|noticias|regi[oó]n|region|seg[uú]n|hoy|ayer|ma[ñn]ana)\b/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     if (cleaned.length >= 4 && !queries.some((query) => normalizeText(query) === normalizeText(cleaned))) {
@@ -5042,6 +5441,13 @@ function buildPexelsCoverQueries(article = {}, researchItems = []) {
   const territory = normalizeTerritoryLabel(article?.editorial_meta?.territory || article?.territory || (Array.isArray(article.tags) ? article.tags.find((tag) => TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(tag))) : ''), '');
   if (territory && territory !== 'Interés general') add(`${territory} Murcia España`);
 
+  if (isMunicipalAdministrativeArticle(article, researchItems)) {
+    add('ayuntamiento pueblo España');
+    add('edificio municipal España');
+    add('administración municipal España');
+    add('oficina municipal España');
+    add('pueblo español ayuntamiento');
+  }
   if (/\b(formaci[oó]n profesional|fp|alumnado|aula|educaci[oó]n|curso|estudiantes)\b/.test(text)) add('aula formación profesional España');
   if (/\b(salud|sanidad|hospital|embarazo|alcohol fetal|prevenci[oó]n)\b/.test(text)) add('salud pública España');
   if (/\b(murcia|regi[oó]n de murcia|carm)\b/.test(text)) add('Murcia España ciudad');
@@ -6069,6 +6475,8 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     if (/manual_inline_image/i.test(candidate.source)) score += 30;
     if (/source_article_image|source_similar_article_image/i.test(candidate.source)) score += isArticleBodyImageCandidate(candidate) ? 34 : 5;
     if (/subject_visual_search_image/i.test(candidate.source)) score += 18;
+    if (/public_subject_image/i.test(candidate.source)) score += 16;
+    if (/ai_public_visual_image/i.test(candidate.source)) score += 15;
     if (/source_reference_cover/i.test(candidate.source)) score += 7;
     if (/pexels_contextual_image/i.test(candidate.source)) score += articleLooksTooSpecificForStockCover(article) ? -8 : 9;
     if (/visual_reference/i.test(candidate.source)) score += hasConcreteVisualSubject ? 7 : -4;
@@ -6141,6 +6549,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     : articleRequiresConcreteCoverBeforeAi(article);
   const buildEmergencyGeneratedCoverArticle = (reason = '') => {
     const sportsResult = isSpecificSportsResultArticle(article);
+    const municipalAdministrative = isMunicipalAdministrativeArticle(article, researchItems);
     return {
       ...article,
       imagePrompt: [
@@ -6149,7 +6558,9 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
         'Genera una portada editorial 16:9 realista, limpia y profesional. No incluyas texto, titulares, carteles, logos inventados, marcas inventadas, rostros reconocibles inventados ni detalles factuales no verificados.',
         sportsResult
           ? 'Si la pauta es deportiva y no hay foto real del partido, usa una escena neutral de recurso: campo, balón, portería, grada o detalle deportivo sin escudos, jugadores identificables, marcador ni equipaciones concretas.'
-          : 'Usa una escena contextual y neutra relacionada con el tema, el lugar o la acción principal, sin simular documentos, personas o entidades específicas si no están en la referencia.',
+          : municipalAdministrative
+            ? 'Si la pauta es municipal/administrativa, no hagas mesa con papeles falsos, formularios inventados, sellos, castillos ni metáforas fiscales. Usa una escena local de prensa: exterior del ayuntamiento, plaza municipal, ventanilla pública realista o contexto urbano del pueblo, sin texto legible inventado.'
+            : 'Usa una escena contextual y neutra relacionada con el tema, el lugar o la acción principal, sin simular documentos, personas o entidades específicas si no están en la referencia.',
         reason ? `Motivo del fallback: ${reason}` : '',
       ].filter(Boolean).join('\n\n'),
     };
@@ -6205,6 +6616,14 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const subjectVisualCandidates = await discoverSubjectVisualCandidates(article, researchItems, usedCoverImageKeys);
   const subjectVisualCover = await tryUseRawCoverCandidates(subjectVisualCandidates, 'Usou imagem pública encontrada por busca temática antes do Pexels');
   if (subjectVisualCover) return subjectVisualCover;
+
+  const publicSubjectCandidates = await discoverPublicSubjectImageCandidates(article, researchItems, usedCoverImageKeys);
+  const publicSubjectCover = await tryUseRawCoverCandidates(publicSubjectCandidates, 'Usou imagem pública do assunto antes do Pexels');
+  if (publicSubjectCover) return publicSubjectCover;
+
+  const aiPublicVisualCandidates = await discoverAiPublicVisualCandidates(article, researchItems, usedCoverImageKeys);
+  const aiPublicVisualCover = await tryUseRawCoverCandidates(aiPublicVisualCandidates, 'Usou imagem pública encontrada por busca visual antes do Pexels');
+  if (aiPublicVisualCover) return aiPublicVisualCover;
 
   const referenceCoverCandidates = sortedCandidates
     .filter((candidate) => isReferenceCoverCandidate(candidate))
@@ -6501,6 +6920,11 @@ function hasAcceptedFallbackCover(post = {}) {
   return /^(pexels_contextual_image|generated|generated_from_reference|generated_last_resort)$/i.test(coverSource);
 }
 
+function hasAiGeneratedCover(post = {}) {
+  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
+  return /^generated/i.test(String(meta.coverImageSource || ''));
+}
+
 function evaluateAutomaticPublicationGuard(post, researchItems = [], sourceSupport = {}) {
   if (!isRadarAutomationPost(post)) {
     return { ok: true, reasons: [] };
@@ -6511,12 +6935,17 @@ function evaluateAutomaticPublicationGuard(post, researchItems = [], sourceSuppo
   const sourceLevel = String(sourceSupport?.level || '');
   const needsConcreteCover = articleRequiresConcreteCoverBeforeAi(post);
   const specificSportsResult = isSpecificSportsResultArticle(post);
+  const municipalAdministrative = isMunicipalAdministrativeArticle(post, researchItems);
   const hasConcreteCover = hasConcreteRealCover(post);
 
   if (needsConcreteCover && !hasConcreteCover && !hasAcceptedFallbackCover(post)) {
     reasons.add(specificSportsResult
       ? 'specific_sports_result_requires_real_cover'
       : 'specific_topic_requires_real_cover');
+  }
+
+  if (municipalAdministrative && hasAiGeneratedCover(post)) {
+    reasons.add('municipal_administrative_cover_requires_public_or_pexels_image');
   }
 
   if (
