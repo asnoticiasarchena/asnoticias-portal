@@ -12,20 +12,37 @@ const githubWorkflowId = readEnv('GITHUB_EDITORIAL_WORKFLOW_ID') || 'asnoticias-
 const githubReelsWorkflowId = readEnv('GITHUB_REELS_WORKFLOW_ID') || 'asnoticias-portal-reels.yml';
 const githubArticleReelsWorkflowId = readEnv('GITHUB_ARTICLE_REELS_WORKFLOW_ID') || 'asnoticias-portal-article-reels.yml';
 const allowedPublicationModes = new Set(['now', 'scheduled', 'review']);
-const allowedChannels = new Set(['push', 'email', 'whatsapp_channel', 'instagram_story', 'instagram_feed', 'x_twitter', 'youtube', 'tiktok', 'linkedin', 'threads', 'facebook']);
-const defaultChannels: Record<string, boolean> = {
+const ruleBasedPublicationChannels: Record<string, boolean> = {
   push: true,
   email: true,
   whatsapp_channel: true,
   instagram_story: true,
-  instagram_feed: true,
+  instagram_feed: false,
+  instagram_reel: false,
   x_twitter: true,
-  youtube: true,
-  tiktok: true,
+  youtube: false,
+  tiktok: false,
   linkedin: true,
   threads: true,
-  facebook: true,
+  facebook: false,
 };
+
+function normalizeBooleanOption(value: unknown, fallback = false) {
+  if (value === true || value === 'true' || value === '1' || value === 1) return true;
+  if (value === false || value === 'false' || value === '0' || value === 0) return false;
+  return fallback;
+}
+
+function buildPublicationChannelsForClassification(isFeatured: boolean, isBreaking: boolean) {
+  return {
+    ...ruleBasedPublicationChannels,
+    instagram_feed: isFeatured,
+    facebook: isFeatured,
+    instagram_reel: isBreaking,
+    youtube: isBreaking,
+    tiktok: isBreaking,
+  };
+}
 
 function getBearerToken(request: { headers: Record<string, string | string[] | undefined> }) {
   const rawHeader = request.headers.authorization || request.headers.Authorization;
@@ -51,18 +68,16 @@ function isEditorRole(value: unknown) {
 function normalizePublicationOptions(body: Record<string, unknown>) {
   const rawMode = String(body.publicationMode || body.publication_mode || 'now').trim().toLowerCase();
   const mode = allowedPublicationModes.has(rawMode) ? rawMode : 'now';
-  const rawChannels = body.channels && typeof body.channels === 'object' && !Array.isArray(body.channels)
-    ? body.channels as Record<string, unknown>
-    : {};
-  const channels = { ...defaultChannels };
-  for (const [key, value] of Object.entries(rawChannels)) {
-    if (allowedChannels.has(key)) channels[key] = value === true;
-  }
+  const isFeatured = normalizeBooleanOption(body.isFeatured ?? body.is_featured ?? body.featured ?? body.destacado, false);
+  const isBreaking = normalizeBooleanOption(body.isBreaking ?? body.is_breaking ?? body.breaking, false);
+  const channels = buildPublicationChannelsForClassification(isFeatured, isBreaking);
   if (mode === 'review') {
     return {
       mode,
       scheduledAt: '',
       channels,
+      isFeatured,
+      isBreaking,
     };
   }
   const scheduledAt = String(body.scheduledAt || body.scheduled_at || '').trim();
@@ -75,6 +90,8 @@ function normalizePublicationOptions(body: Record<string, unknown>) {
     mode: mode === 'scheduled' && !validScheduledAt ? 'now' : mode,
     scheduledAt: mode === 'scheduled' ? validScheduledAt : '',
     channels,
+    isFeatured,
+    isBreaking,
   };
 }
 
@@ -197,15 +214,11 @@ export default async function handler(request, response) {
       ? suggestion.generation_options as Record<string, unknown>
       : {};
     const savedMode = String(savedGenerationOptions.mode || '').trim().toLowerCase();
-    const publicationOptions = savedMode === 'review'
-      ? normalizePublicationOptions({
-        ...body,
-        publicationMode: 'review',
-        channels: body.channels && typeof body.channels === 'object' && !Array.isArray(body.channels)
-          ? body.channels
-          : savedGenerationOptions.channels,
-      })
-      : normalizePublicationOptions(body);
+    const publicationOptions = normalizePublicationOptions({
+      ...savedGenerationOptions,
+      ...body,
+      publicationMode: savedMode === 'review' ? 'review' : (body.publicationMode || body.publication_mode || savedGenerationOptions.mode),
+    });
     const reelOnly = shouldGenerateReelOnly(body);
     const articleOnly = shouldGenerateArticleOnly(body);
     const { error: markError } = await service

@@ -297,12 +297,12 @@ type ManualSuggestionPendingUpload = {
 };
 
 type StudioPublicationMode = 'now' | 'scheduled' | 'review';
-type StudioChannelKey = 'push' | 'email' | 'whatsapp_channel' | 'instagram_story' | 'instagram_feed' | 'x_twitter' | 'youtube' | 'tiktok' | 'linkedin' | 'threads' | 'facebook';
 
 interface StudioPublicationSettings {
   mode: StudioPublicationMode;
   scheduledAt: string;
-  channels: Record<StudioChannelKey, boolean>;
+  isFeatured: boolean;
+  isBreaking: boolean;
 }
 
 type StudioScheduleDialogState =
@@ -698,12 +698,26 @@ function formSocialPublishFromPost(post?: DatabasePost | null): FormSocialPublis
   const channels = meta.publicationChannels && typeof meta.publicationChannels === 'object' && !Array.isArray(meta.publicationChannels)
     ? meta.publicationChannels as Partial<Record<FormSocialChannelKey, unknown>>
     : {};
+  if (!Object.keys(channels).length) return defaultFormSocialPublish;
   const selected = formSocialChannels
     .filter((channel) => channels[channel.key] === true)
     .map((channel) => channel.key);
+  const selectedSet = new Set<FormSocialChannelKey>(selected);
+  selectedSet.add('instagram_story');
+  selectedSet.add('whatsapp_channel');
+  selectedSet.add('threads');
+  if (post?.is_featured) {
+    selectedSet.add('instagram_feed');
+    selectedSet.add('facebook');
+  }
+  if (post?.is_breaking) {
+    selectedSet.add('instagram_reel');
+    selectedSet.add('youtube');
+    selectedSet.add('tiktok');
+  }
   return {
-    enabled: selected.length > 0,
-    channels: selected,
+    enabled: selectedSet.size > 0,
+    channels: Array.from(selectedSet),
   };
 }
 
@@ -811,34 +825,6 @@ const emptyManualSuggestionForm: ManualSuggestionFormState = {
   attachments: [],
 };
 
-const defaultStudioPublicationChannels: Record<StudioChannelKey, boolean> = {
-  push: true,
-  email: true,
-  whatsapp_channel: true,
-  instagram_story: true,
-  instagram_feed: true,
-  x_twitter: true,
-  youtube: true,
-  tiktok: true,
-  linkedin: true,
-  threads: true,
-  facebook: true,
-};
-
-const studioChannelOptions: Array<{ key: StudioChannelKey; label: string; icon: string; disabled?: boolean }> = [
-  { key: 'push', label: 'Push', icon: 'ri-notification-3-line' },
-  { key: 'email', label: 'Email', icon: 'ri-mail-line' },
-  { key: 'whatsapp_channel', label: 'Canal WhatsApp', icon: 'ri-whatsapp-line' },
-  { key: 'instagram_story', label: 'Stories Instagram', icon: 'ri-instagram-line' },
-  { key: 'instagram_feed', label: 'Feed Instagram', icon: 'ri-image-line' },
-  { key: 'x_twitter', label: 'X/Twitter', icon: 'ri-twitter-x-line' },
-  { key: 'youtube', label: 'YouTube', icon: 'ri-youtube-line' },
-  { key: 'tiktok', label: 'TikTok', icon: 'ri-tiktok-line' },
-  { key: 'linkedin', label: 'LinkedIn', icon: 'ri-linkedin-box-fill' },
-  { key: 'threads', label: 'Threads', icon: 'ri-threads-line' },
-  { key: 'facebook', label: 'Facebook', icon: 'ri-facebook-circle-fill' },
-];
-
 function getDefaultStudioScheduledAt() {
   const todayKey = toMadridDateKey(new Date().toISOString());
   const todayTime = firstFutureStudioTimeForDate(todayKey);
@@ -852,7 +838,8 @@ function getDefaultStudioScheduledAt() {
 const defaultStudioPublicationSettings: StudioPublicationSettings = {
   mode: 'now',
   scheduledAt: getDefaultStudioScheduledAt(),
-  channels: defaultStudioPublicationChannels,
+  isFeatured: false,
+  isBreaking: false,
 };
 
 function toMadridDateKey(value: string) {
@@ -1113,21 +1100,6 @@ function parseRecord(value: unknown): Record<string, unknown> {
   return {};
 }
 
-function emptyStudioPublicationChannels(): Record<StudioChannelKey, boolean> {
-  return Object.fromEntries(Object.keys(defaultStudioPublicationChannels).map((key) => [key, false])) as Record<StudioChannelKey, boolean>;
-}
-
-function normalizeStudioPublicationChannels(value: unknown, fallback: Record<StudioChannelKey, boolean>) {
-  const source = value && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-  const channels = { ...fallback };
-  for (const key of Object.keys(defaultStudioPublicationChannels) as StudioChannelKey[]) {
-    if (Object.prototype.hasOwnProperty.call(source, key)) channels[key] = source[key] === true;
-  }
-  return channels;
-}
-
 function savedStudioPublicationSettings(item: EditorialSuggestion): StudioPublicationSettings | null {
   const options = parseRecord(item.generationOptions);
   const rawMode = String(options.mode || '').trim().toLowerCase();
@@ -1137,7 +1109,8 @@ function savedStudioPublicationSettings(item: EditorialSuggestion): StudioPublic
   return {
     mode,
     scheduledAt: scheduledAt || defaultStudioPublicationSettings.scheduledAt,
-    channels: normalizeStudioPublicationChannels(options.channels, defaultStudioPublicationChannels),
+    isFeatured: options.isFeatured === true || options.is_featured === true,
+    isBreaking: options.isBreaking === true || options.is_breaking === true,
   };
 }
 
@@ -2431,6 +2404,8 @@ function defaultReelCaption(item: EditorialSuggestion) {
 function buildPublicationChannelsPreference(state: FormSocialPublishState) {
   const selected = new Set(state.enabled ? state.channels : []);
   return {
+    push: true,
+    email: true,
     instagram_story: selected.has('instagram_story'),
     instagram_feed: selected.has('instagram_feed'),
     instagram_reel: selected.has('instagram_reel'),
@@ -2441,6 +2416,23 @@ function buildPublicationChannelsPreference(state: FormSocialPublishState) {
     linkedin: selected.has('linkedin'),
     threads: selected.has('threads'),
     facebook: selected.has('facebook'),
+  };
+}
+
+function buildArticlePublicationChannelsPreference(state: FormSocialPublishState, isFeatured: boolean, isBreaking: boolean) {
+  const channels = buildPublicationChannelsPreference(state);
+  return {
+    ...channels,
+    push: true,
+    email: true,
+    instagram_story: true,
+    whatsapp_channel: true,
+    threads: true,
+    instagram_feed: isFeatured || channels.instagram_feed,
+    facebook: isFeatured || channels.facebook,
+    instagram_reel: isBreaking || channels.instagram_reel,
+    youtube: isBreaking || channels.youtube,
+    tiktok: isBreaking || channels.tiktok,
   };
 }
 
@@ -2469,6 +2461,18 @@ function socialPlatformsFromFormState(state: FormSocialPublishState): SocialPubl
   return formSocialChannels
     .filter((channel) => channel.platform && state.channels.includes(channel.key))
     .map((channel) => channel.platform as SocialPublishPlatform);
+}
+
+function articleSocialPlatformsFromFormState(state: FormSocialPublishState, isFeatured: boolean): SocialPublishPlatform[] {
+  const platforms = new Set(socialPlatformsFromFormState(state));
+  platforms.add('instagram_story');
+  platforms.add('whatsapp_channel');
+  platforms.add('threads');
+  if (isFeatured) {
+    platforms.add('instagram_feed');
+    platforms.add('facebook');
+  }
+  return Array.from(platforms);
 }
 
 function postHasPublicVideo(post?: DatabasePost | null) {
@@ -5399,7 +5403,8 @@ export default function EditorialPage() {
           mode: 'dispatch',
           publicationMode: effectivePublicationSettings.mode,
           scheduledAt: effectivePublicationSettings.scheduledAt,
-          channels: effectivePublicationSettings.channels,
+          isFeatured: effectivePublicationSettings.isFeatured,
+          isBreaking: effectivePublicationSettings.isBreaking,
           reelOnly: options?.reelOnly === true,
           articleOnly: options?.articleOnly === true,
         }),
@@ -5476,7 +5481,8 @@ export default function EditorialPage() {
           attachmentKinds: manualSuggestionForm.attachments.map((item) => item.kind),
           publicationMode: publicationSettings.mode,
           scheduledAt: publicationSettings.scheduledAt,
-          channels: publicationSettings.channels,
+          isFeatured: publicationSettings.isFeatured,
+          isBreaking: publicationSettings.isBreaking,
         }),
       });
       const payload = await response.json().catch(() => null) as { ok?: boolean; suggestion?: Record<string, unknown>; error?: string } | null;
@@ -7026,7 +7032,9 @@ export default function EditorialPage() {
         : null;
       const isEditorialDeskAuthor = isAdmin && editing.sourceKind !== 'automation' && !editing.authorId;
       const currentUserAuthorName = profile?.display_name || editing.authorName.trim() || 'Redacción';
-      const publicationChannelsPreference = buildPublicationChannelsPreference(formSocialPublish);
+      const resolvedIsBreaking = isAdmin ? editing.isBreaking : false;
+      const resolvedIsFeatured = isAdmin ? editing.isFeatured : false;
+      const publicationChannelsPreference = buildArticlePublicationChannelsPreference(formSocialPublish, resolvedIsFeatured, resolvedIsBreaking);
       const normalizedReferences = normalizeEditorialReferences(editing.references);
       const resolvedAuthorName = editing.sourceKind === 'automation'
         ? 'Redacción'
@@ -7064,8 +7072,8 @@ export default function EditorialPage() {
         author_id: resolvedAuthorId,
         source_kind: editing.sourceKind,
         status: resolvedStatus,
-        is_breaking: isAdmin ? editing.isBreaking : false,
-        is_featured: isAdmin ? editing.isFeatured : false,
+        is_breaking: resolvedIsBreaking,
+        is_featured: resolvedIsFeatured,
         published_at: publishedAt,
         editorial_meta: {
           ...previousMeta,
@@ -7145,8 +7153,7 @@ export default function EditorialPage() {
       if (saveError) throw saveError;
 
       const savedPost = data as DatabasePost;
-      const selectedSocialPlatforms = socialPlatformsFromFormState(formSocialPublish)
-        .filter((platform) => savedPost.is_featured || !['instagram_feed', 'facebook'].includes(platform));
+      const selectedSocialPlatforms = articleSocialPlatformsFromFormState(formSocialPublish, Boolean(savedPost.is_featured));
       const selectedArticleVideoChannels = articleVideoChannelsFromFormState(formSocialPublish, Boolean(savedPost.is_breaking));
       const shouldPublishSocial = isAdmin && payload.status === 'published' && selectedSocialPlatforms.length && (!editing.id || formSocialPublish.enabled);
       const shouldGenerateArticleVideo = isAdmin
@@ -10431,39 +10438,34 @@ export default function EditorialPage() {
 	                                        La fecha y la hora se eligen al pulsar Agendar.
 	                                      </p>
 	                                    )}
-	                                    <div className="mt-4">
-	                                      <p className="mb-2 text-xs font-semibold text-foreground-500">Canales al publicarse</p>
-	                                      <div className="grid gap-2">
-	                                        {studioChannelOptions.map((channel) => (
-	                                          (() => {
-	                                            const channelActive = studioPublicationSettings.channels[channel.key];
-	                                            const channelDisabled = channel.disabled;
-	                                            return (
-	                                          <button
-	                                            key={channel.key}
-	                                            type="button"
-	                                            disabled={channelDisabled}
-	                                            onClick={() => setStudioPublicationSettings((current) => ({
-	                                              ...current,
-	                                              channels: { ...current.channels, [channel.key]: !current.channels[channel.key] },
-	                                            }))}
-	                                            className={`flex h-10 items-center justify-between rounded-md border px-3 text-sm transition ${channelActive ? 'border-accent-200 bg-accent-50 text-accent-800' : 'border-background-200 bg-background-50 text-foreground-600'} ${channelDisabled ? 'cursor-not-allowed opacity-50' : 'hover:border-accent-300'}`}
-	                                          >
-	                                            <span className="flex items-center gap-2 font-semibold">
-	                                              <i className={channel.icon} />
-	                                              {channel.label}
-	                                            </span>
-	                                            <span className={`h-5 w-9 rounded-full p-0.5 transition ${channelActive ? 'bg-[#087ea4]' : 'bg-background-300'}`}>
-	                                              <span className={`block h-4 w-4 rounded-full bg-white transition ${channelActive ? 'translate-x-4' : ''}`} />
-	                                            </span>
-	                                          </button>
-	                                            );
-	                                          })()
-	                                        ))}
-	                                      </div>
-	                                    </div>
-	                                  </div>
-	                                )}
+                                    <div className="mt-4">
+                                      <p className="mb-2 text-xs font-semibold text-foreground-500">Clasificación</p>
+                                      <div className="grid grid-cols-2 gap-2">
+                                        {[
+                                          { key: 'isFeatured' as const, label: 'Destacado', icon: 'ri-star-line', activeIcon: 'ri-star-fill' },
+                                          { key: 'isBreaking' as const, label: 'Breaking', icon: 'ri-flashlight-line', activeIcon: 'ri-flashlight-fill' },
+                                        ].map((option) => {
+                                          const active = studioPublicationSettings[option.key];
+                                          return (
+                                            <button
+                                              key={option.key}
+                                              type="button"
+                                              onClick={() => setStudioPublicationSettings((current) => ({
+                                                ...current,
+                                                [option.key]: !current[option.key],
+                                              }))}
+                                              className={`flex h-11 items-center justify-center gap-2 rounded-md border px-3 text-sm font-semibold transition ${active ? 'border-accent-200 bg-accent-50 text-accent-800' : 'border-background-200 bg-background-50 text-foreground-600 hover:border-accent-300'}`}
+                                              aria-pressed={active}
+                                            >
+                                              <i className={active ? option.activeIcon : option.icon} />
+                                              {option.label}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
 	                              </div>
 	                              </div>
                             </div>

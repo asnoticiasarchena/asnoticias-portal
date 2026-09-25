@@ -296,19 +296,19 @@ function normalizeContentKind(value: unknown) {
 }
 
 const allowedPublicationModes = new Set(['now', 'scheduled', 'review']);
-const allowedPublicationChannels = new Set(['push', 'email', 'whatsapp_channel', 'instagram_story', 'instagram_feed', 'x_twitter', 'youtube', 'tiktok', 'linkedin', 'threads', 'facebook']);
-const defaultPublicationChannels: Record<string, boolean> = {
+const ruleBasedPublicationChannels: Record<string, boolean> = {
   push: true,
   email: true,
   whatsapp_channel: true,
   instagram_story: true,
-  instagram_feed: true,
+  instagram_feed: false,
+  instagram_reel: false,
   x_twitter: true,
-  youtube: true,
-  tiktok: true,
+  youtube: false,
+  tiktok: false,
   linkedin: true,
   threads: true,
-  facebook: true,
+  facebook: false,
 };
 
 const manualCategoryOptions = [
@@ -447,28 +447,43 @@ async function classifyManualSuggestion(value: {
 }
 
 function emptyPublicationChannels() {
-  return Object.fromEntries(Object.keys(defaultPublicationChannels).map((key) => [key, false]));
+  return Object.fromEntries(Object.keys(ruleBasedPublicationChannels).map((key) => [key, false]));
+}
+
+function normalizeBooleanOption(value: unknown, fallback = false) {
+  if (value === true || value === 'true' || value === '1' || value === 1) return true;
+  if (value === false || value === 'false' || value === '0' || value === 0) return false;
+  return fallback;
+}
+
+function buildPublicationChannelsForClassification(isFeatured: boolean, isBreaking: boolean) {
+  return {
+    ...ruleBasedPublicationChannels,
+    instagram_feed: isFeatured,
+    facebook: isFeatured,
+    instagram_reel: isBreaking,
+    youtube: isBreaking,
+    tiktok: isBreaking,
+  };
 }
 
 function normalizePublicationOptions(value: Record<string, unknown>) {
   const rawMode = String(value.publicationMode || value.publication_mode || 'now').trim().toLowerCase();
   const mode = allowedPublicationModes.has(rawMode) ? rawMode : 'now';
-  const channels = { ...defaultPublicationChannels };
-  const rawChannels = value.channels && typeof value.channels === 'object' && !Array.isArray(value.channels)
-    ? value.channels as Record<string, unknown>
-    : {};
-  for (const [key, selected] of Object.entries(rawChannels)) {
-    if (allowedPublicationChannels.has(key)) channels[key] = selected === true;
-  }
+  const isFeatured = normalizeBooleanOption(value.isFeatured ?? value.is_featured ?? value.featured ?? value.destacado, false);
+  const isBreaking = normalizeBooleanOption(value.isBreaking ?? value.is_breaking ?? value.breaking, false);
+  const channels = buildPublicationChannelsForClassification(isFeatured, isBreaking);
   const scheduledAt = String(value.scheduledAt || value.scheduled_at || '').trim();
   if (mode === 'review') {
     return {
       mode,
       scheduledAt: '',
       channels,
+      isFeatured,
+      isBreaking,
     };
   }
-  return { mode, scheduledAt, channels };
+  return { mode, scheduledAt, channels, isFeatured, isBreaking };
 }
 
 function normalizeStringArray(value: unknown, maxItems = 12) {
