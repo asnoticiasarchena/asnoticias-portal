@@ -492,7 +492,7 @@ async function upsertBreakingReelSuggestion(pool, post) {
     x_twitter: false,
     linkedin: false,
     threads: false,
-    facebook: false,
+    facebook: true,
   };
   const generationOptions = {
     mode: 'now',
