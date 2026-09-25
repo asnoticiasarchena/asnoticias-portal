@@ -622,6 +622,12 @@ async function applyDecision(pool, post, decision) {
   const nextMeta = {
     ...(post.editorial_meta || {}),
     publicationChannels: channels,
+    publicationClassification: {
+      ...((post.editorial_meta || {}).publicationClassification || {}),
+      isBreaking: finalDecision === 'breaking',
+      isFeatured: finalDecision === 'featured' || finalDecision === 'breaking',
+      pendingReachAudit: false,
+    },
     distributionAudit: {
       ...((post.editorial_meta || {}).distributionAudit || {}),
       status: 'completed',
