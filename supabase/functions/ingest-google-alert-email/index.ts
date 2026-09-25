@@ -12,7 +12,7 @@ const GITHUB_REPO = Deno.env.get("ASNOTICIAS_GITHUB_REPO") || Deno.env.get("FORM
 const GITHUB_WORKFLOW = Deno.env.get("ASNOTICIAS_GITHUB_WORKFLOW") || Deno.env.get("FORMI_PORTAL_GITHUB_WORKFLOW") || "asnoticias-portal-editorial-hourly.yml";
 const GITHUB_REF = Deno.env.get("ASNOTICIAS_GITHUB_REF") || Deno.env.get("FORMI_PORTAL_GITHUB_REF") || "main";
 const MAX_LINKS_PER_EMAIL = clampInteger(Deno.env.get("GOOGLE_ALERT_MAX_LINKS_PER_EMAIL"), 1, 12, 6);
-const MAX_DISPATCHES_PER_EMAIL = clampInteger(Deno.env.get("GOOGLE_ALERT_MAX_DISPATCHES_PER_EMAIL"), 1, 12, MAX_LINKS_PER_EMAIL);
+const MAX_DISPATCHES_PER_EMAIL = clampInteger(Deno.env.get("GOOGLE_ALERT_MAX_DISPATCHES_PER_EMAIL"), 3, 12, Math.min(MAX_LINKS_PER_EMAIL, 3));
 const DEFAULT_ALERT_SCORE = clampInteger(Deno.env.get("GOOGLE_ALERT_DEFAULT_SCORE"), 35, 100, 88);
 const MIN_ALERT_QUALIFICATION_SCORE = clampInteger(Deno.env.get("GOOGLE_ALERT_MIN_QUALIFICATION_SCORE"), 0, 100, 65);
 const FORWARD_CONFIRMATION_TO = Deno.env.get("GOOGLE_ALERT_FORWARD_CONFIRMATION_TO") || "";
@@ -78,6 +78,9 @@ type InsertedSuggestion = {
   title: string;
   source_url: string;
   territory: string;
+  category?: string;
+  score?: number;
+  source_published_at?: string | null;
 };
 
 function clampInteger(value: unknown, min: number, max: number, fallback: number) {
@@ -100,6 +103,15 @@ function cleanText(value: unknown, limit = 240) {
     .trim();
   if (text.length <= limit) return text;
   return `${text.slice(0, Math.max(0, limit - 3)).trimEnd()}...`;
+}
+
+function normalizeText(value: unknown) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function decodeHtmlEntities(value: unknown) {
@@ -551,6 +563,42 @@ async function dispatchWorkflow(suggestionId: string) {
   }
 }
 
+function hostname(value: unknown) {
+  try {
+    return new URL(String(value || "")).hostname.replace(/^www\./i, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function dispatchPriority(suggestion: InsertedSuggestion) {
+  const text = normalizeText([
+    suggestion.title,
+    suggestion.territory,
+    suggestion.category,
+    suggestion.source_url,
+  ].join(" "));
+  let priority = Number.isFinite(Number(suggestion.score)) ? Number(suggestion.score) : 0;
+
+  if (/\b(muere|muerte|fallece|fallecid[oa]|muert[ao]|sin vida|cadaver|cadáver)\b/.test(text)) priority += 55;
+  if (/\b(herid[oa]\s+grave|grave(?:mente)?\s+herid[oa]|accidente|atropello|colision|colisión|incendio|explosion|explosión)\b/.test(text)) priority += 35;
+  if (/\b(112|emergencia|evacuacion|evacuación|alerta roja|alerta naranja|dana|temporal|inundacion|inundación|riesgo extremo)\b/.test(text)) priority += 35;
+  if (/\b(detiene|detenido|policia|policía|guardia civil|homicidio|agresion|agresión|violencia)\b/.test(text)) priority += 20;
+  if (/\b(terremoto|temblor|sismo|magnitud)\b/.test(text)) priority += 20;
+
+  const host = hostname(suggestion.source_url);
+  if (/^(alerta do google|alerta de google|google alert)\b/.test(text)) priority -= 60;
+  if (/^(img|images|lh\d+)\./.test(host) || /\.(?:jpg|jpeg|png|webp|gif)$/i.test(String(suggestion.source_url || ""))) priority -= 35;
+  if (host === "schema.org") priority -= 45;
+
+  if (suggestion.source_published_at) {
+    const ageHours = (Date.now() - new Date(suggestion.source_published_at).getTime()) / 3_600_000;
+    if (Number.isFinite(ageHours) && ageHours >= 0 && ageHours <= 8) priority += 8;
+  }
+
+  return priority;
+}
+
 function looksLikeForwardingConfirmation(payload: Record<string, unknown>) {
   const subject = cleanText(payload.subject || payload.Subject || "", 500);
   const from = payloadHeader(payload, "from");
@@ -774,7 +822,7 @@ Deno.serve(async (req) => {
             distributionAudit: "pending",
           },
         })
-        .select("id, title, source_url, territory")
+        .select("id, title, source_url, territory, category, score, source_published_at")
         .single();
 
       if (error) {
@@ -790,7 +838,9 @@ Deno.serve(async (req) => {
       }
     }
 
-    const dispatchTargets = dispatchable.slice(0, MAX_DISPATCHES_PER_EMAIL);
+    const dispatchTargets = [...dispatchable]
+      .sort((a, b) => dispatchPriority(b) - dispatchPriority(a))
+      .slice(0, MAX_DISPATCHES_PER_EMAIL);
     const dispatched: InsertedSuggestion[] = [];
     for (const suggestion of dispatchTargets) {
       await dispatchWorkflow(suggestion.id);

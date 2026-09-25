@@ -3020,6 +3020,11 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
     order by
       is_favorite desc,
       case
+        when concat_ws(' ', title, summary, category, territory) ~* '(muere|muerte|fallece|fallecid[oa]|muert[ao]|sin vida|cad[aá]ver|herid[oa][[:space:]]+grave|grave(?:mente)?[[:space:]]+herid[oa]|accidente|atropello|colisi[oó]n|incendio|explosi[oó]n|112|emergencia|evacuaci[oó]n|alerta roja|alerta naranja|DANA|temporal|inundaci[oó]n|riesgo extremo)' then 220
+        when concat_ws(' ', title, summary, category, territory) ~* '(detenid[oa]|polic[ií]a|guardia civil|homicidio|agresi[oó]n|violencia|terremoto|temblor|sismo|magnitud)' then 170
+        else 0
+      end desc,
+      case
         when territory = 'Archena' then 140
         when territory in ('Abarán', 'Blanca', 'Cieza', 'Ricote', 'Ojós', 'Ulea', 'Villanueva del Río Segura', 'Ceutí', 'Lorquí', 'Molina de Segura', 'Alguazas', 'Las Torres de Cotillas') then 110
         when territory in ('Murcia', 'Murcia ciudad') then 58
@@ -5793,6 +5798,19 @@ function cleanMarkdownLabel(value, fallback = 'fonte') {
   return (label || fallback).slice(0, 90);
 }
 
+function stripInlineMarkdownLinks(value) {
+  return String(value || '')
+    .replace(/\[([^\]]+)]\((?:https?:\/\/|\/)[^)]+\)/gi, '$1')
+    .replace(/<a\b[^>]*href=["'][^"']+["'][^>]*>([\s\S]*?)<\/a>/gi, '$1');
+}
+
+function cleanShortArticleTextField(value) {
+  return stripHtml(stripInlineMarkdownLinks(value))
+    .replace(/[*_`]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function isInternalEditorialAssetUrl(value) {
   try {
     const url = new URL(value);
@@ -6300,9 +6318,9 @@ function linkExistingPhrase(block, link) {
   if (/<a\b/i.test(value) || /\[[^\]]+\]\([^)]+\)/.test(value)) return value;
   for (const phrase of deriveInternalLinkPhrases(link)) {
     if (!phrase || phrase.length < 4) continue;
-    const pattern = new RegExp(`(${escapeRegExp(phrase)})`, 'i');
+    const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_])(${escapeRegExp(phrase)})(?=$|[^\\p{L}\\p{N}_])`, 'iu');
     if (pattern.test(value)) {
-      return value.replace(pattern, `[$1](${link.url})`);
+      return value.replace(pattern, (_match, prefix, label) => `${prefix}[${label}](${link.url})`);
     }
   }
   return value;
@@ -7421,8 +7439,9 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
     throw new Error(`Texto gerado rejeitado por caracteres no latinos em ${scriptIssue.field}: ${scriptIssue.sample}`);
   }
 
-  const title = String(article.title || '').trim();
-  const summary = String(article.summary || '').trim();
+  const title = cleanShortArticleTextField(article.title);
+  const summary = cleanShortArticleTextField(article.summary);
+  const subtitle = cleanShortArticleTextField(article.subtitle);
   const primary = researchItems.find((item) => normalizePublicUrl(item.link) === normalizePublicUrl(article.primarySourceUrl)) || researchItems[0];
   const territory = resolveArticleTerritory(article, researchItems);
   const tags = sanitizeArticleTags(article, researchItems, territory);
@@ -7450,7 +7469,7 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
   const contentWithBoldHighlights = ensureEditorialBoldHighlights(contentWithoutCoverDuplicates, {
     ...article,
     title,
-    subtitle: String(article.subtitle || '').trim(),
+    subtitle,
     summary,
     category,
     tags,
@@ -7467,7 +7486,7 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
     legacy_id: `formi-auto-${crypto.randomUUID()}`,
     slug,
     title,
-    subtitle: String(article.subtitle || '').trim(),
+    subtitle,
     summary,
     content: content.length ? content : [summary],
     category,
