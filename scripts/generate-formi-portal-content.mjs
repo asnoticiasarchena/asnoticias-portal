@@ -4313,6 +4313,7 @@ Reglas:
 - Acepta solo si la imagen representa directamente el hecho central, la persona, el lugar, el objeto o la acción de la noticia.
 - Rechaza si parece foto de otra noticia, anuncio, motor/coche, deporte, comida, salud, cartelera u otro tema no mencionado por el artículo.
 - Rechaza si es logo, icono, banner, card, flyer, collage, screenshot, publicidad o imagen genérica.
+- Si la fuente es Pexels o stock_contextual, acepta una fotografía real contextual cuando representa de forma limpia la categoría, el lugar general o la acción principal de la noticia sin inventar identidades, logos, equipos, marcadores ni detalles factuales.
 - Si la noticia nombra personas públicas, la imagen debe mostrar esas personas o un contexto municipal/público directamente vinculado; no aceptes objetos ajenos.
 
 Devuelve solo JSON:
@@ -5988,6 +5989,38 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const requiresConcreteCoverBeforeAi = article.manualSuggestion === true
     ? false
     : articleRequiresConcreteCoverBeforeAi(article);
+  const buildEmergencyGeneratedCoverArticle = (reason = '') => {
+    const sportsResult = isSpecificSportsResultArticle(article);
+    return {
+      ...article,
+      imagePrompt: [
+        article.imagePrompt,
+        'Fallback obligatorio de portada AS Noticias: fuente, anexos y Pexels no entregaron una imagen concreta y usable.',
+        'Genera una portada editorial 16:9 realista, limpia y profesional. No incluyas texto, titulares, carteles, logos inventados, marcas inventadas, rostros reconocibles inventados ni detalles factuales no verificados.',
+        sportsResult
+          ? 'Si la pauta es deportiva y no hay foto real del partido, usa una escena neutral de recurso: campo, balón, portería, grada o detalle deportivo sin escudos, jugadores identificables, marcador ni equipaciones concretas.'
+          : 'Usa una escena contextual y neutra relacionada con el tema, el lugar o la acción principal, sin simular documentos, personas o entidades específicas si no están en la referencia.',
+        reason ? `Motivo del fallback: ${reason}` : '',
+      ].filter(Boolean).join('\n\n'),
+    };
+  };
+  const tryGenerateEmergencyCover = async (reason = '') => {
+    const generatedUrl = await generateImage(
+      buildEmergencyGeneratedCoverArticle(reason),
+      [],
+      1,
+      { allowLastResort: true },
+    );
+    if (!generatedUrl) return null;
+    markCoverImageUsed(generatedUrl);
+    console.log(`Usou capa IA neutra de último recurso: ${article.title || 'sem titulo'}`);
+    return {
+      url: generatedUrl,
+      caption: '',
+      source: 'generated_last_resort',
+      originalUrl: '',
+    };
+  };
   const manualRequestedCover = sortedCandidates.find((candidate) => isManualRequestedCoverCandidate(candidate));
   if (manualRequestedCover?.url) {
     const mirroredUrl = await mirrorReferenceImageToSupabase(manualRequestedCover.url, slug, { allowManualCover: true });
@@ -6023,9 +6056,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const referenceCover = await tryUseRawCoverCandidates(referenceCoverCandidates, 'Usou a capa original da referência como capa');
   if (referenceCover) return referenceCover;
 
-  const pexelsCandidates = requiresConcreteCoverBeforeAi
-    ? []
-    : await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
+  const pexelsCandidates = await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
   const fallbackPexelsCover = await tryUseRawCoverCandidates(pexelsCandidates, 'Usou imagem contextual do Pexels como fallback antes da IA');
   if (fallbackPexelsCover) return fallbackPexelsCover;
 
@@ -6130,12 +6161,9 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     }
     console.log(`Capa gerada a partir de referência falhou; foto crua não será usada como capa: ${article.title || 'sem titulo'}`);
     if (requiresConcreteCoverBeforeAi) {
-      return {
-        url: '',
-        caption: '',
-        source: 'missing',
-        originalUrl: concreteReferenceCandidates[0]?.url || '',
-      };
+      const emergencyCover = await tryGenerateEmergencyCover('las referencias concretas disponibles fallaron QA o no eran publicables como portada');
+      if (emergencyCover) return emergencyCover;
+      console.warn(`Capa de último recurso falhou para pauta específica: ${article.title || 'sem titulo'}`);
     }
     console.log(`Tentando gerar capa limpa sem referência ruim para a pauta: ${article.title || 'sem titulo'}`);
   }
@@ -6164,13 +6192,9 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   }
 
   if (requiresConcreteCoverBeforeAi) {
-    console.log(`Capa IA sem referência bloqueada para pauta específica; post será rejeitado: ${article.title || 'sem titulo'}`);
-    return {
-      url: '',
-      caption: '',
-      source: 'missing',
-      originalUrl: '',
-    };
+    const emergencyCover = await tryGenerateEmergencyCover('no se encontró una imagen real útil después de revisar fuentes y candidatos');
+    if (emergencyCover) return emergencyCover;
+    console.warn(`Capa IA de último recurso falhou; post segue sem capa apenas por falha técnica de geração: ${article.title || 'sem titulo'}`);
   }
 
   const generatedUrl = await generateImage(
@@ -6314,6 +6338,13 @@ function hasConcreteRealCover(post = {}) {
   return false;
 }
 
+function hasAcceptedFallbackCover(post = {}) {
+  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
+  const coverSource = String(meta.coverImageSource || '');
+  if (!post?.image_url) return false;
+  return /^(pexels_contextual_image|generated|generated_from_reference|generated_last_resort)$/i.test(coverSource);
+}
+
 function evaluateAutomaticPublicationGuard(post, researchItems = [], sourceSupport = {}) {
   if (!isRadarAutomationPost(post)) {
     return { ok: true, reasons: [] };
@@ -6326,7 +6357,7 @@ function evaluateAutomaticPublicationGuard(post, researchItems = [], sourceSuppo
   const specificSportsResult = isSpecificSportsResultArticle(post);
   const hasConcreteCover = hasConcreteRealCover(post);
 
-  if (needsConcreteCover && !hasConcreteCover) {
+  if (needsConcreteCover && !hasConcreteCover && !hasAcceptedFallbackCover(post)) {
     reasons.add(specificSportsResult
       ? 'specific_sports_result_requires_real_cover'
       : 'specific_topic_requires_real_cover');
@@ -7063,9 +7094,9 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
       };
 
   if (!post.image_url || ['missing'].includes(String(post.editorial_meta?.coverImageSource || ''))) {
-    await writeSkippedManifest('manual_suggestion_missing_concrete_cover_image');
-    await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_missing_concrete_cover_image');
-    return { status: 'skipped', reason: 'manual_suggestion_missing_concrete_cover_image' };
+    await writeSkippedManifest('manual_suggestion_cover_fallback_failed');
+    await markManualSuggestionFailed(pool, suggestionId, 'manual_suggestion_cover_fallback_failed');
+    return { status: 'skipped', reason: 'manual_suggestion_cover_fallback_failed' };
   }
   const standardIssue = validateGeneratedArticleStandard(post);
   if (standardIssue) {
@@ -7247,8 +7278,8 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       };
     }
     if (!post.image_url || ['missing'].includes(String(post.editorial_meta?.coverImageSource || ''))) {
-      lastSkipReason = 'missing_concrete_cover_image';
-      console.log(`Tentativa ${attempt + 1}/${attempts} sem capa publica concreta aprovada: ${post.title || 'sem titulo'}`);
+      lastSkipReason = 'cover_fallback_failed';
+      console.log(`Tentativa ${attempt + 1}/${attempts} com falha técnica após fonte, Pexels e IA de capa: ${post.title || 'sem titulo'}`);
       await markAnchorFailed(lastSkipReason);
       continue;
     }
