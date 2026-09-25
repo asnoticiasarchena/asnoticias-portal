@@ -1477,7 +1477,7 @@ function sponsorSocialMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDa
     const taglineX = copyRightX - textWidth(tagline, sponsorTextSize, 500);
     return `
       <g>
-        <rect x="0" y="${y}" width="${width}" height="${footerHeight}" fill="#24272d"/>
+        <rect x="0" y="${y}" width="${width}" height="${footerHeight}" fill="#6f7378"/>
         ${trackedTextPathMarkup(label, margin, y + 63, { size: labelSize, weight: 600, fill: '#e5e7eb', tracking: 2.4 })}
         <image href="${logoDataUri}" x="${logoX}" y="${logoY}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>
         ${textPathMarkup(name, nameX, y + 45, { size: sponsorTextSize, weight: 700, fill: '#ffffff' })}
