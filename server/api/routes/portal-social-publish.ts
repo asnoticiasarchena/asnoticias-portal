@@ -665,6 +665,17 @@ function textPathMarkup(value: unknown, x: number, y: number, options: { size: n
   return `<path d="${d}" fill="${options.fill || '#ffffff'}"${options.opacity == null ? '' : ` opacity="${options.opacity}"`}/>`;
 }
 
+function trackedTextPathMarkup(value: unknown, x: number, y: number, options: { size: number; weight: 500 | 600 | 700; fill?: string; opacity?: number; tracking: number }) {
+  const text = compactText(value);
+  if (!text) return '';
+  let cursor = x;
+  return Array.from(text).map((char) => {
+    const markup = textPathMarkup(char, cursor, y, options);
+    cursor += textWidth(char, options.size, options.weight) + options.tracking;
+    return markup;
+  }).join('');
+}
+
 function textSpans(lines: string[], x: number, y: number, lineHeight: number, size: number, weight: 500 | 600 | 700) {
   return lines
     .map((line, index) => textPathMarkup(line, x, y + index * lineHeight, { size, weight }))
@@ -1444,22 +1455,31 @@ function sponsorSocialMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDa
   const y = sponsorFooterTop(height, isStory);
   if (!isStory) {
     const label = 'OFRECIMIENTO';
-    const labelSize = 10;
-    const labelWidth = textWidth(label, labelSize, 600);
-    const logoBox = 72;
-    const logoX = margin + labelWidth + 34;
+    const labelSize = 14;
+    const logoBox = 78;
+    const logoX = width - margin - logoBox - 10;
     const logoY = y + Math.round((footerHeight - logoBox) / 2);
-    const textX = logoX + logoBox + 26;
-    const textMaxWidth = Math.max(260, width - margin - textX);
-    const name = fitSingleLine(sponsor.companyName, textMaxWidth, 23, 18, 700);
-    const tagline = fitSingleLine(sponsor.tagline, textMaxWidth, 15, 12, 500);
+    const textMaxWidth = 420;
+    const textX = logoX - textMaxWidth - 28;
+    let sponsorTextSize = 20;
+    while (
+      sponsorTextSize > 15
+      && (
+        textWidth(compactText(sponsor.companyName), sponsorTextSize, 700) > textMaxWidth
+        || textWidth(compactText(sponsor.tagline), sponsorTextSize, 500) > textMaxWidth
+      )
+    ) {
+      sponsorTextSize -= 1;
+    }
+    const name = truncateLineToWidth(compactText(sponsor.companyName), textMaxWidth, sponsorTextSize, 700);
+    const tagline = truncateLineToWidth(compactText(sponsor.tagline), textMaxWidth, sponsorTextSize, 500);
     return `
       <g>
         <rect x="0" y="${y}" width="${width}" height="${footerHeight}" fill="#24272d"/>
-        ${textPathMarkup(label, margin, y + 62, { size: labelSize, weight: 600, fill: '#e5e7eb' })}
+        ${trackedTextPathMarkup(label, margin, y + 63, { size: labelSize, weight: 600, fill: '#e5e7eb', tracking: 2.4 })}
         <image href="${logoDataUri}" x="${logoX}" y="${logoY}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>
-        ${textPathMarkup(name.text, textX, y + 44, { size: name.size, weight: 700, fill: '#ffffff' })}
-        ${textPathMarkup(tagline.text, textX, y + 72, { size: tagline.size, weight: 500, fill: '#e5e7eb' })}
+        ${textPathMarkup(name, textX, y + 45, { size: sponsorTextSize, weight: 700, fill: '#ffffff' })}
+        ${textPathMarkup(tagline, textX, y + 75, { size: sponsorTextSize, weight: 500, fill: '#e5e7eb' })}
       </g>
     `;
   }
