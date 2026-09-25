@@ -4421,7 +4421,7 @@ Hard requirements:
 - Compose for a 16:9 news cover crop with the essential subject centered for social crops first, then leave any extra space only if it does not harm the central 9:16 and 4:5 crops.`;
 }
 
-async function generateImage(article, referenceImages = [], qaAttempt = 1) {
+async function generateImage(article, referenceImages = [], qaAttempt = 1, options = {}) {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return '';
   if (!OPENAI_API_KEY || !article.imagePrompt) return '';
 
@@ -4542,9 +4542,13 @@ async function generateImage(article, referenceImages = [], qaAttempt = 1) {
           `Previous cover rejected by AS Noticias visual QA: ${coverQa.reason}`,
           'Regenerate the cover with the main subject centered inside the central 9:16 Stories crop and 4:5 Feed crop. Do not create side-heavy hero composition, flyer, card, poster, text, collage or subject pushed to the right/left.',
         ].filter(Boolean).join('\n\n'),
-      }, referenceImages, qaAttempt + 1);
+      }, referenceImages, qaAttempt + 1, options);
     }
-    return '';
+    if (options.allowLastResort === true) {
+      console.warn(`Capa gerada aceita como fallback manual de último recurso apesar do QA visual: ${coverQa.reason}`);
+    } else {
+      return '';
+    }
   }
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
@@ -5981,7 +5985,9 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     return false;
   });
   const sortedCandidates = [...availableCandidates].sort((a, b) => scoreCoverCandidate(b) - scoreCoverCandidate(a));
-  const requiresConcreteCoverBeforeAi = articleRequiresConcreteCoverBeforeAi(article);
+  const requiresConcreteCoverBeforeAi = article.manualSuggestion === true
+    ? false
+    : articleRequiresConcreteCoverBeforeAi(article);
   const manualRequestedCover = sortedCandidates.find((candidate) => isManualRequestedCoverCandidate(candidate));
   if (manualRequestedCover?.url) {
     const mirroredUrl = await mirrorReferenceImageToSupabase(manualRequestedCover.url, slug, { allowManualCover: true });
@@ -6077,6 +6083,8 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const generatedFromReferenceUrl = await generateImage(
     article,
     generationReferenceCandidates.length ? generationReferenceCandidates : concreteReferenceCandidates,
+    1,
+    { allowLastResort: article.manualSuggestion === true },
   );
   if (generatedFromReferenceUrl) {
     const sourceOriginalUrl = generationReferenceCandidates[0]?.url || concreteReferenceCandidates[0]?.url || '';
@@ -6121,12 +6129,15 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
       }
     }
     console.log(`Capa gerada a partir de referência falhou; foto crua não será usada como capa: ${article.title || 'sem titulo'}`);
-    return {
-      url: '',
-      caption: '',
-      source: 'missing',
-      originalUrl: concreteReferenceCandidates[0]?.url || '',
-    };
+    if (requiresConcreteCoverBeforeAi) {
+      return {
+        url: '',
+        caption: '',
+        source: 'missing',
+        originalUrl: concreteReferenceCandidates[0]?.url || '',
+      };
+    }
+    console.log(`Tentando gerar capa limpa sem referência ruim para a pauta: ${article.title || 'sem titulo'}`);
   }
 
   for (const candidate of sortedCandidates.filter((item) => !candidateMissesArticleSubject(item, article))) {
@@ -6162,7 +6173,12 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     };
   }
 
-  const generatedUrl = await generateImage(article);
+  const generatedUrl = await generateImage(
+    article,
+    [],
+    1,
+    { allowLastResort: article.manualSuggestion === true },
+  );
   if (generatedUrl) {
     markCoverImageUsed(generatedUrl);
     return {
@@ -6643,7 +6659,6 @@ function applyManualAttachmentDirectivesToArticle(article, researchItem, suggest
 
   const useCover = wantsManualAttachmentAsCover(suggestion);
   const useGallery = wantsManualAttachmentGallery(suggestion);
-  if (!useCover && !useGallery) return article;
 
   const coverImage = selectManualCoverImage(images, suggestion) || images[0];
   const visualReferences = Array.isArray(article?.visualReferences) ? [...article.visualReferences] : [];
@@ -6656,6 +6671,27 @@ function applyManualAttachmentDirectivesToArticle(article, researchItem, suggest
       source: 'manual_requested_cover',
       caption: coverImage.caption || 'Imagen aportada por la redacción para la portada.',
     });
+  }
+  if (!useCover && !useGallery) {
+    images.forEach((image, index) => {
+      if (!image?.imageUrl) return;
+      visualReferences.push({
+        label: image.name || `Imagen adjunta ${index + 1}`,
+        sourceUrl: image.imageUrl,
+        imageUrl: image.imageUrl,
+        embedKind: 'image',
+        source: 'manual_attachment_reference',
+        caption: image.caption || `Imagen adjunta por la redacción ${index + 1}.`,
+      });
+    });
+    return {
+      ...article,
+      visualReferences,
+      imagePrompt: [
+        article.imagePrompt,
+        'La redacción adjuntó imágenes sin indicar portada ni cuerpo. Interpreta cuál funciona mejor como referencia visual; si ninguna sirve como portada directa, úsala solo como briefing para crear una portada editorial 16:9 limpia y contextual.',
+      ].filter(Boolean).join('\n\n'),
+    };
   }
 
   const inlineImages = useGallery
