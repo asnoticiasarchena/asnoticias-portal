@@ -1460,7 +1460,7 @@ function sponsorSocialMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDa
     const logoX = width - margin - logoBox - 10;
     const logoY = y + Math.round((footerHeight - logoBox) / 2);
     const textMaxWidth = 420;
-    const textX = logoX - textMaxWidth - 28;
+    const copyRightX = logoX - 28;
     let sponsorTextSize = 20;
     while (
       sponsorTextSize > 15
@@ -1473,13 +1473,15 @@ function sponsorSocialMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDa
     }
     const name = truncateLineToWidth(compactText(sponsor.companyName), textMaxWidth, sponsorTextSize, 700);
     const tagline = truncateLineToWidth(compactText(sponsor.tagline), textMaxWidth, sponsorTextSize, 500);
+    const nameX = copyRightX - textWidth(name, sponsorTextSize, 700);
+    const taglineX = copyRightX - textWidth(tagline, sponsorTextSize, 500);
     return `
       <g>
         <rect x="0" y="${y}" width="${width}" height="${footerHeight}" fill="#24272d"/>
         ${trackedTextPathMarkup(label, margin, y + 63, { size: labelSize, weight: 600, fill: '#e5e7eb', tracking: 2.4 })}
         <image href="${logoDataUri}" x="${logoX}" y="${logoY}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>
-        ${textPathMarkup(name, textX, y + 45, { size: sponsorTextSize, weight: 700, fill: '#ffffff' })}
-        ${textPathMarkup(tagline, textX, y + 75, { size: sponsorTextSize, weight: 500, fill: '#e5e7eb' })}
+        ${textPathMarkup(name, nameX, y + 45, { size: sponsorTextSize, weight: 700, fill: '#ffffff' })}
+        ${textPathMarkup(tagline, taglineX, y + 75, { size: sponsorTextSize, weight: 500, fill: '#e5e7eb' })}
       </g>
     `;
   }
