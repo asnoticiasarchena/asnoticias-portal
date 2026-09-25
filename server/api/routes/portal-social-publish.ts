@@ -103,8 +103,8 @@ const STORY_BRAND_LOGO_TOP = 270;
 const STORY_BRAND_LOGO_INSET_EXTRA = 136;
 const STORY_SPONSOR_FOOTER_HEIGHT = 112;
 const STORY_SPONSOR_FOOTER_BOTTOM_SAFE = 298;
-const FEED_SPONSOR_FOOTER_HEIGHT = 92;
-const FEED_SPONSOR_FOOTER_BOTTOM = 44;
+const FEED_SPONSOR_FOOTER_HEIGHT = 110;
+const FEED_SPONSOR_FOOTER_BOTTOM = 0;
 const WIDE_SPONSOR_FOOTER_HEIGHT = 112;
 const WIDE_SPONSOR_FOOTER_BOTTOM = 38;
 const STORY_MAX_RECORDS = 5;
@@ -1442,6 +1442,27 @@ function sponsorSocialMarkup(sponsor: AdvertisingSponsorPlacement | null, logoDa
   if (!hasRenderableSponsor(sponsor, logoDataUri)) return '';
   const footerHeight = isStory ? STORY_SPONSOR_FOOTER_HEIGHT : FEED_SPONSOR_FOOTER_HEIGHT;
   const y = sponsorFooterTop(height, isStory);
+  if (!isStory) {
+    const label = 'OFRECIMIENTO';
+    const labelSize = 10;
+    const labelWidth = textWidth(label, labelSize, 600);
+    const logoBox = 72;
+    const logoX = margin + labelWidth + 34;
+    const logoY = y + Math.round((footerHeight - logoBox) / 2);
+    const textX = logoX + logoBox + 26;
+    const textMaxWidth = Math.max(260, width - margin - textX);
+    const name = fitSingleLine(sponsor.companyName, textMaxWidth, 23, 18, 700);
+    const tagline = fitSingleLine(sponsor.tagline, textMaxWidth, 15, 12, 500);
+    return `
+      <g>
+        <rect x="0" y="${y}" width="${width}" height="${footerHeight}" fill="#24272d"/>
+        ${textPathMarkup(label, margin, y + 62, { size: labelSize, weight: 600, fill: '#e5e7eb' })}
+        <image href="${logoDataUri}" x="${logoX}" y="${logoY}" width="${logoBox}" height="${logoBox}" preserveAspectRatio="xMidYMid meet"/>
+        ${textPathMarkup(name.text, textX, y + 44, { size: name.size, weight: 700, fill: '#ffffff' })}
+        ${textPathMarkup(tagline.text, textX, y + 72, { size: tagline.size, weight: 500, fill: '#e5e7eb' })}
+      </g>
+    `;
+  }
   const logoBox = isStory ? 86 : 68;
   const logoX = width - margin - logoBox;
   const logoY = y + Math.round((footerHeight - logoBox) / 2);
