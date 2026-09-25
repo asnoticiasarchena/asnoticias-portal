@@ -4135,7 +4135,10 @@ function buildSubjectVisualSearchQueries(article = {}, researchItems = []) {
   ].join(' '))
     .filter((subject) => !/(as noticias|regi[oó]n de murcia|murcia|espa[ñn]a|valle de ricote|google news)/i.test(subject))
     .slice(0, 3);
+  const namedHumanSubject = articleHasNamedHumanSubject(article, researchItems);
   for (const subject of subjects) {
+    add(`"${subject}" foto`);
+    if (namedHumanSubject) add(`"${subject}" artista cantante foto`);
     add(territory ? `"${subject}" "${territory}" foto` : `"${subject}" Murcia foto`);
   }
   if (territory && territory !== 'Interés general') {
@@ -4199,11 +4202,14 @@ function subjectVisualItemLooksRelevant(item = {}, article = {}, query = '') {
 
 function publicSubjectImageLooksRelevant(candidate = {}, article = {}, researchItems = []) {
   const articleText = getArticleVisualSearchText(article, researchItems);
-  const candidateText = normalizeText([
+  const candidateVisualText = normalizeText([
     candidate.url,
     candidate.caption,
     candidate.sourceName,
     candidate.sourceUrl,
+  ].filter(Boolean).join(' '));
+  const candidateText = normalizeText([
+    candidateVisualText,
     candidate.query,
   ].filter(Boolean).join(' '));
   if (!candidateText) return false;
@@ -4218,10 +4224,12 @@ function publicSubjectImageLooksRelevant(candidate = {}, article = {}, researchI
     article.subtitle,
     article.summary,
   ].filter(Boolean).join(' ')).slice(0, 8);
-  const hits = tokens.filter((token) => candidateText.includes(normalizeText(token))).length;
-  const hasSubjectHit = subjects.some((subject) => candidateText.includes(subject));
-  const hasTerritoryHit = Boolean(territoryKey && candidateText.includes(territoryKey));
+  const hits = tokens.filter((token) => candidateVisualText.includes(normalizeText(token))).length;
+  const hasSubjectHit = candidateHasConcreteSubjectHit(candidate, article, researchItems)
+    || subjects.some((subject) => candidateVisualText.includes(subject));
+  const hasTerritoryHit = Boolean(territoryKey && candidateVisualText.includes(territoryKey));
   const contextualAllowed = articleCanUseContextualPublicSubjectImage(article, researchItems);
+  const directSubjectRequired = articleRequiresDirectSubjectCover(article, researchItems);
   const officialLocalVisual = /official_government|territory_public|public_subject|ayuntamiento|municipio|turismo|plaza|pueblo|ciudad|sede|fachada/i.test([
     candidate.source,
     candidate.sourceTier,
@@ -4230,6 +4238,8 @@ function publicSubjectImageLooksRelevant(candidate = {}, article = {}, researchI
     candidate.url,
   ].filter(Boolean).join(' '));
 
+  if (directSubjectRequired && candidateIsOnlyLooseTerritoryMatch(candidate, article, researchItems)) return false;
+  if (directSubjectRequired && !hasSubjectHit && hits < 3 && !isMunicipalAdministrativeArticle(article, researchItems)) return false;
   if (hasSubjectHit && (contextualAllowed || hits >= 1)) return true;
   if (hits >= 3) return true;
   if (isMunicipalAdministrativeArticle(article, researchItems) && hasTerritoryHit && officialLocalVisual) return true;
@@ -4805,7 +4815,10 @@ Reglas:
 - Si la fuente es ai_public_visual_image, aplica el mismo criterio de búsqueda visual pública: debe representar el asunto, persona, institución, lugar, evento, equipo, producto, objeto o acción de la noticia, con buena calidad y proporción usable. Rechaza coincidencias flojas, solo territoriales o basadas en una palabra suelta.
 - Si la fuente es public_subject_image, acepta una imagen pública real del asunto, lugar, institución, persona, evento u objeto citado. Para temas municipales/administrativos rutinarios, una foto real del ayuntamiento, sede, plaza o municipio citado es preferible a documentos falsos o IA, pero solo si no contradice el asunto de la noticia.
 - Si la fuente es Pexels o stock_contextual, acepta una fotografía real contextual cuando representa de forma limpia la categoría, el lugar general o la acción principal de la noticia sin inventar identidades, logos, equipos, marcadores ni detalles factuales.
-- Si la noticia nombra personas públicas, la imagen debe mostrar esas personas o un contexto municipal/público directamente vinculado; no aceptes objetos ajenos.
+- Si la noticia nombra a una persona, artista, político, deportista, equipo, evento concreto, institución u organismo reconocible, acepta solo una imagen real o pública directamente ligada a ese sujeto. Rechaza paisajes, plazas, valles o fotos solo territoriales aunque el municipio coincida.
+- Para artistas/personas, la portada debe mostrar a esa persona o material visual directamente vinculado a su actuación/obra. No sustituyas a la persona por una foto bonita del pueblo.
+- Para instituciones u órganos, prioriza sede, edificio, fachada, acto público o escena real de atención/servicio. Rechaza logos aislados como portada.
+- Para eventos, deportes, sucesos o temas sensibles, la imagen debe representar el hecho o su contexto visual directo. No aceptes una imagen solo porque comparta una palabra, una fuente o el mismo lugar.
 
 Devuelve solo JSON:
 {"ok":true|false,"reason":"motivo breve en español"}
@@ -4873,7 +4886,7 @@ function buildGeneratedCoverPrompt(article, referenceInputs = []) {
 
   const noReferenceRule = subjectType === 'person'
     ? 'No public image file was available in the payload. If the story names a public person but no real visual reference was found, do not fabricate a recognizable face or pretend to show that exact person. Create a concrete documentary-style contextual scene tied to the office, place, institution, action or public setting of the story, without fake identity details.'
-    : 'No public image file was available in the payload. Create a concrete, article-specific cover anchored in the named public brand, product, company, office, storefront, interface, campaign, place, object or action. Do not use a generic office, generic product, generic meeting, generic hands-with-phone, abstract gradient, chart or stock metaphor.';
+    : 'No public image file was available in the payload. Create a concrete, article-specific cover anchored in the named public brand, product, company, institution, public building, office, storefront, interface, campaign, place, object or action. Do not use a generic office, generic product, generic meeting, generic hands-with-phone, abstract gradient, chart or stock metaphor.';
   const referenceRule = referenceInputs.length
     ? [
         'Use the attached public reference image(s) as the factual base.',
@@ -4909,7 +4922,8 @@ Hard requirements:
 - People stories must show/reimagine the actual people from the source reference.
 - If no real public reference image of a named person was found, do not generate a fake likeness of that person. Use a truthful contextual press scene instead.
 - Product stories must show/reimagine the actual product, packaging, label, logo or application from the source reference.
-- Brand/company stories must show the brand/logo/name applied in a plausible real place: wall sign, packaging, storefront, interface, campaign piece, office plaque or product use.
+- Brand/company stories may show the official identity only when it appears applied in a plausible real place: wall sign, packaging, storefront, interface, campaign piece, office plaque or product use. Do not use an isolated floating logo.
+- Institution/public-body stories must not use an isolated logo as the cover. Use a real sede, fachada, public-service scene, official act, street/plaza context or applied real-world identity instead.
 - No unrelated people, no unrelated logos, no fake company names, no large title cards, no artificial news headline, no abstract gradients, no random charts, no generic office meeting, no generic phone-in-hand.
 - The image must look like a real, logical and contextual press photo: a believable subject, place, action or object directly connected to the article. It must immediately explain why this image belongs to this news item.
 - Reject artificial-looking or symbolic compositions that could fit any institutional article. Avoid staged still lifes, generic paperwork, empty facades, anonymous hands, fake official objects, abstract metaphors and any scene that feels like a stock illustration instead of local journalism.
@@ -5373,6 +5387,84 @@ function getArticleTerritoryLabel(article = {}, researchItems = []) {
   return fromItems || '';
 }
 
+function getConcreteArticleSubjects(article = {}, researchItems = []) {
+  const territory = getArticleTerritoryLabel(article, researchItems);
+  const territoryKey = normalizeText(territory);
+  const rawSubjects = extractNamedSubjects([
+    article.title,
+    article.subtitle,
+    article.summary,
+    article.primarySourceName,
+    article.categoryTopic,
+    article.category,
+    ...(Array.isArray(article.tags) ? article.tags : []),
+    ...(Array.isArray(researchItems) ? researchItems.slice(0, 4).flatMap((item) => [
+      item?.title,
+      item?.sourceTitle,
+      item?.description,
+      item?.sourceName,
+    ]) : []),
+  ].filter(Boolean).join(' '));
+  return rawSubjects
+    .map((subject) => normalizeText(subject).replace(/\s+/g, '-'))
+    .filter(Boolean)
+    .filter((subject) => !/(as-noticias|region-de-murcia|murcia|espana|valle-de-ricote|google-news|noticias|ayuntamiento)$/i.test(subject))
+    .filter((subject) => !territoryKey || normalizeText(subject) !== territoryKey)
+    .filter((subject, index, list) => list.indexOf(subject) === index)
+    .slice(0, 6);
+}
+
+function articleHasNamedHumanSubject(article = {}, researchItems = []) {
+  const text = getArticleVisualSearchText(article, researchItems);
+  return /\b(artista|cantante|musico|musica|m[uú]sico|m[uú]sica|jazz|concierto|actuara|actuará|actuacion|actuaci[oó]n|pregoner|alcalde|alcaldesa|concejal|concejala|diputad|senador|senadora|presidente|presidenta|director|directora|deportista|jugador|jugadora|entrenador|entrenadora|autor|autora|vecino|vecina|profesor|profesora)\b/i.test(text)
+    && getConcreteArticleSubjects(article, researchItems).length > 0;
+}
+
+function articleRequiresDirectSubjectCover(article = {}, researchItems = []) {
+  const text = getArticleVisualSearchText(article, researchItems);
+  if (articleHasNamedHumanSubject(article, researchItems)) return true;
+  if (isSpecificSportsResultArticle(article)) return true;
+  if (/\b(cartelera|pel[ií]cula|film|obra|concierto|festival|evento|desfile|carroza|carrozas|exposici[oó]n|premio|campeonato|torneo|partido|club|equipo|incendio|accidente|detenido|detenida|rescate|fallece|muere|producto|marca|empresa|sede|fachada|instituci[oó]n|organismo|centro educativo|colegio|instituto|hospital|centro de salud)\b/i.test(text)
+    && getConcreteArticleSubjects(article, researchItems).length > 0) {
+    return true;
+  }
+  return false;
+}
+
+function candidateHasConcreteSubjectHit(candidate = {}, article = {}, researchItems = [], options = {}) {
+  const candidateText = normalizeText([
+    candidate.url,
+    candidate.caption,
+    candidate.source,
+    candidate.sourceName,
+    candidate.sourceUrl,
+    options.includeQuery === true ? candidate.query : '',
+  ].filter(Boolean).join(' '));
+  if (!candidateText) return false;
+  return getConcreteArticleSubjects(article, researchItems).some((subject) => {
+    const normalizedSubject = normalizeText(subject).replace(/-/g, ' ');
+    const compactSubject = normalizeText(subject).replace(/-/g, '');
+    return candidateText.includes(normalizedSubject)
+      || candidateText.includes(normalizedSubject.replace(/\s+/g, '-'))
+      || (compactSubject.length >= 7 && candidateText.replace(/\s+/g, '').includes(compactSubject));
+  });
+}
+
+function candidateIsOnlyLooseTerritoryMatch(candidate = {}, article = {}, researchItems = []) {
+  const territory = getArticleTerritoryLabel(article, researchItems);
+  const territoryKey = normalizeText(territory);
+  if (!territoryKey) return false;
+  const candidateText = normalizeText([
+    candidate.url,
+    candidate.caption,
+    candidate.sourceName,
+    candidate.sourceUrl,
+    candidate.query,
+  ].filter(Boolean).join(' '));
+  if (!candidateText.includes(territoryKey)) return false;
+  return !candidateHasConcreteSubjectHit(candidate, article, researchItems);
+}
+
 function isMunicipalAdministrativeArticle(article = {}, researchItems = []) {
   const text = getArticleVisualSearchText(article, researchItems);
   const hasMunicipalSource = /\b(ayuntamiento|borm|bolet[ií]n oficial|sede electr[oó]nica|padr[oó]n|padrones|municipal|tribut|fiscal|impuesto|ibi|tasa|tasas|residuos|recogida de residuos|catastro|liquidaci[oó]n|aprobaci[oó]n inicial|aprobaci[oó]n definitiva)\b/i.test(text);
@@ -5822,6 +5914,146 @@ function ensureArticlePublicReferences(article, researchItems = []) {
 
 function ensureHyperlinks(content) {
   return content;
+}
+
+function countEditorialBoldPairs(blocks = []) {
+  return (blocks.join('\n').match(/\*\*/g) || []).length / 2;
+}
+
+function isArticleTextBlock(block = '') {
+  const value = String(block || '').trim();
+  if (!value) return false;
+  if (/^#{1,6}\s+/.test(value)) return false;
+  if (isMarkdownImageBlock(value)) return false;
+  if (/^\[instagram\]\(/i.test(value)) return false;
+  if (/^https?:\/\//i.test(value)) return false;
+  return value.length >= 45;
+}
+
+function protectMarkdownInlineSegments(value = '') {
+  const segments = [];
+  const protectedText = String(value || '').replace(/(\*\*[\s\S]+?\*\*|\[[^\]]+\]\([^)]+\)|`[^`]+`)/g, (match) => {
+    const token = `\uE000${segments.length}\uE001`;
+    segments.push(match);
+    return token;
+  });
+  const restore = (text) => String(text || '').replace(/\uE000(\d+)\uE001/g, (_, index) => segments[Number(index)] || '');
+  return { protectedText, restore };
+}
+
+function normalizeBoldTerm(value = '') {
+  return cleanMarkdownLabel(value, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function addUniqueBoldTerm(terms, value) {
+  const term = normalizeBoldTerm(value);
+  if (term.length < 3 || term.length > 70) return;
+  const normalized = normalizeText(term);
+  if (!normalized || STOP_WORDS.has(normalized)) return;
+  if (/^(noticias|cultura|deporte|salud|politica|pol[ií]tica|sucesos|murcia|regi[oó]n de murcia|espa[ñn]a|redacci[oó]n)$/i.test(term)) return;
+  if (terms.some((item) => normalizeText(item) === normalized)) return;
+  terms.push(term);
+}
+
+function buildEditorialBoldTerms(article = {}, contentBlocks = [], researchItems = []) {
+  const terms = [];
+  for (const tag of Array.isArray(article.tags) ? article.tags : []) addUniqueBoldTerm(terms, tag);
+  for (const subject of getConcreteArticleSubjects(article, researchItems)) addUniqueBoldTerm(terms, subject.replace(/-/g, ' '));
+  for (const subject of extractNamedSubjects([
+    article.title,
+    article.subtitle,
+    article.summary,
+    ...(Array.isArray(researchItems) ? researchItems.slice(0, 4).flatMap((item) => [item?.title, item?.sourceTitle, item?.description]) : []),
+    contentBlocks.slice(0, 4).join(' '),
+  ].filter(Boolean).join(' '))) {
+    addUniqueBoldTerm(terms, subject.replace(/-/g, ' '));
+  }
+  const institutionMatches = contentBlocks.join('\n').match(/\b(?:Ayuntamiento|Concejal[ií]a|Consejer[ií]a|Comunidad Aut[oó]noma|Regi[oó]n de Murcia|CARM|Guardia Civil|Polic[ií]a Local|Protecci[oó]n Civil|Centro de Salud|Hospital|Instituto|Colegio|Universidad|Federaci[oó]n|Club|Asociaci[oó]n|Balneario|Festival|Certamen|Escenario|Auditorio|Teatro)\s+(?:de\s+)?[A-ZÀ-Ý][\wÀ-ÿ.-]+(?:\s+[A-ZÀ-Ý][\wÀ-ÿ.-]+){0,4}/g) || [];
+  for (const term of institutionMatches.slice(0, 10)) addUniqueBoldTerm(terms, term);
+  const addressMatches = contentBlocks.join('\n').match(/\b(?:calle|avenida|plaza|paseo|camino|carretera|ronda|paraje|sal[oó]n|centro|escenario|auditorio|teatro)\s+[A-ZÀ-Ý0-9][\wÀ-ÿ0-9ºª., -]{3,55}/gi) || [];
+  for (const term of addressMatches.slice(0, 8)) addUniqueBoldTerm(terms, term);
+  const titleTerms = String(article.title || '')
+    .split(/\s+(?:y|e|con|para|por|tras|ante|del|de|la|el|los|las|en|a)\s+/i)
+    .map((part) => part.trim())
+    .filter((part) => part.length >= 12 && part.length <= 62);
+  for (const term of titleTerms.slice(0, 4)) addUniqueBoldTerm(terms, term);
+  return terms
+    .filter((term) => contentBlocks.some((block) => normalizeText(block).includes(normalizeText(term))))
+    .sort((a, b) => b.length - a.length)
+    .slice(0, 24);
+}
+
+function boldFirstUnprotectedMatch(block, regex) {
+  const { protectedText, restore } = protectMarkdownInlineSegments(block);
+  let applied = false;
+  const next = protectedText.replace(regex, (match, prefix = '', highlight = '') => {
+    if (applied || !highlight || /\uE000\d+\uE001/.test(match)) return match;
+    applied = true;
+    return `${prefix}**${highlight}**`;
+  });
+  return { block: restore(next), applied };
+}
+
+function boldFirstTermInBlock(block, term) {
+  const pattern = escapeRegExp(term).replace(/\s+/g, '\\s+');
+  const regex = new RegExp(`(^|[^\\p{L}\\p{N}])(${pattern})(?=$|[^\\p{L}\\p{N}])`, 'iu');
+  return boldFirstUnprotectedMatch(block, regex);
+}
+
+function boldFirstStatisticInBlock(block) {
+  const numberWithUnit = /(^|[^\p{L}\p{N}])(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d+)?\s*(?:%|euros?|millones?|plazas?|habitantes?|establecimientos?|pernoctaciones?|tratamientos?|kil[oó]metros?|horas?|d[ií]as?|a[nñ]os?|participantes?|personas?|empresas?|viviendas?|luminarias?|hect[aá]reas?|puestos?|metros?))(?=$|[^\p{L}\p{N}])/iu;
+  const dateOrTime = /(^|[^\p{L}\p{N}])((?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\s+\d{1,2}\s+de\s+[a-záéíóúñ]+|\d{1,2}\s+de\s+[a-záéíóúñ]+|\d{1,2}[:.]\d{2}\s*horas?)(?=$|[^\p{L}\p{N}])/iu;
+  const numeric = boldFirstUnprotectedMatch(block, numberWithUnit);
+  if (numeric.applied) return numeric;
+  return boldFirstUnprotectedMatch(block, dateOrTime);
+}
+
+function boldFirstImportantPhraseInBlock(block) {
+  const phrase = /(^|[^\p{L}\p{N}])((?:pretende|busca|permitir[aá]|supone|marca|confirma|refuerza|abre|cierra|celebra|presenta|renueva|impulsa|afecta|beneficia|reclama|advierte|prev[eé])\s+(?:[^\n.!?]{12,90}?))(?=[,.!?;]|$)/iu;
+  return boldFirstUnprotectedMatch(block, phrase);
+}
+
+function ensureEditorialBoldHighlights(content = [], article = {}, researchItems = []) {
+  if (!Array.isArray(content) || !content.length) return content;
+  const blocks = content.map((block) => String(block || ''));
+  const wordCount = blocks.join(' ').split(/\s+/).filter(Boolean).length;
+  const targetBoldPairs = Math.min(22, Math.max(8, Math.ceil(wordCount / 40)));
+  let currentBoldPairs = countEditorialBoldPairs(blocks);
+  if (currentBoldPairs >= targetBoldPairs) return blocks;
+
+  const perBlockAdds = new Map();
+  const canAddToBlock = (index) => isArticleTextBlock(blocks[index]) && (perBlockAdds.get(index) || 0) < 2;
+  const applyAt = (index, updater) => {
+    if (!canAddToBlock(index) || currentBoldPairs >= targetBoldPairs) return false;
+    const before = blocks[index];
+    const result = updater(before);
+    if (!result?.applied || result.block === before) return false;
+    blocks[index] = result.block;
+    perBlockAdds.set(index, (perBlockAdds.get(index) || 0) + 1);
+    currentBoldPairs += 1;
+    return true;
+  };
+
+  for (let index = 0; index < blocks.length && currentBoldPairs < targetBoldPairs; index += 1) {
+    applyAt(index, boldFirstStatisticInBlock);
+  }
+
+  const terms = buildEditorialBoldTerms(article, blocks, researchItems);
+  for (const term of terms) {
+    if (currentBoldPairs >= targetBoldPairs) break;
+    for (let index = 0; index < blocks.length && currentBoldPairs < targetBoldPairs; index += 1) {
+      if (applyAt(index, (block) => boldFirstTermInBlock(block, term))) break;
+    }
+  }
+
+  for (let index = 0; index < blocks.length && currentBoldPairs < targetBoldPairs; index += 1) {
+    applyAt(index, boldFirstImportantPhraseInBlock);
+  }
+
+  return blocks;
 }
 
 function scoreInternalLink(link, article) {
@@ -6504,6 +6736,24 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   };
   const tryUseRawCoverCandidate = async (candidate, label, options = {}) => {
     if (!candidate?.url) return null;
+    const directSubjectRequired = articleRequiresDirectSubjectCover(article, researchItems);
+    const candidateSource = [candidate.source, candidate.sourceTier, candidate.sourceName].filter(Boolean).join(' ');
+    if (
+      directSubjectRequired
+      && !isMunicipalAdministrativeArticle(article, researchItems)
+      && /pexels_contextual_image|stock_contextual/i.test(candidateSource)
+    ) {
+      console.log(`${label}: Pexels/stock rejeitado porque a pauta exige imagem direta do sujeito, não recurso genérico: ${candidate.url}`);
+      return null;
+    }
+    if (
+      directSubjectRequired
+      && candidateIsOnlyLooseTerritoryMatch(candidate, article, researchItems)
+      && !isMunicipalAdministrativeArticle(article, researchItems)
+    ) {
+      console.log(`${label}: imagem rejeitada por ser só correspondência territorial, sem sujeito concreto da pauta: ${candidate.url}`);
+      return null;
+    }
     if (!shouldUseCandidateAsRawCover(candidate)) {
       console.log(`${label}: imagem rejeitada pelo padrão visual do portal: ${candidate.url}`);
       return null;
@@ -7003,7 +7253,19 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
   const suppressManualPrimarySourceName = article.manualSuggestion === true && !primaryPublicSource.url;
   const contentWithReferences = await insertVisualReferenceBlocks(baseContent.length ? baseContent : [summary], visualReferences, article, coverImage);
   const contentWithoutCoverDuplicates = removeCoverAndDuplicateImageBlocks(contentWithReferences, coverImage, article);
-  const contentWithSourceLinks = ensureHyperlinks(contentWithoutCoverDuplicates, article, researchItems);
+  const contentWithBoldHighlights = ensureEditorialBoldHighlights(contentWithoutCoverDuplicates, {
+    ...article,
+    title,
+    subtitle: String(article.subtitle || '').trim(),
+    summary,
+    category,
+    tags,
+    editorial_meta: {
+      ...(article.editorial_meta || {}),
+      territory,
+    },
+  }, researchItems);
+  const contentWithSourceLinks = ensureHyperlinks(contentWithBoldHighlights, article, researchItems);
   const content = ensureInternalPortalLinks(contentWithSourceLinks, article, internalLinks);
   const coverText = buildFallbackCoverText(article, coverImage, primaryPublicSource);
 
@@ -7490,7 +7752,7 @@ const DEFAULT_PUBLICATION_CHANNELS = {
   x_twitter: true,
   youtube: false,
   tiktok: false,
-  linkedin: true,
+  linkedin: false,
   threads: true,
   facebook: false,
 };
@@ -7514,6 +7776,7 @@ function buildPublicationChannelsForClassification(isFeatured, isBreaking) {
     ...DEFAULT_PUBLICATION_CHANNELS,
     instagram_feed: isFeatured === true,
     facebook: isFeatured === true,
+    linkedin: isFeatured === true,
     instagram_reel: isBreaking === true,
     youtube: isBreaking === true,
     tiktok: isBreaking === true,

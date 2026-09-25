@@ -688,7 +688,7 @@ function ReelSocialIcon({ channel, className = '' }: { channel: { icon: string; 
 
 const defaultFormSocialPublish: FormSocialPublishState = {
   enabled: true,
-  channels: ['instagram_story', 'instagram_feed', 'whatsapp_channel', 'x_twitter', 'linkedin', 'threads', 'facebook'],
+  channels: ['instagram_story', 'instagram_feed', 'whatsapp_channel', 'x_twitter', 'threads', 'facebook'],
 };
 
 function formSocialPublishFromPost(post?: DatabasePost | null): FormSocialPublishState {
@@ -709,6 +709,7 @@ function formSocialPublishFromPost(post?: DatabasePost | null): FormSocialPublis
   if (post?.is_featured) {
     selectedSet.add('instagram_feed');
     selectedSet.add('facebook');
+    selectedSet.add('linkedin');
   }
   if (post?.is_breaking) {
     selectedSet.add('instagram_reel');
@@ -2430,6 +2431,7 @@ function buildArticlePublicationChannelsPreference(state: FormSocialPublishState
     threads: true,
     instagram_feed: isFeatured || channels.instagram_feed,
     facebook: isFeatured || channels.facebook,
+    linkedin: isFeatured,
     instagram_reel: isBreaking || channels.instagram_reel,
     youtube: isBreaking || channels.youtube,
     tiktok: isBreaking || channels.tiktok,
@@ -2468,9 +2470,11 @@ function articleSocialPlatformsFromFormState(state: FormSocialPublishState, isFe
   platforms.add('instagram_story');
   platforms.add('whatsapp_channel');
   platforms.add('threads');
+  platforms.delete('linkedin');
   if (isFeatured) {
     platforms.add('instagram_feed');
     platforms.add('facebook');
+    platforms.add('linkedin');
   }
   return Array.from(platforms);
 }
@@ -6031,7 +6035,7 @@ export default function EditorialPage() {
   const enqueueSocialChannelsAfterSave = useCallback(async (post: DatabasePost, platforms: SocialPublishPlatform[]) => {
     const availablePlatforms = socialPublishChannels
       .filter((channel) => !['youtube_video', 'tiktok_video'].includes(channel.platform) || postHasPublicVideo(post))
-      .filter((channel) => post.is_featured || !['instagram_feed', 'facebook'].includes(channel.platform))
+      .filter((channel) => post.is_featured || !['instagram_feed', 'facebook', 'linkedin'].includes(channel.platform))
       .map((channel) => channel.platform);
     const uniquePlatforms = availablePlatforms.filter((platform) => platforms.includes(platform));
     if (!uniquePlatforms.length) return;
@@ -7153,12 +7157,14 @@ export default function EditorialPage() {
       if (saveError) throw saveError;
 
       const savedPost = data as DatabasePost;
+      const becameFeatured = Boolean(savedPost.is_featured && previousPost?.is_featured !== true);
+      const becameBreaking = Boolean(savedPost.is_breaking && previousPost?.is_breaking !== true);
       const selectedSocialPlatforms = articleSocialPlatformsFromFormState(formSocialPublish, Boolean(savedPost.is_featured));
       const selectedArticleVideoChannels = articleVideoChannelsFromFormState(formSocialPublish, Boolean(savedPost.is_breaking));
-      const shouldPublishSocial = isAdmin && payload.status === 'published' && selectedSocialPlatforms.length && (!editing.id || formSocialPublish.enabled);
+      const shouldPublishSocial = isAdmin && payload.status === 'published' && selectedSocialPlatforms.length && (!editing.id || formSocialPublish.enabled || becameFeatured);
       const shouldGenerateArticleVideo = isAdmin
         && payload.status === 'published'
-        && formSocialPublish.enabled
+        && (formSocialPublish.enabled || becameBreaking)
         && hasArticleVideoChannel(selectedArticleVideoChannels)
         && !postHasPublicVideo(savedPost);
       setLastSavedPost(savedPost);
@@ -7259,6 +7265,17 @@ export default function EditorialPage() {
       return;
     }
     showToast(nextValue ? 'Última hora activada.' : 'Última hora quitada.');
+    if (nextValue && post.status === 'published') {
+      const updatedPost = { ...post, is_breaking: true };
+      setPostProcessingIds((current) => current.includes(post.id) ? current : [...current, post.id]);
+      void requestArticleVideoGenerationAfterSave(
+        updatedPost,
+        articleVideoChannelsFromFormState({ enabled: true, channels: [] }, true),
+      )
+        .then(() => loadPosts(undefined, { silent: true }))
+        .catch((error) => showToast(error instanceof Error ? error.message : 'No se pudo generar el vídeo de última hora.', 'error'))
+        .finally(() => setPostProcessingIds((current) => current.filter((id) => id !== post.id)));
+    }
   };
 
   const confirmBreakingToggle = (post: DatabasePost) => {
@@ -7291,6 +7308,14 @@ export default function EditorialPage() {
       return;
     }
     showToast(nextValue ? 'Destacado activado.' : 'Destacado quitado.');
+    if (nextValue && post.status === 'published') {
+      const updatedPost = { ...post, is_featured: true };
+      setPostProcessingIds((current) => current.includes(post.id) ? current : [...current, post.id]);
+      void enqueueSocialChannelsAfterSave(updatedPost, ['instagram_feed', 'facebook', 'linkedin'])
+        .then(() => loadSocialPublicationStatus(updatedPost).catch(() => null))
+        .catch((error) => showToast(error instanceof Error ? error.message : 'No se pudieron poner en cola los canales de destacado.', 'error'))
+        .finally(() => setPostProcessingIds((current) => current.filter((id) => id !== post.id)));
+    }
   };
 
   const confirmFeaturedToggle = (post: DatabasePost) => {

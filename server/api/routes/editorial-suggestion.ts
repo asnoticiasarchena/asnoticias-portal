@@ -306,7 +306,7 @@ const ruleBasedPublicationChannels: Record<string, boolean> = {
   x_twitter: true,
   youtube: false,
   tiktok: false,
-  linkedin: true,
+  linkedin: false,
   threads: true,
   facebook: false,
 };
@@ -461,6 +461,7 @@ function buildPublicationChannelsForClassification(isFeatured: boolean, isBreaki
     ...ruleBasedPublicationChannels,
     instagram_feed: isFeatured,
     facebook: isFeatured,
+    linkedin: isFeatured,
     instagram_reel: isBreaking,
     youtube: isBreaking,
     tiktok: isBreaking,

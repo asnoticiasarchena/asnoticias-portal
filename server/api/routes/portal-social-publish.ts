@@ -3583,8 +3583,8 @@ async function enqueueManualSocialPublication(postId: string, platform: string, 
     .maybeSingle();
   if (postError) throw postError;
   if (!post || post.deleted_at || post.status !== 'published') throw new Error('Post publicado no encontrado.');
-  if (['instagram_feed', 'facebook'].includes(platform) && !post.is_featured) {
-    throw new Error('Feed de Instagram/Facebook solo está disponible para noticias destacadas.');
+  if (['instagram_feed', 'facebook', 'linkedin'].includes(platform) && !post.is_featured) {
+    throw new Error('Instagram Feed, Facebook Feed y LinkedIn solo están disponibles para noticias destacadas.');
   }
 
   const { data: existing, error: existingError } = await supabase
