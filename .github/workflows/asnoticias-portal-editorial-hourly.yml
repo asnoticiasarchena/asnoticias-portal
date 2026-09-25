@@ -94,7 +94,8 @@ jobs:
           OPENAI_REQUEST_TIMEOUT_MS: 180000
           AUTOMATION_MIN_INTERVAL_MINUTES: 110
           RECENT_NEWS_WINDOW_MINUTES: 120
-          RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 1440
+          RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 2880
+          EDITORIAL_AI_TRIAGE_MIN_SCORE: 65
         run: npm run generate:asnoticias-radar
 
       - name: Gerar rascunho editorial com fonte e mídia verificadas
@@ -113,9 +114,17 @@ jobs:
           OPENAI_REQUEST_TIMEOUT_MS: 180000
           AUTOMATION_MIN_INTERVAL_MINUTES: 110
           RECENT_NEWS_WINDOW_MINUTES: 120
-          RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 1440
+          RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 2880
+          EDITORIAL_AI_TRIAGE_MIN_SCORE: 65
         run: npm run generate:asnoticias-portal-content
 
       - name: Publicar noticia generada validada
         if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
         run: npm run publish:generated-news
+
+      - name: Auditar alcance de noticia generada
+        if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
+        env:
+          OPENAI_TEXT_MODEL: gpt-5.6-terra
+          OPENAI_CHAT_MODEL: gpt-5.6-terra
+        run: npm run audit:generated-post-distribution

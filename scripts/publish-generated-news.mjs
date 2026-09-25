@@ -321,6 +321,7 @@ async function validatePost(pool, post) {
 }
 
 async function publishPost(pool, post) {
+  const pendingDistributionAudit = post.editorial_meta?.distributionAudit?.status === 'pending';
   if (post.status === 'published') {
     return {
       id: post.id,
@@ -328,6 +329,7 @@ async function publishPost(pool, post) {
       title: post.title,
       status: post.status,
       published_at: post.published_at,
+      pendingDistributionAudit,
       alreadyPublished: true,
     };
   }
@@ -356,7 +358,7 @@ async function publishPost(pool, post) {
     [post.id],
   );
   if (!rows[0]) throw new Error('Nao foi possivel publicar o post gerado.');
-  return rows[0];
+  return { ...rows[0], pendingDistributionAudit };
 }
 
 async function notifyPost(postId) {
@@ -529,11 +531,19 @@ async function main() {
     if (published.skippedPublish) {
       console.log(`Post validado sem publicar agora (${published.skippedPublish}): ${published.title} (${published.slug})`);
     } else if (published.alreadyPublished) {
+      if (published.pendingDistributionAudit) {
+        console.log(`Post já estava publicado sem alcance; auditoria de distribuição decidirá canais: ${published.title} (${published.slug})`);
+        return;
+      }
       const social = await processPostSocialQueue(published.id);
       console.log(`Post já estava publicado; fila social conferida imediatamente: ${published.title} (${published.slug})`);
       if (social?.skipped) console.log(`Social: ${social.skipped}${social.error ? ` (${social.error})` : ''}`);
       else console.log(`Social processado imediatamente: ${social.processed || 0}`);
     } else {
+      if (published.pendingDistributionAudit) {
+        console.log(`Post publicado sem alcance; auditoria de distribuição decidirá canais: ${published.title} (${published.slug})`);
+        return;
+      }
       const notify = await notifyPost(published.id);
       const social = await processPostSocialQueue(published.id);
       console.log(`Post publicado apos validacao: ${published.title} (${published.slug})`);

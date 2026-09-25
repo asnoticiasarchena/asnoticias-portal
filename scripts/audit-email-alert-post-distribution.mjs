@@ -1,0 +1,547 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import pg from 'pg';
+
+const { Pool } = pg;
+
+function readEnv(...names) {
+  for (const name of names) {
+    const value = String(process.env[name] || '').trim().replace(/^['"]|['"]$/g, '');
+    if (value) return value;
+  }
+  return '';
+}
+
+const DATABASE_URL = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL');
+const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace(/\/+$/, '');
+const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
+const OPENAI_API_KEY = readEnv('OPENAI_API_KEY');
+const OPENAI_CHAT_MODEL = readEnv('OPENAI_TEXT_MODEL', 'OPENAI_CHAT_MODEL') || 'gpt-5.6-terra';
+const GENERATED_ARTICLE_MANIFEST = process.env.GENERATED_ARTICLE_MANIFEST || path.join(process.cwd(), '.asnoticias-portal', 'latest-generated-post.json');
+
+const ALL_CHANNELS = [
+  'push',
+  'email',
+  'whatsapp_channel',
+  'instagram_story',
+  'instagram_feed',
+  'x_twitter',
+  'youtube',
+  'tiktok',
+  'linkedin',
+  'threads',
+  'facebook',
+];
+
+const SOCIAL_PLATFORM_BY_CHANNEL = {
+  whatsapp_channel: 'whatsapp_channel',
+  instagram_story: 'instagram_story',
+  instagram_feed: 'instagram_feed',
+  x_twitter: 'x_twitter',
+  linkedin: 'linkedin',
+  threads: 'threads',
+  facebook: 'facebook',
+  youtube: 'youtube_video',
+  tiktok: 'tiktok_video',
+};
+
+function normalizeDatabaseUrlForPool(value) {
+  if (!value || process.env.SUPABASE_FORCE_SESSION_POOLER === '1') return value;
+  try {
+    const url = new URL(value);
+    if (/\.pooler\.supabase\.com$/i.test(url.hostname) && url.port === '5432') {
+      url.port = '6543';
+      return url.toString();
+    }
+  } catch {
+    // Keep the original value.
+  }
+  return value;
+}
+
+function getPool() {
+  if (!DATABASE_URL) throw new Error('DATABASE_URL ausente.');
+  return new Pool({
+    connectionString: normalizeDatabaseUrlForPool(DATABASE_URL),
+    ssl: DATABASE_URL.includes('sslmode=disable') ? undefined : { rejectUnauthorized: false },
+    max: 1,
+    connectionTimeoutMillis: 15000,
+    idleTimeoutMillis: 5000,
+    allowExitOnIdle: true,
+  });
+}
+
+async function readManifest() {
+  const raw = await fs.readFile(GENERATED_ARTICLE_MANIFEST, 'utf8');
+  return JSON.parse(raw);
+}
+
+function emptyChannels() {
+  return Object.fromEntries(ALL_CHANNELS.map((key) => [key, false]));
+}
+
+function ordinarySocialChannels() {
+  return {
+    ...emptyChannels(),
+    whatsapp_channel: true,
+    instagram_story: true,
+    x_twitter: true,
+    threads: true,
+  };
+}
+
+function featuredSocialChannels() {
+  return {
+    ...ordinarySocialChannels(),
+    instagram_feed: true,
+    facebook: true,
+    linkedin: true,
+  };
+}
+
+function channelsForDecision(decision) {
+  if (decision === 'normal') return ordinarySocialChannels();
+  if (decision === 'featured') return featuredSocialChannels();
+  if (decision === 'breaking') {
+    return {
+      ...featuredSocialChannels(),
+      push: true,
+      email: true,
+    };
+  }
+  return emptyChannels();
+}
+
+function text(value) {
+  return String(value || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function normalizeText(value) {
+  return text(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function postText(post) {
+  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
+  return [
+    post?.title,
+    post?.subtitle,
+    post?.summary,
+    Array.isArray(post?.content) ? post.content.slice(0, 5).join(' ') : '',
+    post?.category,
+    Array.isArray(post?.tags) ? post.tags.join(' ') : '',
+    meta.territory,
+    meta.focusKeyword,
+    meta.metaDescription,
+    meta.primarySource,
+    meta.primaryUrl,
+  ].filter(Boolean).join(' ');
+}
+
+function extractNumbers(value) {
+  const normalized = normalizeText(value);
+  const numbers = (normalized.match(/\b\d+(?:[,.]\d+)?\b/g) || []).map((item) => item.replace(',', '.'));
+  const words = {
+    un: '1',
+    una: '1',
+    dos: '2',
+    tres: '3',
+    cuatro: '4',
+    cinco: '5',
+    seis: '6',
+    siete: '7',
+    ocho: '8',
+    nueve: '9',
+    diez: '10',
+  };
+  for (const [word, number] of Object.entries(words)) {
+    if (new RegExp(`\\b${word}\\b`).test(normalized)) numbers.push(number);
+  }
+  return [...new Set(numbers)];
+}
+
+function sharedNumberCount(left, right) {
+  const leftNumbers = new Set(extractNumbers(left));
+  return extractNumbers(right).filter((number) => leftNumbers.has(number)).length;
+}
+
+function planNames(value) {
+  const normalized = normalizeText(value);
+  const names = new Set();
+  for (const match of normalized.matchAll(/\bplan\s+([a-z0-9]{4,}(?:\s+[a-z0-9]{3,}){0,2})\b/g)) {
+    const name = match[1]
+      .replace(/\b(de|del|la|el|los|las|para|por|con|contra|en)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (name.length >= 4) names.add(`plan ${name}`);
+  }
+  if (/\bclimatiza\b/.test(normalized)) names.add('plan climatiza');
+  return names;
+}
+
+function hasRoutineSchoolFundingTopic(value) {
+  const normalized = normalizeText(value);
+  return /\b(plan|ayuda|ayudas|subvencion|subvenciones|financia|financiar|financiacion|fondos|millones|presupuesto)\b/.test(normalized)
+    && /\b(colegio|colegios|instituto|institutos|centro educativo|centros educativos|educacion|escolar)\b/.test(normalized)
+    && /\b(calor|climatiza|climatizacion|climatizar|climatico|climatica|temperatura|obra|obras|mejora|mejoras)\b/.test(normalized);
+}
+
+function hasMaterialUpdateSignal(value) {
+  return /\b(actualiza|actualizacion|amplia|ampliacion|nueva fase|segunda fase|tercera fase|resolucion definitiva|lista definitiva|beneficiarios|adjudica|adjudicacion|plazo nuevo|abre plazo|cierra plazo|modifica|cambia|cambio confirmado|nuevos datos|dato nuevo|programa definitivo|horarios definitivos|fecha definitiva|se acerca|arranca|comienza|empieza|este fin de semana|manana|hoy|ultimos dias|ultima llamada|plazo final|inscripciones abiertas|ultima hora)\b/.test(normalizeText(value));
+}
+
+function hasUpdateAllowance(candidateText, existingText) {
+  if (!hasMaterialUpdateSignal(candidateText)) return false;
+  const candidateTokens = new Set(tokens(candidateText));
+  const existingTokens = new Set(tokens(existingText));
+  const updateTokens = new Set([
+    'actualiza',
+    'actualizacion',
+    'amplia',
+    'ampliacion',
+    'beneficiarios',
+    'adjudica',
+    'adjudicacion',
+    'definitiva',
+    'definitivo',
+    'horarios',
+    'fecha',
+    'acerca',
+    'arranca',
+    'comienza',
+    'empieza',
+    'manana',
+    'ultimos',
+    'plazo',
+    'inscripciones',
+  ]);
+  const newSpecificTokens = [...candidateTokens]
+    .filter((token) => !existingTokens.has(token))
+    .filter((token) => !updateTokens.has(token));
+  return newSpecificTokens.length >= 2 || /programa definitivo|horarios definitivos|fecha definitiva|se acerca|arranca|comienza|empieza|este fin de semana|manana|hoy|ultimos dias|ultima llamada|plazo final|inscripciones abiertas/i.test(candidateText);
+}
+
+function samePublicFundingProgram(left, right) {
+  if (!hasRoutineSchoolFundingTopic(left) || !hasRoutineSchoolFundingTopic(right)) return false;
+  if (hasMaterialUpdateSignal(left)) return false;
+  const leftPlans = planNames(left);
+  const rightPlans = planNames(right);
+  const sharedPlan = [...leftPlans].some((plan) => rightPlans.has(plan));
+  const bothClimatiza = normalizeText(left).includes('climatiza') && normalizeText(right).includes('climatiza');
+  const sameAmount = sharedNumberCount(left, right) > 0 && /\b(millon|millones|euro|euros)\b/.test(`${normalizeText(left)} ${normalizeText(right)}`);
+  return sharedPlan || bothClimatiza || sameAmount;
+}
+
+function tokens(value) {
+  const stop = new Set(['sobre', 'desde', 'hasta', 'entre', 'para', 'como', 'cuando', 'donde', 'este', 'esta', 'estos', 'estas', 'ante', 'tras', 'bajo', 'contra', 'segun', 'seran', 'sera', 'son', 'con', 'por', 'del', 'las', 'los', 'una', 'unos', 'unas', 'que', 'noticia', 'noticias', 'actualidad', 'nuevo', 'nueva', 'regional', 'local', 'murcia', 'region', 'espana']);
+  return normalizeText(value)
+    .split(' ')
+    .filter((token) => token.length >= 5 && !stop.has(token));
+}
+
+function strongDuplicate(left, right) {
+  const leftNorm = normalizeText(left);
+  const rightNorm = normalizeText(right);
+  if (!leftNorm || !rightNorm) return false;
+  if (leftNorm === rightNorm) return true;
+  if (hasUpdateAllowance(left, right)) return false;
+  if (samePublicFundingProgram(left, right)) return true;
+  const leftTokens = [...new Set(tokens(left))];
+  const rightTokens = new Set(tokens(right));
+  if (leftTokens.length < 4 || rightTokens.size < 4) return false;
+  const shared = leftTokens.filter((token) => rightTokens.has(token));
+  const overlap = shared.length / Math.max(1, Math.min(leftTokens.length, rightTokens.size));
+  const concrete = shared.some((token) => /\d/.test(token) || token.length >= 8);
+  return shared.length >= 6 && overlap >= 0.68 && concrete;
+}
+
+function hasBreakingImmediateEffectSignal(value) {
+  return /(última hora|ultima hora|urgente|alerta(?:\s+(?:roja|naranja|amarilla|sanitaria|meteorológica|meteorologica|climática|climatica|oficial))?|aviso urgente|emergencia|112|incendio activo|fuego activo|accidente.*(?:corta|corte|retenci[oó]n|herid|fallecid)|desaparecid|b[uú]squeda activa|busqueda activa|rescate|evacuaci[oó]n|confinamiento|cierre inmediato|suspensi[oó]n inmediata|cancelaci[oó]n urgente|corte de (?:tr[aá]fico|agua|luz|electricidad)|carretera cortada|tr[aá]fico interrumpido|temporal|gota fr[ií]a|dana|riesgo (?:extremo|importante|alto)|brote|retirada alimentaria|alerta alimentaria|alerta de salud|decisi[oó]n.*efecto inmediato)/i.test(value);
+}
+
+function hasFeaturedPublicImpactSignal(value) {
+  return /(alto impacto|impacto p[uú]blico|relevancia social|gran inter[eé]s general|afecta(?:r[aá]?)?\s+(?:a\s+)?(?:todos|miles|centenares|vecinos|familias|usuarios|alumnos|pacientes|conductores)|servicio esencial|servicio p[uú]blico esencial|salud p[uú]blica|seguridad ciudadana|emergencia|alerta|evacuaci[oó]n|corte de (?:tr[aá]fico|agua|luz|electricidad)|carretera cortada|cierre (?:de|del|de la)|suspensi[oó]n inmediata|hospital|centro de salud|sanidad|vivienda|empleo|paro|presupuesto municipal|pleno extraordinario|investigaci[oó]n judicial|operaci[oó]n policial relevante|guardia civil|polic[ií]a nacional|112|fallece|fallecimiento|dana|temporal|riesgo (?:extremo|importante|alto)|evento excepcional|campeonato nacional|ascenso|t[ií]tulo nacional)/i.test(value);
+}
+
+function hasNormalDistributionSignal(value) {
+  return /(ayuntamiento|municipal|servicio|obra|tr[aá]fico|cultura|agenda|fiesta|deporte|salud|educaci[oó]n|colegio|instituto|comercio|empleo|turismo|aviso|vecinos|familias|programa|actividad|plazo|inscripci[oó]n|convocatoria)/i.test(value);
+}
+
+function clampDecision(decision, post) {
+  const value = ['archive', 'silent', 'normal', 'featured', 'breaking'].includes(decision) ? decision : 'silent';
+  const body = postText(post);
+  if (value === 'breaking' && !hasBreakingImmediateEffectSignal(body)) {
+    return hasFeaturedPublicImpactSignal(body) ? 'featured' : 'normal';
+  }
+  if (value === 'featured') {
+    if (hasRoutineSchoolFundingTopic(body) && !hasBreakingImmediateEffectSignal(body)) return 'normal';
+    if (!hasFeaturedPublicImpactSignal(body)) return hasNormalDistributionSignal(body) ? 'normal' : 'silent';
+  }
+  return value;
+}
+
+function heuristicDecision(post, duplicate) {
+  if (duplicate) return { decision: 'archive', reason: `Tema ya cubierto por "${duplicate.title}".` };
+  const body = postText(post);
+  if (hasBreakingImmediateEffectSignal(body)) return { decision: 'breaking', reason: 'Acontecimiento urgente con efecto inmediato para el público.' };
+  if (hasFeaturedPublicImpactSignal(body) && !(hasRoutineSchoolFundingTopic(body) && !hasBreakingImmediateEffectSignal(body))) {
+    return { decision: 'featured', reason: 'Tiene impacto público o relevancia social superior a una publicación ordinaria.' };
+  }
+  if (hasNormalDistributionSignal(body)) return { decision: 'normal', reason: 'Pauta publicable para distribución social ordinaria, sin push ni email.' };
+  return { decision: 'silent', reason: 'Pauta publicable, pero sin suficiente interés para amplificación automática.' };
+}
+
+async function loadPost(pool, id) {
+  const { rows } = await pool.query(
+    `
+    select id, slug, title, subtitle, summary, content, category, tags, status, is_breaking, is_featured, published_at, created_at, deleted_at, editorial_meta
+    from public.posts
+    where id = $1
+    limit 1
+    `,
+    [id],
+  );
+  return rows[0] || null;
+}
+
+async function findDuplicatePost(pool, post) {
+  const { rows } = await pool.query(
+    `
+    select id, slug, title, subtitle, summary, category, tags, status, published_at, created_at, editorial_meta
+    from public.posts
+    where id <> $1
+      and deleted_at is null
+      and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'pending_review'::public.post_status, 'draft'::public.post_status)
+      and coalesce(published_at, created_at) >= now() - interval '21 days'
+    order by coalesce(published_at, created_at) desc
+    limit 120
+    `,
+    [post.id],
+  );
+  const currentText = postText(post);
+  return rows.find((row) => strongDuplicate(currentText, postText(row))) || null;
+}
+
+function parseJsonObject(value) {
+  const raw = String(value || '').trim();
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (!match) return {};
+    try {
+      return JSON.parse(match[0]);
+    } catch {
+      return {};
+    }
+  }
+}
+
+async function askOpenAiForDecision(post) {
+  if (!OPENAI_API_KEY) return null;
+  const body = postText(post).slice(0, 6500);
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: OPENAI_CHAT_MODEL,
+      messages: [
+        {
+          role: 'system',
+          content: 'Eres el editor de alcance de AS Noticias. Devuelve solo JSON valido. No escribas explicaciones fuera del JSON.',
+        },
+        {
+          role: 'user',
+          content: `Decide el alcance de esta noticia ya publicada desde automatización editorial.
+
+Definiciones obligatorias:
+- "featured": solo si hay alto impacto publico, relevancia social clara o gran interes general. Debe ser una excepcion, no una salida habitual.
+- "breaking": solo si es un acontecimiento factual urgente de ultima hora que exige publicacion inmediata porque altera ahora la rutina o el entendimiento del publico sobre un evento en curso.
+- "normal": noticia comun que merece distribucion social ordinaria ligera (stories, WhatsApp, X/Threads), sin Feed, sin push y sin email.
+- "silent": queda publicada en el portal sin notificaciones ni redes.
+- "archive": debe archivarse por duplicada, floja, fuera de cobertura, poco sustentada o no merecer publicacion.
+
+Reglas:
+- Se muy restrictivo con Feed: si dudas entre normal y featured, elige normal; si dudas entre silent y normal, elige silent.
+- No uses featured para noticias rutinarias, curiosas, municipales ordinarias, subvenciones/ayudas corrientes, agenda menor, cartelera o comunicados sin consecuencia publica fuerte.
+- Planes, ayudas, subvenciones o financiacion publica rutinaria para colegios/institutos/calor/climatizacion no son featured ni breaking salvo urgencia, cierre, riesgo inmediato o cambio excepcional confirmado.
+- En caso de duda, baja el alcance.
+- No marques breaking por importancia general: debe haber urgencia factual y efecto inmediato.
+
+Noticia:
+${body}
+
+Responde exactamente:
+{"decision":"archive|silent|normal|featured|breaking","reason":"motivo editorial breve","confidence":0.0}`,
+        },
+      ],
+      response_format: { type: 'json_object' },
+    }),
+  });
+  if (!response.ok) return null;
+  const payload = await response.json();
+  const parsed = parseJsonObject(payload.choices?.[0]?.message?.content || '{}');
+  return {
+    decision: String(parsed.decision || '').trim().toLowerCase(),
+    reason: text(parsed.reason || ''),
+    confidence: Number(parsed.confidence || 0),
+  };
+}
+
+async function decideReach(pool, post) {
+  const duplicate = await findDuplicatePost(pool, post);
+  const heuristic = heuristicDecision(post, duplicate);
+  if (duplicate) return { ...heuristic, duplicate };
+  const ai = await askOpenAiForDecision(post);
+  if (!ai?.decision) return { ...heuristic, duplicate: null };
+  const clamped = clampDecision(ai.decision, post);
+  return {
+    decision: clamped,
+    reason: ai.reason || heuristic.reason,
+    confidence: Number.isFinite(ai.confidence) ? ai.confidence : 0,
+    duplicate: null,
+  };
+}
+
+function socialPlatformsForChannels(channels, post) {
+  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
+  const videoUrl = meta.generatedReelUrl || meta.reelUrl || meta.videoUrl || meta.publicVideoUrl || '';
+  return Object.entries(SOCIAL_PLATFORM_BY_CHANNEL)
+    .filter(([channel, platform]) => channels[channel] === true && (platform !== 'youtube_video' && platform !== 'tiktok_video' || videoUrl))
+    .map(([, platform]) => platform);
+}
+
+async function queueSocialPublications(pool, post, channels) {
+  const platforms = socialPlatformsForChannels(channels, post);
+  if (!platforms.length) return 0;
+  const { rowCount } = await pool.query(
+    `
+    insert into public.portal_social_publications (post_id, platform)
+    select $1::uuid, unnest($2::text[])::text
+    on conflict (post_id, platform) do nothing
+    `,
+    [post.id, platforms],
+  );
+  return rowCount || 0;
+}
+
+async function skipQueuedSocialPublications(pool, postId, reason) {
+  await pool.query(
+    `
+    update public.portal_social_publications
+    set status = 'skipped'::public.portal_social_publication_status,
+        last_error = $2,
+        updated_at = now()
+    where post_id = $1
+      and status in ('pending'::public.portal_social_publication_status, 'failed'::public.portal_social_publication_status)
+    `,
+    [postId, reason.slice(0, 1000)],
+  );
+}
+
+async function notifyPost(postId) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return { skipped: 'supabase_env_missing' };
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/notify-new-post`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ post_id: postId, force: true }),
+  });
+  return response.json().catch(() => ({ skipped: `notify_response_${response.status}` }));
+}
+
+async function applyDecision(pool, post, decision) {
+  const finalDecision = clampDecision(decision.decision, post);
+  const channels = channelsForDecision(finalDecision);
+  const nextStatus = finalDecision === 'archive' ? 'archived' : post.status;
+  const nextMeta = {
+    ...(post.editorial_meta || {}),
+    publicationChannels: channels,
+    distributionAudit: {
+      ...((post.editorial_meta || {}).distributionAudit || {}),
+      status: 'completed',
+      decision: finalDecision,
+      reason: decision.reason || '',
+      confidence: Number.isFinite(decision.confidence) ? decision.confidence : null,
+      auditedAt: new Date().toISOString(),
+      model: OPENAI_API_KEY ? OPENAI_CHAT_MODEL : 'heuristic',
+      duplicatePostId: decision.duplicate?.id || null,
+      duplicatePostTitle: decision.duplicate?.title || null,
+    },
+  };
+  const isBreaking = finalDecision === 'breaking';
+  const isFeatured = finalDecision === 'featured' || finalDecision === 'breaking';
+
+  const { rows } = await pool.query(
+    `
+    update public.posts
+    set status = $2::public.post_status,
+        is_breaking = $3,
+        is_featured = $4,
+        editorial_meta = $5::jsonb,
+        updated_at = now()
+    where id = $1
+    returning id, slug, title, status, is_breaking, is_featured, editorial_meta
+    `,
+    [post.id, nextStatus, isBreaking, isFeatured, JSON.stringify(nextMeta)],
+  );
+  const updated = rows[0];
+  if (finalDecision === 'archive') {
+    await skipQueuedSocialPublications(pool, post.id, `Arquivado pela auditoria de alcance: ${decision.reason || finalDecision}`);
+    return { updated, queued: 0, notified: { skipped: 'archived' } };
+  }
+  const queued = await queueSocialPublications(pool, { ...post, editorial_meta: nextMeta }, channels);
+  const notified = channels.push || channels.email ? await notifyPost(post.id) : { skipped: 'notifications_not_enabled_for_reach_decision' };
+  return { updated, queued, notified };
+}
+
+async function main() {
+  const manifest = await readManifest();
+  if (manifest?.skipped || !manifest?.id) {
+    console.log('Auditoria de alcance ignorada: manifesto sem post publicado.');
+    return;
+  }
+
+  const pool = getPool();
+  try {
+    const post = await loadPost(pool, manifest.id);
+    if (!post || post.deleted_at || post.status !== 'published') {
+      console.log('Auditoria de alcance ignorada: post nao publicado ou removido.');
+      return;
+    }
+    const audit = post.editorial_meta?.distributionAudit;
+    if (!audit || audit.status !== 'pending') {
+      console.log('Auditoria de alcance ignorada: post nao esta pendente de auditoria.');
+      return;
+    }
+    const decision = await decideReach(pool, post);
+    const result = await applyDecision(pool, post, decision);
+    console.log(JSON.stringify({
+      postId: post.id,
+      title: post.title,
+      decision: result.updated?.editorial_meta?.distributionAudit?.decision,
+      reason: result.updated?.editorial_meta?.distributionAudit?.reason,
+      queuedSocialPublications: result.queued,
+      notification: result.notified?.skipped || { sent: result.notified?.sent || 0, pushSent: result.notified?.pushSent || 0 },
+    }, null, 2));
+  } finally {
+    await pool.end();
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message || error);
+  process.exit(1);
+});

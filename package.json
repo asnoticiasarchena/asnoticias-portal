@@ -18,6 +18,8 @@
     "generate:asnoticias-portal-content": "node scripts/generate-formi-portal-content.mjs",
     "generate:asnoticias-reel": "node scripts/generate-asnoticias-reel.mjs",
     "publish:generated-news": "node scripts/publish-generated-news.mjs",
+    "audit:email-alert-distribution": "node scripts/audit-email-alert-post-distribution.mjs",
+    "audit:generated-post-distribution": "node scripts/audit-email-alert-post-distribution.mjs",
     "repair:post-cover-aspect-ratio": "node scripts/repair-post-cover-aspect-ratio.mjs",
     "repair:post-links-and-visuals": "node scripts/backfill-post-links-and-visuals.mjs",
     "backfill:post-links-and-visuals": "npm run repair:post-links-and-visuals",

@@ -47,9 +47,10 @@ const EDITORIAL_MAX_ATTEMPTS = Number.parseInt(process.env.EDITORIAL_MAX_ATTEMPT
 const EDITORIAL_ATTEMPT_BATCH_SIZE = Number.parseInt(process.env.EDITORIAL_ATTEMPT_BATCH_SIZE || '5', 10);
 const DB_QUERY_RETRY_ATTEMPTS = Number.parseInt(process.env.DB_QUERY_RETRY_ATTEMPTS || '5', 10);
 const RECENT_NEWS_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_WINDOW_MINUTES || '60', 10);
-const RECENT_NEWS_FALLBACK_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_FALLBACK_WINDOW_MINUTES || '1440', 10);
+const RECENT_NEWS_FALLBACK_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_FALLBACK_WINDOW_MINUTES || '2880', 10);
+const EDITORIAL_SOURCE_DATE_TIME_ZONE = readEnv('EDITORIAL_SOURCE_DATE_TIME_ZONE') || 'Europe/Madrid';
 const EDITORIAL_AI_TRIAGE_MAX_ITEMS = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MAX_ITEMS || '24', 10);
-const EDITORIAL_AI_TRIAGE_MIN_SCORE = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MIN_SCORE || '35', 10);
+const EDITORIAL_AI_TRIAGE_MIN_SCORE = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MIN_SCORE || '65', 10);
 const EDITORIAL_MIN_ARTICLE_WORDS = Number.parseInt(process.env.EDITORIAL_MIN_ARTICLE_WORDS || '500', 10);
 const EDITORIAL_TARGET_ARTICLE_WORDS = Number.parseInt(process.env.EDITORIAL_TARGET_ARTICLE_WORDS || '650', 10);
 const EDITORIAL_MAX_CONTENT_BLOCKS = Number.parseInt(process.env.EDITORIAL_MAX_CONTENT_BLOCKS || '30', 10);
@@ -648,9 +649,70 @@ function extractCinemaMovieKey(value) {
   return tokens.join('-').replace(/^-+|-+$/g, '').slice(0, 80);
 }
 
+function planNamesFromText(value) {
+  const normalized = normalizeTopicEventText(value);
+  const names = new Set();
+  for (const match of normalized.matchAll(/\bplan\s+([a-z0-9]{4,}(?:\s+[a-z0-9]{3,}){0,2})\b/g)) {
+    const name = match[1]
+      .replace(/\b(de|del|la|el|los|las|para|por|con|contra|en)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (name.length >= 4) names.add(`plan-${name.replace(/\s+/g, '-')}`);
+  }
+  if (/\bclimatiza\b/.test(normalized)) names.add('plan-climatiza');
+  return [...names];
+}
+
+function hasRoutineSchoolFundingTopic(value) {
+  const normalized = normalizeTopicEventText(value);
+  return /\b(plan|ayuda|ayudas|subvencion|subvenciones|financia|financiar|financiacion|fondos|millones|presupuesto)\b/.test(normalized)
+    && /\b(colegio|colegios|instituto|institutos|centro educativo|centros educativos|educacion|escolar)\b/.test(normalized)
+    && /\b(calor|climatiza|climatizacion|climatizar|climatico|climatica|temperatura|obra|obras|mejora|mejoras)\b/.test(normalized);
+}
+
+function hasMaterialUpdateSignal(value) {
+  const normalized = normalizeTopicEventText(value);
+  return /\b(actualiza|actualizacion|amplia|ampliacion|nueva fase|segunda fase|tercera fase|resolucion definitiva|lista definitiva|beneficiarios|adjudica|adjudicacion|plazo nuevo|abre plazo|cierra plazo|modifica|cambia|cambio confirmado|nuevos datos|dato nuevo|programa definitivo|horarios definitivos|fecha definitiva|se acerca|arranca|comienza|empieza|este fin de semana|manana|hoy|ultimos dias|ultima llamada|plazo final|inscripciones abiertas|ultima hora)\b/.test(normalized);
+}
+
+function hasUpdateAllowance(candidateText, existingText) {
+  if (!hasMaterialUpdateSignal(candidateText)) return false;
+  const candidateTokens = new Set(getTopicDedupTokens(candidateText));
+  const existingTokens = new Set(getTopicDedupTokens(existingText));
+  const updateTokens = new Set([
+    'actualiza',
+    'actualizacion',
+    'amplia',
+    'ampliacion',
+    'beneficiarios',
+    'adjudica',
+    'adjudicacion',
+    'definitiva',
+    'definitivo',
+    'horarios',
+    'fecha',
+    'acerca',
+    'arranca',
+    'comienza',
+    'empieza',
+    'manana',
+    'ultimos',
+    'plazo',
+    'inscripciones',
+  ]);
+  const newSpecificTokens = [...candidateTokens]
+    .filter((token) => !existingTokens.has(token))
+    .filter((token) => !updateTokens.has(token));
+  return newSpecificTokens.length >= 2 || /programa definitivo|horarios definitivos|fecha definitiva|se acerca|arranca|comienza|empieza|este fin de semana|manana|hoy|ultimos dias|ultima llamada|plazo final|inscripciones abiertas/i.test(candidateText);
+}
+
 function topicEventKey(value) {
   const movieKey = extractCinemaMovieKey(value);
   if (movieKey) return `archena-cine-verano-${movieKey}`;
+  if (hasRoutineSchoolFundingTopic(value)) {
+    const plan = planNamesFromText(value)[0];
+    if (plan) return `public-school-funding-${plan}`;
+  }
   return '';
 }
 
@@ -896,6 +958,7 @@ function isStrongPublishedTopicDuplicate(candidateText, existingText) {
   const normalizedExisting = normalizeText(existingText).replace(/\s+/g, ' ').trim();
   if (!normalizedCandidate || !normalizedExisting) return false;
   if (normalizedCandidate === normalizedExisting) return true;
+  if (hasUpdateAllowance(candidateText, existingText)) return false;
 
   const candidateEventKey = topicEventKey(candidateText);
   const existingEventKey = topicEventKey(existingText);
@@ -967,6 +1030,17 @@ function getUrlHostname(value) {
   } catch {
     return '';
   }
+}
+
+function isTechnicalReferenceUrl(value) {
+  const hostname = getUrlHostname(value);
+  return [
+    'schema.org',
+    'w3.org',
+    'ogp.me',
+    'purl.org',
+    'xmlns.com',
+  ].some((domain) => hostname === domain || hostname.endsWith(`.${domain}`));
 }
 
 function sourceDirectlyMatchesArticle(source, article) {
@@ -1556,6 +1630,36 @@ function parsePublishedAt(value) {
   return timestamp;
 }
 
+function dateKeyInTimeZone(timestamp = Date.now(), timeZone = EDITORIAL_SOURCE_DATE_TIME_ZONE) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(timestamp));
+  const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${byType.year}-${byType.month}-${byType.day}`;
+}
+
+function shiftDateKey(dateKey, days) {
+  const match = String(dateKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return '';
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days));
+  return date.toISOString().slice(0, 10);
+}
+
+function getFreshAutomaticSourceDateStatus(timestamp) {
+  if (!Number.isFinite(timestamp)) return { ok: false, priority: 0, label: '', reason: 'missing' };
+  const now = Date.now();
+  const sourceKey = dateKeyInTimeZone(timestamp);
+  const todayKey = dateKeyInTimeZone(now);
+  const yesterdayKey = shiftDateKey(todayKey, -1);
+  if (sourceKey === todayKey) return { ok: true, priority: 2, label: 'today', reason: '' };
+  if (sourceKey === yesterdayKey) return { ok: true, priority: 1, label: 'yesterday', reason: '' };
+  if (timestamp > now + 6 * 60 * 60 * 1000) return { ok: false, priority: 0, label: sourceKey, reason: 'future_source_date' };
+  return { ok: false, priority: 0, label: sourceKey, reason: 'outside_today_or_yesterday' };
+}
+
 function normalizeTwoDigitYear(value) {
   const year = Number(value);
   if (year >= 100) return year;
@@ -1653,28 +1757,27 @@ function validateAutomaticSourceFreshness(item) {
   if (!item) return { ok: false, reason: 'missing_source_item' };
   const sourcePublishedAt = item.sourcePublishedAt || item.publishedAt || '';
   const sourceTimestamp = parsePublishedAt(sourcePublishedAt);
-  const requiresFinalSourceDate = item.sourceResolvedFromGoogleNews === true;
-  if (requiresFinalSourceDate && !item.sourcePublishedAt) {
-    return {
-      ok: false,
-      reason: 'resolved_source_missing_real_publication_date',
-      detail: 'Google News entregó la pauta, pero la página final no expuso fecha real verificable.',
-    };
-  }
   if (!sourceTimestamp) {
-    return { ok: true, reason: '', detail: '' };
-  }
-  const ageMs = Date.now() - sourceTimestamp;
-  const windowMinutes = getFallbackRecentNewsWindowMinutes();
-  if (ageMs < 0) return { ok: true, reason: '', detail: '' };
-  if (ageMs > getRecentNewsWindowMs(windowMinutes)) {
     return {
       ok: false,
-      reason: 'source_publication_date_outside_window',
-      detail: `Fuente publicada en ${new Date(sourceTimestamp).toISOString()}, fuera de la ventana de ${windowMinutes} minutos.`,
+      reason: item.sourceResolvedFromGoogleNews === true
+        ? 'resolved_source_missing_real_publication_date'
+        : 'source_publication_date_missing',
+      detail: 'La fuente final no expuso una fecha real verificable; la publicación automática exige noticias de hoy o, como máximo, de ayer.',
     };
   }
-  return { ok: true, reason: '', detail: '' };
+
+  const dateStatus = getFreshAutomaticSourceDateStatus(sourceTimestamp);
+  if (!dateStatus.ok) {
+    return {
+      ok: false,
+      reason: dateStatus.reason === 'future_source_date'
+        ? 'source_publication_date_in_future'
+        : 'source_publication_date_outside_today_or_yesterday',
+      detail: `Fuente publicada en ${new Date(sourceTimestamp).toISOString()} (${dateStatus.label || 'sin día'} en ${EDITORIAL_SOURCE_DATE_TIME_ZONE}); la publicación automática solo acepta hoy o ayer.`,
+    };
+  }
+  return { ok: true, reason: '', detail: dateStatus.label };
 }
 
 const TERRITORY_RULES = [
@@ -2909,14 +3012,10 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       and coalesce(generation_status, 'idle') = 'idle'
       and source_url is not null
       and source_url <> ''
-      and coalesce(
-        case
-          when source_published_at is null then null
-          when source_published_at::time = time '00:00:00' then null
-          else source_published_at
-        end,
-        discovered_at
-      ) >= now() - ($1::text || ' minutes')::interval
+      and source_published_at is not null
+      and source_published_at >= now() - ($1::text || ' minutes')::interval
+      and (source_published_at at time zone $3)::date >= ((now() at time zone $3)::date - 1)
+      and (source_published_at at time zone $3)::date <= (now() at time zone $3)::date
       and score >= $2
     order by
       is_favorite desc,
@@ -2929,25 +3028,18 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
         when territory = 'Europa' then 28
         else 0
       end desc,
-      coalesce(
-        case
-          when source_published_at is null then null
-          when source_published_at::time = time '00:00:00' then null
-          else source_published_at
-        end,
-        discovered_at
-      ) desc,
+      source_published_at desc,
       score desc,
       discovered_at desc
     limit 30
     `,
-    [lookbackMinutes, Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 35],
+    [lookbackMinutes, Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 65, EDITORIAL_SOURCE_DATE_TIME_ZONE],
     'pautas recentes do radar',
   );
   const seen = new Set();
   return rows.filter((suggestion) => {
     const url = normalizePublicUrl(suggestion.source_url);
-    if (!url || usedSourceUrls.has(url) || seen.has(url)) return false;
+    if (!url || isTechnicalReferenceUrl(url) || usedSourceUrls.has(url) || seen.has(url)) return false;
     seen.add(url);
     return true;
   });
@@ -3127,6 +3219,7 @@ async function triageResearchItemsWithAi(pool, items, recentTopics = []) {
 Actúa como editor jefe de AS Noticias. No escribas artículos. Solo clasifica pautas candidatas para decidir cuáles merecen gastar generación de noticia.
 
 Cobertura editorial:
+- Solo aprueba pautas con prioridad editorial real de ${Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 65}/100 o más; una pauta local, curiosa o rutinaria no basta si no aporta impacto público, relevancia social o interés general claro.
 - Prioridad máxima: Archena.
 - Prioridad alta: Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas y Las Torres de Cotillas.
 - Murcia ciudad y Región de Murcia solo si el tema tiene impacto real para lectores del Valle del Segura o interés regional claro.
@@ -3136,6 +3229,7 @@ Cobertura editorial:
 - Rechaza noticias locales de municipios fuera de la lista cuando sean obras, fiestas, tráfico, sucesos menores o agenda sin impacto regional.
 - Rechaza duplicados solo cuando el mismo hecho ya esté cubierto en AS Noticias o cuando haya dos candidatos sobre el mismo hecho; en ese caso debe quedar aprobado el mejor candidato, no rechazar todo el grupo.
 - Rechaza galerías puras sin hecho noticioso, titulares genéricos, agregadores sin asunto claro, opinión, efemérides flojas y temas sin fecha/fuente concreta.
+- Rechaza pautas antiguas: para publicación automática la fecha real de la fuente debe ser de hoy o, como máximo, de ayer. Prioriza siempre lo publicado hoy.
 - No fuerces Archena ni ningún pueblo si la fuente no lo sustenta.
 - Si una pauta llega con "diversityPenalty" mayor que 0, trátala con más exigencia: solo apruébala si el hecho es claramente relevante, reciente y aporta algo que no esté dominando ya el portal.
 
@@ -3199,7 +3293,7 @@ ${recentContext}
       }
       const approvedByAi = String(decision.decision || '').toLowerCase() === 'approve';
       const priority = Number.parseInt(decision.priority || '0', 10);
-      if (approvedByAi && Number.isFinite(priority) && priority >= 55) {
+      if (approvedByAi && Number.isFinite(priority) && priority >= EDITORIAL_AI_TRIAGE_MIN_SCORE) {
         approved.push({
           ...item,
           territory: normalizeTerritoryLabel(decision.territory || item.territory || inferItemTerritory(item)) || item.territory,
@@ -3549,8 +3643,10 @@ Regras obrigatórias do texto:
 - Não invente texto artificial, headline ou mockup genérico dentro da imagem. Texto só é aceitável quando faz parte da referência pública real citada.
 - Nunca escolha capa com texto excessivo (slogans, cartelas, chamadas em letras grandes, marcas d'água ou arte de apresentação). Busque enquadramento de fotografia real de marca/produto/evento.
 - Se a referência visual pública for uma publicação do Instagram, coloque também no array "content" um bloco separado exatamente neste formato: "[instagram](https://www.instagram.com/p/.../)". Esse bloco deve aparecer perto do trecho que comenta a referência visual.
-- Use "isBreaking": true apenas para notícia realmente urgente e quente: alerta de segurança, acidente, incêndio, resgate, desaparecimento, corte importante, emergência, aviso 112, polícia/Guardia Civil, falecimento relevante, cancelamento urgente ou decisão pública com efeito imediato. Evento comum, cine de verano/cartelera, agenda, obra rotineira, nota institucional, opinião e resumo frio devem ser false.
-- Use "isFeatured": true apenas quando a matéria realmente merecer destaque editorial: impacto forte para Archena, qualquer pueblo coberto, Murcia ou Región de Murcia, serviço público relevante, segurança, saúde, trânsito, grande evento, obra/investimento importante, esporte de projeção, comércio/emprego com impacto local ou novidade útil. Rotina municipal simples, agenda menor, opinião ou conteúdo sem consequência clara deve ser false.
+- Use "isBreaking": true apenas para acontecimento factual urgente de última hora que exige publicação imediata por alterar agora a rotina do público ou o entendimento sobre um evento em andamento: alerta oficial ativo, emergência, acidente com corte/afetação, incêndio ativo, evacuação, desaparecimento/busca ativa, corte importante de serviço/tráfego, aviso 112, alerta sanitário/climático severo ou decisão pública com efeito imediato. Evento comum, agenda, obra rotineira, nota institucional, opinião, resumo frio ou fato sem urgência operacional devem ser false.
+- Use "isFeatured": true apenas quando a matéria tiver alto impacto público, relevância social clara ou grande interesse geral: afeta muitos vizinhos, muda serviços essenciais, segurança, saúde, educação, mobilidade, economia local, vida municipal relevante, emergência, investigação de forte interesse público, decisão pública importante ou evento excepcional para o território. Rotina municipal simples, agenda menor, obra/ayuda comum, opinião ou conteúdo sem consequência clara devem ser false.
+- Se houver dúvida entre true e false para "isBreaking" ou "isFeatured", use false. "Interessante", "curioso" ou "local" não basta para destaque sem impacto público, relevância social ou grande interesse geral.
+- Planos, ayudas, subvenciones ou financiamentos públicos rotineiros para colegios/institutos, climatización, obras escolares ou melhorias contra el calor devem ser "isFeatured": false, mesmo quando envolvam valores em milhões ou vários ayuntamientos. Só podem ser destaque se houver urgência, emergência, risco imediato, fechamento de centros, alerta sanitário/meteorológico severo ou consequência excepcional explicitamente confirmada.
 - Classifique "categoryTopic" pelo assunto principal do portal: noticias para actualidad, avisos, obras e serviços públicos; politica para ayuntamientos, partidos, plenos, gobierno, mociones e decisões públicas; sucesos para emergencias, 112, policía, Guardia Civil, accidentes, incendios e seguridad; deporte para clubes, competições, corridas e resultados; salud para saúde, sanidade e bem-estar; comercio para empresas, emprego, turismo, hostelería e economia local; cultura para cine, cultura, cartelera, toros/corridas, agenda, eventos, tradições e novidades; educacion para colegios, absentismo, formación e juventud; tecnologia para innovación, digital e ciencia; juegos para videojuegos, gaming, esports, ajedrez e ocio interactivo; opinion apenas para coluna/análise opinativa.
 
 Retorne somente JSON válido, sem texto fora do JSON, neste formato:
@@ -3685,11 +3781,32 @@ Debes escribir la noticia sobre la pauta 1, sin cambiar de tema:
 Si se trata de PISA, LOMLOE, resultados educativos, informe, ranking, estudio o datos regionales/nacionales recientes, trátalo como hecho noticioso verificable. Solo puedes devolver skip si la URL no confirma el asunto central, si ya está publicado el mismo hecho o si la fuente queda fuera de cobertura de forma directa. No uses "sem pauta factual concreta" para una pauta factual con URL pública directa.`;
 }
 
-function shouldForceSuggestionGeneration(suggestion) {
-  if (!suggestion) return false;
-  const options = suggestion.generation_options && typeof suggestion.generation_options === 'object' && !Array.isArray(suggestion.generation_options)
+function getSuggestionGenerationOptions(suggestion) {
+  return suggestion?.generation_options && typeof suggestion.generation_options === 'object' && !Array.isArray(suggestion.generation_options)
     ? suggestion.generation_options
     : {};
+}
+
+function isEmailArrivalSuggestion(suggestion) {
+  const options = getSuggestionGenerationOptions(suggestion);
+  const markerText = [
+    options.trigger,
+    options.source,
+    options.sourceLabel,
+    options.distributionMode,
+    suggestion?.source_name,
+    suggestion?.reason,
+    ...(Array.isArray(suggestion?.tags) ? suggestion.tags : []),
+  ].filter(Boolean).join(' ');
+  return options.trigger === 'email_arrival'
+    || options.distributionMode === 'silent_first_pass'
+    || /email[_\s-]?alert|google[_\s-]?alert|official[_\s-]?email|google alerts|alerta de google|email_arrival/i.test(markerText);
+}
+
+function shouldForceSuggestionGeneration(suggestion) {
+  if (!suggestion) return false;
+  if (isEmailArrivalSuggestion(suggestion)) return false;
+  const options = getSuggestionGenerationOptions(suggestion);
   return options.forceGenerate === true || Boolean(MANUAL_SUGGESTION_ID);
 }
 
@@ -3859,8 +3976,9 @@ Regras:
 - Coloque 3 links internos do AS Noticias em palavras naturais quando houver links disponíveis.
 - Use foco SEO, metaDescription 135-158 caracteres, tags úteis, alt/caption factual.
 - Para evento cultural/local, normalmente categoryTopic deve ser "cultura"; use "noticias" só se for aviso público geral.
-- isBreaking deve ser false salvo urgência real.
-- isFeatured deve ser true se for evento relevante para Archena.
+- isBreaking deve ser true apenas para acontecimento factual urgente de última hora que exige publicação imediata por alterar agora a rotina do público ou o entendimento sobre um evento em andamento. Fora disso, false.
+- isFeatured deve ser true apenas quando houver alto impacto público, relevância social clara ou grande interesse geral para o território. Evento local comum, agenda menor ou aviso rotineiro deve ser false.
+- Se houver dúvida entre true e false para "isBreaking" ou "isFeatured", use false.
 	- Use a imagem anexada como referência visual, mas arquivo/anexo enviado à redação NÃO é fonte pública e não deve aparecer em consultedSources.
 	- Se a imagem anexada for pedida como capa/portada, ela não deve aparecer também em content. Capa é image_url do artigo, não bloco Markdown no corpo. Só use imagem no corpo se o pedido mencionar explicitamente galería ou inserir fotos no artigo, e nunca duplique a capa no corpo.
 	- Em primarySourceName/consultedSources, inclua apenas URLs públicas de fonte jornalística, órgão oficial, post público de Instagram/Facebook ou página oficial. Se só houver anexo interno, deixe consultedSources vazio e use a referência visual apenas em visualReferences.
@@ -3876,7 +3994,7 @@ Retorne somente JSON válido:
   "categoryTopic": "noticias | politica | sucesos | deporte | salud | comercio | cultura | educacion | tecnologia | juegos | opinion",
   "tags": ["tag1", "tag2"],
   "isBreaking": false,
-  "isFeatured": true,
+  "isFeatured": false,
   "primarySourceName": "Anexo editorial AS Noticias",
   "primarySourceUrl": "${researchItem.link}",
   "consultedSources": [],
@@ -6295,16 +6413,20 @@ function getArticleEditorialDecisionText(article, researchItems = []) {
 }
 
 function hasColdOrRoutineEditorialSignal(text) {
-  if (/cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno/i.test(text)) return false;
-  return /(opini[oó]n|opini[aã]o|art[ií]culo|ensaio|columna|tendencia|tend[eê]ncia|balance|resumen|recordatorio|agenda semanal|programaci[oó]n ordinaria|programa habitual|premio|premia[cç][aã]o|galard[oó]n|festival|nombramiento|contrata|nomeia|promove|designa)/i.test(text);
+  return /(opini[oó]n|opini[aã]o|art[ií]culo|ensaio|columna|tendencia|tend[eê]ncia|balance|resumen|recordatorio|agenda semanal|programaci[oó]n ordinaria|programa habitual|cartelera|cine de verano|cine aroca|pel[ií]culas?|proyecci[oó]n|sesi[oó]n|estreno|nota institucional|comunicado ordinario|obra rutinaria|obra rotineira|mejora ordinaria|ayuda ordinaria|subvenci[oó]n ordinaria|premio|premia[cç][aã]o|galard[oó]n|nombramiento|contrata|nomeia|promove|designa)/i.test(text);
+}
+
+function hasBreakingImmediateEffectSignal(text) {
+  return /(última hora|ultima hora|urgente|alerta (?:roja|naranja|sanitaria|alimentaria|meteorológica|meteorologica)|aviso (?:rojo|naranja|urgente)|emergencia|incendio (?:activo|forestal)|accidente grave|rescate|evacuaci[oó]n|desalojo|desaparecid|b[úu]squeda activa|corte (?:inmediato|urgente) de (?:tr[aá]fico|agua|luz)|carretera cortada|suspensi[oó]n inmediata|cancelaci[oó]n urgente|riesgo extremo|temporal|dana|inundaci[oó]n|terremoto|brote|retirada alimentaria|cierre inmediato|confinamiento|112|protecci[oó]n civil|polic[ií]a|guardia civil)/i.test(text);
 }
 
 function hasHotEditorialSignal(text) {
-  return /(última hora|urgente|alerta|aviso urgente|emergencia|emergencia|incendio|accidente|detenido|desaparecid|rescate|evacuaci[oó]n|corte de (?:tr[aá]fico|agua|luz)|carretera cortada|temporal|gota fr[ií]a|dana|riesgo|112|polic[ií]a|guardia civil|fallece|fallecimiento|suspensi[oó]n inmediata|cancelaci[oó]n|convocatoria extraordinaria)/i.test(text);
+  return hasBreakingImmediateEffectSignal(text)
+    || /(investigaci[oó]n judicial|detenido|detenidos|operaci[oó]n policial|delito grave|violencia|agresi[oó]n|fallece|fallecimiento|muere|muerte|hospitalizad|herid[oa] grave|salud p[uú]blica|seguridad p[uú]blica|convocatoria extraordinaria|decisi[oó]n extraordinaria)/i.test(text);
 }
 
 function hasFeaturedEditorialSignal(text) {
-  return /(archena|valle de ricote|molina de segura|murcia|regi[oó]n de murcia|ayuntamiento|pleno|obra|inversi[oó]n|servicio p[uú]blico|sanidad|salud|educaci[oó]n|colegio|instituto|deporte|campeonato|fiesta|feria|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n|estreno|turismo|comercio|empleo|seguridad|suceso|polic[ií]a|guardia civil|112|tr[aá]fico|transporte|ayuda|subvenci[oó]n|vivienda|agua|limpieza|residuos|medio ambiente)/i.test(text);
+  return /(alto impacto|relevancia social|inter[eé]s general|afecta a (?:miles|cientos|muchos|todos)|servicio esencial|seguridad p[uú]blica|salud p[uú]blica|emergencia|112|alerta|riesgo|evacuaci[oó]n|carretera cortada|transporte p[uú]blico|corte de (?:agua|luz|tr[aá]fico)|hospital|sanidad|educaci[oó]n regional|centros cerrados|cierre de centros|vivienda|empleo|presupuesto municipal|decisi[oó]n p[uú]blica importante|pleno extraordinario|investigaci[oó]n judicial|operaci[oó]n policial|guardia civil|polic[ií]a|dana|temporal|incendio|terremoto|inundaci[oó]n|brote|retirada alimentaria|cambio normativo|boe|borm|gran evento|evento excepcional|impacto econ[oó]mico relevante)/i.test(text);
 }
 
 function shouldMarkBreaking(article, researchItems = []) {
@@ -6312,17 +6434,18 @@ function shouldMarkBreaking(article, researchItems = []) {
   const text = getArticleEditorialDecisionText(article, researchItems);
   if (!text || hasColdOrRoutineEditorialSignal(text)) return false;
   const hasRecentSource = researchItems.some((item) => isFromNewsWindow(item, Math.min(activeRecentNewsWindowMinutes, 180)));
-  return hasRecentSource && hasHotEditorialSignal(text);
+  return hasRecentSource && hasBreakingImmediateEffectSignal(text);
 }
 
 function shouldMarkFeatured(article, researchItems = []) {
   if (article?.isFeatured !== true) return false;
   const text = getArticleEditorialDecisionText(article, researchItems);
   if (!text || hasColdOrRoutineEditorialSignal(text)) return false;
+  if (hasRoutineSchoolFundingTopic(text) && !hasHotEditorialSignal(text)) return false;
   const hasRecentSource = researchItems.some((item) => isFromNewsWindow(item, getFallbackRecentNewsWindowMinutes()));
   const localSignals = (normalizeText(text).match(/archena|valle de ricote|molina de segura|cieza|abaran|abaran|blanca|ricote|ojos|ojos|ulea|ceuti|lorqui|alguazas|murcia|region de murcia|regi[oó]n de murcia/g) || []).length;
-  const impactSignals = (normalizeText(text).match(/urgente|alerta|obra|inversion|servicio|sanidad|salud|educacion|deporte|campeonato|fiesta|feria|cine|cartelera|pelicula|proyeccion|sesion|estreno|turismo|comercio|empleo|seguridad|suceso|trafico|transporte|ayuda|subvencion|vivienda|presupuesto|pleno|ayuntamiento|112|policia|guardia civil/g) || []).length;
-  return hasRecentSource && hasFeaturedEditorialSignal(text) && (localSignals >= 2 || impactSignals >= 2);
+  const impactSignals = (normalizeText(text).match(/urgente|alerta|emergencia|evacuacion|riesgo|seguridad|salud publica|servicio esencial|corte|carretera cortada|trafico|transporte publico|hospital|sanidad|centros cerrados|vivienda|empleo|presupuesto|pleno extraordinario|investigacion|operacion policial|112|policia|guardia civil|dana|temporal|incendio|terremoto|inundacion|brote|retirada alimentaria|boe|borm|cambio normativo|impacto economico/g) || []).length;
+  return hasRecentSource && hasFeaturedEditorialSignal(text) && (localSignals >= 1 || impactSignals >= 2);
 }
 
 function sanitizeCoverImageCaption(value) {
@@ -7528,7 +7651,7 @@ function suggestionToResearchItem(suggestion) {
       territory ? `Territorio: ${territory}.` : '',
       tags ? `Tags: ${tags}.` : '',
     ].filter(Boolean).join(' '),
-    publishedAt: suggestion.source_published_at || suggestion.discovered_at || new Date().toISOString(),
+    publishedAt: suggestion.source_published_at || '',
     imageUrl: '',
     territory,
     category: suggestion.category,
@@ -7854,6 +7977,29 @@ function buildPublicationChannelsForClassification(isFeatured, isBreaking) {
   };
 }
 
+function applyPendingDistributionAudit(post, source, reason) {
+  post.is_breaking = false;
+  post.is_featured = false;
+  post.editorial_meta = {
+    ...post.editorial_meta,
+    publicationChannels: emptyPublicationChannels(),
+    distributionAudit: {
+      status: 'pending',
+      phase: 'post_publication_reach_decision',
+      firstPass: 'silent_publish',
+      source,
+      queuedAt: new Date().toISOString(),
+      reason,
+    },
+    publicationClassification: {
+      isFeatured: false,
+      isBreaking: false,
+      pendingReachAudit: true,
+    },
+  };
+  return post;
+}
+
 function parseManualSuggestionGenerationOptions(suggestion) {
   const raw = suggestion?.generation_options && typeof suggestion.generation_options === 'object'
     ? suggestion.generation_options
@@ -7896,7 +8042,7 @@ function parseManualSuggestionGenerationOptions(suggestion) {
   };
 }
 
-async function generatePostFromManualSuggestion(pool, suggestionId, internalLinks) {
+async function generatePostFromManualSuggestion(pool, suggestionId, internalLinks, recentTopics = [], usedSourceUrls = new Set()) {
   const suggestion = await fetchManualSuggestion(pool, suggestionId);
   if (!suggestion) {
     await writeSkippedManifest('manual_suggestion_not_found');
@@ -7906,6 +8052,37 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
 
   const forceSuggestionGeneration = shouldForceSuggestionGeneration(suggestion);
   const researchItem = suggestionToResearchItem(suggestion);
+  const emailArrivalSuggestion = isEmailArrivalSuggestion(suggestion);
+  const suggestionScore = Number(suggestion.score);
+  if (emailArrivalSuggestion && Number.isFinite(suggestionScore) && suggestionScore < EDITORIAL_AI_TRIAGE_MIN_SCORE) {
+    const reason = `email_alert_low_editorial_score:${suggestionScore}<${EDITORIAL_AI_TRIAGE_MIN_SCORE}`;
+    await writeSkippedManifest(reason);
+    await markManualSuggestionFailed(pool, suggestionId, reason);
+    return { status: 'skipped', reason };
+  }
+
+  const researchItemUrl = normalizePublicUrl(researchItem.link || researchItem.sourceUrl);
+  if (!forceSuggestionGeneration && (!researchItemUrl || isTechnicalReferenceUrl(researchItemUrl))) {
+    const reason = !researchItemUrl ? 'automatic_suggestion_missing_public_reference' : 'automatic_suggestion_technical_reference_url';
+    await writeSkippedManifest(reason);
+    await markManualSuggestionFailed(pool, suggestionId, reason);
+    return { status: 'skipped', reason };
+  }
+  if (!forceSuggestionGeneration && usedSourceUrls.has(researchItemUrl)) {
+    const reason = 'duplicate_source_already_published';
+    await writeSkippedManifest(reason);
+    await markManualSuggestionFailed(pool, suggestionId, reason);
+    return { status: 'skipped', reason };
+  }
+  if (!forceSuggestionGeneration) {
+    const publishedDuplicate = findPublishedTopicDuplicate(researchItem, recentTopics);
+    if (publishedDuplicate) {
+      const reason = `duplicate_topic_prefilter:${publishedDuplicate.slice(0, 160)}`;
+      await writeSkippedManifest(reason);
+      await markManualSuggestionFailed(pool, suggestionId, reason);
+      return { status: 'skipped', reason };
+    }
+  }
 
   if (researchItem.link) {
     const enrichedManualResearchItem = (await enrichResearchItemsFromSources([researchItem]))[0];
@@ -7971,6 +8148,22 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     console.log(`Pesquisa secundaria da pauta manual encontrou ${secondarySources.length} fonte(s): ${secondarySources.map((item) => item.title).join(' | ').slice(0, 700)}`);
   }
   const manualResearchItems = [researchItem, ...secondarySources];
+  if (!forceSuggestionGeneration) {
+    const freshnessIssue = validateAutomaticSourceFreshness(researchItem);
+    if (!freshnessIssue.ok) {
+      const reason = `${freshnessIssue.reason}:${String(freshnessIssue.detail || '').slice(0, 180)}`;
+      await writeSkippedManifest(reason);
+      await markManualSuggestionFailed(pool, suggestionId, reason);
+      return { status: 'skipped', reason };
+    }
+    const enrichedDuplicate = findPublishedTopicDuplicate(researchItem, recentTopics);
+    if (enrichedDuplicate) {
+      const reason = `duplicate_topic_after_source_enrichment:${enrichedDuplicate.slice(0, 160)}`;
+      await writeSkippedManifest(reason);
+      await markManualSuggestionFailed(pool, suggestionId, reason);
+      return { status: 'skipped', reason };
+    }
+  }
   const manualPublicSources = getPublicEditorialSourceItems(manualResearchItems);
   if (!manualPublicSources.length) {
     console.log(`Pauta manual sem fonte pública direta seguirá por garantia editorial do envio: ${suggestion.title} (${suggestionId})`);
@@ -8006,6 +8199,21 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   article = applyManualAttachmentDirectivesToArticle(article, researchItem, suggestion);
   article = ensureManualArticleImagePrompt(article, researchItem);
   article = ensureArticlePublicReferences(article, manualResearchItems);
+  if (!forceSuggestionGeneration) {
+    if (articleAlreadyCovered(article, recentTopics)) {
+      const reason = 'manual_suggestion_duplicate_topic_after_generation';
+      await writeSkippedManifest(reason);
+      await markManualSuggestionFailed(pool, suggestionId, reason);
+      return { status: 'skipped', reason };
+    }
+    const activeTopicDuplicate = await findActivePostTopicDuplicate(pool, buildTopicDuplicateCandidateFromArticle(article, manualResearchItems));
+    if (activeTopicDuplicate) {
+      const reason = `manual_suggestion_duplicate_active_topic:${String(activeTopicDuplicate.title || activeTopicDuplicate.id || '').slice(0, 160)}`;
+      await writeSkippedManifest(reason);
+      await markManualSuggestionFailed(pool, suggestionId, reason);
+      return { status: 'skipped', reason };
+    }
+  }
 
   const usedCoverImageKeys = await fetchUsedCoverImageKeys(pool);
   const primaryManualPublicSource = manualPublicSources[0] || null;
@@ -8020,6 +8228,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   if (publicationOptions.isBreaking !== null) post.is_breaking = publicationOptions.isBreaking;
   post.status = publicationOptions.status;
   post.published_at = publicationOptions.publishedAt;
+  const silentFirstPass = emailArrivalSuggestion && publicationOptions.status === 'published';
   post.editorial_meta = {
     ...post.editorial_meta,
     generatedFromSuggestionId: suggestion.id,
@@ -8036,6 +8245,13 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     suggestionTerritory: suggestion.territory || '',
     suggestionScore: suggestion.score || null,
   };
+  if (silentFirstPass) {
+    applyPendingDistributionAudit(
+      post,
+      'email_arrival',
+      'Alertas por email publicam primeiro sem push, email ou redes; a auditoria posterior decide se arquiva, mantém silencioso, distribui normal, destaca ou trata como breaking.',
+    );
+  }
   post.editorial_meta.sourceSupport = manualPublicSources.length
     ? evaluateSourceSupport(post, manualResearchItems)
     : {
@@ -8071,6 +8287,10 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   await markManualSuggestionAccepted(pool, suggestion.id, inserted.id, coverFallbackFailed || suggestion.content_kind === 'article_reels' ? 'draft_ready' : 'completed');
   await writeManifest(inserted);
   if (post.status === 'published') {
+    if (inserted.editorial_meta?.distributionAudit?.status === 'pending') {
+      console.log(`Notícia manual publicada sem alcance até auditoria posterior: ${inserted.title} (${inserted.slug})`);
+      return { status: 'published', reason: 'pending_distribution_audit', post: inserted };
+    }
     await dispatchPublishedGeneratedPostNow(inserted);
     console.log(`Notícia manual gerada e publicada no Supabase: ${inserted.title} (${inserted.slug})`);
     return { status: 'published', reason: '', post: inserted };
@@ -8293,14 +8513,18 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       await markAnchorFailed(lastSkipReason);
       continue;
     }
+    applyPendingDistributionAudit(
+      post,
+      selectedSuggestion?.suggestionId ? 'radar_suggestion_automation' : 'github_action_automation',
+      'Toda noticia gerada automaticamente pela Action publica primeiro sem push, email ou redes; a auditoria posterior decide se arquiva, mantém silenciosa, distribui normal, destaca ou trata como breaking.',
+    );
 
     const inserted = await insertPost(pool, post);
     if (selectedSuggestion?.suggestionId) {
       await markManualSuggestionAccepted(pool, selectedSuggestion.suggestionId, inserted.id, selectedSuggestion.contentKind === 'article_reels' ? 'draft_ready' : 'completed');
     }
     await writeManifest(inserted);
-    await dispatchPublishedGeneratedPostNow(inserted);
-    console.log(`Rascunho gerado no Supabase: ${inserted.title} (${inserted.slug})`);
+    console.log(`Notícia automática publicada sem alcance até auditoria posterior: ${inserted.title} (${inserted.slug})`);
     return { status: 'published', reason: '', post: inserted };
   }
 
@@ -8314,7 +8538,9 @@ async function main() {
   try {
     if (MANUAL_SUGGESTION_ID) {
       const internalLinks = await fetchInternalLinkCandidates(pool);
-      await generatePostFromManualSuggestion(pool, MANUAL_SUGGESTION_ID, internalLinks);
+      const recentTopics = await fetchRecentTopics(pool);
+      const usedSourceUrls = await fetchUsedSourceUrls(pool);
+      await generatePostFromManualSuggestion(pool, MANUAL_SUGGESTION_ID, internalLinks, recentTopics, usedSourceUrls);
       return;
     }
 
