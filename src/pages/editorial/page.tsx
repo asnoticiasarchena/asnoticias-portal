@@ -4643,7 +4643,7 @@ export default function EditorialPage() {
       const isRunning = item.generationStatus === 'running'
         || generatingSuggestionIds.includes(item.id);
 
-      if (!isGenerated && !isRejected) acc.active += 1;
+      if (!isGenerated && !isRejected && item.generationStatus !== 'failed') acc.active += 1;
       if (isRunning) acc.running += 1;
       if (isGenerated) acc.generated += 1;
       if (item.generationStatus === 'failed') acc.failed += 1;
@@ -4668,7 +4668,7 @@ export default function EditorialPage() {
         || (radarGenerationFilter === 'generated' ? isGenerated : false)
         || (radarGenerationFilter === 'failed' ? item.generationStatus === 'failed' : false)
         || (radarGenerationFilter === 'running' ? isRunning : false)
-        || (radarGenerationFilter === 'active' ? (hasSearch ? !isRejected : (!isGenerated && !isRejected)) : false);
+        || (radarGenerationFilter === 'active' ? (hasSearch ? !isRejected : (!isGenerated && !isRejected && item.generationStatus !== 'failed')) : false);
       return matchQuery && matchTerritory && matchCategory && matchFavorite && matchGeneration;
     }).sort((a, b) => {
       const dateDelta = editorialSuggestionDateTime(b) - editorialSuggestionDateTime(a);
@@ -4894,7 +4894,7 @@ export default function EditorialPage() {
         days: String(overviewDays),
         radarDate: radarDateFilter,
       });
-      if (radarHistoricalSearchQuery.length >= 2 || radarGenerationFilter !== 'active') {
+      if (radarHistoricalSearchQuery.length >= 2) {
         params.set('suggestionScope', 'all');
       }
       const response = await fetch(`/api/asnoticias-editorial-analytics?${params.toString()}`, {
@@ -5006,7 +5006,7 @@ export default function EditorialPage() {
       setEditorialSuggestions([]);
       setPublicNewsSuggestions([]);
     }
-  }, [isAdmin, overviewDays, radarDateFilter, radarGenerationFilter, radarHistoricalSearchQuery]);
+  }, [isAdmin, overviewDays, radarDateFilter, radarHistoricalSearchQuery]);
 
   const fetchEditorialSuggestionById = useCallback(async (suggestionId: string) => {
     if (!isAdmin || !/^[0-9a-f-]{36}$/i.test(suggestionId)) return null;

@@ -72,7 +72,9 @@ function shouldLoadAllSuggestions(value: unknown) {
 }
 
 function madridDateKeyFromIso(value: unknown) {
-  const timestamp = new Date(String(value || '')).getTime();
+  const timestamp = typeof value === 'number'
+    ? value
+    : new Date(String(value || '')).getTime();
   if (!Number.isFinite(timestamp)) return '';
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Europe/Madrid',
@@ -189,7 +191,6 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
     }
   }
 
-  const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   return (suggestions || [])
     .map((suggestion) => {
       const generatedPost = generatedPostsById.get(String(suggestion.generated_post_id || '')) || null;
@@ -208,23 +209,21 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
       if (options.includeHistory) {
         return String(suggestion.status || '').toLowerCase() !== 'archived';
       }
-      if (hasGeneratedReel) return String(suggestion.status || '').toLowerCase() !== 'archived';
 
-      const sourceDateMatches = madridDateKeyFromIso(suggestion.source_published_at) === radarDate;
-      if (suggestion.status === 'new' && sourceDateMatches) return true;
+      const sourceDateKey = madridDateKeyFromIso(suggestion.source_published_at);
+      const visibleDateMatches = sourceDateKey
+        ? sourceDateKey === radarDate
+        : madridDateKeyFromIso(suggestion.discovered_at) === radarDate;
+      if (!visibleDateMatches) return false;
+      if (hasGeneratedReel) return true;
+      if (suggestion.status === 'new') return true;
 
       const generationStatus = String(suggestion.generation_status || 'idle');
       if (['running', 'draft_ready', 'completed', 'failed'].includes(generationStatus)) {
-        const activityTime = toTime(
-          suggestion.generation_started_at
-          || suggestion.generation_finished_at
-          || suggestion.updated_at
-          || suggestion.discovered_at,
-        );
-        if (activityTime >= sevenDaysAgo || sourceDateMatches) return true;
+        return true;
       }
 
-      return suggestion.generated_post_time >= sevenDaysAgo;
+      return Boolean(suggestion.generated_post_time);
     })
     .sort((a, b) => {
       const timeDiff = editorialSuggestionActivityTime(b) - editorialSuggestionActivityTime(a);
