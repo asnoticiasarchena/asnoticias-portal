@@ -4379,13 +4379,13 @@ async function discoverAiPublicVisualCandidates(article = {}, researchItems = []
   const prompt = `
 Busca en la web imágenes públicas reales que puedan servir como portada editorial de AS Noticias.
 
-La búsqueda debe ser por el asunto concreto de la noticia, no solo por el territorio. Puede ser una persona, institución, edificio, evento, equipo, producto, calle, servicio público, objeto o lugar citado.
+La búsqueda debe ser por el asunto concreto de la noticia, no solo por el territorio ni por una palabra aislada. Puede ser una persona, institución, edificio, evento, equipo, producto, calle, servicio público, objeto o lugar citado.
 
 Orden editorial:
 - Prioriza imágenes publicadas dentro del artículo/fuente, galerías oficiales, páginas institucionales, perfiles oficiales o páginas públicas directamente relacionadas.
 - Si no hay imagen exacta, busca una imagen pública contextual claramente relacionada con el tema.
-- No devuelvas carteles, flyers, screenshots, logos aislados, banners, imágenes genéricas, imágenes de otra noticia que contradigan el contexto ni fotos solo porque son del mismo pueblo.
-- Para accidentes, sucesos, detenciones, incendios, emergencias o resultados deportivos, exige relación visual concreta; no sirve una foto genérica del municipio.
+- No devuelvas carteles, flyers, screenshots, logos aislados, banners, imágenes genéricas, imágenes de otra noticia que contradigan el contexto ni fotos elegidas solo porque comparten municipio, persona o palabra clave.
+- Cuando el hecho sea específico, exige relación visual concreta con el hecho central. Los ejemplos no son reglas cerradas: la regla es evitar cualquier imagen que no haga sentido con la materia.
 - Si encuentras una URL directa de imagen real, úsala en imageUrl. Si solo encuentras la página donde está la imagen, usa pageUrl. No inventes URLs.
 - No uses Pexels ni bancos de stock en esta etapa.
 
@@ -4801,9 +4801,9 @@ Reglas:
 - Acepta solo si la imagen representa directamente el hecho central, la persona, el lugar, el objeto o la acción de la noticia.
 - Rechaza si parece foto de otra noticia, anuncio, motor/coche, deporte, comida, salud, cartelera u otro tema no mencionado por el artículo.
 - Rechaza si es logo, icono, banner, card, flyer, collage, screenshot, publicidad o imagen genérica.
-- Si la fuente es subject_visual_search_image, acepta solo si la imagen se relaciona con el asunto concreto buscado. No basta que sea del mismo municipio o de la misma persona si el contexto visual contradice el hecho central; por ejemplo, no aceptes una foto de accidente para un evento cultural ni una foto de evento para una emergencia.
-- Si la fuente es ai_public_visual_image, aplica el mismo criterio de búsqueda visual pública: debe representar el asunto, persona, institución, lugar, evento, equipo, producto, objeto o acción de la noticia, con buena calidad y proporción usable. Rechaza coincidencias flojas o solo territoriales.
-- Si la fuente es public_subject_image, acepta una imagen pública real del asunto, lugar, institución, persona, evento u objeto citado. Para temas municipales/administrativos rutinarios, una foto real del ayuntamiento, sede, plaza o municipio citado es preferible a documentos falsos o IA. Rechaza si solo coincide el municipio pero contradice el contexto sensible de la noticia.
+- Si la fuente es subject_visual_search_image, acepta solo si la imagen se relaciona con el asunto concreto buscado. No basta que comparta una palabra, una persona o un municipio si la escena visual no representa el hecho central.
+- Si la fuente es ai_public_visual_image, aplica el mismo criterio de búsqueda visual pública: debe representar el asunto, persona, institución, lugar, evento, equipo, producto, objeto o acción de la noticia, con buena calidad y proporción usable. Rechaza coincidencias flojas, solo territoriales o basadas en una palabra suelta.
+- Si la fuente es public_subject_image, acepta una imagen pública real del asunto, lugar, institución, persona, evento u objeto citado. Para temas municipales/administrativos rutinarios, una foto real del ayuntamiento, sede, plaza o municipio citado es preferible a documentos falsos o IA, pero solo si no contradice el asunto de la noticia.
 - Si la fuente es Pexels o stock_contextual, acepta una fotografía real contextual cuando representa de forma limpia la categoría, el lugar general o la acción principal de la noticia sin inventar identidades, logos, equipos, marcadores ni detalles factuales.
 - Si la noticia nombra personas públicas, la imagen debe mostrar esas personas o un contexto municipal/público directamente vinculado; no aceptes objetos ajenos.
 
@@ -5382,6 +5382,8 @@ function isMunicipalAdministrativeArticle(article = {}, researchItems = []) {
 
 function articleCanUseContextualPublicSubjectImage(article = {}, researchItems = []) {
   const text = getArticleVisualSearchText(article, researchItems);
+  // These signals do not ban a topic. They only require a stricter visual match
+  // so the cover cannot be chosen just because it shares a loose place/keyword.
   if (isSpecificSportsResultArticle(article)) return false;
   if (/\b(accidente|incendio|rescate|detenido|detenida|fallece|muere|desaparecid|herid[oa]s?|atraco|agresi[oó]n|violencia|delito|guardia civil|polic[ií]a|112|emergencia)\b/i.test(text)) return false;
   if (/\b(partido|marcador|gol|descuento|victoria|derrota|empate|jornada|liga|torneo|campeonato)\b/i.test(text)) return false;
