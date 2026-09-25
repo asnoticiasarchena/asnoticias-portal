@@ -4643,7 +4643,7 @@ export default function EditorialPage() {
       const isRunning = item.generationStatus === 'running'
         || generatingSuggestionIds.includes(item.id);
 
-      if (!isGenerated && !isRejected && item.generationStatus !== 'failed') acc.active += 1;
+      if (!isGenerated && !isRejected) acc.active += 1;
       if (isRunning) acc.running += 1;
       if (isGenerated) acc.generated += 1;
       if (item.generationStatus === 'failed') acc.failed += 1;
@@ -4668,7 +4668,7 @@ export default function EditorialPage() {
         || (radarGenerationFilter === 'generated' ? isGenerated : false)
         || (radarGenerationFilter === 'failed' ? item.generationStatus === 'failed' : false)
         || (radarGenerationFilter === 'running' ? isRunning : false)
-        || (radarGenerationFilter === 'active' ? (hasSearch ? !isRejected : (!isGenerated && !isRejected && item.generationStatus !== 'failed')) : false);
+        || (radarGenerationFilter === 'active' ? (hasSearch ? !isRejected : (!isGenerated && !isRejected)) : false);
       return matchQuery && matchTerritory && matchCategory && matchFavorite && matchGeneration;
     }).sort((a, b) => {
       const dateDelta = editorialSuggestionDateTime(b) - editorialSuggestionDateTime(a);
