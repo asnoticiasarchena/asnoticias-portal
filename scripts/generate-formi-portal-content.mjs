@@ -8663,7 +8663,15 @@ async function main() {
     if (pendingArrivalSuggestions.length) {
       console.log(`Processando ${pendingArrivalSuggestions.length} pauta(s) pendente(s) de email/fonte oficial.`);
       for (const suggestion of pendingArrivalSuggestions) {
-        await generatePostFromManualSuggestion(pool, suggestion.id, internalLinks, recentTopics, usedSourceUrls);
+        try {
+          await generatePostFromManualSuggestion(pool, suggestion.id, internalLinks, recentTopics, usedSourceUrls);
+        } catch (error) {
+          if (isOpenAiQuotaError(error)) throw error;
+          const detail = String(error?.message || error || 'unknown_error').replace(/\s+/g, ' ').trim().slice(0, 360);
+          const reason = `automated_arrival_item_failed:${detail || 'unknown_error'}`;
+          console.error(`Falha isolada na pauta de chegada automatica ${suggestion.id}: ${detail || 'sem detalhes'}`);
+          await markManualSuggestionFailed(pool, suggestion.id, reason);
+        }
       }
     }
     if (AUTOMATED_ARRIVAL_BATCH_ONLY) {
