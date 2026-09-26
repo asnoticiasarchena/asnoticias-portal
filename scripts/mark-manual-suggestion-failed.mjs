@@ -44,6 +44,7 @@ const pool = new Pool({
 
 try {
   const failure = String(reason || 'generation_failed').slice(0, 500);
+  const retryableQuotaFailure = failure === 'openai_quota_exhausted';
   const { rowCount } = await pool.query(
     `
     update public.editorial_suggestions
@@ -57,13 +58,16 @@ try {
         ),
         updated_at = now()
     where id = $1
-      and generation_status = 'running'
       and generated_post_id is null
+      and status = 'new'
+      and coalesce(generation_status, 'idle') in ('idle', 'running')
     `,
     [
       suggestionId,
       failure,
-      `Generación detenida automáticamente: ${failure}.`,
+      retryableQuotaFailure
+        ? 'Generación detenida temporalmente por falta de saldo en OpenAI; se reintentará automáticamente cuando la API vuelva a estar disponible.'
+        : `Generación detenida automáticamente: ${failure}.`,
     ],
   );
 

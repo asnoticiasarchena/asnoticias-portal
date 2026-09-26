@@ -3051,6 +3051,32 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
   });
 }
 
+async function fetchPendingAutomatedArrivalSuggestions(pool) {
+  const { rows } = await queryWithRetry(
+    pool,
+    `
+    select *
+    from public.editorial_suggestions
+    where status = 'new'
+      and generated_post_id is null
+      and (
+        coalesce(generation_status, 'idle') = 'idle'
+        or (
+          generation_status = 'failed'
+          and generation_error = 'openai_quota_exhausted'
+        )
+      )
+      and coalesce(generation_options->>'trigger', '') in ('email_arrival', 'official_source_update')
+      and created_at >= now() - interval '36 hours'
+      and score > $1
+    order by created_at asc, score desc
+    `,
+    [EDITORIAL_AI_TRIAGE_MIN_SCORE],
+    'pautas automáticas pendentes',
+  );
+  return rows || [];
+}
+
 function topicAlreadyCovered(item, recentTopics) {
   const itemText = `${item.title || ''} ${item.description || ''} ${item.sourceName || ''}`;
   return recentTopics.some((topic) => isClearlyDuplicateTopic(itemText, topic));
@@ -8604,6 +8630,13 @@ async function main() {
     const usedSourceUrls = await fetchUsedSourceUrls(pool);
     const usedCoverImageKeys = await fetchUsedCoverImageKeys(pool);
     const recentSourceDiversity = await fetchRecentSourceDiversity(pool);
+    const pendingArrivalSuggestions = await fetchPendingAutomatedArrivalSuggestions(pool);
+    if (pendingArrivalSuggestions.length) {
+      console.log(`Processando ${pendingArrivalSuggestions.length} pauta(s) pendente(s) de email/fonte oficial.`);
+      for (const suggestion of pendingArrivalSuggestions) {
+        await generatePostFromManualSuggestion(pool, suggestion.id, internalLinks, recentTopics, usedSourceUrls);
+      }
+    }
     const radarSuggestions = await fetchTodayRadarSuggestions(pool, usedSourceUrls);
     if (radarSuggestions.length) {
       activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;

@@ -536,12 +536,26 @@ function buildAlertItems(payload: Record<string, unknown>) {
     seen.add(key);
 
     const title = cleanText(raw.title || fallbackTitle, 180);
-    const summary = cleanText(raw.summary || text || subject, 500);
-    const territoryRule = explicitTerritory || inferTerritory(`${title} ${summary} ${context}`) || subjectTerritory;
+    // A Google Alert groups several links under one territorial subject. Never
+    // let that shared email body override a municipality named in one link.
+    const itemSummary = cleanText(raw.summary || "", 500);
+    const summary = itemSummary || title;
+    const territoryRule = explicitTerritory
+      || inferTerritory(title)
+      || inferTerritory(itemSummary)
+      || subjectTerritory
+      || inferTerritory(context);
     if (!territoryRule) return [];
 
     const itemRaw = parseJsonObject((raw as { raw?: unknown }).raw);
-    const heuristicScore = scoreAlertCandidate({ title, summary, sourceUrl, sourceName: String(raw.sourceName || ""), territoryRule, context });
+    const heuristicScore = scoreAlertCandidate({
+      title,
+      summary,
+      sourceUrl,
+      sourceName: String(raw.sourceName || ""),
+      territoryRule,
+      context: `${subject} ${title} ${itemSummary}`,
+    });
     const explicitScore = Number.parseInt(String(itemRaw.score || payload.score || ""), 10);
     const score = Number.isFinite(explicitScore)
       ? Math.max(0, Math.min(100, explicitScore))
