@@ -303,7 +303,11 @@ function hasFeaturedPublicImpactSignal(value) {
 }
 
 function hasNormalDistributionSignal(value) {
-  return /(ayuntamiento|municipal|servicio|obra|tr[aá]fico|cultura|agenda|fiesta|deporte|salud|educaci[oó]n|colegio|instituto|comercio|empleo|turismo|aviso|vecinos|familias|programa|actividad|plazo|inscripci[oó]n|convocatoria)/i.test(value);
+  return /(ayuntamiento|municipal|servicio|obra|tr[aá]fico|cultura|agenda|fiesta|deporte|salud|educaci[oó]n|colegio|instituto|comercio|empleo|turismo|aviso|vecinos|familias|programa|actividad|plazo|inscripci[oó]n|convocatoria|guardia civil|polic[ií]a|seguridad ciudadana|seguridad p[uú]blica|patrulla|patrullas|vigilancia|videovigilancia|c[aá]maras|protecci[oó]n civil|moci[oó]n)/i.test(value);
+}
+
+function hasMandatoryNormalDistributionSignal(value) {
+  return /(guardia civil|polic[ií]a|seguridad ciudadana|seguridad p[uú]blica|patrulla|patrullas|vigilancia|videovigilancia|c[aá]maras|protecci[oó]n civil|robos?|asaltos?|agresi[oó]n|delito|detenid|descontento vecinal|tr[aá]fico|carretera|corte de (?:tr[aá]fico|agua|luz|electricidad)|servicio p[uú]blico|centro de salud|hospital|colegio|instituto|familias|vecinos)/i.test(value);
 }
 
 function clampDecision(decision, post) {
@@ -315,6 +319,9 @@ function clampDecision(decision, post) {
   if (value === 'featured') {
     if (hasRoutineSchoolFundingTopic(body) && !hasBreakingImmediateEffectSignal(body)) return 'normal';
     if (!hasFeaturedPublicImpactSignal(body)) return hasNormalDistributionSignal(body) ? 'normal' : 'silent';
+  }
+  if (value === 'silent' && hasMandatoryNormalDistributionSignal(body)) {
+    return 'normal';
   }
   return value;
 }
@@ -405,6 +412,7 @@ Definiciones obligatorias:
 
 Reglas:
 - Se muy restrictivo con Feed: si dudas entre normal y featured, elige normal; si dudas entre silent y normal, elige silent.
+- Excepcion a la duda silent/normal: una noticia local verificada sobre seguridad ciudadana, Guardia Civil, policia, patrullas, vigilancia, trafico, colegios, salud, servicios publicos o afectacion vecinal debe ser al menos "normal", salvo que sea duplicada, floja, antigua o fuera de cobertura.
 - No uses featured para noticias rutinarias, curiosas, municipales ordinarias, subvenciones/ayudas corrientes, agenda menor, cartelera o comunicados sin consecuencia publica fuerte.
 - Planes, ayudas, subvenciones o financiacion publica rutinaria para colegios/institutos/calor/climatizacion no son featured ni breaking salvo urgencia, cierre, riesgo inmediato o cambio excepcional confirmado.
 - En caso de duda, baja el alcance.

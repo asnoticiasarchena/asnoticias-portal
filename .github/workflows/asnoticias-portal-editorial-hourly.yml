@@ -95,7 +95,7 @@ jobs:
           OPENAI_REQUEST_TIMEOUT_MS: 180000
           RECENT_NEWS_WINDOW_MINUTES: 120
           RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 2880
-          EDITORIAL_AI_TRIAGE_MIN_SCORE: 65
+          EDITORIAL_AI_TRIAGE_MIN_SCORE: 50
         run: npm run generate:asnoticias-radar
 
       - name: Gerar rascunho editorial com fonte e mídia verificadas
@@ -114,7 +114,7 @@ jobs:
           OPENAI_REQUEST_TIMEOUT_MS: 180000
           RECENT_NEWS_WINDOW_MINUTES: 120
           RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 2880
-          EDITORIAL_AI_TRIAGE_MIN_SCORE: 65
+          EDITORIAL_AI_TRIAGE_MIN_SCORE: 50
         run: npm run generate:asnoticias-portal-content
 
       - name: Publicar noticia generada validada

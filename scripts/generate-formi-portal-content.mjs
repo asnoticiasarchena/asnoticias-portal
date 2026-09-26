@@ -49,7 +49,7 @@ const RECENT_NEWS_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_WINDO
 const RECENT_NEWS_FALLBACK_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_FALLBACK_WINDOW_MINUTES || '2880', 10);
 const EDITORIAL_SOURCE_DATE_TIME_ZONE = readEnv('EDITORIAL_SOURCE_DATE_TIME_ZONE') || 'Europe/Madrid';
 const EDITORIAL_AI_TRIAGE_MAX_ITEMS = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MAX_ITEMS || '24', 10);
-const EDITORIAL_AI_TRIAGE_MIN_SCORE = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MIN_SCORE || '65', 10);
+const EDITORIAL_AI_TRIAGE_MIN_SCORE = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MIN_SCORE || '50', 10);
 const EDITORIAL_MIN_ARTICLE_WORDS = Number.parseInt(process.env.EDITORIAL_MIN_ARTICLE_WORDS || '500', 10);
 const EDITORIAL_TARGET_ARTICLE_WORDS = Number.parseInt(process.env.EDITORIAL_TARGET_ARTICLE_WORDS || '650', 10);
 const EDITORIAL_MAX_CONTENT_BLOCKS = Number.parseInt(process.env.EDITORIAL_MAX_CONTENT_BLOCKS || '30', 10);
@@ -1752,11 +1752,24 @@ function isFromNewsWindow(item, minutes = activeRecentNewsWindowMinutes) {
   return ageMs >= 0 && ageMs <= getRecentNewsWindowMs(minutes);
 }
 
-function validateAutomaticSourceFreshness(item) {
+function validateAutomaticSourceFreshness(item, options = {}) {
   if (!item) return { ok: false, reason: 'missing_source_item' };
   const sourcePublishedAt = item.sourcePublishedAt || item.publishedAt || '';
   const sourceTimestamp = parsePublishedAt(sourcePublishedAt);
   if (!sourceTimestamp) {
+    const fallbackTimestamp = options.allowEmailArrivalFallback === true
+      ? parsePublishedAt(options.emailReceivedAt || '')
+      : 0;
+    if (fallbackTimestamp) {
+      const fallbackDateStatus = getFreshAutomaticSourceDateStatus(fallbackTimestamp);
+      if (fallbackDateStatus.ok) {
+        return {
+          ok: true,
+          reason: '',
+          detail: `email_arrival_${fallbackDateStatus.label || 'recent'}`,
+        };
+      }
+    }
     return {
       ok: false,
       reason: item.sourceResolvedFromGoogleNews === true
@@ -3026,7 +3039,7 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       discovered_at desc
     limit 30
     `,
-    [lookbackMinutes, Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 65, EDITORIAL_SOURCE_DATE_TIME_ZONE],
+    [lookbackMinutes, Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 50, EDITORIAL_SOURCE_DATE_TIME_ZONE],
     'pautas recentes do radar',
   );
   const seen = new Set();
@@ -3212,7 +3225,7 @@ async function triageResearchItemsWithAi(pool, items, recentTopics = []) {
 Actúa como editor jefe de AS Noticias. No escribas artículos. Solo clasifica pautas candidatas para decidir cuáles merecen gastar generación de noticia.
 
 Cobertura editorial:
-- Solo aprueba pautas con prioridad editorial real de ${Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 65}/100 o más; una pauta local, curiosa o rutinaria no basta si no aporta impacto público, relevancia social o interés general claro.
+- Solo aprueba pautas con prioridad editorial real de ${Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 50}/100 o más; una pauta local, curiosa o rutinaria no basta si no aporta impacto público, relevancia social o interés general claro.
 - Prioridad máxima: Archena.
 - Prioridad alta: Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas y Las Torres de Cotillas.
 - Murcia ciudad y Región de Murcia solo si el tema tiene impacto real para lectores del Valle del Segura o interés regional claro.
@@ -8156,7 +8169,10 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   }
   const manualResearchItems = [researchItem, ...secondarySources];
   if (!forceSuggestionGeneration) {
-    const freshnessIssue = validateAutomaticSourceFreshness(researchItem);
+    const freshnessIssue = validateAutomaticSourceFreshness(researchItem, {
+      allowEmailArrivalFallback: emailArrivalSuggestion,
+      emailReceivedAt: suggestion.created_at || suggestion.updated_at || '',
+    });
     if (!freshnessIssue.ok) {
       const reason = `${freshnessIssue.reason}:${String(freshnessIssue.detail || '').slice(0, 180)}`;
       await writeSkippedManifest(reason);

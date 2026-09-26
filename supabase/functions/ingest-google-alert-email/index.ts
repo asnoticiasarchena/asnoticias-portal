@@ -12,7 +12,7 @@ const GITHUB_REPO = Deno.env.get("ASNOTICIAS_GITHUB_REPO") || Deno.env.get("FORM
 const GITHUB_WORKFLOW = Deno.env.get("ASNOTICIAS_GITHUB_WORKFLOW") || Deno.env.get("FORMI_PORTAL_GITHUB_WORKFLOW") || "asnoticias-portal-editorial-hourly.yml";
 const GITHUB_REF = Deno.env.get("ASNOTICIAS_GITHUB_REF") || Deno.env.get("FORMI_PORTAL_GITHUB_REF") || "main";
 const DEFAULT_ALERT_SCORE = clampInteger(Deno.env.get("GOOGLE_ALERT_DEFAULT_SCORE"), 35, 100, 88);
-const MIN_ALERT_QUALIFICATION_SCORE = clampInteger(Deno.env.get("GOOGLE_ALERT_MIN_QUALIFICATION_SCORE"), 0, 100, 65);
+const MIN_ALERT_QUALIFICATION_SCORE = clampInteger(Deno.env.get("GOOGLE_ALERT_MIN_QUALIFICATION_SCORE"), 0, 100, 50);
 const FORWARD_CONFIRMATION_TO = Deno.env.get("GOOGLE_ALERT_FORWARD_CONFIRMATION_TO") || "";
 const AUTO_CONFIRM_SUBSCRIPTIONS = (Deno.env.get("GOOGLE_ALERT_AUTO_CONFIRM_SUBSCRIPTIONS") || "true").toLowerCase() !== "false";
 const DEFAULT_CONFIRMATION_DOMAINS = [
@@ -238,6 +238,12 @@ function isUsableSourceUrl(url: string) {
   if (["schema.org", "www.schema.org", "w3.org", "www.w3.org", "ogp.me", "purl.org", "xmlns.com"].includes(host)) return false;
   if (["accounts.youtube.com", "myaccount.google.com", "support.google.com"].includes(host)) return false;
   if (/mail\.google\.com|googleusercontent\.com|gstatic\.com|doubleclick\.net/i.test(host)) return false;
+  try {
+    const parsed = new URL(url);
+    if (/\.(?:avif|gif|jpe?g|png|svg|webp)(?:$|[?#])/i.test(parsed.pathname)) return false;
+  } catch {
+    return false;
+  }
   return true;
 }
 
@@ -416,6 +422,14 @@ function isOfficialSourceUrl(url: string, sourceName = "") {
     /(aemet|aesan|aemps|boe|borm|carm|chsegura|dgt|guardiacivil|ign|incibe|interior|murciasalud|policia|proteccioncivil|ayuntamiento|sede|ministerio|sanidad)/i.test(text);
 }
 
+function isTrustedLocalOrRegionalSource(host: string, sourceName = "") {
+  return /(murcia\.com|la verdad|laverdad|laopiniondemurcia|la opini[oó]n de murcia|ondacero|onda cero|orm\.es|onda regional|cope|cadena ser|europa press|efe|murcia plaza|murciaplaza|murciaeconomia|murcia econom[ií]a|murciadiario|murcia diario|murciaactualidad|murcia actualidad|ciezaenlared|cieza en la red|abarandiaadia|abar[aá]n d[ií]a a d[ií]a|infomolina|info molina|radioabaran|radio abar[aá]n)/i.test(`${host} ${sourceName}`);
+}
+
+function hasConcreteLocalEditorialSignal(value: string) {
+  return /(guardia civil|polic[ií]a|seguridad ciudadana|patrulla|patrullas|vigilancia|videovigilancia|c[aá]maras|descontento vecinal|muerte|fallece|fallecid[oa]|accidente|incendio|112|coronaci[oó]n|coronad[ao]|virgen|procesi[oó]n|centenario|teatro|cervantes|concierto|festival|programaci[oó]n cultural|pol[ií]gono|planta|industrial|industriales|residuos|restos industriales|econom[ií]a circular|inversi[oó]n|empresa|empleo|sostenibilidad|ciudades [aá]rboles|arbolado|bosque urbano|reuni[oó]n europea|congreso|jornada|encuentro)/i.test(value);
+}
+
 function scoreAlertCandidate(input: {
   title: string;
   summary: string;
@@ -434,12 +448,18 @@ function scoreAlertCandidate(input: {
   if (/(ultima hora|urgente|alerta|aviso|emergencia|incendio|accidente|rescate|evacuacion|desaparecid|corte de trafico|carretera cortada|riesgo|temporal|dana|terremoto|brote|retirada alimentaria)/i.test(combined)) score += 24;
   if (/(ayuntamiento|municipal|pleno|obra|servicio publico|trafico|transporte|salud|sanidad|hospital|deporte|club|campeonato|fiesta|feria|cultura|agenda|evento|concierto|cine|cartelera|educacion|colegio|instituto|comercio|empleo|turismo|ayuda|subvencion|convocatoria|presupuesto|inversion|policia|guardia civil|112)/i.test(combined)) score += 14;
   if (/(afecta|vecinos|familias|usuarios|alumnos|pacientes|conductores|servicio esencial|seguridad|salud publica|vivienda|empleo|plazo|inscripcion|abre|cierra|arranca|comienza|suspende|cancela)/i.test(combined)) score += 8;
-  if (/(la verdad|murcia\.com|ondacero|cope|cadena ser|europa press|efe|laverdad|laopiniondemurcia|ciezaenlared|abarandiaadia|murcia plaza)/i.test(host)) score += 6;
+  const trustedLocalSource = isTrustedLocalOrRegionalSource(host, input.sourceName);
+  const concreteLocalSignal = hasConcreteLocalEditorialSignal(combined);
+  if (trustedLocalSource) score += 6;
+  if (concreteLocalSignal) score += 10;
 
   if (/^(alerta do google|alerta de google|google alert)/i.test(input.title) && input.summary.length < 120) score -= 14;
   if (input.title.length < 24 && input.summary.length < 80) score -= 10;
   if (/(opinion|columna|podcast|newsletter|publicidad|cookie|login|subscribe|galeria|fotos|horoscopo|sorteo|promocion)/i.test(combined)) score -= 28;
   if (["España", "Europa"].includes(input.territoryRule.territory) && !/(urgente|alerta|emergencia|salud|seguridad|dgt|boe|aemet|sanidad|gobierno|union europea)/i.test(combined)) score -= 12;
+  if (!["España", "Europa", "Región de Murcia", "Murcia ciudad"].includes(input.territoryRule.territory) && trustedLocalSource && concreteLocalSignal) {
+    score = Math.max(score, MIN_ALERT_QUALIFICATION_SCORE + 1);
+  }
 
   const explicitDefault = Number.isFinite(DEFAULT_ALERT_SCORE) ? DEFAULT_ALERT_SCORE : 65;
   if (!combined.trim()) score = explicitDefault;
