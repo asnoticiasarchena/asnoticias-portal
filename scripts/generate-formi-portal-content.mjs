@@ -5602,6 +5602,7 @@ function articleHasNamedHumanSubject(article = {}, researchItems = []) {
 
 function articleRequiresDirectSubjectCover(article = {}, researchItems = []) {
   const text = getArticleVisualSearchText(article, researchItems);
+  if (isEducationalOpportunityArticle(article, researchItems)) return false;
   if (articleHasNamedHumanSubject(article, researchItems)) return true;
   if (isSpecificSportsResultArticle(article)) return true;
   if (/\b(cartelera|pel[ií]cula|film|obra|concierto|festival|evento|desfile|carroza|carrozas|exposici[oó]n|premio|campeonato|torneo|partido|club|equipo|incendio|accidente|detenido|detenida|rescate|fallece|muere|producto|marca|empresa|sede|fachada|instituci[oó]n|organismo|centro educativo|colegio|instituto|hospital|centro de salud)\b/i.test(text)
@@ -5609,6 +5610,13 @@ function articleRequiresDirectSubjectCover(article = {}, researchItems = []) {
     return true;
   }
   return false;
+}
+
+function isEducationalOpportunityArticle(article = {}, researchItems = []) {
+  const text = getArticleVisualSearchText(article, researchItems);
+  const isEducation = /\b(educaci[oó]n|formaci[oó]n|alumnado|estudiantes|eso|personas adultas|adultos|aula|centro educativo|colegio|instituto)\b/i.test(text);
+  const isOpportunity = /\b(premios?|becas?|ayudas?|galardones?|reconocimiento|convocatoria)\b/i.test(text);
+  return isEducation && isOpportunity && !articleHasNamedHumanSubject(article, researchItems);
 }
 
 function candidateHasConcreteSubjectHit(candidate = {}, article = {}, researchItems = [], options = {}) {
@@ -5712,9 +5720,10 @@ function buildPexelsCoverQueries(article = {}, researchItems = []) {
     article.categoryTopic,
     ...(Array.isArray(article.tags) ? article.tags : []),
   ].filter(Boolean).join(' '));
-  const territory = normalizeTerritoryLabel(article?.editorial_meta?.territory || article?.territory || (Array.isArray(article.tags) ? article.tags.find((tag) => TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(tag))) : ''), '');
-  if (territory && territory !== 'Interés general') add(`${territory} Murcia España`);
-
+  if (isEducationalOpportunityArticle(article, researchItems)) {
+    add('adult education classroom');
+    add('adult students exam classroom');
+  }
   if (isMunicipalAdministrativeArticle(article, researchItems)) {
     add('ayuntamiento pueblo España');
     add('edificio municipal España');
@@ -5739,6 +5748,11 @@ function buildPexelsCoverQueries(article = {}, researchItems = []) {
   for (const subject of subjects) {
     if (!/(as noticias|regi[oó]n de murcia|murcia|espa[ñn]a)/i.test(subject)) add(subject);
   }
+
+  // Territory is useful only after the subject/action searches. Otherwise a
+  // generic city result can consume the whole Pexels candidate budget.
+  const territory = normalizeTerritoryLabel(article?.editorial_meta?.territory || article?.territory || (Array.isArray(article.tags) ? article.tags.find((tag) => TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(tag))) : ''), '');
+  if (territory && territory !== 'Interés general') add(`${territory} Murcia España`);
 
   return queries.slice(0, 5);
 }
@@ -5771,7 +5785,7 @@ async function searchPexelsCoverCandidates(article, researchItems = [], usedCove
         continue;
       }
       const payload = await response.json();
-      for (const photo of Array.isArray(payload?.photos) ? payload.photos : []) {
+      for (const photo of (Array.isArray(payload?.photos) ? payload.photos : []).slice(0, 4)) {
         const imageUrl = normalizePublicUrl(photo?.src?.large2x || photo?.src?.large || photo?.src?.original || '');
         const sourceUrl = normalizePublicUrl(photo?.url || '');
         if (!imageUrl || seen.has(imageUrl)) continue;
@@ -5791,9 +5805,8 @@ async function searchPexelsCoverCandidates(article, researchItems = [], usedCove
     } catch (error) {
       console.warn(`Falha ao buscar capa no Pexels (${query}): ${error.message}`);
     }
-    if (candidates.length >= 6) break;
   }
-  return candidates.slice(0, 6);
+  return candidates.slice(0, 20);
 }
 
 function hasPortalLink(blocks) {
@@ -6970,6 +6983,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     if (
       directSubjectRequired
       && !isMunicipalAdministrativeArticle(article, researchItems)
+      && !isEducationalOpportunityArticle(article, researchItems)
       && /pexels_contextual_image|stock_contextual/i.test(candidateSource)
     ) {
       console.log(`${label}: Pexels/stock rejeitado porque a pauta exige imagem direta do sujeito, não recurso genérico: ${candidate.url}`);

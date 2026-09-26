@@ -302,6 +302,14 @@ function hasFeaturedPublicImpactSignal(value) {
   return /(alto impacto|impacto p[uú]blico|relevancia social|gran inter[eé]s general|afecta(?:r[aá]?)?\s+(?:a\s+)?(?:todos|miles|centenares|vecinos|familias|usuarios|alumnos|pacientes|conductores)|servicio esencial|servicio p[uú]blico esencial|salud p[uú]blica|seguridad ciudadana|emergencia|alerta|evacuaci[oó]n|corte de (?:tr[aá]fico|agua|luz|electricidad)|carretera cortada|cierre (?:de|del|de la)|suspensi[oó]n inmediata|hospital|centro de salud|sanidad|vivienda|empleo|paro|presupuesto municipal|pleno extraordinario|investigaci[oó]n judicial|operaci[oó]n policial relevante|guardia civil|polic[ií]a nacional|112|fallece|fallecimiento|dana|temporal|riesgo (?:extremo|importante|alto)|evento excepcional|campeonato nacional|ascenso|t[ií]tulo nacional)/i.test(value);
 }
 
+function hasFeaturedEducationalOpportunitySignal(value) {
+  const text = String(value || '');
+  const education = /\b(educaci[oó]n|alumnado|estudiantes|eso|formaci[oó]n|personas adultas|adultos)\b/i.test(text);
+  const opportunity = /\b(premios?|becas?|ayudas?|galardones?|reconocimientos?)\b/i.test(text);
+  const concreteValue = /\b(?:[3-9]\d{2,}|[1-9]\d{3,})\s*euros\b|\b(?:diez|10|veinte|20)\s+(?:premios?|becas?|ayudas?|galardones?)\b/i.test(text);
+  return education && opportunity && concreteValue;
+}
+
 function hasNormalDistributionSignal(value) {
   return /(ayuntamiento|municipal|servicio|obra|tr[aá]fico|cultura|agenda|fiesta|deporte|salud|educaci[oó]n|colegio|instituto|comercio|empleo|turismo|aviso|vecinos|familias|programa|actividad|plazo|inscripci[oó]n|convocatoria|guardia civil|polic[ií]a|seguridad ciudadana|seguridad p[uú]blica|patrulla|patrullas|vigilancia|videovigilancia|c[aá]maras|protecci[oó]n civil|moci[oó]n)/i.test(value);
 }
@@ -318,8 +326,9 @@ function clampDecision(decision, post) {
   }
   if (value === 'featured') {
     if (hasRoutineSchoolFundingTopic(body) && !hasBreakingImmediateEffectSignal(body)) return 'normal';
-    if (!hasFeaturedPublicImpactSignal(body)) return hasNormalDistributionSignal(body) ? 'normal' : 'silent';
+    if (!hasFeaturedPublicImpactSignal(body) && !hasFeaturedEducationalOpportunitySignal(body)) return hasNormalDistributionSignal(body) ? 'normal' : 'silent';
   }
+  if ((value === 'silent' || value === 'normal') && hasFeaturedEducationalOpportunitySignal(body)) return 'featured';
   if (value === 'silent' && hasMandatoryNormalDistributionSignal(body)) {
     return 'normal';
   }
@@ -330,7 +339,7 @@ function heuristicDecision(post, duplicate) {
   if (duplicate) return { decision: 'archive', reason: `Tema ya cubierto por "${duplicate.title}".` };
   const body = postText(post);
   if (hasBreakingImmediateEffectSignal(body)) return { decision: 'breaking', reason: 'Acontecimiento urgente con efecto inmediato para el público.' };
-  if (hasFeaturedPublicImpactSignal(body) && !(hasRoutineSchoolFundingTopic(body) && !hasBreakingImmediateEffectSignal(body))) {
+  if ((hasFeaturedPublicImpactSignal(body) || hasFeaturedEducationalOpportunitySignal(body)) && !(hasRoutineSchoolFundingTopic(body) && !hasBreakingImmediateEffectSignal(body))) {
     return { decision: 'featured', reason: 'Tiene impacto público o relevancia social superior a una publicación ordinaria.' };
   }
   if (hasNormalDistributionSignal(body)) return { decision: 'normal', reason: 'Pauta publicable para distribución social ordinaria, sin push ni email.' };
