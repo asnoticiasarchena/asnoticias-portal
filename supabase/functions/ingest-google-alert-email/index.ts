@@ -430,6 +430,12 @@ function hasConcreteLocalEditorialSignal(value: string) {
   return /(guardia civil|polic[ií]a|seguridad ciudadana|patrulla|patrullas|vigilancia|videovigilancia|c[aá]maras|descontento vecinal|muerte|fallece|fallecid[oa]|accidente|incendio|112|coronaci[oó]n|coronad[ao]|virgen|procesi[oó]n|centenario|teatro|cervantes|concierto|festival|programaci[oó]n cultural|pol[ií]gono|planta|industrial|industriales|residuos|restos industriales|econom[ií]a circular|inversi[oó]n|empresa|empleo|sostenibilidad|ciudades [aá]rboles|arbolado|bosque urbano|reuni[oó]n europea|congreso|jornada|encuentro)/i.test(value);
 }
 
+function isRoutineWeatherNonAlert(value: string) {
+  const severeWeather = /(aviso|alerta|riesgo|emergencia|112|proteccion civil|dana|temporal|gota fria|inundacion|lluvia intensa|tormenta fuerte|granizo|nevada|ola de calor|temperaturas extremas|aviso amarillo|aviso naranja|aviso rojo|nivel amarillo|nivel naranja|nivel rojo)/i.test(value);
+  if (severeWeather) return false;
+  return /(prevision meteorologica|observacion meteorologica|observacion - agencia estatal de meteorologia|ultimosdatos|eltiempo\/observacion|datos=det|resumen-[a-z]+-\d+\.xls|cielos con intervalos|nubes bajas|nuboso|temperaturas maximas|temperaturas minimas|maximas en descenso|minimas en ascenso)/i.test(value);
+}
+
 function scoreAlertCandidate(input: {
   title: string;
   summary: string;
@@ -441,10 +447,11 @@ function scoreAlertCandidate(input: {
   const combined = normalizeScoreText(`${input.title} ${input.summary} ${input.sourceName} ${input.sourceUrl}`);
   const context = normalizeScoreText(input.context);
   const host = hostnameLabel(input.sourceUrl).toLowerCase();
+  const fullText = `${combined} ${context}`;
   let score = Math.max(0, input.territoryRule.score - 36);
 
   if (isOfficialSourceUrl(input.sourceUrl, input.sourceName)) score += 14;
-  if (/(112|aemet|ign|dgt|policia|guardia civil|proteccion civil|murciasalud|sanidad|aesan|aemps)/i.test(`${combined} ${context}`)) score += 16;
+  if (/(112|aemet|ign|dgt|policia|guardia civil|proteccion civil|murciasalud|sanidad|aesan|aemps)/i.test(fullText)) score += 16;
   if (/(ultima hora|urgente|alerta|aviso|emergencia|incendio|accidente|rescate|evacuacion|desaparecid|corte de trafico|carretera cortada|riesgo|temporal|dana|terremoto|brote|retirada alimentaria)/i.test(combined)) score += 24;
   if (/(ayuntamiento|municipal|pleno|obra|servicio publico|trafico|transporte|salud|sanidad|hospital|deporte|club|campeonato|fiesta|feria|cultura|agenda|evento|concierto|cine|cartelera|educacion|colegio|instituto|comercio|empleo|turismo|ayuda|subvencion|convocatoria|presupuesto|inversion|policia|guardia civil|112)/i.test(combined)) score += 14;
   if (/(afecta|vecinos|familias|usuarios|alumnos|pacientes|conductores|servicio esencial|seguridad|salud publica|vivienda|empleo|plazo|inscripcion|abre|cierra|arranca|comienza|suspende|cancela)/i.test(combined)) score += 8;
@@ -457,6 +464,7 @@ function scoreAlertCandidate(input: {
   if (input.title.length < 24 && input.summary.length < 80) score -= 10;
   if (/(opinion|columna|podcast|newsletter|publicidad|cookie|login|subscribe|galeria|fotos|horoscopo|sorteo|promocion)/i.test(combined)) score -= 28;
   if (["España", "Europa"].includes(input.territoryRule.territory) && !/(urgente|alerta|emergencia|salud|seguridad|dgt|boe|aemet|sanidad|gobierno|union europea)/i.test(combined)) score -= 12;
+  if (isRoutineWeatherNonAlert(fullText)) score = Math.min(score, 45);
   if (!["España", "Europa", "Región de Murcia", "Murcia ciudad"].includes(input.territoryRule.territory) && trustedLocalSource && concreteLocalSignal) {
     score = Math.max(score, MIN_ALERT_QUALIFICATION_SCORE + 1);
   }

@@ -1484,6 +1484,34 @@ const statusStyles: Record<PostStatus, string> = {
   cancelled: 'bg-background-200 text-foreground-600',
 };
 
+function readMetaObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function readableMetaText(value: unknown) {
+  return String(value || '').replace(/\s+/g, ' ').trim();
+}
+
+function getArchivedPostReason(post: DatabasePost) {
+  if (post.status !== 'archived') return '';
+  const meta = readMetaObject(post.editorial_meta);
+  const distributionAudit = readMetaObject(meta.distributionAudit);
+  const sourceSupport = readMetaObject(meta.sourceSupport);
+  const reason = readableMetaText(
+    distributionAudit.reason
+      || meta.archiveReason
+      || meta.archivedReason
+      || meta.moderationReason
+      || sourceSupport.note
+      || '',
+  );
+  const duplicateTitle = readableMetaText(distributionAudit.duplicatePostTitle);
+  if (reason && duplicateTitle) return `${reason} Duplicado detectado: ${duplicateTitle}.`;
+  if (reason) return reason;
+  if (duplicateTitle) return `Archivado por duplicado detectado: ${duplicateTitle}.`;
+  return 'Archivado sin motivo registrado en los metadatos.';
+}
+
 const roleLabels: Record<EditorialRole, string> = {
   admin: 'Administrador',
   editor: 'Editor',
@@ -10742,6 +10770,7 @@ export default function EditorialPage() {
 	                            const metrics = postMetrics[post.slug] || { views: 0, likes: 0, comments: 0 };
 	                            const authorLabel = displayPostAuthor(post);
 	                            const isProcessingPost = postProcessingIds.includes(post.id);
+	                            const archivedReason = getArchivedPostReason(post);
 	                            return (
                               <tr key={post.id} className="align-middle">
                                 <td className="overflow-hidden px-3 py-4">
@@ -10763,7 +10792,11 @@ export default function EditorialPage() {
                                 </td>
                                 <td className="overflow-hidden px-3 py-4 text-foreground-600">{categoryLabels[post.category]}</td>
                                 <td className="overflow-hidden px-3 py-4 whitespace-nowrap">
-                                  <span className={`inline-flex whitespace-nowrap px-2 py-1 rounded-full text-xs font-semibold ${statusStyles[post.status]}`}>
+                                  <span
+                                    className={`inline-flex whitespace-nowrap px-2 py-1 rounded-full text-xs font-semibold ${archivedReason ? 'cursor-help' : ''} ${statusStyles[post.status]}`}
+                                    title={archivedReason || undefined}
+                                    aria-label={archivedReason ? `${statusLabels[post.status]}: ${archivedReason}` : statusLabels[post.status]}
+                                  >
                                     {statusLabels[post.status]}
                                   </span>
                                 </td>
