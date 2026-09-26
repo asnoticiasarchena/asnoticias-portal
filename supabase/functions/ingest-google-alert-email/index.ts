@@ -781,8 +781,8 @@ Deno.serve(async (req) => {
     );
     const messageId = extractMessageId(payload);
     const { actionable, duplicates: existingPostDuplicates } = await filterCandidatesAlreadyCovered(supabase, alertItems);
-    const qualified = actionable.filter((item) => item.score >= MIN_ALERT_QUALIFICATION_SCORE);
-    const lowScoreItems = actionable.filter((item) => item.score < MIN_ALERT_QUALIFICATION_SCORE);
+    const qualified = actionable.filter((item) => item.score > MIN_ALERT_QUALIFICATION_SCORE);
+    const lowScoreItems = actionable.filter((item) => item.score <= MIN_ALERT_QUALIFICATION_SCORE);
     if (dryRun) {
       return json({
         success: true,
@@ -803,8 +803,8 @@ Deno.serve(async (req) => {
     let duplicateCount = 0;
 
     for (const item of actionable) {
-      const lowScoreReason = item.score < MIN_ALERT_QUALIFICATION_SCORE
-        ? `low_editorial_score:${item.score}<${MIN_ALERT_QUALIFICATION_SCORE}`
+      const lowScoreReason = item.score <= MIN_ALERT_QUALIFICATION_SCORE
+        ? `low_editorial_score:${item.score}<=${MIN_ALERT_QUALIFICATION_SCORE}`
         : "";
       const { data, error } = await supabase
         .from("editorial_suggestions")

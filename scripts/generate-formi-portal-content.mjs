@@ -3017,7 +3017,7 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       and source_published_at >= now() - ($1::text || ' minutes')::interval
       and (source_published_at at time zone $3)::date >= ((now() at time zone $3)::date - 1)
       and (source_published_at at time zone $3)::date <= (now() at time zone $3)::date
-      and score >= $2
+      and score > $2
     order by
       is_favorite desc,
       case
@@ -3225,7 +3225,7 @@ async function triageResearchItemsWithAi(pool, items, recentTopics = []) {
 Actúa como editor jefe de AS Noticias. No escribas artículos. Solo clasifica pautas candidatas para decidir cuáles merecen gastar generación de noticia.
 
 Cobertura editorial:
-- Solo aprueba pautas con prioridad editorial real de ${Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 50}/100 o más; una pauta local, curiosa o rutinaria no basta si no aporta impacto público, relevancia social o interés general claro.
+- Solo aprueba pautas con prioridad editorial real superior a ${Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 50}/100; una pauta local, curiosa o rutinaria no basta si no aporta impacto público, relevancia social o interés general claro.
 - Prioridad máxima: Archena.
 - Prioridad alta: Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas y Las Torres de Cotillas.
 - Murcia ciudad y Región de Murcia solo si el tema tiene impacto real para lectores del Valle del Segura o interés regional claro.
@@ -3299,7 +3299,7 @@ ${recentContext}
       }
       const approvedByAi = String(decision.decision || '').toLowerCase() === 'approve';
       const priority = Number.parseInt(decision.priority || '0', 10);
-      if (approvedByAi && Number.isFinite(priority) && priority >= EDITORIAL_AI_TRIAGE_MIN_SCORE) {
+      if (approvedByAi && Number.isFinite(priority) && priority > EDITORIAL_AI_TRIAGE_MIN_SCORE) {
         approved.push({
           ...item,
           territory: normalizeTerritoryLabel(decision.territory || item.territory || inferItemTerritory(item)) || item.territory,
@@ -8074,8 +8074,8 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const researchItem = suggestionToResearchItem(suggestion);
   const emailArrivalSuggestion = isEmailArrivalSuggestion(suggestion);
   const suggestionScore = Number(suggestion.score);
-  if (emailArrivalSuggestion && Number.isFinite(suggestionScore) && suggestionScore < EDITORIAL_AI_TRIAGE_MIN_SCORE) {
-    const reason = `email_alert_low_editorial_score:${suggestionScore}<${EDITORIAL_AI_TRIAGE_MIN_SCORE}`;
+  if (emailArrivalSuggestion && Number.isFinite(suggestionScore) && suggestionScore <= EDITORIAL_AI_TRIAGE_MIN_SCORE) {
+    const reason = `email_alert_low_editorial_score:${suggestionScore}<=${EDITORIAL_AI_TRIAGE_MIN_SCORE}`;
     await writeSkippedManifest(reason);
     await markManualSuggestionFailed(pool, suggestionId, reason);
     return { status: 'skipped', reason };
