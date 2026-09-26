@@ -52,6 +52,7 @@ type InsertedSuggestion = {
   title: string;
   source_url: string;
   territory: string;
+  score?: number;
 };
 
 const TERRITORY_RULES = [
@@ -76,8 +77,142 @@ const TERRITORY_RULES = [
 
 const TERRITORY_RELEVANCE_PATTERN = /archena|abar[aá]n|blanca|cieza|ricote|oj[oó]s|ulea|villanueva\s+del\s+r[ií]o\s+segura|ceut[ií]|lorqu[ií]|molina\s+de\s+segura|alguazas|las\s+torres\s+de\s+cotillas|\bmurcia\b|regi[oó]n\s+de\s+murcia|vega\s+media|valle\s+de\s+ricote|r[ií]o\s+segura/i;
 const HIGH_IMPACT_PATTERN = /alerta|aviso|emergencia|riesgo|incendio|terremoto|sismo|se[ií]smo|inundaci[oó]n|gota\s+fr[ií]a|dana|tormenta|lluvia|viento|calor|fr[ií]o|salud|sanidad|seguridad\s+(?:ciudadana|p[uú]blica|vial)|tr[aá]fico|carretera|corte|evacuaci[oó]n|rescate|detenid|operaci[oó]n\s+policial|protecci[oó]n\s+civil|fraude|phishing|smishing|ciberseguridad|retirada|salmonella|listeria|al[eé]rgeno|gluten|medicamento|producto\s+sanitario/i;
+const MUNICIPAL_RELEVANCE_PATTERN = /noticia|actualidad|aviso|bando|comunicado|pleno|junta\s+de\s+gobierno|alcald|concejal|ayuntamiento|municipal|obra|calle|tr[aá]fico|corte|agua|luz|servicio|transporte|seguridad|polic[ií]a|guardia\s+civil|protecci[oó]n\s+civil|salud|centro\s+de\s+salud|colegio|instituto|educaci[oó]n|familias|juventud|mayores|deporte|club|campeonato|cultura|fiesta|feria|festival|teatro|concierto|turismo|comercio|empleo|empresa|ayuda|subvenci[oó]n|convocatoria|inscripci[oó]n|plazo|curso|taller|sede|licitaci[oó]n|contrato|presupuesto|impuesto|tasa|patrimonio|medio\s+ambiente|residuos|limpieza|parque|jard[ií]n/i;
+const MUNICIPAL_SKIP_PATTERN = /^(inicio|contacto|agenda|sede|sede electr[oó]nica|transparencia|mapa|accesibilidad|aviso legal|pol[ií]tica de privacidad|cookies?|buscar|login|iniciar sesi[oó]n|perfil del contratante|tabl[oó]n de anuncios|directorio|tel[eé]fonos|municipio|ayuntamiento)$/i;
+
+function municipalSource(
+  id: string,
+  name: string,
+  url: string,
+  kind: SourceKind,
+  defaultTerritory: string,
+  score = 92,
+): OfficialSource {
+  return {
+    id,
+    name,
+    url,
+    kind,
+    category: "noticias",
+    score,
+    defaultTerritory,
+    tags: ["official-source", "municipal", defaultTerritory],
+    requireDate: true,
+    requireRelevance: true,
+    relevancePattern: MUNICIPAL_RELEVANCE_PATTERN,
+    skipPattern: MUNICIPAL_SKIP_PATTERN,
+  };
+}
 
 const SOURCES: OfficialSource[] = [
+  municipalSource(
+    "ayto-archena-web",
+    "Ayuntamiento de Archena",
+    "https://www.archena.es/",
+    "html",
+    "Archena",
+    98,
+  ),
+  municipalSource(
+    "ayto-archena-transparencia",
+    "Sede de transparencia Ayuntamiento de Archena",
+    "https://sede.archena.regiondemurcia.es/web/transparencia/QXl1bnRhbWllbnRvIGRlIEFyY2hlbmFAQEAxNQ==/30009",
+    "html",
+    "Archena",
+    90,
+  ),
+  municipalSource(
+    "ayto-ricote-feed",
+    "Ayuntamiento de Ricote",
+    "https://www.ricote.es/feed/",
+    "rss",
+    "Ricote",
+  ),
+  municipalSource(
+    "ayto-villanueva-web",
+    "Ayuntamiento de Villanueva del Río Segura",
+    "https://www.villanuevadelsegura.es/",
+    "html",
+    "Villanueva del Río Segura",
+  ),
+  municipalSource(
+    "ayto-ojos-web",
+    "Ayuntamiento de Ojós",
+    "https://www.ojos.es/",
+    "html",
+    "Ojós",
+  ),
+  municipalSource(
+    "ayto-ulea-web",
+    "Ayuntamiento de Ulea",
+    "http://www.ulea.es/",
+    "html",
+    "Ulea",
+  ),
+  municipalSource(
+    "ayto-blanca-wp",
+    "Ayuntamiento de Blanca",
+    "https://www.blanca.es/wp-json/wp/v2/posts?per_page=8",
+    "wp-json",
+    "Blanca",
+  ),
+  municipalSource(
+    "ayto-abaran-feed",
+    "Ayuntamiento de Abarán",
+    "https://abaran.es/feed/",
+    "rss",
+    "Abarán",
+  ),
+  municipalSource(
+    "ayto-cieza-web",
+    "Ayuntamiento de Cieza",
+    "https://cieza.es/",
+    "html",
+    "Cieza",
+  ),
+  municipalSource(
+    "ayto-ceuti-wp",
+    "Ayuntamiento de Ceutí",
+    "https://www.ceuti.es/wp-json/wp/v2/posts?per_page=8",
+    "wp-json",
+    "Ceutí",
+  ),
+  municipalSource(
+    "ayto-alguazas-wp",
+    "Ayuntamiento de Alguazas",
+    "https://www.alguazas.es/wp-json/wp/v2/posts?per_page=8",
+    "wp-json",
+    "Alguazas",
+  ),
+  municipalSource(
+    "ayto-lorqui-web",
+    "Ayuntamiento de Lorquí",
+    "https://www.lorqui.es/",
+    "html",
+    "Lorquí",
+  ),
+  municipalSource(
+    "ayto-molina-web",
+    "Ayuntamiento de Molina de Segura",
+    "https://portal.molinadesegura.es/",
+    "html",
+    "Molina de Segura",
+  ),
+  municipalSource(
+    "ayto-las-torres-web",
+    "Ayuntamiento de Las Torres de Cotillas",
+    "https://www.lastorresdecotillas.es/noticias",
+    "html",
+    "Las Torres de Cotillas",
+  ),
+  municipalSource(
+    "ayto-murcia-web",
+    "Ayuntamiento de Murcia",
+    "https://www.murcia.es/",
+    "html",
+    "Murcia ciudad",
+    86,
+  ),
   {
     id: "aemet-murcia-alerts",
     name: "AEMET avisos Región de Murcia",
@@ -488,6 +623,8 @@ async function fetchSource(source: OfficialSource): Promise<Candidate[]> {
         sourceName: source.name,
         sourceKind: source.kind,
         trigger: "official_source_update",
+        distributionMode: "silent_first_pass",
+        distributionAudit: "pending",
       },
     });
     if (candidates.length >= MAX_ITEMS_PER_SOURCE) break;
@@ -582,7 +719,7 @@ Deno.serve(async (req) => {
       const { data, error } = await supabase
         .from("editorial_suggestions")
         .insert(candidate)
-        .select("id, title, source_url, territory")
+        .select("id, title, source_url, territory, score")
         .single();
 
       if (error) {
@@ -595,7 +732,9 @@ Deno.serve(async (req) => {
       if (data?.id) inserted.push(data as InsertedSuggestion);
     }
 
-    const dispatchTargets = inserted.slice(0, MAX_DISPATCHES_PER_RUN);
+    const dispatchTargets = [...inserted]
+      .sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
+      .slice(0, MAX_DISPATCHES_PER_RUN);
     const dispatched: InsertedSuggestion[] = [];
     for (const suggestion of dispatchTargets) {
       await dispatchWorkflow(suggestion.id);

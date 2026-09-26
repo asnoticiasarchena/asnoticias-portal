@@ -3809,9 +3809,25 @@ function isEmailArrivalSuggestion(suggestion) {
     || /email[_\s-]?alert|google[_\s-]?alert|official[_\s-]?email|google alerts|alerta de google|email_arrival/i.test(markerText);
 }
 
+function isOfficialMonitorSuggestion(suggestion) {
+  const options = getSuggestionGenerationOptions(suggestion);
+  const markerText = [
+    options.trigger,
+    options.source,
+    options.sourceLabel,
+    options.sourceName,
+    suggestion?.source_name,
+    suggestion?.reason,
+    ...(Array.isArray(suggestion?.tags) ? suggestion.tags : []),
+  ].filter(Boolean).join(' ');
+  return options.trigger === 'official_source_update'
+    || options.source === 'official_monitor'
+    || /official[_\s-]?monitor|official[_\s-]?source[_\s-]?update|fuente oficial monitorizada/i.test(markerText);
+}
+
 function shouldForceSuggestionGeneration(suggestion) {
   if (!suggestion) return false;
-  if (isEmailArrivalSuggestion(suggestion)) return false;
+  if (isEmailArrivalSuggestion(suggestion) || isOfficialMonitorSuggestion(suggestion)) return false;
   const options = getSuggestionGenerationOptions(suggestion);
   return options.forceGenerate === true || Boolean(MANUAL_SUGGESTION_ID);
 }
@@ -8073,9 +8089,11 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const forceSuggestionGeneration = shouldForceSuggestionGeneration(suggestion);
   const researchItem = suggestionToResearchItem(suggestion);
   const emailArrivalSuggestion = isEmailArrivalSuggestion(suggestion);
+  const officialMonitorSuggestion = isOfficialMonitorSuggestion(suggestion);
+  const automatedArrivalSuggestion = emailArrivalSuggestion || officialMonitorSuggestion;
   const suggestionScore = Number(suggestion.score);
-  if (emailArrivalSuggestion && Number.isFinite(suggestionScore) && suggestionScore <= EDITORIAL_AI_TRIAGE_MIN_SCORE) {
-    const reason = `email_alert_low_editorial_score:${suggestionScore}<=${EDITORIAL_AI_TRIAGE_MIN_SCORE}`;
+  if (automatedArrivalSuggestion && Number.isFinite(suggestionScore) && suggestionScore <= EDITORIAL_AI_TRIAGE_MIN_SCORE) {
+    const reason = `${emailArrivalSuggestion ? 'email_alert' : 'official_monitor'}_low_editorial_score:${suggestionScore}<=${EDITORIAL_AI_TRIAGE_MIN_SCORE}`;
     await writeSkippedManifest(reason);
     await markManualSuggestionFailed(pool, suggestionId, reason);
     return { status: 'skipped', reason };
@@ -8251,7 +8269,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   if (publicationOptions.isBreaking !== null) post.is_breaking = publicationOptions.isBreaking;
   post.status = publicationOptions.status;
   post.published_at = publicationOptions.publishedAt;
-  const silentFirstPass = emailArrivalSuggestion && publicationOptions.status === 'published';
+  const silentFirstPass = automatedArrivalSuggestion && publicationOptions.status === 'published';
   post.editorial_meta = {
     ...post.editorial_meta,
     generatedFromSuggestionId: suggestion.id,
@@ -8271,8 +8289,8 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   if (silentFirstPass) {
     applyPendingDistributionAudit(
       post,
-      'email_arrival',
-      'Alertas por email publicam primeiro sem push, email ou redes; a auditoria posterior decide se arquiva, mantém silencioso, distribui normal, destaca ou trata como breaking.',
+      emailArrivalSuggestion ? 'email_arrival' : 'official_monitor',
+      'Pautas automáticas de email ou fonte oficial monitorizada publicam primeiro sem push, email ou redes; a auditoria posterior decide se arquiva, mantém silencioso, distribui normal, destaca ou trata como breaking.',
     );
   }
   post.editorial_meta.sourceSupport = manualPublicSources.length
