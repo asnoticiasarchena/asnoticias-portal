@@ -10791,13 +10791,19 @@ export default function EditorialPage() {
                                   </div>
                                 </td>
                                 <td className="overflow-hidden px-3 py-4 text-foreground-600">{categoryLabels[post.category]}</td>
-                                <td className="overflow-hidden px-3 py-4 whitespace-nowrap">
-                                  <span
-                                    className={`inline-flex whitespace-nowrap px-2 py-1 rounded-full text-xs font-semibold ${archivedReason ? 'cursor-help' : ''} ${statusStyles[post.status]}`}
-                                    title={archivedReason || undefined}
-                                    aria-label={archivedReason ? `${statusLabels[post.status]}: ${archivedReason}` : statusLabels[post.status]}
-                                  >
-                                    {statusLabels[post.status]}
+                                <td className="overflow-visible px-3 py-4 whitespace-nowrap">
+                                  <span className="group relative inline-flex">
+                                    <span
+                                      className={`inline-flex whitespace-nowrap px-2 py-1 rounded-full text-xs font-semibold ${archivedReason ? 'cursor-help' : ''} ${statusStyles[post.status]}`}
+                                      aria-label={archivedReason ? `${statusLabels[post.status]}: ${archivedReason}` : statusLabels[post.status]}
+                                    >
+                                      {statusLabels[post.status]}
+                                    </span>
+                                    {archivedReason && (
+                                      <span className="pointer-events-none absolute left-0 top-full z-[100] mt-2 hidden w-80 whitespace-normal rounded-md bg-foreground-950 px-3 py-2 text-left text-xs font-semibold leading-5 text-background-50 shadow-xl group-hover:block group-focus-within:block">
+                                        {archivedReason}
+                                      </span>
+                                    )}
                                   </span>
                                 </td>
                                 <td className="overflow-hidden px-3 py-4 text-foreground-500 whitespace-nowrap">
