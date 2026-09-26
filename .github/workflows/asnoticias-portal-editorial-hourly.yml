@@ -13,6 +13,11 @@ on:
         required: false
         type: boolean
         default: false
+      automated_arrival_batch:
+        description: 'Processar somente a fila pendente de alertas por email e fontes oficiais'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,6 +42,7 @@ jobs:
       VITE_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.VITE_PUBLIC_SUPABASE_ANON_KEY }}
       SITE_URL: ${{ secrets.SITE_URL }}
       MANUAL_SUGGESTION_ID: ${{ github.event.inputs.suggestion_id || '' }}
+      ASNOTICIAS_AUTOMATED_ARRIVAL_BATCH_ONLY: ${{ github.event.inputs.automated_arrival_batch == 'true' && '1' || '0' }}
 
     steps:
       - name: Checkout
@@ -80,7 +86,7 @@ jobs:
         run: echo "Preflight concluido; geracao desativada nesta execucao manual."
 
       - name: Encontrar pautas para revisión de AS Noticias
-        if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
+        if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true' && github.event.inputs.suggestion_id == '' && github.event.inputs.automated_arrival_batch != 'true'
         env:
           OPENAI_TEXT_MODEL: gpt-6-sol
           OPENAI_CHAT_MODEL: gpt-6-sol

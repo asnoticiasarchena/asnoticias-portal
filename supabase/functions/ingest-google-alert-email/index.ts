@@ -574,7 +574,7 @@ function buildAlertItems(payload: Record<string, unknown>) {
   });
 }
 
-async function dispatchWorkflow(suggestionId: string) {
+async function dispatchWorkflow() {
   const dispatchToken = Deno.env.get("GITHUB_ACTIONS_DISPATCH_TOKEN") || "";
   if (!dispatchToken) throw new Error("GITHUB_ACTIONS_DISPATCH_TOKEN nao configurado");
 
@@ -592,7 +592,7 @@ async function dispatchWorkflow(suggestionId: string) {
       body: JSON.stringify({
         ref: GITHUB_REF,
         inputs: {
-          suggestion_id: suggestionId,
+          automated_arrival_batch: "true",
         },
       }),
     },
@@ -880,10 +880,10 @@ Deno.serve(async (req) => {
 
     const dispatchTargets = [...dispatchable]
       .sort((a, b) => dispatchPriority(b) - dispatchPriority(a));
-    const dispatched: InsertedSuggestion[] = [];
-    for (const suggestion of dispatchTargets) {
-      await dispatchWorkflow(suggestion.id);
-      dispatched.push(suggestion);
+    let workflowDispatches = 0;
+    if (dispatchTargets.length) {
+      await dispatchWorkflow();
+      workflowDispatches = 1;
     }
 
     return json({
@@ -898,7 +898,8 @@ Deno.serve(async (req) => {
       existingPostDuplicates: summarizeDuplicateMatches(existingPostDuplicates),
       inserted: inserted.length,
       duplicates: duplicateCount,
-      dispatched: dispatched.length,
+      queuedForGeneration: dispatchTargets.length,
+      workflowDispatches,
       suggestions: inserted,
       workflow: GITHUB_WORKFLOW,
       ref: GITHUB_REF,

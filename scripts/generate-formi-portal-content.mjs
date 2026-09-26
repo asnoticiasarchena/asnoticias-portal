@@ -72,6 +72,9 @@ const PORTAL_TOPIC_DEDUP_LIMIT = Number.parseInt(process.env.PORTAL_TOPIC_DEDUP_
 const EDITORIAL_AI_TRIAGE_DISABLED = process.env.EDITORIAL_AI_TRIAGE_DISABLED === '1';
 const EDITORIAL_AI_SEARCH_DISABLED = process.env.EDITORIAL_AI_SEARCH_DISABLED === '1';
 const MANUAL_SUGGESTION_ID = readEnv('MANUAL_SUGGESTION_ID', 'EDITORIAL_SUGGESTION_ID', 'SUGGESTION_ID');
+const AUTOMATED_ARRIVAL_BATCH_ONLY = ['1', 'true', 'yes'].includes(
+  readEnv('ASNOTICIAS_AUTOMATED_ARRIVAL_BATCH_ONLY').toLowerCase(),
+);
 const { Pool } = pg;
 const GENERATED_ARTICLE_MANIFEST = process.env.GENERATED_ARTICLE_MANIFEST || path.join(process.cwd(), '.asnoticias-portal', 'latest-generated-post.json');
 const PORTAL_ORIGIN = (process.env.PORTAL_PUBLIC_URL || 'https://asnoticias.es').replace(/\/+$/, '');
@@ -8662,6 +8665,10 @@ async function main() {
       for (const suggestion of pendingArrivalSuggestions) {
         await generatePostFromManualSuggestion(pool, suggestion.id, internalLinks, recentTopics, usedSourceUrls);
       }
+    }
+    if (AUTOMATED_ARRIVAL_BATCH_ONLY) {
+      console.log('Lote de alertas por email/fontes oficiais concluido; radar geral fica reservado ao cron regular.');
+      return;
     }
     const radarSuggestions = await fetchTodayRadarSuggestions(pool, usedSourceUrls);
     if (radarSuggestions.length) {
