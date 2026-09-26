@@ -16,7 +16,10 @@ const DATABASE_URL = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_
 const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace(/\/+$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
 const OPENAI_API_KEY = readEnv('OPENAI_API_KEY');
-const OPENAI_CHAT_MODEL = readEnv('OPENAI_TEXT_MODEL', 'OPENAI_CHAT_MODEL') || 'gpt-5.6-terra';
+const OPENAI_CHAT_MODEL = readEnv('OPENAI_TEXT_MODEL', 'OPENAI_CHAT_MODEL') || 'gpt-6-sol';
+const OPENAI_REASONING_EFFORT = ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(readEnv('OPENAI_TEXT_REASONING_EFFORT'))
+  ? readEnv('OPENAI_TEXT_REASONING_EFFORT')
+  : 'low';
 const GITHUB_DISPATCH_TOKEN = readEnv('GITHUB_ACTIONS_DISPATCH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN');
 const GITHUB_OWNER = readEnv('ASNOTICIAS_GITHUB_OWNER', 'GITHUB_REPOSITORY_OWNER') || 'asnoticiasarchena';
 const GITHUB_REPO = readEnv('ASNOTICIAS_GITHUB_REPO') || String(process.env.GITHUB_REPOSITORY || '').split('/')[1] || 'asnoticias-portal';
@@ -403,6 +406,7 @@ async function askOpenAiForDecision(post) {
     },
     body: JSON.stringify({
       model: OPENAI_CHAT_MODEL,
+      reasoning_effort: OPENAI_REASONING_EFFORT,
       messages: [
         {
           role: 'system',

@@ -57,8 +57,8 @@ jobs:
       - name: Verificar chave OpenAI do postador
         id: openai-preflight
         env:
-          OPENAI_TEXT_MODEL: gpt-5.6-terra
-          OPENAI_CHAT_MODEL: gpt-5.6-terra
+          OPENAI_PREFLIGHT_MODEL: gpt-6-luna
+          OPENAI_PREFLIGHT_REASONING_EFFORT: none
         run: |
           node scripts/check-openai-editorial-key.mjs
           if [ -f .asnoticias-portal/openai-preflight-skipped ]; then
@@ -82,10 +82,16 @@ jobs:
       - name: Encontrar pautas para revisión de AS Noticias
         if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
         env:
-          OPENAI_TEXT_MODEL: gpt-5.6-terra
-          OPENAI_CHAT_MODEL: gpt-5.6-terra
-          OPENAI_IMAGE_MAIN_MODEL: gpt-5.6-luna
-          OPENAI_IMAGE_MODEL: hosted-image-generation
+          OPENAI_TEXT_MODEL: gpt-6-sol
+          OPENAI_CHAT_MODEL: gpt-6-sol
+          OPENAI_TEXT_REASONING_EFFORT: low
+          OPENAI_TRIAGE_MODEL: gpt-6-luna
+          OPENAI_TRIAGE_REASONING_EFFORT: low
+          OPENAI_SEARCH_MODEL: gpt-6-luna
+          OPENAI_SEARCH_REASONING_EFFORT: low
+          OPENAI_IMAGE_MAIN_MODEL: gpt-6-luna
+          OPENAI_IMAGE_REASONING_EFFORT: none
+          OPENAI_IMAGE_MODEL: gpt-image-2.5-flare
           OPENAI_IMAGE_SIZE: 1024x1024
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           EDITORIAL_MAX_ATTEMPTS: 2
@@ -101,10 +107,16 @@ jobs:
       - name: Gerar rascunho editorial com fonte e mídia verificadas
         if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
         env:
-          OPENAI_TEXT_MODEL: gpt-5.6-terra
-          OPENAI_CHAT_MODEL: gpt-5.6-terra
-          OPENAI_IMAGE_MAIN_MODEL: gpt-5.6-luna
-          OPENAI_IMAGE_MODEL: hosted-image-generation
+          OPENAI_TEXT_MODEL: gpt-6-sol
+          OPENAI_CHAT_MODEL: gpt-6-sol
+          OPENAI_TEXT_REASONING_EFFORT: low
+          OPENAI_TRIAGE_MODEL: gpt-6-luna
+          OPENAI_TRIAGE_REASONING_EFFORT: low
+          OPENAI_SEARCH_MODEL: gpt-6-luna
+          OPENAI_SEARCH_REASONING_EFFORT: low
+          OPENAI_IMAGE_MAIN_MODEL: gpt-6-luna
+          OPENAI_IMAGE_REASONING_EFFORT: none
+          OPENAI_IMAGE_MODEL: gpt-image-2.5-flare
           OPENAI_IMAGE_SIZE: 1024x1024
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           EDITORIAL_MAX_ATTEMPTS: 2
@@ -124,8 +136,9 @@ jobs:
       - name: Auditar alcance de noticia generada
         if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
         env:
-          OPENAI_TEXT_MODEL: gpt-5.6-terra
-          OPENAI_CHAT_MODEL: gpt-5.6-terra
+          OPENAI_TEXT_MODEL: gpt-6-sol
+          OPENAI_CHAT_MODEL: gpt-6-sol
+          OPENAI_TEXT_REASONING_EFFORT: low
           GITHUB_ACTIONS_DISPATCH_TOKEN: ${{ github.token }}
           ASNOTICIAS_GITHUB_OWNER: ${{ github.repository_owner }}
           ASNOTICIAS_GITHUB_REPO: ${{ github.event.repository.name }}

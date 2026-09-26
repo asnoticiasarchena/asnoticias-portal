@@ -663,7 +663,8 @@ async function generateReelBrief(suggestion, prompt) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model: readEnv('OPENAI_TEXT_MODEL', 'OPENAI_CHAT_MODEL') || 'gpt-5.1',
+      model: readEnv('OPENAI_TEXT_MODEL', 'OPENAI_CHAT_MODEL') || 'gpt-6-sol',
+      reasoning_effort: readEnv('OPENAI_TEXT_REASONING_EFFORT') || 'low',
       messages: [
         {
           role: 'system',

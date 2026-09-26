@@ -28,9 +28,23 @@ function normalizeDatabaseUrlForPool(value) {
 }
 
 const OPENAI_API_KEY = readEnv('OPENAI_API_KEY', 'OPENAI_KEY', 'OPEN_AI_API_KEY', 'OPEN_AI_KEY');
-const OPENAI_CHAT_MODEL = readEnv('OPENAI_CHAT_MODEL', 'OPENAI_TEXT_MODEL') || 'gpt-5.6-terra';
+const OPENAI_CHAT_MODEL = readEnv('OPENAI_CHAT_MODEL', 'OPENAI_TEXT_MODEL') || 'gpt-6-sol';
+const OPENAI_TRIAGE_MODEL = readEnv('OPENAI_TRIAGE_MODEL') || 'gpt-6-luna';
+const OPENAI_SEARCH_MODEL = readEnv('OPENAI_SEARCH_MODEL') || 'gpt-6-luna';
+const OPENAI_TEXT_REASONING_EFFORT = ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(readEnv('OPENAI_TEXT_REASONING_EFFORT'))
+  ? readEnv('OPENAI_TEXT_REASONING_EFFORT')
+  : 'low';
+const OPENAI_TRIAGE_REASONING_EFFORT = ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(readEnv('OPENAI_TRIAGE_REASONING_EFFORT'))
+  ? readEnv('OPENAI_TRIAGE_REASONING_EFFORT')
+  : 'low';
+const OPENAI_SEARCH_REASONING_EFFORT = ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(readEnv('OPENAI_SEARCH_REASONING_EFFORT'))
+  ? readEnv('OPENAI_SEARCH_REASONING_EFFORT')
+  : 'low';
+const OPENAI_IMAGE_REASONING_EFFORT = ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(readEnv('OPENAI_IMAGE_REASONING_EFFORT'))
+  ? readEnv('OPENAI_IMAGE_REASONING_EFFORT')
+  : 'none';
 const OPENAI_IMAGE_MAIN_MODEL = readEnv('OPENAI_IMAGE_MAIN_MODEL', 'OPENAI_IMAGE_RESPONSES_MODEL') || OPENAI_CHAT_MODEL || 'gpt-5';
-const OPENAI_IMAGE_MODEL_LABEL = readEnv('OPENAI_IMAGE_MODEL') || 'hosted-image-generation';
+const OPENAI_IMAGE_MODEL = readEnv('OPENAI_IMAGE_MODEL') || 'gpt-image-2.5-flare';
 const OPENAI_IMAGE_SIZE = readEnv('OPENAI_IMAGE_SIZE') || '1024x1024';
 const OPENAI_IMAGE_QUALITY = ['low', 'medium', 'high'].includes(String(readEnv('OPENAI_IMAGE_QUALITY')).toLowerCase())
   ? String(readEnv('OPENAI_IMAGE_QUALITY')).toLowerCase()
@@ -3295,7 +3309,8 @@ ${recentContext}
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: OPENAI_CHAT_MODEL,
+        model: OPENAI_TRIAGE_MODEL,
+        reasoning_effort: OPENAI_TRIAGE_REASONING_EFFORT,
         messages: [
           { role: 'system', content: 'Eres editor jefe local. Responde solo JSON válido, sin markdown.' },
           { role: 'user', content: prompt },
@@ -3431,9 +3446,10 @@ Devuelve solo JSON:
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: OPENAI_CHAT_MODEL,
+        model: OPENAI_SEARCH_MODEL,
+        reasoning: { effort: OPENAI_SEARCH_REASONING_EFFORT },
         input: prompt,
-        tools: [{ type: 'web_search_preview' }],
+        tools: [{ type: 'web_search', search_context_size: 'low' }],
         tool_choice: 'auto',
         max_output_tokens: 1800,
       }),
@@ -3513,9 +3529,10 @@ Devuelve solo JSON:
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: OPENAI_CHAT_MODEL,
+        model: OPENAI_SEARCH_MODEL,
+        reasoning: { effort: OPENAI_SEARCH_REASONING_EFFORT },
         input: prompt,
-        tools: [{ type: 'web_search_preview' }],
+        tools: [{ type: 'web_search', search_context_size: 'low' }],
         tool_choice: 'auto',
         max_output_tokens: 1200,
       }),
@@ -3874,6 +3891,7 @@ async function generateExplicitSuggestionArticle(items, internalLinks = [], rece
       },
       body: JSON.stringify({
         model: OPENAI_CHAT_MODEL,
+        reasoning_effort: OPENAI_TEXT_REASONING_EFFORT,
         messages: [
           { role: 'system', content: 'Eres redactor de AS Noticias. Responde solo JSON válido de artículo. Esta generación fue solicitada explícitamente por un editor, así que no devuelvas skip por valoración editorial de oportunidad.' },
           {
@@ -3948,6 +3966,7 @@ async function generateArticle(items, internalLinks = [], recentTopics = []) {
       },
       body: JSON.stringify({
         model: OPENAI_CHAT_MODEL,
+        reasoning_effort: OPENAI_TEXT_REASONING_EFFORT,
         messages: [
           { role: 'system', content: 'Escreva como uma redação do AS Noticias em espanhol da Espanha, respeitando o território real da pauta âncora. O portal cobre Archena e pueblos do entorno, mas também Región de Murcia, Murcia, España e Europa quando a pauta justificar, sem forçar menções locais não sustentadas pelas fontes.' },
           {
@@ -4068,6 +4087,7 @@ Retorne somente JSON válido:
       },
       body: JSON.stringify({
         model: OPENAI_CHAT_MODEL,
+        reasoning_effort: OPENAI_TEXT_REASONING_EFFORT,
         messages: [
           { role: 'system', content: 'Escreva como uma redação local do AS Noticias em espanhol da Espanha. Retorne apenas JSON válido.' },
           { role: 'user', content: rejectionFeedback ? `${prompt}\n\n${rejectionFeedback}` : prompt },
@@ -4099,6 +4119,7 @@ async function describeManualSuggestionImage(imageUrl, userPrompt = '') {
       },
       body: JSON.stringify({
         model: OPENAI_CHAT_MODEL,
+        reasoning_effort: OPENAI_TEXT_REASONING_EFFORT,
         messages: [
           {
             role: 'system',
@@ -4641,9 +4662,10 @@ Devuelve solo JSON:
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: OPENAI_CHAT_MODEL,
+        model: OPENAI_SEARCH_MODEL,
+        reasoning: { effort: OPENAI_SEARCH_REASONING_EFFORT },
         input: prompt,
-        tools: [{ type: 'web_search_preview' }],
+        tools: [{ type: 'web_search', search_context_size: 'low' }],
         tool_choice: 'auto',
         max_output_tokens: 1500,
       }),
@@ -4935,6 +4957,7 @@ Devuelve solo JSON:
       },
       body: JSON.stringify({
         model: OPENAI_CHAT_MODEL,
+        reasoning: { effort: OPENAI_TEXT_REASONING_EFFORT },
         input: [{
           role: 'user',
           content: [
@@ -5039,6 +5062,7 @@ Devuelve solo JSON:
       },
       body: JSON.stringify({
         model: OPENAI_CHAT_MODEL,
+        reasoning: { effort: OPENAI_TEXT_REASONING_EFFORT },
         input: [{
           role: 'user',
           content: [
@@ -5164,10 +5188,12 @@ async function generateImage(article, referenceImages = [], qaAttempt = 1, optio
   let response = null;
   const requestBody = {
     model: OPENAI_IMAGE_MAIN_MODEL,
+    reasoning: { effort: OPENAI_IMAGE_REASONING_EFFORT },
     input,
     tools: [
       {
         type: 'image_generation',
+        model: OPENAI_IMAGE_MODEL,
         action: referenceInputs.length ? 'edit' : 'generate',
         size: OPENAI_IMAGE_SIZE,
         quality: OPENAI_IMAGE_QUALITY,
@@ -7571,7 +7597,7 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
       coverImageOriginalUrl: coverImage.originalUrl,
       generatedAt: new Date().toISOString(),
       model: OPENAI_CHAT_MODEL,
-      imageModel: coverWasGenerated ? OPENAI_IMAGE_MODEL_LABEL : null,
+      imageModel: coverWasGenerated ? OPENAI_IMAGE_MODEL : null,
       imageMainModel: coverWasGenerated ? OPENAI_IMAGE_MAIN_MODEL : null,
       imageSize: coverWasGenerated ? OPENAI_IMAGE_SIZE : null,
       imageQuality: coverWasGenerated ? OPENAI_IMAGE_QUALITY : null,

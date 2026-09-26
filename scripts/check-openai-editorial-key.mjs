@@ -10,7 +10,10 @@ function readEnv(...names) {
 }
 
 const OPENAI_API_KEY = readEnv('OPENAI_API_KEY', 'OPENAI_KEY', 'OPEN_AI_API_KEY', 'OPEN_AI_KEY');
-const OPENAI_CHAT_MODEL = readEnv('OPENAI_CHAT_MODEL', 'OPENAI_TEXT_MODEL') || 'gpt-5.6-terra';
+const OPENAI_CHAT_MODEL = readEnv('OPENAI_PREFLIGHT_MODEL', 'OPENAI_TRIAGE_MODEL', 'OPENAI_CHAT_MODEL', 'OPENAI_TEXT_MODEL') || 'gpt-6-luna';
+const OPENAI_REASONING_EFFORT = ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(readEnv('OPENAI_PREFLIGHT_REASONING_EFFORT'))
+  ? readEnv('OPENAI_PREFLIGHT_REASONING_EFFORT')
+  : 'none';
 const GENERATED_ARTICLE_MANIFEST = process.env.GENERATED_ARTICLE_MANIFEST || path.join(process.cwd(), '.asnoticias-portal', 'latest-generated-post.json');
 const PREFLIGHT_SKIP_FLAG = path.join(path.dirname(GENERATED_ARTICLE_MANIFEST), 'openai-preflight-skipped');
 
@@ -66,6 +69,7 @@ async function main() {
       },
       body: JSON.stringify({
         model: OPENAI_CHAT_MODEL,
+        reasoning_effort: OPENAI_REASONING_EFFORT,
         messages: [
           {
             role: 'user',
