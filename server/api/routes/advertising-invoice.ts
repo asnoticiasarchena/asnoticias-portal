@@ -41,6 +41,12 @@ function isAdminRole(role: string) {
   return ['admin', 'administrator', 'owner', 'super_admin'].includes(String(role || '').toLowerCase());
 }
 
+function isComplimentaryCampaign(metadata: unknown) {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return false;
+  const value = (metadata as Record<string, unknown>).complimentary;
+  return value === true || value === 'true' || value === 1 || value === '1';
+}
+
 function firstAdminRole(...roles: unknown[]) {
   return roles.map((role) => String(role || '').toLowerCase()).find(isAdminRole) || '';
 }
@@ -160,6 +166,7 @@ export default async function handler(request, response) {
         campaign.payment_status,
         campaign.stripe_checkout_session_id,
         campaign.stripe_payment_intent_id,
+        campaign.metadata,
         sponsor.owner_user_id
       from public.advertising_campaigns campaign
       join public.advertising_sponsors sponsor on sponsor.id = campaign.sponsor_id
@@ -172,6 +179,10 @@ export default async function handler(request, response) {
     const campaign = rows[0];
     if (!campaign) {
       json(response, 404, { success: false, error: 'Campaña no encontrada.' });
+      return;
+    }
+    if (isComplimentaryCampaign(campaign.metadata)) {
+      json(response, 409, { success: false, error: 'Las campañas de cortesía no generan factura.' });
       return;
     }
     if (!['paid', 'manual'].includes(String(campaign.payment_status))) {

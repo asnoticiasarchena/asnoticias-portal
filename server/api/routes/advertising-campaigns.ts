@@ -70,6 +70,10 @@ function bool(value: unknown) {
   return value === true || value === 'true' || value === '1' || value === 1;
 }
 
+function isComplimentaryCampaign(metadata: unknown) {
+  return bool(recordFromJson(metadata).complimentary);
+}
+
 function multiline(value: unknown, limit = 40000) {
   return String(value || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim().slice(0, limit);
 }
@@ -887,6 +891,8 @@ async function listCampaigns(client: pg.PoolClient, options: { ownerAuthId?: str
       sponsor.metadata as sponsor_metadata,
       coalesce(campaign.metadata->>'campaignCode', 'AD-' || upper(substr(replace(campaign.id::text, '-', ''), 1, 8))) as public_reference,
       (
+        coalesce(campaign.metadata->>'complimentary', 'false') not in ('true', '1')
+        and
         campaign.payment_status = 'paid'
         and (
           nullif(campaign.stripe_payment_intent_id, '') is not null
@@ -1320,6 +1326,10 @@ export default async function handler(request, response) {
       const campaignId = single(request.body?.campaignId || request.body?.campaign_id);
       const current = await loadCampaignForAccess(client, campaignId);
       assertCampaignAccess(current, user);
+      if (isComplimentaryCampaign(current.metadata)) {
+        json(response, 409, { success: false, error: 'Esta campaña es de cortesía y no requiere pago.' });
+        return;
+      }
       if (!['pending', 'failed', 'canceled'].includes(String(current.payment_status || ''))) {
         json(response, 409, { success: false, error: 'Esta campaña no tiene pago pendiente.' });
         return;
@@ -1401,7 +1411,9 @@ export default async function handler(request, response) {
         : { adImageUrl: '', adSquareImageUrl: '', adHomeImageUrl: '', adArticleImageUrl: '' };
       if (hasFixedProduct && premiumPlacements.includes('home') && !adImages.adHomeImageUrl) throw new Error('Sube la imagen horizontal para el espacio Home.');
       if (hasFixedProduct && premiumPlacements.includes('article') && !adImages.adArticleImageUrl) throw new Error('Sube la imagen para la página de lectura.');
-      const priceCents = calculatePriceCents(categories, territories, days, productTypes, premiumPlacements);
+      const priceCents = isComplimentaryCampaign(currentMetadata)
+        ? 0
+        : calculatePriceCents(categories, territories, days, productTypes, premiumPlacements);
       const guaranteedPosts = hasContextualProduct ? Math.max(10, Math.floor(days / 7) * 10) : 0;
       const estimatedReach = intValue(payload.estimatedReach || payload.estimated_reach);
       const campaignName = mode === 'fixed'

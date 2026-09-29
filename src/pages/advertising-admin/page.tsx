@@ -76,6 +76,7 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 const PAYMENT_LABELS: Record<string, string> = {
+  complimentary: 'Cortesía',
   pending: 'Pendiente',
   paid: 'Pagado',
   manual: 'Manual',
@@ -108,6 +109,15 @@ function formatDate(value: string) {
 
 function formatCurrency(cents: number, currency = 'eur') {
   return new Intl.NumberFormat('es-ES', { style: 'currency', currency: currency.toUpperCase() }).format((Number(cents) || 0) / 100);
+}
+
+function isComplimentaryCampaign(campaign: CampaignRow) {
+  const value = campaign.metadata?.complimentary;
+  return value === true || value === 'true' || value === 1 || value === '1';
+}
+
+function campaignAmountLabel(campaign: CampaignRow) {
+  return isComplimentaryCampaign(campaign) ? 'Cortesía' : formatCurrency(campaign.price_cents, campaign.currency);
 }
 
 function campaignReference(campaign: CampaignRow) {
@@ -174,7 +184,7 @@ function placementLabel(value: string) {
 }
 
 function badgeTone(value: string) {
-  if (value === 'active' || value === 'paid' || value === 'manual') return 'bg-emerald-50 text-emerald-700 ring-emerald-100';
+  if (value === 'active' || value === 'paid' || value === 'manual' || value === 'complimentary') return 'bg-emerald-50 text-emerald-700 ring-emerald-100';
   if (value === 'rejected' || value === 'archived' || value === 'refunded' || value === 'partially_refunded' || value === 'canceled') return 'bg-red-50 text-red-700 ring-red-100';
   if (value === 'paused' || value === 'pending_payment' || value === 'pending') return 'bg-amber-50 text-amber-700 ring-amber-100';
   return 'bg-background-100 text-foreground-600 ring-background-200';
@@ -197,6 +207,7 @@ function ProductBadge({ campaign }: { campaign: CampaignRow }) {
 }
 
 function consolidatedStatus(campaign: CampaignRow) {
+  if (isComplimentaryCampaign(campaign)) return { value: 'complimentary', labels: PAYMENT_LABELS };
   if (['pending', 'failed', 'refunded', 'partially_refunded', 'canceled'].includes(campaign.payment_status)) {
     return { value: campaign.payment_status, labels: PAYMENT_LABELS };
   }
@@ -289,7 +300,7 @@ export default function AdvertisingAdminPage({ embedded = false }: { embedded?: 
       active: acc.active + (campaign.status === 'active' ? 1 : 0),
       paused: acc.paused + (campaign.status === 'paused' ? 1 : 0),
       billing: acc.billing + (['pending', 'failed'].includes(campaign.payment_status) ? 1 : 0),
-      revenue: acc.revenue + (['paid', 'manual'].includes(campaign.payment_status) ? Number(campaign.price_cents || 0) : 0),
+      revenue: acc.revenue + (!isComplimentaryCampaign(campaign) && ['paid', 'manual'].includes(campaign.payment_status) ? Number(campaign.price_cents || 0) : 0),
     }),
     { pending: 0, active: 0, paused: 0, billing: 0, revenue: 0 },
   ), [campaigns]);
@@ -796,7 +807,7 @@ export default function AdvertisingAdminPage({ embedded = false }: { embedded?: 
                             <p className="font-medium text-foreground-950">Contratación</p>
                             <dl className="mt-2 space-y-1 text-sm">
                               <div className="flex gap-2"><dt className="w-28 shrink-0 text-foreground-400">Tipo</dt><dd>{productLabel(campaign)}</dd></div>
-                              <div className="flex gap-2"><dt className="w-28 shrink-0 text-foreground-400">Importe</dt><dd>{formatCurrency(campaign.price_cents, campaign.currency)}</dd></div>
+                              <div className="flex gap-2"><dt className="w-28 shrink-0 text-foreground-400">Importe</dt><dd>{campaignAmountLabel(campaign)}</dd></div>
                               <div className="flex gap-2"><dt className="w-28 shrink-0 text-foreground-400">Contrato</dt><dd>{campaign.contract_accepted_at ? formatDate(campaign.contract_accepted_at) : 'Pendiente'}</dd></div>
                               <div className="flex gap-2"><dt className="w-28 shrink-0 text-foreground-400">Email</dt><dd className="min-w-0 break-all">{campaign.contract_email || campaign.contact_email}</dd></div>
                               <div className="flex gap-2"><dt className="w-28 shrink-0 text-foreground-400">Código</dt><dd className="font-semibold tracking-wide text-foreground-900">{campaignReference(campaign)}</dd></div>
