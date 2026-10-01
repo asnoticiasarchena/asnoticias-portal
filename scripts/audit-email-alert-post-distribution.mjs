@@ -92,6 +92,8 @@ function emptyChannels() {
 function ordinarySocialChannels() {
   return {
     ...emptyChannels(),
+    push: true,
+    email: true,
     whatsapp_channel: true,
     instagram_story: true,
     x_twitter: true,
@@ -109,7 +111,7 @@ function featuredSocialChannels() {
 }
 
 function channelsForDecision(decision) {
-  if (decision === 'normal') return ordinarySocialChannels();
+  if (decision === 'basic' || decision === 'normal') return ordinarySocialChannels();
   if (decision === 'featured') return featuredSocialChannels();
   if (decision === 'breaking') {
     return {
@@ -345,7 +347,7 @@ function heuristicDecision(post, duplicate) {
   if ((hasFeaturedPublicImpactSignal(body) || hasFeaturedEducationalOpportunitySignal(body)) && !(hasRoutineSchoolFundingTopic(body) && !hasBreakingImmediateEffectSignal(body))) {
     return { decision: 'featured', reason: 'Tiene impacto público o relevancia social superior a una publicación ordinaria.' };
   }
-  if (hasNormalDistributionSignal(body)) return { decision: 'normal', reason: 'Pauta publicable para distribución social ordinaria, sin push ni email.' };
+  if (hasNormalDistributionSignal(body)) return { decision: 'normal', reason: 'Pauta publicable con email, push y distribución social ordinaria, sin Feed.' };
   return { decision: 'silent', reason: 'Pauta publicable, pero sin suficiente interés para amplificación automática.' };
 }
 
@@ -419,7 +421,7 @@ async function askOpenAiForDecision(post) {
 Definiciones obligatorias:
 - "featured": solo si hay alto impacto publico, relevancia social clara o gran interes general. Debe ser una excepcion, no una salida habitual.
 - "breaking": solo si es un acontecimiento factual urgente de ultima hora que exige publicacion inmediata porque altera ahora la rutina o el entendimiento del publico sobre un evento en curso.
-- "normal": noticia comun que merece distribucion social ordinaria ligera (stories, WhatsApp, X/Threads), sin Feed, sin push y sin email.
+- "normal": noticia comun con email, push y distribucion social ordinaria ligera (stories, WhatsApp, X/Threads), sin Feed.
 - "silent": queda publicada en el portal sin notificaciones ni redes.
 - "archive": debe archivarse por duplicada, floja, fuera de cobertura, poco sustentada o no merecer publicacion.
 
