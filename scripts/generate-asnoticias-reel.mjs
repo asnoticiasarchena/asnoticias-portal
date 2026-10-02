@@ -243,7 +243,7 @@ const TERRITORY_COLORS = {
 };
 
 const CATEGORY_CHIPS = [
-  ['Última hora', '#e11d48', /\b(última hora|ultima hora|urgente|breaking|alerta inmediata)\b/i],
+  ['Última hora', '#ef0000', /\b(última hora|ultima hora|urgente|breaking|alerta inmediata)\b/i],
   ['Tendencia', '#db2777', /\b(tendencia|trend|viral|gen ?z|generaci[oó]n z)\b/i],
   ['Sucesos', '#b91c1c', /\b(suceso|guardia civil|polic[ií]a|detenido|incendio|rescate|accidente|emergencia)\b/i],
   ['Deporte', '#f97316', /\b(deporte|f[uú]tbol|club|campeonato|carrera|liga|torneo)\b/i],
@@ -358,7 +358,7 @@ function sanitizeReelChips(brief, suggestion, prompt) {
   const isBreaking = Boolean(suggestion?.is_breaking)
     || /\b(última hora|ultima hora|urgente|alerta inmediata)\b/i.test(`${suggestion?.title || ''} ${prompt || ''}`);
   const chips = [];
-  if (isBreaking) chips.push({ label: 'Última hora', color: '#e11d48' });
+  if (isBreaking) chips.push({ label: 'Última hora', color: '#ef0000' });
   chips.push(hasExplicitCategoryChip(suggestion) ? categoryChip : (generatedCategory || categoryChip));
   if (territoryChip) chips.push(territoryChip);
   const seen = new Set();
@@ -1423,6 +1423,10 @@ async function main() {
   let suggestion = null;
   try {
     suggestion = await loadSuggestion(supabase);
+    if (suggestion.generation_options?.priorityVideo && suggestion.generated_reel_url) {
+      console.log(JSON.stringify({ skipped: 'priority_video_already_rendered', suggestionId: suggestion.id }));
+      return;
+    }
     const originalGenerationError = String(suggestion?.generation_error || '').trim();
     await markSuggestion(supabase, {
       generation_status: 'running',
@@ -1497,6 +1501,14 @@ async function main() {
     });
     if (!DRY_RUN) await markReelProgress(supabase, suggestion, 'publishing', 'Publicando en canales', 94);
     const channels = getSuggestionChannels(suggestion);
+    if (suggestion.generation_options?.priorityVideo) {
+      const latest = await loadGeneratedPost(supabase, suggestion);
+      if (!latest || !['published', 'scheduled'].includes(latest.status)
+        || !(latest.is_breaking || latest.is_featured)
+        || latest.editorial_meta?.editorialDistribution === 'silent') {
+        throw new Error('priority_video_cancelled_article_no_longer_eligible');
+      }
+    }
     const publish = !DRY_RUN && channels.instagram
       ? await publishReelChannel('instagram', () => publishInstagram(publicUrl, brief.caption))
       : { skipped: DRY_RUN ? 'review_mode' : 'instagram_disabled' };

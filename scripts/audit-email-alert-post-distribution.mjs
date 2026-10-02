@@ -105,8 +105,9 @@ function ordinarySocialChannels() {
 function featuredSocialChannels() {
   return {
     ...ordinarySocialChannels(),
-    instagram_feed: true,
-    facebook: true,
+    instagram_feed: false,
+    facebook: false,
+    instagram_reel: true,
     linkedin: true,
   };
 }
@@ -483,6 +484,7 @@ function socialPlatformsForChannels(channels, post) {
   const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
   const videoUrl = meta.generatedReelUrl || meta.reelUrl || meta.videoUrl || meta.publicVideoUrl || '';
   return Object.entries(SOCIAL_PLATFORM_BY_CHANNEL)
+    .filter(([, platform]) => !['featured', 'breaking'].includes(meta.editorialDistribution) || !['instagram_feed', 'facebook', 'youtube_video', 'tiktok_video'].includes(platform))
     .filter(([channel, platform]) => channels[channel] === true && (platform !== 'youtube_video' && platform !== 'tiktok_video' || videoUrl))
     .map(([, platform]) => platform);
 }
@@ -637,16 +639,9 @@ async function dispatchReelsWorkflow(suggestionId) {
   return { dispatched: true, workflow: GITHUB_REELS_WORKFLOW, suggestionId };
 }
 
-async function ensureBreakingReel(pool, post) {
-  const suggestion = await upsertBreakingReelSuggestion(pool, post);
-  if (!suggestion?.id) return { skipped: 'reel_suggestion_not_created' };
-  if (suggestion.generation_status === 'completed' && suggestion.generated_reel_url) {
-    return { skipped: 'reel_already_completed', suggestionId: suggestion.id, reelUrl: suggestion.generated_reel_url };
-  }
-  if (suggestion.generation_status === 'running') {
-    return { skipped: 'reel_already_running', suggestionId: suggestion.id };
-  }
-  return dispatchReelsWorkflow(suggestion.id);
+async function ensurePriorityReel(pool, post) {
+  const { rows } = await pool.query('select public.ensure_priority_article_video($1) as id', [post.id]);
+  return rows[0]?.id ? { suggestionId: rows[0].id, automatic: true } : { skipped: 'not_eligible' };
 }
 
 async function applyDecision(pool, post, decision) {
@@ -698,13 +693,13 @@ async function applyDecision(pool, post, decision) {
   }
   const queued = await queueSocialPublications(pool, { ...post, editorial_meta: nextMeta }, channels);
   const notified = channels.push || channels.email ? await notifyPost(post.id) : { skipped: 'notifications_not_enabled_for_reach_decision' };
-  const reel = finalDecision === 'breaking' ? await ensureBreakingReel(pool, { ...post, ...updated, editorial_meta: nextMeta }) : { skipped: 'not_breaking' };
-  if (finalDecision === 'breaking') {
+  const reel = ['featured', 'breaking'].includes(finalDecision) ? await ensurePriorityReel(pool, { ...post, ...updated, editorial_meta: nextMeta }) : { skipped: 'not_priority' };
+  if (['featured', 'breaking'].includes(finalDecision)) {
     const patchedMeta = {
       ...nextMeta,
       distributionAudit: {
         ...nextMeta.distributionAudit,
-        breakingReel: reel,
+        priorityReel: reel,
       },
     };
     const { rows: patchedRows } = await pool.query(

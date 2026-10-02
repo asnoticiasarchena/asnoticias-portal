@@ -65,7 +65,7 @@ vm.runInContext(allChannels,reach);
 for (const level of ['basic','normal','featured','breaking']) {
   const channels=reach.channelsForDecision(level);
   assert(channels.email && channels.push, level);
-  assert.equal(channels.instagram_feed,['featured','breaking'].includes(level));
+  assert.equal(channels.instagram_feed,false,'Priority feed uses video, not duplicate static cards');
 }
 for (const level of ['silent','archive']) assert(Object.values(reach.channelsForDecision(level)).every(value=>value===false));
 assert.equal(reach.clampDecision('silent',{title:'Familias, colegio, policía, alerta'}),'silent');

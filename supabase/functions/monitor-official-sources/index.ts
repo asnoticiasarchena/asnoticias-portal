@@ -77,7 +77,7 @@ const TERRITORY_RULES = [
 const TERRITORY_RELEVANCE_PATTERN = /archena|abar[aá]n|blanca|cieza|ricote|oj[oó]s|ulea|villanueva\s+del\s+r[ií]o\s+segura|ceut[ií]|lorqu[ií]|molina\s+de\s+segura|alguazas|las\s+torres\s+de\s+cotillas|\bmurcia\b|regi[oó]n\s+de\s+murcia|vega\s+media|valle\s+de\s+ricote|r[ií]o\s+segura/i;
 const HIGH_IMPACT_PATTERN = /alerta|aviso|emergencia|riesgo|incendio|terremoto|sismo|se[ií]smo|inundaci[oó]n|gota\s+fr[ií]a|dana|tormenta|lluvia|viento|calor|fr[ií]o|salud|sanidad|seguridad\s+(?:ciudadana|p[uú]blica|vial)|tr[aá]fico|carretera|corte|evacuaci[oó]n|rescate|detenid|operaci[oó]n\s+policial|protecci[oó]n\s+civil|fraude|phishing|smishing|ciberseguridad|retirada|salmonella|listeria|al[eé]rgeno|gluten|medicamento|producto\s+sanitario/i;
 const MUNICIPAL_RELEVANCE_PATTERN = /noticia|actualidad|aviso|bando|comunicado|pleno|junta\s+de\s+gobierno|alcald|concejal|ayuntamiento|municipal|obra|calle|tr[aá]fico|corte|agua|luz|servicio|transporte|seguridad|polic[ií]a|guardia\s+civil|protecci[oó]n\s+civil|salud|centro\s+de\s+salud|colegio|instituto|educaci[oó]n|familias|juventud|mayores|deporte|club|campeonato|cultura|fiesta|feria|festival|teatro|concierto|turismo|comercio|empleo|empresa|ayuda|subvenci[oó]n|convocatoria|inscripci[oó]n|plazo|curso|taller|sede|licitaci[oó]n|contrato|presupuesto|impuesto|tasa|patrimonio|medio\s+ambiente|residuos|limpieza|parque|jard[ií]n/i;
-const MUNICIPAL_SKIP_PATTERN = /^(inicio|contacto|agenda|sede|sede electr[oó]nica|transparencia|mapa|accesibilidad|aviso legal|pol[ií]tica de privacidad|cookies?|buscar|login|iniciar sesi[oó]n|perfil del contratante|tabl[oó]n de anuncios|directorio|tel[eé]fonos|municipio|ayuntamiento)$/i;
+const MUNICIPAL_SKIP_PATTERN = /^(inicio|contacto|agenda|sede|sede electr[oó]nica|transparencia|mapa|accesibilidad|aviso legal|pol[ií]tica de privacidad|cookies?|buscar|login|iniciar sesi[oó]n|participaci[oó]n ciudadana|perfil del contratante|tabl[oó]n de anuncios|directorio|tel[eé]fonos|municipio|ayuntamiento)$/i;
 
 function municipalSource(
   id: string,
@@ -337,6 +337,11 @@ function decodeEntities(value: unknown) {
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&nbsp;/gi, " ")
+    .replace(/&(aacute|eacute|iacute|oacute|uacute|ntilde|uuml);/gi, (_, name) => {
+      const letters: Record<string, string> = { aacute: "á", eacute: "é", iacute: "í", oacute: "ó", uacute: "ú", ntilde: "ñ", uuml: "ü" };
+      const letter = letters[name.toLowerCase()];
+      return name[0] === name[0].toUpperCase() ? letter.toUpperCase() : letter;
+    })
     .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code) || 32))
     .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCharCode(Number.parseInt(code, 16) || 32));
 }
@@ -596,7 +601,7 @@ async function fetchSource(source: OfficialSource): Promise<Candidate[]> {
     seen.add(item.sourceUrl.toLowerCase());
     if (source.requireDate && !item.publishedAt) continue;
     if (!isFresh(item.publishedAt)) continue;
-    if (source.skipPattern?.test(`${item.title} ${item.summary}`)) continue;
+    if (source.skipPattern?.test(source.tags.includes("municipal") ? item.title : `${item.title} ${item.summary}`)) continue;
     if (!itemIsRelevant(source, item)) continue;
 
     const title = refineTitle(source, item.title, item.summary);

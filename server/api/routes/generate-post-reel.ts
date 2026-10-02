@@ -85,13 +85,13 @@ function readChannels(bodyChannels: unknown) {
 
 function normalizeVideoChannels(post: Record<string, any>, body: Record<string, unknown>) {
   const raw = readChannels(body.channels);
-  const breakingDefaults = body.includeBreakingDefaults !== false && body.include_breaking_defaults !== false && Boolean(post.is_breaking);
+  const breakingDefaults = body.includeBreakingDefaults !== false && body.include_breaking_defaults !== false && Boolean(post.is_breaking || post.is_featured);
   const channels = {
     instagram_reel: raw.instagram_reel === true || raw.reels === true || raw.instagram === true || breakingDefaults,
     youtube: raw.youtube === true || raw.youtube_video === true || breakingDefaults,
     tiktok: raw.tiktok === true || raw.tiktok_video === true || breakingDefaults,
     threads: raw.threads_video === true || breakingDefaults,
-    facebook: raw.facebook_video === true,
+    facebook: raw.facebook_video === true || breakingDefaults,
     linkedin: raw.linkedin_video === true,
     x_twitter: raw.x_twitter_video === true,
   };
@@ -182,8 +182,15 @@ export default async function handler(request, response) {
       .maybeSingle();
 
     if (postError) throw postError;
-    if (!post || post.deleted_at || post.status !== 'published') {
-      response.status(404).json({ success: false, error: 'Post publicado no encontrado.' });
+    if (!post || post.deleted_at || !['published', 'scheduled'].includes(post.status)) {
+      response.status(404).json({ success: false, error: 'Post publicado o programado no encontrado.' });
+      return;
+    }
+
+    if (post.is_breaking || post.is_featured) {
+      const { data: suggestionId, error } = await service.rpc('ensure_priority_article_video', { post_id: post.id });
+      if (error) throw error;
+      response.status(202).json({ success: true, suggestion_id: suggestionId, workflow: githubReelsWorkflowId, automatic: true });
       return;
     }
 
