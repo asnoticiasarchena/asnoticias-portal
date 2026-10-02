@@ -2351,7 +2351,8 @@ function buildReelCaptionFromSuggestion(suggestion: any) {
 
 function resolveReelCaption(suggestion: any, override?: unknown) {
   const custom = compactText(override);
-  return custom && !looksLikeRawReelPrompt(custom) ? custom : buildReelCaptionFromSuggestion(suggestion);
+  const caption = custom && !looksLikeRawReelPrompt(custom) ? custom : buildReelCaptionFromSuggestion(suggestion);
+  return caption.replace(/(?:^|(?<=[.!?])\s+|\n+)(?:fotograf[ií]a(?:\s+real)?(?:\s+de\s+recurso)?|foto|imagen(?:\s+de\s+recurso)?|cr[eé]dito(?:s)?(?:\s+fotogr[aá]fico(?:s)?)?)\s*:\s*[^\n.!?]+\.?/giu, ' ').trim();
 }
 
 function resolveReelTitle(suggestion: any) {

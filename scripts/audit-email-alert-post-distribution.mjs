@@ -105,9 +105,9 @@ function ordinarySocialChannels() {
 function featuredSocialChannels() {
   return {
     ...ordinarySocialChannels(),
-    instagram_feed: false,
-    facebook: false,
-    instagram_reel: true,
+    instagram_feed: true,
+    facebook: true,
+    instagram_reel: false,
     linkedin: true,
   };
 }
@@ -120,6 +120,8 @@ function channelsForDecision(decision) {
       ...featuredSocialChannels(),
       push: true,
       email: true,
+      instagram_feed: false,
+      facebook: false,
       instagram_reel: true,
       youtube: true,
       tiktok: true,
@@ -484,7 +486,7 @@ function socialPlatformsForChannels(channels, post) {
   const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
   const videoUrl = meta.generatedReelUrl || meta.reelUrl || meta.videoUrl || meta.publicVideoUrl || '';
   return Object.entries(SOCIAL_PLATFORM_BY_CHANNEL)
-    .filter(([, platform]) => !['featured', 'breaking'].includes(meta.editorialDistribution) || !['instagram_feed', 'facebook', 'youtube_video', 'tiktok_video'].includes(platform))
+    .filter(([, platform]) => meta.editorialDistribution !== 'breaking' || !['instagram_feed', 'facebook', 'youtube_video', 'tiktok_video'].includes(platform))
     .filter(([channel, platform]) => channels[channel] === true && (platform !== 'youtube_video' && platform !== 'tiktok_video' || videoUrl))
     .map(([, platform]) => platform);
 }
@@ -693,8 +695,8 @@ async function applyDecision(pool, post, decision) {
   }
   const queued = await queueSocialPublications(pool, { ...post, editorial_meta: nextMeta }, channels);
   const notified = channels.push || channels.email ? await notifyPost(post.id) : { skipped: 'notifications_not_enabled_for_reach_decision' };
-  const reel = ['featured', 'breaking'].includes(finalDecision) ? await ensurePriorityReel(pool, { ...post, ...updated, editorial_meta: nextMeta }) : { skipped: 'not_priority' };
-  if (['featured', 'breaking'].includes(finalDecision)) {
+  const reel = finalDecision === 'breaking' ? await ensurePriorityReel(pool, { ...post, ...updated, editorial_meta: nextMeta }) : { skipped: 'not_breaking' };
+  if (finalDecision === 'breaking') {
     const patchedMeta = {
       ...nextMeta,
       distributionAudit: {

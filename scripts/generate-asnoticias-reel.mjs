@@ -668,6 +668,10 @@ async function generateReelBrief(suggestion, prompt) {
       messages: [
         {
           role: 'system',
+          content: 'No incluyas nombres de fotografos, creditos fotograficos ni proveedores como Pexels en la locucion o el caption. La procedencia visual se conserva solo en los metadatos internos.',
+        },
+        {
+          role: 'system',
           content: `Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, directo, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. Headline: 6 a 9 palabras, maximo 58 caracteres, no copiar titulos largos, no cortar palabras ni fechas. Chips: incluye un chip de tema y, si el material lo sustenta claramente, un chip de territorio real; no uses "Interés general" como chip. ${narrationLengthRule} Regla master de locucion: la narracion debe cerrar siempre con un CTA claro para seguir el perfil, por ejemplo "${REEL_FOLLOW_CTA}". Puede sonar natural, pero debe estar al final y no puede omitirse. Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.`,
         },
         {
@@ -722,6 +726,8 @@ function normalizeCaption(value) {
 
 function stripCaptionBoilerplate(value) {
   return String(value || '')
+    // Photo provenance belongs in internal image metadata, not social copy.
+    .replace(/(?:^|(?<=[.!?])\s+|\n+)(?:fotograf[ií]a(?:\s+real)?(?:\s+de\s+recurso)?|foto|imagen(?:\s+de\s+recurso)?|cr[eé]dito(?:s)?(?:\s+fotogr[aá]fico(?:s)?)?)\s*:\s*[^\n.!?]+\.?/giu, ' ')
     .replace(/#[\p{L}\p{N}_]+/gu, ' ')
     .replace(/\bpara\s+m[aá]s\s+noticias[^.!?\n]*(?:sigue|s[ií]guenos)[^.!?\n]*[.!?]?/giu, ' ')
     .replace(/\bsigue\s+a\s+AS\s+Noticias[^.!?\n]*[.!?]?/giu, ' ')
@@ -1362,7 +1368,7 @@ function reelChannelAction(previous, retryAllowed) {
 
 function articleVideoPublicationState(post, priority, now = Date.now()) {
   if (!post || post.deleted_at || !['published', 'scheduled'].includes(post.status)
-    || (priority && !(post.is_breaking || post.is_featured))
+    || (priority && !post.is_breaking)
     || post.editorial_meta?.editorialDistribution === 'silent'
     || post.editorial_meta?.distributionAudit?.status === 'pending') return 'cancelled';
   const publishedAt = Date.parse(post.published_at || '');
@@ -1441,8 +1447,8 @@ async function resumePriorityVideo(supabase, suggestion) {
   const options = suggestion.generation_options || {};
   if (!options.reelSocial) throw new Error('rendered_video_delivery_state_unknown_reconcile_before_retry');
   if (options.mode === 'review') return;
-  const brief = { headline: options.reelTitle || suggestion.title, caption: options.reelCaption || '', sponsor: options.reelSponsor || null };
-  if (!brief.caption) throw new Error('rendered_video_missing_saved_caption');
+  if (!options.reelCaption) throw new Error('rendered_video_missing_saved_caption');
+  const brief = { headline: options.reelTitle || suggestion.title, caption: normalizeCaption(options.reelCaption), sponsor: options.reelSponsor || null };
   const results = await distributeReel(supabase, suggestion, suggestion.generated_reel_url, brief);
   if (results.deferred) return;
   const errors = Object.values(results).filter(item => item.status === 'failed').map(item => item.error).join(' | ');
@@ -1535,6 +1541,12 @@ async function main() {
   let suggestion = null;
   try {
     suggestion = await loadSuggestion(supabase);
+    if (suggestion.generation_options?.priorityVideo === true) {
+      const post = await loadGeneratedPost(supabase, suggestion);
+      if (articleVideoPublicationState(post, true) === 'cancelled') {
+        throw new Error('priority_video_cancelled_article_no_longer_eligible');
+      }
+    }
     if ((suggestion.generation_options?.priorityVideo || suggestion.generation_options?.articleVideo) && suggestion.generated_reel_url) {
       await resumePriorityVideo(supabase, suggestion);
       return;

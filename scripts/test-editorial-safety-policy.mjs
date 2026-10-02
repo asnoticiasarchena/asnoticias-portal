@@ -66,7 +66,9 @@ vm.runInContext(allChannels,reach);
 for (const level of ['basic','normal','featured','breaking']) {
   const channels=reach.channelsForDecision(level);
   assert(channels.email && channels.push, level);
-  assert.equal(channels.instagram_feed,false,'Priority feed uses video, not duplicate static cards');
+  assert.equal(channels.instagram_feed,level==='featured','Featured uses static feed; only breaking uses automatic video');
+  assert.equal(channels.facebook,level==='featured');
+  assert.equal(Boolean(channels.instagram_reel),level==='breaking');
 }
 for (const level of ['silent','archive']) assert(Object.values(reach.channelsForDecision(level)).every(value=>value===false));
 assert.equal(reach.clampDecision('silent',{title:'Familias, colegio, policía, alerta'}),'silent');
@@ -108,7 +110,7 @@ Object.assign(reel,{
   getSuggestionChannels:()=>({instagram:true}),
   markSuggestion:async(_,patch)=>saved.push(structuredClone(patch)),
   publishInstagram:async()=>{attempts++;return {success:true,postUrl:'https://example.org/reel',postId:'published-id'};},
-  loadGeneratedPost:async()=>({status:'scheduled',is_featured:true,published_at:new Date(Date.now()+3600000).toISOString(),editorial_meta:{}}),
+  loadGeneratedPost:async()=>({status:'scheduled',is_breaking:true,published_at:new Date(Date.now()+3600000).toISOString(),editorial_meta:{}}),
 });
 const suggestion={generation_options:{priorityVideo:true,reelSocial:{}}};
 const held=await reel.distributeReel({},suggestion,'https://example.org/video.mp4',{caption:'Test'});
@@ -117,8 +119,11 @@ assert.equal(attempts,0,'Preparing a scheduled video must never publish it early
 assert.equal(saved[0].generation_status,'completed','Rendering is ready, publication is separate');
 assert.equal(saved[0].generation_options.priorityVideoPublicationStatus,'scheduled');
 const now=Date.now();
-const duePost={status:'published',is_featured:true,published_at:new Date(now-1000).toISOString(),editorial_meta:{}};
+const duePost={status:'published',is_breaking:true,published_at:new Date(now-1000).toISOString(),editorial_meta:{}};
 assert.equal(reel.articleVideoPublicationState(duePost,true,now),'due');
+assert.equal(reel.articleVideoPublicationState({...duePost,is_breaking:false,is_featured:true},true,now),'cancelled','Featured never authorizes automatic video');
+assert.equal(reel.articleVideoPublicationState({...duePost,is_breaking:false,is_featured:true},false,now),'due','Explicit manual video still works');
+assert(extract(reelSource,'main').indexOf('articleVideoPublicationState') < extract(reelSource,'main').indexOf('downloadMedia'), 'Reject ineligible auto video before rendering');
 assert.equal(reel.articleVideoPublicationState({...duePost,status:'scheduled'},true,now),'scheduled','Wait until article publication, even after the time passes');
 assert.equal(reel.articleVideoPublicationState({...duePost,published_at:new Date(now+1000).toISOString()},true,now),'scheduled');
 assert.equal(reel.articleVideoPublicationState({...duePost,published_at:null},true,now),'scheduled');
@@ -143,3 +148,27 @@ const rescheduled=await reel.distributeReel({},{generation_options:{priorityVide
 assert(rescheduled.deferred);
 assert.equal(youtubeAttempts,0,'A rescheduled article stops remaining destinations');
 console.log('PASS: stable TikTok ID, per-channel checkpoints, safe resume, prepare early but hold scheduled delivery, rescheduling and cancellation guards.');
+
+const captions=context(reelSource,['normalizeCaption','stripCaptionBoilerplate','uniqueHashtags','captionFallbackHashtags'], {REEL_FOLLOW_CTA:'Para más noticias como esta, sigue nuestro perfil.',normalizeText:normalizer});
+const clean=captions.normalizeCaption('Nuevas reglas desde octubre de 2026. Las luces, desde octubre de 2027. Fotografía real de recurso: Ahmad Robin / Pexels.\n\nPara más noticias como esta, sigue nuestro perfil.\n\n#asnoticias #archenaseguranoticias #dgt #seguridadvial #murcia');
+assert(!/Ahmad|Pexels|Fotografía/.test(clean));
+assert(clean.includes('2026') && clean.includes('2027'));
+assert.equal(clean.match(/#[\p{L}\p{N}_]+/gu).length,5);
+assert.equal(captions.stripCaptionBoilerplate('El museo presenta una exposición de fotografía.'),'El museo presenta una exposición de fotografía.');
+assert.equal(captions.stripCaptionBoilerplate('Foto: Ahmad Robin / Pexels.\nNuevas reglas.'),'Nuevas reglas.');
+const apiSource=fs.readFileSync(new URL('../server/api/routes/generate-post-reel.ts',import.meta.url),'utf8');
+assert(!apiSource.includes('post.is_breaking || post.is_featured'));
+const apiChannels=context(ts.transpile(apiSource,{target:ts.ScriptTarget.ES2022}),['readChannels','normalizeVideoChannels']);
+assert(Object.values(apiChannels.normalizeVideoChannels({is_featured:true},{})).every(value=>value===false));
+assert(apiChannels.normalizeVideoChannels({is_breaking:true},{}).instagram_reel);
+assert(apiChannels.normalizeVideoChannels({is_featured:true},{channels:{instagram_reel:true}}).instagram_reel);
+console.log('PASS: breaking-only automation, explicit manual video, featured static feed, photo credits excluded from captions.');
+assert(generator.includes("photographer: cleanMarkdownLabel(photo?.photographer || '', '')"));
+assert(generator.includes('visualProvenance: coverImage.provenance || {}'));
+assert(!generator.includes('caption: `Foto de ${cleanMarkdownLabel(photo?.photographer'));
+const socialSource=fs.readFileSync(new URL('../server/api/routes/portal-social-publish.ts',import.meta.url),'utf8');
+const captionApi=context(ts.transpile(socialSource,{target:ts.ScriptTarget.ES2022}),['resolveReelCaption'],{
+  compactText:val=>String(val||''),looksLikeRawReelPrompt:()=>false,buildReelCaptionFromSuggestion:s=>s.generation_options.reelCaption,
+});
+assert(!/Pexels|Ahmad/.test(captionApi.resolveReelCaption({generation_options:{reelCaption:'Las reglas. Fotografía real de recurso: Ahmad Robin / Pexels.'}})));
+console.log('PASS: Pexels provenance retained internally and direct publishing caption guard.');

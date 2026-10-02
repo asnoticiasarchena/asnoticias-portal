@@ -5866,7 +5866,8 @@ async function searchPexelsCoverCandidates(article, researchItems = [], usedCove
         seen.add(imageUrl);
         candidates.push({
           url: imageUrl,
-          caption: `Foto de ${cleanMarkdownLabel(photo?.photographer || 'Pexels', 'Pexels')} en Pexels.`,
+          caption: 'Fotografía de recurso para ilustrar la información.',
+          photographer: cleanMarkdownLabel(photo?.photographer || '', ''),
           source: 'pexels_contextual_image',
           sourceName: 'Pexels',
           sourceUrl,
@@ -7092,6 +7093,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
       caption: candidate.caption,
       source: candidate.source,
       originalUrl: candidate.url,
+      provenance: { photographer: candidate.photographer || '', provider: candidate.sourceName || '', sourceUrl: candidate.sourceUrl || '' },
     };
   };
   const tryUseRawCoverCandidates = async (candidateList, label, options = {}) => {
@@ -7422,6 +7424,7 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
       inlineVisual: normalizeInlineVisualDecision(article),
       coverImageSource: coverImage.source,
       coverImageOriginalUrl: coverImage.originalUrl,
+      visualProvenance: coverImage.provenance || {},
       generatedAt: new Date().toISOString(),
       model: OPENAI_CHAT_MODEL,
       imageModel: coverWasGenerated ? OPENAI_IMAGE_MODEL : null,
