@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
 import ts from 'typescript';
+import crypto from 'node:crypto';
 
 const generator = fs.readFileSync(new URL('./generate-formi-portal-content.mjs', import.meta.url), 'utf8');
 const auditor = fs.readFileSync(new URL('./audit-email-alert-post-distribution.mjs', import.meta.url), 'utf8');
@@ -90,3 +91,31 @@ assert.equal(lookups,1,'Only one database lookup per source scan');
 assert.equal(checked.duplicates.length,1);
 assert.equal(checked.actionable.length,1,'Internal links are not primary sources');
 console.log('PASS: real covers, crop QA, freshness, duplicate guards, single-post processing, reach and notifications.');
+
+const reelSource = fs.readFileSync(new URL('./generate-asnoticias-reel.mjs', import.meta.url), 'utf8');
+const reel = context(reelSource, ['deterministicUuid', 'reelChannelAction', 'distributeReel', 'withReelSocialStatus', 'providerUrlFromSocialResult', 'providerIdFromSocialResult', 'publishReelChannel'], {crypto, DRY_RUN:false});
+assert.equal(reel.deterministicUuid('same-video'),reel.deterministicUuid('same-video'));
+assert.match(reel.deterministicUuid('video'), /^[a-f0-9]{8}-[a-f0-9]{4}-5[a-f0-9]{3}-a[a-f0-9]{3}-[a-f0-9]{12}$/);
+assert(!extract(reelSource,'publishTikTokWithStorrito').includes('Date.now()'));
+assert.equal(reel.reelChannelAction({status:'published'},true),'skip');
+assert.equal(reel.reelChannelAction({status:'publishing'},true),'reconcile');
+assert.equal(reel.reelChannelAction({status:'failed'},false),'reconcile');
+assert.equal(reel.reelChannelAction({status:'failed'},true),'publish');
+assert.equal(reel.reelChannelAction(undefined,false),'publish');
+let attempts=0;
+const saved=[];
+Object.assign(reel,{
+  getSuggestionChannels:()=>({instagram:true}),
+  markSuggestion:async(_,patch)=>saved.push(structuredClone(patch)),
+  publishInstagram:async()=>{attempts++;return {success:true,postUrl:'https://example.org/reel',postId:'published-id'};},
+  loadGeneratedPost:async()=>({status:'scheduled',is_featured:true,editorial_meta:{}}),
+});
+const suggestion={generation_options:{priorityVideo:true,reelSocial:{}}};
+await reel.distributeReel({},suggestion,'https://example.org/video.mp4',{caption:'Test'});
+assert.equal(saved[0].generation_options.reelSocial.instagram_reel.status,'publishing');
+assert.equal(saved[1].generation_options.reelSocial.instagram_reel.status,'published');
+await reel.distributeReel({},suggestion,'https://example.org/video.mp4',{caption:'Test'});
+assert.equal(attempts,1,'Already published channels are never posted twice');
+reel.loadGeneratedPost=async()=>({status:'scheduled',is_featured:true,deleted_at:new Date().toISOString()});
+await assert.rejects(()=>reel.distributeReel({},suggestion,'https://example.org/video.mp4',{}),/cancelled/);
+console.log('PASS: stable TikTok ID, per-channel checkpoints, safe resume, scheduled video delivery, cancelled article suppression.');

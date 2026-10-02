@@ -137,7 +137,7 @@ const SOURCES: OfficialSource[] = [
   municipalSource(
     "ayto-ojos-web",
     "Ayuntamiento de Ojós",
-    "https://www.ojos.es/",
+    "https://www.ayuntamientodeojos.es/",
     "html",
     "Ojós",
   ),

@@ -437,7 +437,7 @@ async function loadGeneratedPost(supabase, suggestion) {
   if (!postId) return null;
   const { data, error } = await supabase
     .from('posts')
-    .select('id,title,summary,category,tags,image_url,content,is_breaking,is_featured,editorial_meta,slug,status')
+    .select('id,title,summary,category,tags,image_url,content,is_breaking,is_featured,editorial_meta,slug,status,deleted_at')
     .eq('id', postId)
     .maybeSingle();
   if (error) throw error;
@@ -1327,7 +1327,7 @@ async function publishTikTokWithStorrito(mediaUrl, brief) {
   if (!mediaUrl) throw new Error('Vídeo público ausente para TikTok.');
   const tiktokAccountId = await getStorritoTikTokAccountId();
   const title = compactText(brief.headline || 'AS Noticias', 2200);
-  const tiktokPostUuid = deterministicUuid(`asnoticias-storrito-tiktok:${mediaUrl}:${title}:${Date.now()}`);
+  const tiktokPostUuid = deterministicUuid(`asnoticias-storrito-tiktok:${mediaUrl}`);
   const html = `<insta-story src="${escapeHtmlAttribute(mediaUrl)}"></insta-story>`;
   await storritoRpc('schedule-tiktok-post', {
     html,
@@ -1346,6 +1346,90 @@ async function publishTikTokWithStorrito(mediaUrl, brief) {
     postUrl: String(post?.url || post?.postUrl || post?.providerUrl || post?.permalink || ''),
     assetUrl: mediaUrl,
   };
+}
+
+function deterministicUuid(value) {
+  const hex = crypto.createHash('sha256').update(String(value)).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function reelChannelAction(previous, retryAllowed) {
+  if (previous?.status === 'published') return 'skip';
+  if (previous?.status === 'publishing') return 'reconcile';
+  if (previous?.status === 'failed' && !retryAllowed) return 'reconcile';
+  return 'publish';
+}
+
+async function distributeReel(supabase, suggestion, publicUrl, brief) {
+  if (suggestion.generation_options?.priorityVideo) {
+    const latest = await loadGeneratedPost(supabase, suggestion);
+    if (!latest || latest.deleted_at || !['published', 'scheduled'].includes(latest.status)
+      || !(latest.is_breaking || latest.is_featured)
+      || latest.editorial_meta?.editorialDistribution === 'silent') {
+      throw new Error('priority_video_cancelled_article_no_longer_eligible');
+    }
+  }
+  const channels = getSuggestionChannels(suggestion);
+  const targets = [
+    ['publish', 'instagram_reel', channels.instagram, () => publishInstagram(publicUrl, brief.caption)],
+    ['youtube', 'youtube_video', channels.youtube, () => publishYouTube(publicUrl, brief)],
+    ['tiktok', 'tiktok_video', channels.tiktok, () => publishTikTokWithStorrito(publicUrl, brief)],
+    ['xTwitter', 'x_twitter', channels.xTwitter, () => publishXTwitter(publicUrl, brief, suggestion)],
+    ['linkedIn', 'linkedin', channels.linkedin, () => publishFormiExternalNetwork(LINKEDIN_PUBLISH_URL, publicUrl, brief, 'LinkedIn')],
+    ['threads', 'threads', channels.threads, () => publishFormiExternalNetwork(THREADS_PUBLISH_URL, publicUrl, brief, 'Threads')],
+    ['facebook', 'facebook', channels.facebook, () => publishFormiExternalNetwork(FACEBOOK_PUBLISH_URL, publicUrl, brief, 'Facebook')],
+  ];
+  const results = {};
+  for (const [key, platform, enabled, publish] of targets) {
+    if (DRY_RUN || !enabled) {
+      results[key] = { skipped: DRY_RUN ? 'review_mode' : `${platform}_disabled` };
+      continue;
+    }
+    const options = suggestion.generation_options || {};
+    const previous = options.reelSocial?.[platform];
+    const retryAllowed = Array.isArray(options.retryReelChannels) && options.retryReelChannels.includes(platform);
+    const action = reelChannelAction(previous, retryAllowed);
+    if (action === 'skip') {
+      results[key] = { success: true, postUrl: previous.providerUrl, postId: previous.providerId, alreadyPublished: true };
+      continue;
+    }
+    if (action === 'reconcile') {
+      results[key] = { status: 'failed', error: previous.lastError || `${platform}_outcome_requires_reconciliation` };
+      continue;
+    }
+    // Persist before each side effect; interrupted publishes must be reconciled, never blindly repeated.
+    suggestion.generation_options = {
+      ...options,
+      retryReelChannels: (options.retryReelChannels || []).filter(value => value !== platform),
+      reelSocial: { ...options.reelSocial, [platform]: { status: 'publishing', assetUrl: publicUrl, startedAt: new Date().toISOString() } },
+    };
+    await markSuggestion(supabase, { generation_options: suggestion.generation_options });
+    results[key] = await publishReelChannel(platform, publish);
+    suggestion.generation_options = withReelSocialStatus(suggestion, { [platform]: { ...results[key], mediaUrl: publicUrl } });
+    await markSuggestion(supabase, { generation_options: suggestion.generation_options });
+  }
+  return results;
+}
+
+async function resumePriorityVideo(supabase, suggestion) {
+  const options = suggestion.generation_options || {};
+  if (!options.reelSocial) throw new Error('rendered_video_delivery_state_unknown_reconcile_before_retry');
+  if (options.mode === 'review') return;
+  const brief = { headline: options.reelTitle || suggestion.title, caption: options.reelCaption || '', sponsor: options.reelSponsor || null };
+  if (!brief.caption) throw new Error('rendered_video_missing_saved_caption');
+  const results = await distributeReel(supabase, suggestion, suggestion.generated_reel_url, brief);
+  const errors = Object.values(results).filter(item => item.status === 'failed').map(item => item.error).join(' | ');
+  await markSuggestion(supabase, {
+    generation_status: errors ? 'failed' : 'completed',
+    generation_finished_at: new Date().toISOString(),
+    generation_error: errors || null,
+    generation_options: updateReelProgressOptions(suggestion, {
+      stage: errors ? 'delivery_failed' : 'completed', label: errors ? 'Publicación parcial: revisar canales' : 'Vídeo publicado',
+      percent: 100, status: errors ? 'failed' : 'completed',
+    }),
+  });
+  console.log(JSON.stringify({ resumed: true, suggestionId: suggestion.id, results }, null, 2));
+  if (errors) throw new Error(errors);
 }
 
 function providerUrlFromSocialResult(result) {
@@ -1424,7 +1508,7 @@ async function main() {
   try {
     suggestion = await loadSuggestion(supabase);
     if (suggestion.generation_options?.priorityVideo && suggestion.generated_reel_url) {
-      console.log(JSON.stringify({ skipped: 'priority_video_already_rendered', suggestionId: suggestion.id }));
+      await resumePriorityVideo(supabase, suggestion);
       return;
     }
     const originalGenerationError = String(suggestion?.generation_error || '').trim();
@@ -1475,24 +1559,22 @@ async function main() {
       ? (originalGenerationError || 'article_reels_missing_article')
       : '';
     const finalReelStatus = articleReelsWithoutArticle ? 'failed' : 'completed';
+    suggestion.generation_options = {
+      ...suggestion.generation_options,
+      reelTitle: brief.headline,
+      reelCaption: brief.caption,
+      reelSponsor: brief.sponsor || null,
+      reelSocial: suggestion.generation_options?.reelSocial || {},
+    };
     await markSuggestion(supabase, {
       status: 'accepted',
-      generation_status: finalReelStatus,
-      generation_finished_at: new Date().toISOString(),
+      generation_status: DRY_RUN ? finalReelStatus : 'running',
+      generation_finished_at: DRY_RUN ? new Date().toISOString() : null,
       generation_error: articleMissingError || null,
       generated_reel_url: String(publicUrl || ''),
       generated_reel_provider_url: null,
       generated_reel_provider_id: null,
-      generation_options: updateReelProgressOptions({
-        generation_options: {
-          ...(suggestion.generation_options && typeof suggestion.generation_options === 'object' && !Array.isArray(suggestion.generation_options)
-            ? suggestion.generation_options
-            : {}),
-          reelTitle: brief.headline,
-          reelCaption: brief.caption,
-          reelSponsor: brief.sponsor || null,
-        },
-      }, {
+      generation_options: updateReelProgressOptions(suggestion, {
         stage: DRY_RUN ? 'completed' : 'publishing',
         label: DRY_RUN ? 'Vídeo listo para revisar' : 'Publicando en canales',
         percent: DRY_RUN ? 100 : 94,
@@ -1500,67 +1582,30 @@ async function main() {
       }),
     });
     if (!DRY_RUN) await markReelProgress(supabase, suggestion, 'publishing', 'Publicando en canales', 94);
-    const channels = getSuggestionChannels(suggestion);
-    if (suggestion.generation_options?.priorityVideo) {
-      const latest = await loadGeneratedPost(supabase, suggestion);
-      if (!latest || !['published', 'scheduled'].includes(latest.status)
-        || !(latest.is_breaking || latest.is_featured)
-        || latest.editorial_meta?.editorialDistribution === 'silent') {
-        throw new Error('priority_video_cancelled_article_no_longer_eligible');
-      }
-    }
-    const publish = !DRY_RUN && channels.instagram
-      ? await publishReelChannel('instagram', () => publishInstagram(publicUrl, brief.caption))
-      : { skipped: DRY_RUN ? 'review_mode' : 'instagram_disabled' };
-    const youtube = !DRY_RUN && channels.youtube
-      ? await publishReelChannel('youtube', () => publishYouTube(publicUrl, brief))
-      : { skipped: DRY_RUN ? 'review_mode' : 'youtube_disabled' };
-    const tiktok = !DRY_RUN && channels.tiktok
-      ? await publishReelChannel('tiktok', () => publishTikTokWithStorrito(publicUrl, brief))
-      : { skipped: DRY_RUN ? 'review_mode' : 'tiktok_disabled' };
-    const xTwitter = !DRY_RUN && channels.xTwitter
-      ? await publishReelChannel('x_twitter', () => publishXTwitter(publicUrl, brief, suggestion))
-      : { skipped: DRY_RUN ? 'review_mode' : 'x_twitter_disabled' };
-    const linkedIn = !DRY_RUN && channels.linkedin
-      ? await publishReelChannel('linkedin', () => publishFormiExternalNetwork(LINKEDIN_PUBLISH_URL, publicUrl, brief, 'LinkedIn'))
-      : { skipped: DRY_RUN ? 'review_mode' : 'linkedin_disabled' };
-    const threads = !DRY_RUN && channels.threads
-      ? await publishReelChannel('threads', () => publishFormiExternalNetwork(THREADS_PUBLISH_URL, publicUrl, brief, 'Threads'))
-      : { skipped: DRY_RUN ? 'review_mode' : 'threads_disabled' };
-    const facebook = !DRY_RUN && channels.facebook
-      ? await publishReelChannel('facebook', () => publishFormiExternalNetwork(FACEBOOK_PUBLISH_URL, publicUrl, brief, 'Facebook'))
-      : { skipped: DRY_RUN ? 'review_mode' : 'facebook_disabled' };
+    const { publish, youtube, tiktok, xTwitter, linkedIn, threads, facebook } = await distributeReel(supabase, suggestion, publicUrl, brief);
     const socialGenerationError = [publish, youtube, tiktok, xTwitter, linkedIn, threads, facebook]
       .filter((item) => item?.status === 'failed')
       .map((item) => item.error)
       .filter(Boolean)
       .join(' | ');
-    const generationOptions = withReelSocialStatus(suggestion, {
-      instagram_reel: publish?.skipped ? publish : { ...publish, mediaUrl: publicUrl },
-      youtube_video: youtube?.skipped ? youtube : { ...youtube, mediaUrl: publicUrl },
-      tiktok_video: tiktok?.skipped ? tiktok : { ...tiktok, mediaUrl: publicUrl },
-      x_twitter: xTwitter?.skipped ? xTwitter : { ...xTwitter, mediaUrl: publicUrl },
-      linkedin: linkedIn?.skipped ? linkedIn : { ...linkedIn, mediaUrl: publicUrl },
-      threads: threads?.skipped ? threads : { ...threads, mediaUrl: publicUrl },
-      facebook: facebook?.skipped ? facebook : { ...facebook, mediaUrl: publicUrl },
-    });
+    const generationOptions = { ...suggestion.generation_options };
     generationOptions.reelTitle = brief.headline;
     generationOptions.reelCaption = brief.caption;
     generationOptions.reelSponsor = brief.sponsor || null;
 
     await markSuggestion(supabase, {
       status: 'accepted',
-      generation_status: finalReelStatus,
+      generation_status: socialGenerationError ? 'failed' : finalReelStatus,
       generation_finished_at: new Date().toISOString(),
       generation_error: [articleMissingError, socialGenerationError].filter(Boolean).join(' | ') || null,
       generated_reel_url: String(publicUrl || ''),
       generated_reel_provider_url: String(publish?.postUrl || publish?.url || ''),
       generated_reel_provider_id: String(publish?.postId || publish?.scheduleUid || publish?.id || ''),
       generation_options: updateReelProgressOptions({ generation_options: generationOptions }, {
-        stage: 'completed',
-        label: 'Vídeo listo',
+        stage: socialGenerationError ? 'delivery_failed' : 'completed',
+        label: socialGenerationError ? 'Publicación parcial: revisar canales' : 'Vídeo listo',
         percent: 100,
-        status: 'completed',
+        status: socialGenerationError ? 'failed' : 'completed',
       }),
     });
     console.log(JSON.stringify({
@@ -1574,6 +1619,7 @@ async function main() {
       facebookUrl: facebook?.postUrl || facebook?.url || facebook?.providerUrl || '',
       title: brief.headline,
     }, null, 2));
+    if (socialGenerationError) throw new Error(socialGenerationError);
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 700) : 'reel_generation_failed';
     const failedOptions = suggestion
