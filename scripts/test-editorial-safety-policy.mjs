@@ -93,7 +93,7 @@ assert.equal(checked.actionable.length,1,'Internal links are not primary sources
 console.log('PASS: real covers, crop QA, freshness, duplicate guards, single-post processing, reach and notifications.');
 
 const reelSource = fs.readFileSync(new URL('./generate-asnoticias-reel.mjs', import.meta.url), 'utf8');
-const reel = context(reelSource, ['deterministicUuid', 'reelChannelAction', 'distributeReel', 'withReelSocialStatus', 'providerUrlFromSocialResult', 'providerIdFromSocialResult', 'publishReelChannel'], {crypto, DRY_RUN:false});
+const reel = context(reelSource, ['deterministicUuid', 'reelChannelAction', 'articleVideoPublicationState', 'holdArticleVideo', 'updateReelProgressOptions', 'distributeReel', 'withReelSocialStatus', 'providerUrlFromSocialResult', 'providerIdFromSocialResult', 'publishReelChannel'], {crypto, DRY_RUN:false});
 assert.equal(reel.deterministicUuid('same-video'),reel.deterministicUuid('same-video'));
 assert.match(reel.deterministicUuid('video'), /^[a-f0-9]{8}-[a-f0-9]{4}-5[a-f0-9]{3}-a[a-f0-9]{3}-[a-f0-9]{12}$/);
 assert(!extract(reelSource,'publishTikTokWithStorrito').includes('Date.now()'));
@@ -108,9 +108,26 @@ Object.assign(reel,{
   getSuggestionChannels:()=>({instagram:true}),
   markSuggestion:async(_,patch)=>saved.push(structuredClone(patch)),
   publishInstagram:async()=>{attempts++;return {success:true,postUrl:'https://example.org/reel',postId:'published-id'};},
-  loadGeneratedPost:async()=>({status:'scheduled',is_featured:true,editorial_meta:{}}),
+  loadGeneratedPost:async()=>({status:'scheduled',is_featured:true,published_at:new Date(Date.now()+3600000).toISOString(),editorial_meta:{}}),
 });
 const suggestion={generation_options:{priorityVideo:true,reelSocial:{}}};
+const held=await reel.distributeReel({},suggestion,'https://example.org/video.mp4',{caption:'Test'});
+assert(held.deferred);
+assert.equal(attempts,0,'Preparing a scheduled video must never publish it early');
+assert.equal(saved[0].generation_status,'completed','Rendering is ready, publication is separate');
+assert.equal(saved[0].generation_options.priorityVideoPublicationStatus,'scheduled');
+const now=Date.now();
+const duePost={status:'published',is_featured:true,published_at:new Date(now-1000).toISOString(),editorial_meta:{}};
+assert.equal(reel.articleVideoPublicationState(duePost,true,now),'due');
+assert.equal(reel.articleVideoPublicationState({...duePost,status:'scheduled'},true,now),'scheduled','Wait until article publication, even after the time passes');
+assert.equal(reel.articleVideoPublicationState({...duePost,published_at:new Date(now+1000).toISOString()},true,now),'scheduled');
+assert.equal(reel.articleVideoPublicationState({...duePost,published_at:null},true,now),'scheduled');
+assert.equal(reel.articleVideoPublicationState({...duePost,published_at:new Date(now).toISOString()},true,now),'due');
+assert.equal(reel.articleVideoPublicationState({...duePost,status:'draft'},true,now),'cancelled');
+assert.equal(reel.articleVideoPublicationState({...duePost,editorial_meta:{editorialDistribution:'silent'}},true,now),'cancelled');
+assert.equal(reel.articleVideoPublicationState({...duePost,editorial_meta:{distributionAudit:{status:'pending'}}},true,now),'cancelled');
+saved.length=0;
+reel.loadGeneratedPost=async()=>duePost;
 await reel.distributeReel({},suggestion,'https://example.org/video.mp4',{caption:'Test'});
 assert.equal(saved[0].generation_options.reelSocial.instagram_reel.status,'publishing');
 assert.equal(saved[1].generation_options.reelSocial.instagram_reel.status,'published');
@@ -118,4 +135,11 @@ await reel.distributeReel({},suggestion,'https://example.org/video.mp4',{caption
 assert.equal(attempts,1,'Already published channels are never posted twice');
 reel.loadGeneratedPost=async()=>({status:'scheduled',is_featured:true,deleted_at:new Date().toISOString()});
 await assert.rejects(()=>reel.distributeReel({},suggestion,'https://example.org/video.mp4',{}),/cancelled/);
-console.log('PASS: stable TikTok ID, per-channel checkpoints, safe resume, scheduled video delivery, cancelled article suppression.');
+let reads=0,youtubeAttempts=0;
+reel.getSuggestionChannels=()=>({instagram:true,youtube:true});
+reel.publishYouTube=async()=>{youtubeAttempts++;return {success:true};};
+reel.loadGeneratedPost=async()=>++reads===1?duePost:{...duePost,status:'scheduled',published_at:new Date(now+3600000).toISOString()};
+const rescheduled=await reel.distributeReel({},{generation_options:{priorityVideo:true,reelSocial:{}}},'https://example.org/other.mp4',{caption:'Test'});
+assert(rescheduled.deferred);
+assert.equal(youtubeAttempts,0,'A rescheduled article stops remaining destinations');
+console.log('PASS: stable TikTok ID, per-channel checkpoints, safe resume, prepare early but hold scheduled delivery, rescheduling and cancellation guards.');

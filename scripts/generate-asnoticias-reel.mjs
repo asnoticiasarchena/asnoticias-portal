@@ -437,7 +437,7 @@ async function loadGeneratedPost(supabase, suggestion) {
   if (!postId) return null;
   const { data, error } = await supabase
     .from('posts')
-    .select('id,title,summary,category,tags,image_url,content,is_breaking,is_featured,editorial_meta,slug,status,deleted_at')
+    .select('id,title,summary,category,tags,image_url,content,is_breaking,is_featured,editorial_meta,slug,status,deleted_at,published_at')
     .eq('id', postId)
     .maybeSingle();
   if (error) throw error;
@@ -1360,15 +1360,31 @@ function reelChannelAction(previous, retryAllowed) {
   return 'publish';
 }
 
+function articleVideoPublicationState(post, priority, now = Date.now()) {
+  if (!post || post.deleted_at || !['published', 'scheduled'].includes(post.status)
+    || (priority && !(post.is_breaking || post.is_featured))
+    || post.editorial_meta?.editorialDistribution === 'silent'
+    || post.editorial_meta?.distributionAudit?.status === 'pending') return 'cancelled';
+  const publishedAt = Date.parse(post.published_at || '');
+  return post.status === 'published' && Number.isFinite(publishedAt) && publishedAt <= now ? 'due' : 'scheduled';
+}
+
+async function holdArticleVideo(supabase, suggestion, post) {
+  const options = { ...suggestion.generation_options,
+    priorityVideoPublicationStatus: 'scheduled', priorityVideoPublishAt: post.published_at || null,
+  };
+  delete options.priorityVideoReleaseDispatchedAt;
+  delete options.priorityVideoReleaseRequestId;
+  suggestion.generation_options = options;
+  await markSuggestion(supabase, {
+    generation_status: 'completed', generation_finished_at: new Date().toISOString(), generation_error: null,
+    generation_options: updateReelProgressOptions(suggestion, {
+      stage: 'scheduled', label: 'Vídeo listo; esperando publicación del artículo', percent: 100, status: 'completed',
+    }),
+  });
+}
+
 async function distributeReel(supabase, suggestion, publicUrl, brief) {
-  if (suggestion.generation_options?.priorityVideo) {
-    const latest = await loadGeneratedPost(supabase, suggestion);
-    if (!latest || latest.deleted_at || !['published', 'scheduled'].includes(latest.status)
-      || !(latest.is_breaking || latest.is_featured)
-      || latest.editorial_meta?.editorialDistribution === 'silent') {
-      throw new Error('priority_video_cancelled_article_no_longer_eligible');
-    }
-  }
   const channels = getSuggestionChannels(suggestion);
   const targets = [
     ['publish', 'instagram_reel', channels.instagram, () => publishInstagram(publicUrl, brief.caption)],
@@ -1384,6 +1400,16 @@ async function distributeReel(supabase, suggestion, publicUrl, brief) {
     if (DRY_RUN || !enabled) {
       results[key] = { skipped: DRY_RUN ? 'review_mode' : `${platform}_disabled` };
       continue;
+    }
+    // Read the current article before every channel, including resumed/re-scheduled videos.
+    if (suggestion.generation_options?.priorityVideo || suggestion.generation_options?.articleVideo) {
+      const latest = await loadGeneratedPost(supabase, suggestion);
+      const state = articleVideoPublicationState(latest, suggestion.generation_options?.priorityVideo === true);
+      if (state === 'cancelled') throw new Error('priority_video_cancelled_article_no_longer_eligible');
+      if (state === 'scheduled') {
+        await holdArticleVideo(supabase, suggestion, latest);
+        return { ...results, deferred: { skipped: 'article_scheduled' } };
+      }
     }
     const options = suggestion.generation_options || {};
     const previous = options.reelSocial?.[platform];
@@ -1418,7 +1444,9 @@ async function resumePriorityVideo(supabase, suggestion) {
   const brief = { headline: options.reelTitle || suggestion.title, caption: options.reelCaption || '', sponsor: options.reelSponsor || null };
   if (!brief.caption) throw new Error('rendered_video_missing_saved_caption');
   const results = await distributeReel(supabase, suggestion, suggestion.generated_reel_url, brief);
+  if (results.deferred) return;
   const errors = Object.values(results).filter(item => item.status === 'failed').map(item => item.error).join(' | ');
+  suggestion.generation_options.priorityVideoPublicationStatus = errors ? 'partial' : 'published';
   await markSuggestion(supabase, {
     generation_status: errors ? 'failed' : 'completed',
     generation_finished_at: new Date().toISOString(),
@@ -1507,7 +1535,7 @@ async function main() {
   let suggestion = null;
   try {
     suggestion = await loadSuggestion(supabase);
-    if (suggestion.generation_options?.priorityVideo && suggestion.generated_reel_url) {
+    if ((suggestion.generation_options?.priorityVideo || suggestion.generation_options?.articleVideo) && suggestion.generated_reel_url) {
       await resumePriorityVideo(supabase, suggestion);
       return;
     }
@@ -1582,13 +1610,19 @@ async function main() {
       }),
     });
     if (!DRY_RUN) await markReelProgress(supabase, suggestion, 'publishing', 'Publicando en canales', 94);
-    const { publish, youtube, tiktok, xTwitter, linkedIn, threads, facebook } = await distributeReel(supabase, suggestion, publicUrl, brief);
+    const delivery = await distributeReel(supabase, suggestion, publicUrl, brief);
+    if (delivery.deferred) {
+      console.log(JSON.stringify({ ready: true, published: false, waitingForArticleSchedule: true, reelUrl: publicUrl }));
+      return;
+    }
+    const { publish, youtube, tiktok, xTwitter, linkedIn, threads, facebook } = delivery;
     const socialGenerationError = [publish, youtube, tiktok, xTwitter, linkedIn, threads, facebook]
       .filter((item) => item?.status === 'failed')
       .map((item) => item.error)
       .filter(Boolean)
       .join(' | ');
     const generationOptions = { ...suggestion.generation_options };
+    generationOptions.priorityVideoPublicationStatus = DRY_RUN ? 'review' : socialGenerationError ? 'partial' : 'published';
     generationOptions.reelTitle = brief.headline;
     generationOptions.reelCaption = brief.caption;
     generationOptions.reelSponsor = brief.sponsor || null;
