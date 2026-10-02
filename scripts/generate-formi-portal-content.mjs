@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
 import path from 'node:path';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
@@ -693,6 +694,7 @@ function hasMaterialUpdateSignal(value) {
 
 function hasUpdateAllowance(candidateText, existingText) {
   if (!hasMaterialUpdateSignal(candidateText)) return false;
+  if (!/\b(amplia|modifica|adjudica|resolucion definitiva|lista definitiva|nuevos datos|cambio confirmado)\b/.test(normalizeTopicEventText(candidateText))) return false;
   const candidateTokens = new Set(getTopicDedupTokens(candidateText));
   const existingTokens = new Set(getTopicDedupTokens(existingText));
   const updateTokens = new Set([
@@ -719,7 +721,7 @@ function hasUpdateAllowance(candidateText, existingText) {
   const newSpecificTokens = [...candidateTokens]
     .filter((token) => !existingTokens.has(token))
     .filter((token) => !updateTokens.has(token));
-  return newSpecificTokens.length >= 2 || /programa definitivo|horarios definitivos|fecha definitiva|se acerca|arranca|comienza|empieza|este fin de semana|manana|hoy|ultimos dias|ultima llamada|plazo final|inscripciones abiertas/i.test(candidateText);
+  return newSpecificTokens.length >= 3;
 }
 
 function topicEventKey(value) {
@@ -970,6 +972,7 @@ function hasSharedSpecificTopicAnchors(sharedTokens) {
 }
 
 function isStrongPublishedTopicDuplicate(candidateText, existingText) {
+  if (sameMunicipalWeatherSuspension(candidateText, existingText)) return true;
   const normalizedCandidate = normalizeText(candidateText).replace(/\s+/g, ' ').trim();
   const normalizedExisting = normalizeText(existingText).replace(/\s+/g, ' ').trim();
   if (!normalizedCandidate || !normalizedExisting) return false;
@@ -1050,6 +1053,7 @@ function getUrlHostname(value) {
 
 function isTechnicalReferenceUrl(value) {
   const hostname = getUrlHostname(value);
+  if (hostname.endsWith('aemet.es') && /eltiempo\/observacion|ultimosdatos|\.xls(?:[?#]|$)/i.test(value)) return true;
   return [
     'schema.org',
     'w3.org',
@@ -1346,7 +1350,7 @@ async function normalizeImageToSixteenByNine(inputBuffer, source = 'imagem') {
       .rotate()
       .resize(COVER_TARGET_WIDTH, COVER_TARGET_HEIGHT, {
         fit: 'cover',
-        position: 'entropy',
+        position: sourceRatio < 1 ? 'north' : 'centre',
       })
       .webp({ quality: 88, effort: 5 })
       .toBuffer();
@@ -1669,11 +1673,9 @@ function getFreshAutomaticSourceDateStatus(timestamp) {
   const now = Date.now();
   const sourceKey = dateKeyInTimeZone(timestamp);
   const todayKey = dateKeyInTimeZone(now);
-  const yesterdayKey = shiftDateKey(todayKey, -1);
-  if (sourceKey === todayKey) return { ok: true, priority: 2, label: 'today', reason: '' };
-  if (sourceKey === yesterdayKey) return { ok: true, priority: 1, label: 'yesterday', reason: '' };
   if (timestamp > now + 6 * 60 * 60 * 1000) return { ok: false, priority: 0, label: sourceKey, reason: 'future_source_date' };
-  return { ok: false, priority: 0, label: sourceKey, reason: 'outside_today_or_yesterday' };
+  if (sourceKey === todayKey) return { ok: true, priority: 2, label: 'today', reason: '' };
+  return { ok: false, priority: 0, label: sourceKey, reason: 'outside_today' };
 }
 
 function normalizeTwoDigitYear(value) {
@@ -3084,11 +3086,12 @@ async function fetchPendingAutomatedArrivalSuggestions(pool) {
         )
       )
       and coalesce(generation_options->>'trigger', '') in ('email_arrival', 'official_source_update')
-      and created_at >= now() - interval '36 hours'
+      and (created_at at time zone $2)::date = (now() at time zone $2)::date
       and score > $1
-    order by created_at asc, score desc
+    order by score desc, created_at desc
+    limit 12
     `,
-    [EDITORIAL_AI_TRIAGE_MIN_SCORE],
+    [EDITORIAL_AI_TRIAGE_MIN_SCORE, EDITORIAL_SOURCE_DATE_TIME_ZONE],
     'pautas automáticas pendentes',
   );
   return rows || [];
@@ -4914,7 +4917,7 @@ function extractResponseText(payload) {
 
 async function validateCoverBufferForSocialCrops(buffer, article) {
   if (!OPENAI_API_KEY || !Buffer.isBuffer(buffer) || buffer.length < 1024) {
-    return { ok: true, reason: 'qa_unavailable' };
+    return { ok: false, reason: 'qa_unavailable' };
   }
 
   if (await imageHasHardSplitCardSeam(buffer, 'imagem gerada por IA')) {
@@ -4930,7 +4933,7 @@ async function validateCoverBufferForSocialCrops(buffer, article) {
       .toBuffer();
   } catch (error) {
     console.warn(`Falha ao preparar QA visual da capa: ${error.message}`);
-    return { ok: true, reason: 'qa_prepare_failed' };
+    return { ok: false, reason: 'qa_prepare_failed' };
   }
 
   const prompt = `
@@ -4946,6 +4949,7 @@ Criterios obligatorios:
 - También debe funcionar en recorte central 4:5 para feed.
 - No aceptes sujetos principales pegados a la derecha/izquierda o dependientes de zonas laterales.
 - Si hay persona protagonista, su rostro y cuerpo principal deben estar centrados o dentro del área central segura; no basta con dejar espacio para texto.
+- Rechaza cualquier rostro, cabeza o parte superior del cabello cortados por el encuadre final. No aceptes un torso sin cabeza.
 
 Devuelve solo JSON:
 {"ok":true|false,"reason":"motivo breve en español"}
@@ -4983,8 +4987,8 @@ Devuelve solo JSON:
       reason: String(parsed?.reason || 'QA visual rechazó la portada.').slice(0, 280),
     };
   } catch (error) {
-    console.warn(`QA visual de portada indisponível; não bloqueou a publicação: ${error.message}`);
-    return { ok: true, reason: 'qa_failed_open' };
+    console.warn(`QA visual indisponível; portada retida para revisão: ${error.message}`);
+    return { ok: false, reason: 'qa_failed_closed' };
   }
 }
 
@@ -4994,7 +4998,7 @@ async function validateRawCoverCandidateRelevance(candidate = {}, article = {}) 
   if (candidateHasVisualDomainMismatch(candidate, article)) {
     return { ok: false, reason: 'La URL, archivo o leyenda de la imagen apunta a otro tema visual que no coincide con la noticia.' };
   }
-  if (!OPENAI_API_KEY) return { ok: true, reason: 'semantic_qa_unavailable' };
+  if (!OPENAI_API_KEY) return { ok: false, reason: 'semantic_qa_unavailable' };
 
   let previewBuffer;
   try {
@@ -5019,7 +5023,7 @@ async function validateRawCoverCandidateRelevance(candidate = {}, article = {}) 
       .toBuffer();
   } catch (error) {
     console.warn(`QA semântico de capa não conseguiu ler candidata (${candidate.url}): ${error.message}`);
-    return { ok: !candidateHasVisualDomainMismatch(candidate, article), reason: 'semantic_qa_fetch_failed' };
+    return { ok: false, reason: 'semantic_qa_fetch_failed' };
   }
 
   const prompt = `
@@ -5050,6 +5054,7 @@ Reglas:
 - Si la noticia nombra a una persona, artista, político, deportista, equipo, evento concreto, institución u organismo reconocible, acepta solo una imagen real o pública directamente ligada a ese sujeto. Rechaza paisajes, plazas, valles o fotos solo territoriales aunque el municipio coincida.
 - Para artistas/personas, la portada debe mostrar a esa persona o material visual directamente vinculado a su actuación/obra. No sustituyas a la persona por una foto bonita del pueblo.
 - Para instituciones u órganos, prioriza sede, edificio, fachada, acto público o escena real de atención/servicio. Rechaza logos aislados como portada.
+- Para una ampliación industrial o noticia de una empresa, muestra la fábrica, instalaciones, producción o producto relacionado. Un retrato de una persona no sustituye a la empresa cuando la persona no es el sujeto de la noticia.
 - Para eventos, deportes, sucesos o temas sensibles, la imagen debe representar el hecho o su contexto visual directo. No aceptes una imagen solo porque comparta una palabra, una fuente o el mismo lugar.
 
 Devuelve solo JSON:
@@ -5089,7 +5094,7 @@ Devuelve solo JSON:
     };
   } catch (error) {
     console.warn(`QA semântico de capa indisponível: ${error.message}`);
-    return { ok: !candidateHasVisualDomainMismatch(candidate, article), reason: 'semantic_qa_failed_heuristic_only' };
+    return { ok: false, reason: 'semantic_qa_failed_closed' };
   }
 }
 
@@ -5167,11 +5172,16 @@ Hard requirements:
 }
 
 async function generateImage(article, referenceImages = [], qaAttempt = 1, options = {}) {
+  if (options.photoEditOnly !== true || !referenceImages.length) {
+    console.log('Criação de imagens por IA proibida: somente edição explícita de fotografia existente.');
+    return '';
+  }
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return '';
   if (!OPENAI_API_KEY || !article.imagePrompt) return '';
 
   const referenceInputs = await buildReferenceImageInputs(referenceImages);
-  const prompt = buildGeneratedCoverPrompt(article, referenceInputs);
+  if (!referenceInputs.length) return '';
+  const prompt = `Edit only the supplied real photograph to improve its framing, resolution and exposure. Preserve the photographed person, identity, pose, scene, objects and factual details. Do not invent people, buildings, events, text or evidence. Extend only neutral background if necessary for 16:9. Keep the entire head and main subject inside the central safe area. Never create a new scene. ${article.imagePrompt || ''}`;
   const input = referenceInputs.length
     ? [
       {
@@ -5197,7 +5207,7 @@ async function generateImage(article, referenceImages = [], qaAttempt = 1, optio
       {
         type: 'image_generation',
         model: OPENAI_IMAGE_MODEL,
-        action: referenceInputs.length ? 'edit' : 'generate',
+        action: 'edit',
         size: OPENAI_IMAGE_SIZE,
         quality: OPENAI_IMAGE_QUALITY,
         output_format: 'webp',
@@ -5505,7 +5515,7 @@ async function shouldUseManualCandidateAsCover(candidate) {
 }
 
 async function mirrorReferenceImageToSupabase(imageUrl, slug, options = {}) {
-  if (!imageUrl || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return imageUrl;
+  if (!imageUrl || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return options.article ? '' : imageUrl;
   if (/\.svg(?:$|[?#])/i.test(imageUrl)) return '';
   const allowManualCover = options.allowManualCover === true;
 
@@ -5524,14 +5534,14 @@ async function mirrorReferenceImageToSupabase(imageUrl, slug, options = {}) {
         'User-Agent': EDITORIAL_USER_AGENT,
       },
     });
-    if (!response.ok) return imageUrl;
+    if (!response.ok) return options.article ? '' : imageUrl;
 
     const contentType = response.headers.get('content-type') || 'image/jpeg';
-    if (!contentType.startsWith('image/')) return imageUrl;
+    if (!contentType.startsWith('image/')) return options.article ? '' : imageUrl;
     if (/svg/i.test(contentType)) return '';
 
     const buffer = Buffer.from(await response.arrayBuffer());
-    if (!buffer.length) return imageUrl;
+    if (!buffer.length) return options.article ? '' : imageUrl;
     const metadata = await sharp(buffer).metadata().catch(() => ({}));
     if (!allowManualCover && ((metadata.width && metadata.width < 960) || (metadata.height && metadata.height < 540))) {
       return '';
@@ -5542,7 +5552,7 @@ async function mirrorReferenceImageToSupabase(imageUrl, slug, options = {}) {
     if (!allowManualCover && await imageLooksLikeTextDominatedGraphic(buffer, imageUrl)) {
       return '';
     }
-    if (imageUrl.startsWith(`${SUPABASE_URL}/storage/v1/object/public/post-images/`)) {
+    if (!options.article && imageUrl.startsWith(`${SUPABASE_URL}/storage/v1/object/public/post-images/`)) {
       const ratio = metadata.width && metadata.height ? metadata.width / metadata.height : 0;
       if (metadata.width >= COVER_TARGET_WIDTH && metadata.height >= COVER_TARGET_HEIGHT && Math.abs(ratio - COVER_TARGET_RATIO) <= 0.02) {
         return imageUrl;
@@ -5551,6 +5561,13 @@ async function mirrorReferenceImageToSupabase(imageUrl, slug, options = {}) {
 
     const normalizedBuffer = await normalizeImageToSixteenByNine(buffer, `referência ${slug}`);
     if (!normalizedBuffer) return '';
+    if (options.article) {
+      const cropQa = await validateCoverBufferForSocialCrops(normalizedBuffer, options.article);
+      if (!cropQa.ok) {
+        console.warn(`Recorte final rejeitado: ${cropQa.reason}`);
+        return '';
+      }
+    }
 
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
     const hash = crypto.createHash('sha1').update(imageUrl).digest('hex').slice(0, 12);
@@ -6575,14 +6592,14 @@ function buildFallbackCoverText(article, coverImage = {}, primaryPublicSource = 
   const sourceName = cleanMarkdownLabel(primaryPublicSource?.name || coverImage?.sourceName || '', '');
   const captionFromAi = sanitizeCoverImageCaption(article?.coverImageCaption || '');
   const captionFromImage = sanitizeCoverImageCaption(coverImage?.caption || '');
-  const caption = captionFromAi
-    || captionFromImage
+  const caption = captionFromImage
+    || captionFromAi
     || (sourceName
       ? `Imagen difundida por ${sourceName} vinculada a ${articleTitle}.`
       : `Imagen de la noticia vinculada a ${articleTitle}.`);
   const altFromAi = cleanMarkdownLabel(article?.coverImageAlt || '', '');
-  const alt = altFromAi
-    || captionFromImage
+  const alt = captionFromImage
+    || altFromAi
     || `Imagen sobre ${focus}`;
   return { alt, caption };
 }
@@ -7065,7 +7082,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
       console.log(`${label}: imagem rejeitada por qualidade/proporção insuficiente: ${candidate.url}`);
       return null;
     }
-    const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug, { allowManualCover: options.allowManualCover === true });
+    const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug, { allowManualCover: options.allowManualCover === true, article });
     if (!isSupabasePostImageUrl(mirroredUrl)) return null;
     markCoverImageUsed(candidate.url);
     markCoverImageUsed(mirroredUrl);
@@ -7094,47 +7111,9 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     return false;
   });
   const sortedCandidates = [...availableCandidates].sort((a, b) => scoreCoverCandidate(b) - scoreCoverCandidate(a));
-  const requiresConcreteCoverBeforeAi = article.manualSuggestion === true
-    ? false
-    : articleRequiresConcreteCoverBeforeAi(article);
-  const buildEmergencyGeneratedCoverArticle = (reason = '') => {
-    const sportsResult = isSpecificSportsResultArticle(article);
-    const municipalAdministrative = isMunicipalAdministrativeArticle(article, researchItems);
-    return {
-      ...article,
-      imagePrompt: [
-        article.imagePrompt,
-        'Fallback obligatorio de portada AS Noticias: fuente, anexos y Pexels no entregaron una imagen concreta y usable.',
-        'Genera una portada editorial 16:9 realista, limpia y profesional. No incluyas texto, titulares, carteles, logos inventados, marcas inventadas, rostros reconocibles inventados ni detalles factuales no verificados.',
-        sportsResult
-          ? 'Si la pauta es deportiva y no hay foto real del partido, usa una escena neutral de recurso: campo, balón, portería, grada o detalle deportivo sin escudos, jugadores identificables, marcador ni equipaciones concretas.'
-          : municipalAdministrative
-            ? 'Si la pauta es municipal/administrativa, no hagas mesa con papeles falsos, formularios inventados, sellos, castillos ni metáforas fiscales. Usa una escena local de prensa: exterior del ayuntamiento, plaza municipal, ventanilla pública realista o contexto urbano del pueblo, sin texto legible inventado.'
-            : 'Usa una escena contextual y neutra relacionada con el tema, el lugar o la acción principal, sin simular documentos, personas o entidades específicas si no están en la referencia.',
-        reason ? `Motivo del fallback: ${reason}` : '',
-      ].filter(Boolean).join('\n\n'),
-    };
-  };
-  const tryGenerateEmergencyCover = async (reason = '') => {
-    const generatedUrl = await generateImage(
-      buildEmergencyGeneratedCoverArticle(reason),
-      [],
-      1,
-      { allowLastResort: true },
-    );
-    if (!generatedUrl) return null;
-    markCoverImageUsed(generatedUrl);
-    console.log(`Usou capa IA neutra de último recurso: ${article.title || 'sem titulo'}`);
-    return {
-      url: generatedUrl,
-      caption: '',
-      source: 'generated_last_resort',
-      originalUrl: '',
-    };
-  };
   const manualRequestedCover = sortedCandidates.find((candidate) => isManualRequestedCoverCandidate(candidate));
   if (manualRequestedCover?.url) {
-    const mirroredUrl = await mirrorReferenceImageToSupabase(manualRequestedCover.url, slug, { allowManualCover: true });
+    const mirroredUrl = await mirrorReferenceImageToSupabase(manualRequestedCover.url, slug, { allowManualCover: true, article });
     if (isSupabasePostImageUrl(mirroredUrl)) {
       markCoverImageUsed(manualRequestedCover.url);
       markCoverImageUsed(mirroredUrl);
@@ -7184,166 +7163,8 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const pexelsCandidates = await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
   const fallbackPexelsCover = await tryUseRawCoverCandidates(pexelsCandidates, 'Usou imagem contextual do Pexels como fallback antes da IA');
   if (fallbackPexelsCover) return fallbackPexelsCover;
-
-  const generationReferenceCandidates = sortedCandidates
-    .filter((candidate) => !isLikelyWeakCoverImageCandidate(candidate.url, candidate.caption))
-    .filter((candidate) => !/pexels_contextual_image/i.test(candidate.source))
-    .filter((candidate) => candidateMatchesArticleSubject(candidate, article) || !isLikelySourceBrandingImage(candidate))
-    .filter((candidate) => scoreCoverCandidate(candidate) >= -90)
-    .slice(0, 3);
-  const concreteReferenceCandidates = sortedCandidates
-    .filter((candidate) => {
-      if (!candidateMissesArticleSubject(candidate, article)) return true;
-      const sourceUrl = normalizePublicUrl(candidate.sourceUrl);
-      const sourceItem = sourcePool.find((item) => normalizePublicUrl(item?.link || item?.sourceUrl) === sourceUrl);
-      const isPrimarySourcePhoto = primaryUrl && sourceUrl === primaryUrl && sourceItem;
-      return Boolean(isPrimarySourcePhoto)
-        && !isLikelyWeakCoverImageCandidate(candidate.url, candidate.caption)
-        && !isLikelyPosterOrBannerCoverCandidate(candidate)
-        && !isLikelySourceBrandingImage(candidate);
-    })
-    .filter((candidate) => !isLikelyPosterOrBannerCoverCandidate(candidate))
-    .filter((candidate) => scoreCoverCandidate(candidate) >= 0)
-    .slice(0, 3);
-
-  if (concreteReferenceCandidates.length) {
-    for (const candidate of concreteReferenceCandidates) {
-      if (!shouldUseCandidateAsRawCover(candidate)) {
-        console.log(`Imagem crua rejeitada como capa final; será apenas referência visual se a IA puder recompor: ${candidate.url}`);
-        continue;
-      }
-      const relevance = await validateRawCoverCandidateRelevance(candidate, article);
-      if (!relevance.ok) {
-        console.log(`Imagem crua rejeitada por não pertencer visualmente à pauta; será ignorada: ${candidate.url} (${relevance.reason})`);
-        continue;
-      }
-      if (article.manualSuggestion === true && !(await shouldUseManualCandidateAsCover(candidate))) {
-        console.log(`Pauta manual rejeitou imagem crua como capa e vai gerar 16:9 editorial: ${candidate.url}`);
-        continue;
-      }
-      const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
-      if (isSupabasePostImageUrl(mirroredUrl)) {
-        console.log(`Usou imagem real da fonte como capa: ${article.title || 'sem titulo'}`);
-        markCoverImageUsed(candidate.url);
-        markCoverImageUsed(mirroredUrl);
-        return {
-          url: mirroredUrl,
-          caption: candidate.caption,
-          source: article.manualSuggestion === true ? 'manual_source_image' : candidate.source,
-          originalUrl: candidate.url,
-        };
-      }
-    }
-  }
-
-  const generatedFromReferenceUrl = await generateImage(
-    article,
-    generationReferenceCandidates.length ? generationReferenceCandidates : concreteReferenceCandidates,
-    1,
-    { allowLastResort: article.manualSuggestion === true },
-  );
-  if (generatedFromReferenceUrl) {
-    const sourceOriginalUrl = generationReferenceCandidates[0]?.url || concreteReferenceCandidates[0]?.url || '';
-    markCoverImageUsed(sourceOriginalUrl);
-    markCoverImageUsed(generatedFromReferenceUrl);
-    return {
-      url: generatedFromReferenceUrl,
-      caption: '',
-      source: (generationReferenceCandidates.length || concreteReferenceCandidates.length) ? 'generated_from_reference' : 'generated',
-      originalUrl: sourceOriginalUrl,
-    };
-  }
-
-  if (concreteReferenceCandidates.length) {
-    if (article.manualSuggestion === true) {
-      for (const candidate of concreteReferenceCandidates) {
-        if (!shouldUseCandidateAsRawCover(candidate)) {
-          console.log(`Capa IA falhou; imagem crua rejeitada pelo padrão visual do portal: ${candidate.url}`);
-          continue;
-        }
-        const relevance = await validateRawCoverCandidateRelevance(candidate, article);
-        if (!relevance.ok) {
-          console.log(`Capa IA falhou; imagem crua rejeitada por não pertencer visualmente à pauta: ${candidate.url} (${relevance.reason})`);
-          continue;
-        }
-        if (!(await shouldUseManualCandidateAsCover(candidate))) {
-          console.log(`Capa IA falhou; imagem manual crua não será usada como capa: ${candidate.url}`);
-          continue;
-        }
-        const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
-        if (isSupabasePostImageUrl(mirroredUrl)) {
-          console.log(`Capa IA falhou; pauta manual usou imagem real da fonte em 16:9: ${article.title || 'sem titulo'}`);
-          markCoverImageUsed(candidate.url);
-          markCoverImageUsed(mirroredUrl);
-          return {
-            url: mirroredUrl,
-            caption: candidate.caption,
-            source: 'manual_source_image',
-            originalUrl: candidate.url,
-          };
-        }
-      }
-    }
-    console.log(`Capa gerada a partir de referência falhou; foto crua não será usada como capa: ${article.title || 'sem titulo'}`);
-    if (requiresConcreteCoverBeforeAi) {
-      const emergencyCover = await tryGenerateEmergencyCover('las referencias concretas disponibles fallaron QA o no eran publicables como portada');
-      if (emergencyCover) return emergencyCover;
-      console.warn(`Capa de último recurso falhou para pauta específica: ${article.title || 'sem titulo'}`);
-    }
-    console.log(`Tentando gerar capa limpa sem referência ruim para a pauta: ${article.title || 'sem titulo'}`);
-  }
-
-  for (const candidate of sortedCandidates.filter((item) => !candidateMissesArticleSubject(item, article))) {
-    if (!shouldUseCandidateAsRawCover(candidate)) {
-      console.log(`Imagem crua rejeitada como capa final: ${candidate.url}`);
-      continue;
-    }
-    const relevance = await validateRawCoverCandidateRelevance(candidate, article);
-    if (!relevance.ok) {
-      console.log(`Imagem crua rejeitada por não ter relação visual direta com a pauta: ${candidate.url} (${relevance.reason})`);
-      continue;
-    }
-    const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug);
-    if (isSupabasePostImageUrl(mirroredUrl)) {
-      markCoverImageUsed(candidate.url);
-      markCoverImageUsed(mirroredUrl);
-      return {
-        url: mirroredUrl,
-        caption: candidate.caption,
-        source: candidate.source,
-        originalUrl: candidate.url,
-      };
-    }
-  }
-
-  if (requiresConcreteCoverBeforeAi) {
-    const emergencyCover = await tryGenerateEmergencyCover('no se encontró una imagen real útil después de revisar fuentes y candidatos');
-    if (emergencyCover) return emergencyCover;
-    console.warn(`Capa IA de último recurso falhou; post segue sem capa apenas por falha técnica de geração: ${article.title || 'sem titulo'}`);
-  }
-
-  const generatedUrl = await generateImage(
-    article,
-    [],
-    1,
-    { allowLastResort: article.manualSuggestion === true },
-  );
-  if (generatedUrl) {
-    markCoverImageUsed(generatedUrl);
-    return {
-      url: generatedUrl,
-      caption: '',
-      source: 'generated',
-      originalUrl: '',
-    };
-  }
-
-  return {
-    url: '',
-    caption: '',
-    source: 'missing',
-    originalUrl: '',
-  };
+  // No synthetic cover fallback: a missing real photo requires editorial review.
+  return { url: '', caption: '', source: 'missing_real_photo', originalUrl: '' };
 }
 
 function normalizeConsultedSources(article, researchItems) {
@@ -7467,7 +7288,7 @@ function hasAcceptedFallbackCover(post = {}) {
   const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
   const coverSource = String(meta.coverImageSource || '');
   if (!post?.image_url) return false;
-  return /^(pexels_contextual_image|generated|generated_from_reference|generated_last_resort)$/i.test(coverSource);
+  return /^pexels_contextual_image$/i.test(coverSource);
 }
 
 function hasAiGeneratedCover(post = {}) {
@@ -7476,6 +7297,9 @@ function hasAiGeneratedCover(post = {}) {
 }
 
 function evaluateAutomaticPublicationGuard(post, researchItems = [], sourceSupport = {}) {
+  if (hasAiGeneratedCover(post)) {
+    return { ok: false, reasons: ['ai_created_article_cover_forbidden'] };
+  }
   if (!isRadarAutomationPost(post)) {
     return { ok: true, reasons: [] };
   }
@@ -8257,7 +8081,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const manualResearchItems = [researchItem, ...secondarySources];
   if (!forceSuggestionGeneration) {
     const freshnessIssue = validateAutomaticSourceFreshness(researchItem, {
-      allowEmailArrivalFallback: emailArrivalSuggestion,
+      allowEmailArrivalFallback: false,
       emailReceivedAt: suggestion.created_at || suggestion.updated_at || '',
     });
     if (!freshnessIssue.ok) {
@@ -8283,7 +8107,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   console.log(`Geracao manual acionada pela pauta: ${suggestion.title} (${suggestionId})`);
   let article = forceSuggestionGeneration
     ? await generateExplicitSuggestionArticle(manualResearchItems, internalLinks, [], '')
-    : await generateArticle(manualResearchItems, internalLinks, []);
+    : await generateArticle(manualResearchItems, internalLinks, recentTopics);
   if (article?.skip === true) {
     const skipReason = cleanMarkdownLabel(article.skipReason || article.reason || '', '');
     if (forceSuggestionGeneration) {
@@ -8329,7 +8153,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const primaryManualPublicSource = manualPublicSources[0] || null;
   const post = await normalizeArticle({
     ...article,
-    manualSuggestion: true,
+    manualSuggestion: !automatedArrivalSuggestion,
     primarySourceName: article.primarySourceName || primaryManualPublicSource?.name || '',
     primarySourceUrl: article.primarySourceUrl || primaryManualPublicSource?.url || '',
   }, manualResearchItems, internalLinks, usedCoverImageKeys);
@@ -8342,10 +8166,10 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   post.editorial_meta = {
     ...post.editorial_meta,
     generatedFromSuggestionId: suggestion.id,
-    generationMode: 'manual_suggestion_github_action',
-    manualSuggestion: true,
-    manualSourceTrustedByEditor: true,
-    manualPublicReferenceRequired: false,
+    generationMode: automatedArrivalSuggestion ? 'radar_suggestion_automation' : 'manual_suggestion_github_action',
+    manualSuggestion: !automatedArrivalSuggestion,
+    manualSourceTrustedByEditor: !automatedArrivalSuggestion,
+    manualPublicReferenceRequired: automatedArrivalSuggestion,
     publicationMode: publicationOptions.mode,
     publicationChannels: buildPublicationChannelsForClassification(post.is_featured, post.is_breaking),
     publicationClassification: {
@@ -8371,7 +8195,8 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
         note: 'Pauta manual enviada por la redacción; el anexo o dato aportado por el editor se acepta como base editorial y no se muestra como fuente pública.',
       };
 
-  const coverFallbackFailed = !post.image_url || ['missing'].includes(String(post.editorial_meta?.coverImageSource || ''));
+  const automaticGuard = evaluateAutomaticPublicationGuard(post, manualResearchItems, post.editorial_meta.sourceSupport);
+  const coverFallbackFailed = !post.image_url || /^missing/.test(String(post.editorial_meta?.coverImageSource || '')) || !automaticGuard.ok;
   if (coverFallbackFailed) {
     post.status = 'pending_review';
     post.published_at = null;
@@ -8381,7 +8206,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
       coverIssue: {
         reason: 'cover_fallback_failed',
         requiresReview: true,
-        note: 'La noticia fue generada, pero fuente, busqueda visual, Pexels e IA no entregaron una portada publicable. Revisar portada manualmente antes de publicar.',
+        note: 'No se encontró una fotografía real publicable en las fuentes ni en Pexels. Revisar la portada manualmente; está prohibido crear una portada con IA.',
       },
     };
   }
@@ -8664,7 +8489,9 @@ async function main() {
       console.log(`Processando ${pendingArrivalSuggestions.length} pauta(s) pendente(s) de email/fonte oficial.`);
       for (const suggestion of pendingArrivalSuggestions) {
         try {
-          await generatePostFromManualSuggestion(pool, suggestion.id, internalLinks, recentTopics, usedSourceUrls);
+          const result = await generatePostFromManualSuggestion(pool, suggestion.id, internalLinks, recentTopics, usedSourceUrls);
+          // The downstream publisher and reach auditor consume one manifest per run.
+          if (result.post?.id) return;
         } catch (error) {
           if (isOpenAiQuotaError(error)) throw error;
           const detail = String(error?.message || error || 'unknown_error').replace(/\s+/g, ' ').trim().slice(0, 360);

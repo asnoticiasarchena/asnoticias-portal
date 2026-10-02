@@ -13,7 +13,6 @@ const GITHUB_WORKFLOW = Deno.env.get("ASNOTICIAS_GITHUB_WORKFLOW") || Deno.env.g
 const GITHUB_REF = Deno.env.get("ASNOTICIAS_GITHUB_REF") || Deno.env.get("FORMI_PORTAL_GITHUB_REF") || "main";
 const MAX_ITEMS_PER_SOURCE = clampInteger(Deno.env.get("OFFICIAL_MONITOR_MAX_ITEMS_PER_SOURCE"), 1, 20, 8);
 const MAX_DISPATCHES_PER_RUN = clampInteger(Deno.env.get("OFFICIAL_MONITOR_MAX_DISPATCHES_PER_RUN"), 1, 30, 12);
-const MAX_AGE_HOURS = clampInteger(Deno.env.get("OFFICIAL_MONITOR_MAX_AGE_HOURS"), 1, 168, 48);
 const FETCH_TIMEOUT_MS = clampInteger(Deno.env.get("OFFICIAL_MONITOR_FETCH_TIMEOUT_MS"), 3000, 30000, 12000);
 
 type SourceKind = "rss" | "wp-json" | "html";
@@ -394,10 +393,11 @@ function parseDate(value: unknown) {
 }
 
 function isFresh(value: string | null) {
-  if (!value) return true;
+  if (!value) return false;
   const time = new Date(value).getTime();
-  if (!Number.isFinite(time)) return true;
-  return Date.now() - time <= MAX_AGE_HOURS * 60 * 60 * 1000;
+  if (!Number.isFinite(time) || time > Date.now() + 6 * 60 * 60 * 1000) return false;
+  const format = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'});
+  return format.format(time) === format.format(Date.now());
 }
 
 function inferTerritory(text: string, fallback = "") {
@@ -674,6 +674,7 @@ Deno.serve(async (req) => {
     for (const source of SOURCES) {
       try {
         const sourceCandidates = await fetchSource(source);
+        console.log('official_source_checked', source.id, sourceCandidates.length);
         sourceResults.push({ id: source.id, fetched: sourceCandidates.length });
         candidates.push(...sourceCandidates);
       } catch (error) {

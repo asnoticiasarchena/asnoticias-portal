@@ -123,8 +123,13 @@ function text(value: unknown) {
     .trim();
 }
 
+const normalizedTextCache = new Map<string, string>();
+
 function normalizeText(value: unknown) {
-  return text(value)
+  const input = String(value || '');
+  const cached = normalizedTextCache.get(input);
+  if (cached !== undefined) return cached;
+  const normalized = text(input)
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase()
@@ -132,6 +137,9 @@ function normalizeText(value: unknown) {
     .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+  if (normalizedTextCache.size >= 2048) normalizedTextCache.clear();
+  normalizedTextCache.set(input, normalized);
+  return normalized;
 }
 
 function candidateSourceUrl(candidate: DuplicateCandidate) {
@@ -353,6 +361,7 @@ function hasMaterialUpdateSignal(value: string) {
 
 function hasUpdateAllowance(candidateText: string, postText: string) {
   if (!hasMaterialUpdateSignal(candidateText)) return false;
+  if (!/\b(amplia|modifica|adjudica|resolucion definitiva|lista definitiva|nuevos datos|cambio confirmado)\b/.test(normalizeText(candidateText))) return false;
   const candidateTokens = tokens(candidateText);
   const postTokens = tokens(postText);
   const updateTokens = new Set([
@@ -379,8 +388,7 @@ function hasUpdateAllowance(candidateText: string, postText: string) {
   const newSpecificTokens = Array.from(candidateTokens)
     .filter((token) => !postTokens.has(token))
     .filter((token) => !updateTokens.has(token));
-  return newSpecificTokens.length >= 2 ||
-    /programa definitivo|horarios definitivos|fecha definitiva|se acerca|arranca|comienza|empieza|este fin de semana|manana|hoy|ultimos dias|ultima llamada|plazo final|inscripciones abiertas/i.test(candidateText);
+  return newSpecificTokens.length >= 3;
 }
 
 function samePublicFundingProgram(candidateText: string, postText: string, candidate: DuplicateCandidate, post: ExistingPortalPost) {
@@ -399,10 +407,23 @@ function samePublicFundingProgram(candidateText: string, postText: string, candi
   return isRecentEnough(candidate, post) && (sharedPlan || bothHaveClimatiza || sameFundingAmount);
 }
 
+const postSourceUrls = new WeakMap<ExistingPortalPost, Set<string>>();
+const candidateSourceUrls = new WeakMap<DuplicateCandidate, string>();
+
 function sourceUrlAlreadyUsed(candidate: DuplicateCandidate, post: ExistingPortalPost) {
-  const candidateUrl = comparableUrl(candidateSourceUrl(candidate));
+  let candidateUrl = candidateSourceUrls.get(candidate);
+  if (candidateUrl === undefined) {
+    candidateUrl = comparableUrl(candidateSourceUrl(candidate));
+    candidateSourceUrls.set(candidate, candidateUrl);
+  }
   if (!candidateUrl) return false;
-  return collectComparableUrls(post.editorial_meta).has(candidateUrl);
+  let urls = postSourceUrls.get(post);
+  if (!urls) {
+    const meta = post.editorial_meta || {};
+    urls = collectComparableUrls([meta.primaryUrl, meta.consultedSources]);
+    postSourceUrls.set(post, urls);
+  }
+  return urls.has(candidateUrl);
 }
 
 function postSubjectText(post: ExistingPortalPost) {
@@ -432,6 +453,9 @@ function duplicateReason(candidate: DuplicateCandidate, post: ExistingPortalPost
   if (normalizeText(candidateTitle).length > 20 && normalizeText(candidateTitle) === normalizeText(post.title)) {
     return { reason: "same_normalized_headline", score: 1 };
   }
+  // Reject unrelated territories before the expensive event/token comparison.
+  const territoryMatches = sameTerritory(candidate, postText, post);
+  if (!territoryMatches) return null;
   if (hasUpdateAllowance(candidateText, postText)) return null;
   if (sameEarthquake(candidateText, postText, candidate, post)) return { reason: "same_earthquake_event", score: 0.96 };
   if (samePublicFundingProgram(candidateText, postText, candidate, post)) return { reason: "same_public_funding_program", score: 0.94 };
@@ -445,7 +469,6 @@ function duplicateReason(candidate: DuplicateCandidate, post: ExistingPortalPost
   const shared = sharedTokenCount(candidateTokens, postTokens);
   const family = eventFamily(candidateText);
   const sameFamily = family && family === eventFamily(postText);
-  const territoryMatches = sameTerritory(candidate, postText, post);
   const numbersShared = sharedNumberCount(candidateText, postText);
 
   if (titleOverlap >= 0.72 && shared >= 2 && territoryMatches && isRecentEnough(candidate, post)) {
@@ -463,10 +486,7 @@ function duplicateReason(candidate: DuplicateCandidate, post: ExistingPortalPost
   return null;
 }
 
-export async function findExistingPostForCandidate<T extends DuplicateCandidate>(
-  supabase: SupabaseClientLike,
-  candidate: T,
-): Promise<DuplicateMatch<T> | null> {
+async function loadExistingPosts(supabase: SupabaseClientLike): Promise<ExistingPortalPost[]> {
   const since = new Date(Date.now() - LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await supabase
     .from("posts")
@@ -478,8 +498,15 @@ export async function findExistingPostForCandidate<T extends DuplicateCandidate>
     .limit(160);
 
   if (error) throw new Error(`duplicate post lookup failed: ${error.message || String(error)}`);
+  return (data || []) as ExistingPortalPost[];
+}
 
-  for (const post of (data || []) as ExistingPortalPost[]) {
+export async function findExistingPostForCandidate<T extends DuplicateCandidate>(
+  supabase: SupabaseClientLike,
+  candidate: T,
+  existingPosts?: ExistingPortalPost[],
+): Promise<DuplicateMatch<T> | null> {
+  for (const post of existingPosts || await loadExistingPosts(supabase)) {
     const duplicate = duplicateReason(candidate, post);
     if (duplicate) {
       return {
@@ -507,9 +534,11 @@ export async function filterCandidatesAlreadyCovered<T extends DuplicateCandidat
 ) {
   const actionable: T[] = [];
   const duplicates: DuplicateMatch<T>[] = [];
+  if (!candidates.length) return { actionable, duplicates };
+  const existingPosts = await loadExistingPosts(supabase);
 
   for (const candidate of candidates) {
-    const duplicate = await findExistingPostForCandidate(supabase, candidate);
+    const duplicate = await findExistingPostForCandidate(supabase, candidate, existingPosts);
     if (duplicate) duplicates.push(duplicate);
     else actionable.push(candidate);
   }

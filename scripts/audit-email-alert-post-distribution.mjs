@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
+import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
 
 const { Pool } = pg;
 
@@ -236,6 +237,8 @@ function hasMaterialUpdateSignal(value) {
 
 function hasUpdateAllowance(candidateText, existingText) {
   if (!hasMaterialUpdateSignal(candidateText)) return false;
+  // A relative date or a different headline is not a new development.
+  if (!/\b(amplia|modifica|adjudica|resolucion definitiva|lista definitiva|nuevos datos|cambio confirmado)\b/.test(normalizeText(candidateText))) return false;
   const candidateTokens = new Set(tokens(candidateText));
   const existingTokens = new Set(tokens(existingText));
   const updateTokens = new Set([
@@ -262,7 +265,7 @@ function hasUpdateAllowance(candidateText, existingText) {
   const newSpecificTokens = [...candidateTokens]
     .filter((token) => !existingTokens.has(token))
     .filter((token) => !updateTokens.has(token));
-  return newSpecificTokens.length >= 2 || /programa definitivo|horarios definitivos|fecha definitiva|se acerca|arranca|comienza|empieza|este fin de semana|manana|hoy|ultimos dias|ultima llamada|plazo final|inscripciones abiertas/i.test(candidateText);
+  return newSpecificTokens.length >= 3;
 }
 
 function samePublicFundingProgram(left, right) {
@@ -288,6 +291,7 @@ function strongDuplicate(left, right) {
   const rightNorm = normalizeText(right);
   if (!leftNorm || !rightNorm) return false;
   if (leftNorm === rightNorm) return true;
+  if (sameMunicipalWeatherSuspension(left, right)) return true;
   if (hasUpdateAllowance(left, right)) return false;
   if (samePublicFundingProgram(left, right)) return true;
   const leftTokens = [...new Set(tokens(left))];
@@ -324,28 +328,27 @@ function hasMandatoryNormalDistributionSignal(value) {
 }
 
 function clampDecision(decision, post) {
-  const value = ['archive', 'silent', 'normal', 'featured', 'breaking'].includes(decision) ? decision : 'silent';
+  const value = ['archive', 'silent', 'basic', 'normal', 'featured', 'breaking'].includes(decision) ? decision : 'silent';
   const body = postText(post);
-  if (value === 'breaking' && !hasBreakingImmediateEffectSignal(body)) {
+  const sourceTime = Date.parse(post.editorial_meta?.sourcePublishedAt || '');
+  const age = Date.now() - sourceTime;
+  if (value === 'breaking' && (!hasBreakingImmediateEffectSignal(body) || !Number.isFinite(age) || age < 0 || age > 2 * 60 * 60 * 1000)) {
     return hasFeaturedPublicImpactSignal(body) ? 'featured' : 'normal';
   }
   if (value === 'featured') {
     if (hasRoutineSchoolFundingTopic(body) && !hasBreakingImmediateEffectSignal(body)) return 'normal';
     if (!hasFeaturedPublicImpactSignal(body) && !hasFeaturedEducationalOpportunitySignal(body)) return hasNormalDistributionSignal(body) ? 'normal' : 'silent';
   }
-  if ((value === 'silent' || value === 'normal') && hasFeaturedEducationalOpportunitySignal(body)) return 'featured';
-  if (value === 'silent' && hasMandatoryNormalDistributionSignal(body)) {
-    return 'normal';
-  }
+  // Respect the editorial decision; keywords alone never upgrade reach.
   return value;
 }
 
 function heuristicDecision(post, duplicate) {
   if (duplicate) return { decision: 'archive', reason: `Tema ya cubierto por "${duplicate.title}".` };
   const body = postText(post);
-  if (hasBreakingImmediateEffectSignal(body)) return { decision: 'breaking', reason: 'Acontecimiento urgente con efecto inmediato para el público.' };
+  if (hasBreakingImmediateEffectSignal(body)) return { decision: 'normal', reason: 'Posible aviso de servicio; sin evaluación editorial no se eleva a última hora.' };
   if ((hasFeaturedPublicImpactSignal(body) || hasFeaturedEducationalOpportunitySignal(body)) && !(hasRoutineSchoolFundingTopic(body) && !hasBreakingImmediateEffectSignal(body))) {
-    return { decision: 'featured', reason: 'Tiene impacto público o relevancia social superior a una publicación ordinaria.' };
+    return { decision: 'normal', reason: 'Interés público; pendiente de evaluación para un alcance superior.' };
   }
   if (hasNormalDistributionSignal(body)) return { decision: 'normal', reason: 'Pauta publicable con email, push y distribución social ordinaria, sin Feed.' };
   return { decision: 'silent', reason: 'Pauta publicable, pero sin suficiente interés para amplificación automática.' };
@@ -432,6 +435,11 @@ Reglas:
 - Planes, ayudas, subvenciones o financiacion publica rutinaria para colegios/institutos/calor/climatizacion no son featured ni breaking salvo urgencia, cierre, riesgo inmediato o cambio excepcional confirmado.
 - En caso de duda, baja el alcance.
 - No marques breaking por importancia general: debe haber urgencia factual y efecto inmediato.
+- Una fecha de publicación del portal reciente no convierte un anuncio anterior en última hora. No eleves por palabras aisladas como alerta, familias, colegio o policía.
+- Una convocatoria cancelada no puede difundirse como vigente. Archívala si no contiene otra información útil actual.
+
+Hora actual: ${new Date().toISOString()}
+Fecha de la fuente: ${post.editorial_meta?.sourcePublishedAt || 'desconocida'}
 
 Noticia:
 ${body}
@@ -454,6 +462,9 @@ Responde exactamente:
 }
 
 async function decideReach(pool, post) {
+  if (!post.image_url || /^generated/.test(String(post.editorial_meta?.coverImageSource || ''))) {
+    return { decision: 'archive', reason: 'Portada ausente o creada con IA: requiere una fotografía real antes de distribuir.' };
+  }
   const duplicate = await findDuplicatePost(pool, post);
   const heuristic = heuristicDecision(post, duplicate);
   if (duplicate) return { ...heuristic, duplicate };
@@ -644,6 +655,7 @@ async function applyDecision(pool, post, decision) {
   const nextStatus = finalDecision === 'archive' ? 'archived' : post.status;
   const nextMeta = {
     ...(post.editorial_meta || {}),
+    editorialDistribution: finalDecision === 'archive' ? 'silent' : finalDecision,
     publicationChannels: channels,
     publicationClassification: {
       ...((post.editorial_meta || {}).publicationClassification || {}),
@@ -711,23 +723,32 @@ async function applyDecision(pool, post, decision) {
 }
 
 async function main() {
-  const manifest = await readManifest();
-  if (manifest?.skipped || !manifest?.id) {
-    console.log('Auditoria de alcance ignorada: manifesto sem post publicado.');
-    return;
-  }
+  const manifest = await readManifest().catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
 
   const pool = getPool();
   try {
-    const post = await loadPost(pool, manifest.id);
+    // Recover today's pending audits even if generation stopped before writing its manifest.
+    const { rows: pending } = await pool.query(`
+      select id from public.posts
+      where status = 'published' and deleted_at is null
+        and editorial_meta->'distributionAudit'->>'status' = 'pending'
+        and (published_at at time zone 'Europe/Madrid')::date = (now() at time zone 'Europe/Madrid')::date
+      order by published_at asc limit 5
+    `);
+    const ids = [...new Set([...(manifest?.id && !manifest.skipped ? [manifest.id] : []), ...pending.map(row => row.id)])];
+    for (const id of ids) {
+    const post = await loadPost(pool, id);
     if (!post || post.deleted_at || post.status !== 'published') {
       console.log('Auditoria de alcance ignorada: post nao publicado ou removido.');
-      return;
+      continue;
     }
     const audit = post.editorial_meta?.distributionAudit;
     if (!audit || audit.status !== 'pending') {
       console.log('Auditoria de alcance ignorada: post nao esta pendente de auditoria.');
-      return;
+      continue;
     }
     const decision = await decideReach(pool, post);
     const result = await applyDecision(pool, post, decision);
@@ -740,6 +761,7 @@ async function main() {
       notification: result.notified?.skipped || { sent: result.notified?.sent || 0, pushSent: result.notified?.pushSent || 0 },
       breakingReel: result.reel,
     }, null, 2));
+    }
   } finally {
     await pool.end();
   }

@@ -60,6 +60,12 @@ jobs:
       - name: Verificar configuracao obrigatoria
         run: node scripts/check-editorial-env.mjs
 
+      - name: Verificar protecoes editoriais
+        run: node scripts/test-editorial-safety-policy.mjs
+
+      - name: Verificar acesso a fotografias reais
+        run: node scripts/check-pexels-editorial-key.mjs
+
       - name: Verificar chave OpenAI do postador
         id: openai-preflight
         env:
@@ -140,7 +146,7 @@ jobs:
         run: npm run publish:generated-news
 
       - name: Auditar alcance de noticia generada
-        if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
+        if: ${{ !cancelled() && github.event.inputs.preflight_only != 'true' }}
         env:
           OPENAI_TEXT_MODEL: gpt-6-sol
           OPENAI_CHAT_MODEL: gpt-6-sol
