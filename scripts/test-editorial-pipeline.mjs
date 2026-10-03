@@ -131,4 +131,20 @@ const visualContext=vm.createContext({...policy,OPENAI_API_KEY:'mock',OPENAI_SEA
 vm.runInContext(extract('buildPexelsCoverQueries'),visualContext);
 assert.deepEqual(Array.from(await visualContext.buildPexelsCoverQueries({title:'Aviso por lluvias'})),['rain wet pavement','storm clouds']);
 assert(extract('validateRawCoverCandidateRelevance').includes('${VISUAL_COVER_INSTRUCTIONS}'));
+assert(policy.editorialSourceTime('2026-10-03T06:35:26Z').includes('8:35'));
+assert(policy.editorialSourceTime('2026-12-03T06:35:26Z').includes('7:35'));
+assert(extract('buildEditorialPrompt').includes('${VISUAL_COVER_INSTRUCTIONS}'));
+assert(!extract('buildEditorialPrompt').includes('IA é último recurso'));
+assert(!generator.includes('function shouldMarkBreaking('));
+assert(!generator.includes('function shouldMarkFeatured('));
+const xml='<alert><info><description>Precipitación acumulada en una hora: 15 mm.</description><onset>2026-10-03T15:00:00+02:00</onset></info></alert>';
+const sourceContext=vm.createContext({...policy,console,normalizePublicUrl:x=>x,isSupabasePostImageUrl:()=>false,
+  EDITORIAL_USER_AGENT:'test',fetchWithTimeout:async()=>({ok:true,status:200,headers:{get:()=> 'application/xml'}}),
+  responseTextWithCharset:async()=>xml,extractMetaContent:()=>'',stripHtml:()=>'',extractSourceArticleText:()=>'',
+  extractPublishedAtFromSourceHtml:()=>'',extractImagesFromMarkup:()=>[],extractEmbedsFromMarkup:()=>[],
+});
+vm.runInContext(extract('enrichResearchItemFromSource'),sourceContext);
+const enriched=await sourceContext.enrichResearchItemFromSource({link:'https://example.org/alert.xml'});
+assert.equal(enriched.sourceArticleText,xml,'Official XML facts must reach the writer, not disappear in HTML extraction');
+assert(enriched.description.includes('15 mm'));
 console.log('PASS: shared policy, midnight/date/score boundaries, real-cover regressions, review/schedule safety, candidate continuation, evidence-based reach and all channel levels.');

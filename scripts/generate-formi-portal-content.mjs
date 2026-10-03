@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
-import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS } from '../supabase/functions/_shared/editorial-policy.mjs';
+import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS, editorialSourceTime } from '../supabase/functions/_shared/editorial-policy.mjs';
 import path from 'node:path';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
@@ -2462,7 +2462,9 @@ async function enrichResearchItemFromSource(item) {
     const html = await responseTextWithCharset(response);
     const sourceTitle = extractMetaContent(html, ['og:title', 'twitter:title']) || stripHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
     const sourceDescription = extractMetaContent(html, ['og:description', 'twitter:description', 'description']);
-    const sourceArticleText = extractSourceArticleText(html);
+    // Structured official documents (for example CAP alerts) have no HTML article body.
+    const sourceArticleText = extractSourceArticleText(html)
+      || (/xml/i.test(contentType) ? html.slice(0, 9000) : '');
     const sourcePublishedAt = extractPublishedAtFromSourceHtml(html, sourceTitle || item?.title || '', url);
     const sourceImages = extractImagesFromMarkup(html, url);
     const sourceImage = sourceImages[0]?.imageUrl || '';
@@ -2476,7 +2478,7 @@ async function enrichResearchItemFromSource(item) {
     const contextParts = [
       item.description,
       sourceTitle ? `Título original de la fuente: ${sourceTitle}.` : '',
-      sourcePublishedAt ? `Fecha real publicada por la fuente: ${sourcePublishedAt}.` : '',
+      sourcePublishedAt ? `Fecha real publicada por la fuente: ${editorialSourceTime(sourcePublishedAt)}.` : '',
       sourceDescription ? `Descripción de la fuente: ${sourceDescription}.` : '',
       sourceArticleText ? `Contexto ampliado leído en la fuente:\n${sourceArticleText}` : '',
       imageContext,
@@ -3553,7 +3555,7 @@ function buildEditorialPrompt(items, internalLinks = [], recentTopics = []) {
     const sourceEmbeds = Array.isArray(item.sourceEmbeds) && item.sourceEmbeds.length
       ? `\nEmbeds detectados: ${item.sourceEmbeds.slice(0, 4).map((embed, embedIndex) => `${embedIndex + 1}. ${embed.kind}: ${embed.url}`).join(' | ')}`
       : '';
-    return `${index + 1}. ${item.sourceName}: ${item.title}\nPublicado: ${item.publishedAt || 'sem data'}\nURL: ${item.link}\nResumo/contexto disponível: ${item.description || 'sem resumo'}${sourceImages}${sourceEmbeds}`;
+    return `${index + 1}. ${item.sourceName}: ${item.title}\nPublicado: ${editorialSourceTime(item.publishedAt)}\nURL: ${item.link}\nResumo/contexto disponível: ${item.description || 'sem resumo'}${sourceImages}${sourceEmbeds}`;
   }).join('\n\n');
   const internalContext = internalLinks.length
     ? internalLinks.map((item, index) => `${index + 1}. ${item.title}\nURL: ${item.url}\nCategoria: ${item.category || 'portal'}`).join('\n\n')
@@ -3583,10 +3585,9 @@ Território e foco factual:
 - As tags devem representar o assunto e o território selecionado da pauta quando existir. Não inclua território por leitura do texto, por branding ou por proximidade.
 - Busque contraste e contexto quando houver mais fontes disponíveis: priorize fonte oficial relacionada diretamente ao fato, publicação pública do órgão/entidade envolvida e uma segunda fonte jornalística quando existir. Fonte secundária precisa falar do mesmo assunto concreto, não apenas do mesmo território ou tema amplo. Use consultedSources apenas para fontes úteis realmente consultadas.
 - Não use portal estrangeiro como referência principal para uma notícia local espanhola quando houver fonte espanhola, oficial ou diretamente envolvida. Se só houver fonte estrangeira para um caso local sem impacto direto no portal, retorne "skip": true.
-- Capa: não use prints de tela, capturas com interface, imagens cheias de texto, posters recortados, frames de baixa resolução ou thumbnails ruins como capa final. Use foto real informativa quando existir; se não existir imagem válida, gere uma capa limpa sem inventar pessoas reais.
-- Hierarquia obrigatória da capa: 1) primeiro veja se o artigo fonte tem outra foto real no corpo/galeria, diferente de card, logo, banner ou poster, e use essa foto se servir; 2) se a notícia for muito específica, procure fonte direta semelhante sobre o mesmo fato e use uma foto real diferente quando houver; 3) se o tema não for específico, use imagem contextual real do assunto, território, pessoa, cidade ou objeto citado, sem repetir capa de referência quando houver alternativa boa; 4) se nada melhor existir, use a capa original da referência; 5) só depois use biblioteca contextual como Pexels; 6) IA é último recurso absoluto.
-- Nunca escolha como capa uma imagem que não apareça no artigo fonte, em fonte direta semelhante, em biblioteca contextual identificada ou em referência pública coerente. Asset solto de metadados, imagem antiga de outro artigo, logo de portal, og-image genérico e miniatura sem relação direta devem ser rejeitados.
-- A página-fonte pode conter fotos relacionadas, banners, anúncios, chamadas de outras matérias ou imagens antigas sem relação. A capa final só pode usar imagem da página quando ela representa visualmente o fato central, a pessoa, o lugar, o objeto ou a ação da notícia. Se URL, legenda, arquivo ou aparência indicarem outro tema, descarte.
+
+Política visual compartida:
+${VISUAL_COVER_INSTRUCTIONS}
 
 Regras obrigatórias do texto:
 - Todos os campos editoriais em espanhol precisam usar alfabeto latino/espanhol. Nunca misture caracteres de qualquer alfabeto não latino, como árabe, cirílico, grego, georgiano, hebraico, bengalí, devanágari, chinês, japonês ou coreano em títulos, resumo, tags, alt, legenda ou conteúdo.
@@ -3603,7 +3604,6 @@ Regras obrigatórias do texto:
 - Sempre tente encontrar uma segunda fonte útil: fonte oficial, publicação pública da entidade envolvida, medio local/regional ou fonte contextual diretamente relacionada. Se existir, registre em consultedSources.
 - Se, depois da busca, só houver uma fonte pública, publique apenas quando essa fonte confirmar claramente o fato. Nesse caso, use consultedSources com apenas ela, escreva de forma cautelosa e não acrescente dados não confirmados.
 - Retorne "skip": true somente quando nenhuma fonte pública confirmar a pauta ou quando a única fonte encontrada não for clara o suficiente para sustentar a matéria.
-- Se houver foto real/informativa detectada na fonte da pauta âncora, trate essa foto como referência visual preferencial. Não gere capa com pessoa aleatória, cena genérica ou “parecida”. Para pessoa pública identificável, só use foto real da fonte/referência pública ou uma reimaginação fiel baseada nela.
 - Se a fonte tiver vídeo, Instagram, X/Twitter, galeria ou embed relevante, indique em visualReferences ou inlineVisual quando isso ajudar o leitor a entender o fato. Não omita material visual relevante por comodidade.
 - Nunca escreva uma matéria rasa quando a pauta âncora traz contexto ampliado. Responda às perguntas invisíveis do leitor: quem é a pessoa, por que ela importa, onde ocorreu, o que foi dito, qual é o contexto local e por que isso interessa aos moradores.
 - O foco editorial é local: noticias, deporte, salud, comercio, novedades, fiestas, cine de verano/cartelera, sucesos, agenda, avisos públicos, turismo, servicios municipales e temas relevantes para Archena e os pueblos cobertos.
@@ -3614,7 +3614,7 @@ Regras obrigatórias do texto:
 - Se a pauta âncora for abstrata, fria, duplicada, antiga ou sem relevância local concreta, retorne JSON com "skip": true e "skipReason": "sem pauta factual concreta". Não pule uma pauta só porque a fonte tem tom político, crítico ou institucional; nesses casos, transforme o fato verificável em notícia equilibrada.
 - Considere duplicidade apenas quando a pauta, o fato ou a manchete forem essencialmente a mesma notícia já publicada. Nunca descarte uma pauta por palavras soltas, tema amplo, categoria parecida ou empresa citada em outro contexto.
 - Nunca use títulos com "Quando..." como abertura recorrente, "playbook", "manual para CMOs", "CMOs brasileiros" ou variações desse formato.
-- O título precisa parecer manchete factual para negócios: marca/empresa/plataforma + ação/notícia + consequência editorial. Evite agência como sujeito da manchete, exceto quando a notícia tiver impacto de negócio claro.
+- O título precisa ser jornalístico, factual e específico: sujeito, fato novo e consequência concreta quando houver. Não force linguagem de negócios numa notícia local, cultural ou de serviço público.
 - Não escreva frases como "a matéria cruza contexto", "a apuração parte de", "segundo [portal concorrente]" ou qualquer fórmula que dê protagonismo editorial a outro veículo. A notícia é do AS Noticias.
 - Não cite nomes de veículos concorrentes dentro do texto editorial, exceto quando o próprio veículo for o assunto da notícia. Fontes externas ficam apenas em consultedSources/editorial_meta para aparecerem pequenas no final da página.
 - Use negrito Markdown em "content" de forma seletiva para destacar informações principais: nomes de pessoas, instituições, empresas, entidades, eventos, serviços, datas, horários, valores, lugares e dados centrais da notícia. Destaque só a primeira menção útil ou as menções mais importantes; não use negrito em excesso e nunca envolva um link Markdown inteiro em negrito.
@@ -3629,13 +3629,7 @@ Regras obrigatórias do texto:
 - Não repita a palavra-chave de foco de forma artificial. Prefira sinônimos e variações naturais.
 - Toda imagem precisa ter alt SEO descritivo, legenda factual e relação direta com o fato. Nome de arquivo/capa deve ser otimizado em WebP 16:9 quando for publicado.
 - Use links externos dentro de "content" apenas para fonte oficial, post oficial, relatório oficial, página pública da marca, campanha, produto ou referência visual citada. Nunca use links externos para frases de muleta editorial.
-- Se o assunto citar pessoa pública, liderança, executivo, fundador, CMO/CEO/CCO, marca, empresa, produto, embalagem, logo, nova imagem, nova sede, novo escritório, rebrand, campanha, interface, loja, identidade visual, peça, fachada, showroom, key visual ou imagem pública, inclua em "visualReferences" pelo menos uma referência pública real com sourceUrl e caption. Se houver imageUrl pública nessa página, informe também. Não invente imagem nem use referência genérica.
-- A capa nunca pode ser genérica quando a pauta tiver marca, campanha, logo, produto, escritório, interface ou peça visual pública. A capa precisa refletir diretamente a marca, matéria, órgão, empresa ou produto citado.
-- Se a notícia for sobre pessoa, use/reimagine a foto pública da fonte como referência. Se for sobre novo logo, wordmark, identidade visual, campanha, embalagem, interface ou produto, use/reimagine uma imagem pública real dessa referência visual. Nesse caso é permitido que o próprio logo/wordmark/peça apareça na imagem, porque ele é o assunto da matéria.
-- Para capa, prefira fotografia real, aplicação do sistema visual, produto em uso, campanha, embalagem, interface ou cena oficial da pauta. Evite wordmark/logo isolado ou comparativo com texto quando houver uma aplicação real disponível.
-- Não use como capa imagem genérica de mesa, celular, escritório, pessoa usando app, gradiente abstrato ou cena "inspirada" quando existir referência pública real da marca/produto/notícia.
-- Para marcas/produtos, a marca/logo/embalagem precisa aparecer aplicada na imagem final, como no padrão aprovado para Eskort. Para pessoas, as pessoas reais precisam aparecer/reaparecer na imagem final, como no padrão aprovado para DAVID.
-- Para notícias sobre alcaldes, alcaldesas, concejales, pregoneros, deportistas, artistas, autoridades ou vizinhos citados nominalmente, é proibido usar rosto/pessoa inventada. Se não houver foto pública concreta, use capa alternativa factual sem rosto identificável inventado ou retorne skip quando a imagem for indispensável.
+- Inclua em "visualReferences" as referências fotográficas reais consultadas, com sourceUrl e imageUrl quando disponível, seguindo a política visual compartilhada acima.
 - Depois de escrever a matéria, avalie caso a caso se uma imagem no meio do texto realmente melhora a compreensão do leitor. Não decida por categoria fixa: pense no fato, no texto, no que a capa já mostra e no que o leitor precisa visualizar. Use inlineVisual.needed=true só quando a ausência da imagem deixaria a matéria menos clara ou menos verificável. Use false quando a imagem seria apenas decoração, contexto genérico, cópia fraca da fonte ou repetição da capa.
 - Se a redação pedir "usar esta imagem como capa/portada", use a imagem só como capa do artigo. Não insira essa mesma imagem no corpo, não crie bloco Markdown com ela e não marque inlineVisual.needed=true por causa da capa. Só insira imagens no corpo quando o pedido disser explicitamente galería, insertar fotos, colocar imagens no artigo ou equivalente; mesmo assim, não repita no corpo a imagem escolhida como capa.
 - Nunca insira imagem de fonte genérica, contextual, baixa qualidade, cidade, escritório, mesa, celular, ilustração solta ou captions do tipo "Referência visual pública citada pela fonte...". Não mencione esta decisão nem a lógica visual dentro do texto da matéria.
@@ -3643,10 +3637,7 @@ Regras obrigatórias do texto:
 - Não invente texto artificial, headline ou mockup genérico dentro da imagem. Texto só é aceitável quando faz parte da referência pública real citada.
 - Nunca escolha capa com texto excessivo (slogans, cartelas, chamadas em letras grandes, marcas d'água ou arte de apresentação). Busque enquadramento de fotografia real de marca/produto/evento.
 - Se a referência visual pública for uma publicação do Instagram, coloque também no array "content" um bloco separado exatamente neste formato: "[instagram](https://www.instagram.com/p/.../)". Esse bloco deve aparecer perto do trecho que comenta a referência visual.
-- Use "isBreaking": true apenas para acontecimento factual urgente de última hora que exige publicação imediata por alterar agora a rotina do público ou o entendimento sobre um evento em andamento: alerta oficial ativo, emergência, acidente com corte/afetação, incêndio ativo, evacuação, desaparecimento/busca ativa, corte importante de serviço/tráfego, aviso 112, alerta sanitário/climático severo ou decisão pública com efeito imediato. Evento comum, agenda, obra rotineira, nota institucional, opinião, resumo frio ou fato sem urgência operacional devem ser false.
-- Use "isFeatured": true apenas quando a matéria tiver alto impacto público, relevância social clara ou grande interesse geral: afeta muitos vizinhos, muda serviços essenciais, segurança, saúde, educação, mobilidade, economia local, vida municipal relevante, emergência, investigação de forte interesse público, decisão pública importante ou evento excepcional para o território. Rotina municipal simples, agenda menor, obra/ayuda comum, opinião ou conteúdo sem consequência clara devem ser false.
-- Se houver dúvida entre true e false para "isBreaking" ou "isFeatured", use false. "Interessante", "curioso" ou "local" não basta para destaque sem impacto público, relevância social ou grande interesse geral.
-- Planos, ayudas, subvenciones ou financiamentos públicos rotineiros para colegios/institutos, climatización, obras escolares ou melhorias contra el calor devem ser "isFeatured": false, mesmo quando envolvam valores em milhões ou vários ayuntamientos. Só podem ser destaque se houver urgência, emergência, risco imediato, fechamento de centros, alerta sanitário/meteorológico severo ou consequência excepcional explicitamente confirmada.
+- Não classifique alcance nesta etapa de redação: mantenha isBreaking e isFeatured false. A política central avalia o artigo concluído; escolhas explícitas da redação são aplicadas separadamente.
 - Classifique "categoryTopic" pelo assunto principal do portal: noticias para actualidad, avisos, obras e serviços públicos; politica para ayuntamientos, partidos, plenos, gobierno, mociones e decisões públicas; sucesos para emergencias, 112, policía, Guardia Civil, accidentes, incendios e seguridad; deporte para clubes, competições, corridas e resultados; salud para saúde, sanidade e bem-estar; comercio para empresas, emprego, turismo, hostelería e economia local; cultura para cine, cultura, cartelera, toros/corridas, agenda, eventos, tradições e novidades; educacion para colegios, absentismo, formación e juventud; tecnologia para innovación, digital e ciencia; juegos para videojuegos, gaming, esports, ajedrez e ocio interactivo; opinion apenas para coluna/análise opinativa.
 
 Retorne somente JSON válido, sem texto fora do JSON, neste formato:
@@ -3668,7 +3659,7 @@ Retorne somente JSON válido, sem texto fora do JSON, neste formato:
   "visualReferences": [{"label":"referência visual citada", "sourceUrl":"url pública da referência", "imageUrl":"url pública da imagem quando houver", "caption":"legenda factual"}],
   "inlineVisual": {"needed": false, "reason": "decisão editorial interna, não publicar no texto", "caption": "legenda factual se needed=true", "placementAfterParagraph": 2, "generateIfMissing": false, "prompt": "prompt em inglês para imagem de apoio se uma imagem no corpo for necessária e nenhuma referência pública boa estiver disponível"},
   "content": ["parágrafo 1 com **informação principal** e [hiperlink](https://...)", "parágrafo 2", "parágrafo 3", "parágrafo 4", "parágrafo 5", "parágrafo 6"],
-  "imagePrompt": "prompt em inglês para reimaginar a capa a partir das referências públicas da pauta; cite exatamente qual pessoa, marca, produto, logo, sede, embalagem, interface ou aplicação precisa aparecer; exigir composição center-safe para recortes 9:16 Stories e 4:5 Feed, sem empurrar o sujeito para laterais; sem texto artificial, headline, flyer/card ou metáforas genéricas"
+  "imagePrompt": ""
 }
 
 Pautas pesquisadas:
@@ -3994,9 +3985,7 @@ Regras:
 - Coloque 3 links internos do AS Noticias em palavras naturais quando houver links disponíveis.
 - Use foco SEO, metaDescription 135-158 caracteres, tags úteis, alt/caption factual.
 - Para evento cultural/local, normalmente categoryTopic deve ser "cultura"; use "noticias" só se for aviso público geral.
-- isBreaking deve ser true apenas para acontecimento factual urgente de última hora que exige publicação imediata por alterar agora a rotina do público ou o entendimento sobre um evento em andamento. Fora disso, false.
-- isFeatured deve ser true apenas quando houver alto impacto público, relevância social clara ou grande interesse geral para o território. Evento local comum, agenda menor ou aviso rotineiro deve ser false.
-- Se houver dúvida entre true e false para "isBreaking" ou "isFeatured", use false.
+- Não classifique alcance nesta etapa: isBreaking e isFeatured permanecem false; a política central decide após a redação. Siga a política visual compartilhada: ${VISUAL_COVER_INSTRUCTIONS}
 	- Use a imagem anexada como referência visual, mas arquivo/anexo enviado à redação NÃO é fonte pública e não deve aparecer em consultedSources.
 	- Se a imagem anexada for pedida como capa/portada, ela não deve aparecer também em content. Capa é image_url do artigo, não bloco Markdown no corpo. Só use imagem no corpo se o pedido mencionar explicitamente galería ou inserir fotos no artigo, e nunca duplique a capa no corpo.
 	- Em primarySourceName/consultedSources, inclua apenas URLs públicas de fonte jornalística, órgão oficial, post público de Instagram/Facebook ou página oficial. Se só houver anexo interno, deixe consultedSources vazio e use a referência visual apenas em visualReferences.
@@ -6420,57 +6409,6 @@ function normalizeInlineVisualDecision(article) {
   };
 }
 
-function getArticleEditorialDecisionText(article, researchItems = []) {
-  return [
-    article?.title,
-    article?.subtitle,
-    article?.summary,
-    article?.categoryTopic,
-    ...(Array.isArray(article?.tags) ? article.tags : []),
-    ...(Array.isArray(researchItems) ? researchItems.slice(0, 3).flatMap((item) => [
-      item?.title,
-      item?.description,
-      item?.sourceName,
-    ]) : []),
-  ].filter(Boolean).join(' ');
-}
-
-function hasColdOrRoutineEditorialSignal(text) {
-  return /(opini[oó]n|opini[aã]o|art[ií]culo|ensaio|columna|tendencia|tend[eê]ncia|balance|resumen|recordatorio|agenda semanal|programaci[oó]n ordinaria|programa habitual|cartelera|cine de verano|cine aroca|pel[ií]culas?|proyecci[oó]n|sesi[oó]n|estreno|nota institucional|comunicado ordinario|obra rutinaria|obra rotineira|mejora ordinaria|ayuda ordinaria|subvenci[oó]n ordinaria|premio|premia[cç][aã]o|galard[oó]n|nombramiento|contrata|nomeia|promove|designa)/i.test(text);
-}
-
-function hasBreakingImmediateEffectSignal(text) {
-  return /(última hora|ultima hora|urgente|alerta (?:roja|naranja|sanitaria|alimentaria|meteorológica|meteorologica)|aviso (?:rojo|naranja|urgente)|emergencia|incendio (?:activo|forestal)|accidente grave|rescate|evacuaci[oó]n|desalojo|desaparecid|b[úu]squeda activa|corte (?:inmediato|urgente) de (?:tr[aá]fico|agua|luz)|carretera cortada|suspensi[oó]n inmediata|cancelaci[oó]n urgente|riesgo extremo|temporal|dana|inundaci[oó]n|terremoto|brote|retirada alimentaria|cierre inmediato|confinamiento|112|protecci[oó]n civil|polic[ií]a|guardia civil)/i.test(text);
-}
-
-function hasHotEditorialSignal(text) {
-  return hasBreakingImmediateEffectSignal(text)
-    || /(investigaci[oó]n judicial|detenido|detenidos|operaci[oó]n policial|delito grave|violencia|agresi[oó]n|fallece|fallecimiento|muere|muerte|hospitalizad|herid[oa] grave|salud p[uú]blica|seguridad p[uú]blica|convocatoria extraordinaria|decisi[oó]n extraordinaria)/i.test(text);
-}
-
-function hasFeaturedEditorialSignal(text) {
-  return /(alto impacto|relevancia social|inter[eé]s general|afecta a (?:miles|cientos|muchos|todos)|servicio esencial|seguridad p[uú]blica|salud p[uú]blica|emergencia|112|alerta|riesgo|evacuaci[oó]n|carretera cortada|transporte p[uú]blico|corte de (?:agua|luz|tr[aá]fico)|hospital|sanidad|educaci[oó]n regional|centros cerrados|cierre de centros|vivienda|empleo|presupuesto municipal|decisi[oó]n p[uú]blica importante|pleno extraordinario|investigaci[oó]n judicial|operaci[oó]n policial|guardia civil|polic[ií]a|dana|temporal|incendio|terremoto|inundaci[oó]n|brote|retirada alimentaria|cambio normativo|boe|borm|gran evento|evento excepcional|impacto econ[oó]mico relevante)/i.test(text);
-}
-
-function shouldMarkBreaking(article, researchItems = []) {
-  if (article?.isBreaking !== true) return false;
-  const text = getArticleEditorialDecisionText(article, researchItems);
-  if (!text || hasColdOrRoutineEditorialSignal(text)) return false;
-  const hasRecentSource = researchItems.some((item) => isFromNewsWindow(item, Math.min(activeRecentNewsWindowMinutes, 180)));
-  return hasRecentSource && hasBreakingImmediateEffectSignal(text);
-}
-
-function shouldMarkFeatured(article, researchItems = []) {
-  if (article?.isFeatured !== true) return false;
-  const text = getArticleEditorialDecisionText(article, researchItems);
-  if (!text || hasColdOrRoutineEditorialSignal(text)) return false;
-  if (hasRoutineSchoolFundingTopic(text) && !hasHotEditorialSignal(text)) return false;
-  const hasRecentSource = researchItems.some((item) => isFromNewsWindow(item, getFallbackRecentNewsWindowMinutes()));
-  const localSignals = (normalizeText(text).match(/archena|valle de ricote|molina de segura|cieza|abaran|abaran|blanca|ricote|ojos|ojos|ulea|ceuti|lorqui|alguazas|murcia|region de murcia|regi[oó]n de murcia/g) || []).length;
-  const impactSignals = (normalizeText(text).match(/urgente|alerta|emergencia|evacuacion|riesgo|seguridad|salud publica|servicio esencial|corte|carretera cortada|trafico|transporte publico|hospital|sanidad|centros cerrados|vivienda|empleo|presupuesto|pleno extraordinario|investigacion|operacion policial|112|policia|guardia civil|dana|temporal|incendio|terremoto|inundacion|brote|retirada alimentaria|boe|borm|cambio normativo|impacto economico/g) || []).length;
-  return hasRecentSource && hasFeaturedEditorialSignal(text) && (localSignals >= 1 || impactSignals >= 2);
-}
-
 function sanitizeCoverImageCaption(value) {
   const caption = cleanMarkdownLabel(value || '', '');
   if (!caption) return '';
@@ -7266,8 +7204,8 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
     author_id: null,
     source_kind: 'automation',
     status: 'draft',
-    is_breaking: shouldMarkBreaking(article, researchItems),
-    is_featured: shouldMarkFeatured(article, researchItems),
+    is_breaking: false,
+    is_featured: false,
     published_at: new Date().toISOString(),
     editorial_meta: {
       primarySource: suppressManualPrimarySourceName ? '' : (primaryPublicSource.name || article.primarySourceName || primary?.sourceName || ''),

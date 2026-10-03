@@ -1,6 +1,6 @@
 // Runtime-independent editorial policy, shared by Actions and Edge Functions.
 export const EDITORIAL_POLICY = Object.freeze({
-  version: '2026-10-03.2',
+  version: '2026-10-03.3',
   timeZone: 'Europe/Madrid',
   minimumScore: 50,
   minimumWords: 500,
@@ -24,12 +24,20 @@ export const PUBLICATION_CHANNELS = Object.freeze([
 export const VISUAL_SEARCH_INSTRUCTIONS = 'Choose up to 3 short English search queries for existing real photographs on Pexels. Search the visible subject or action of the news, not just the municipality. For weather use rain/storm photographs, not generic city skylines. For industry show the activity or facilities, not an unrelated portrait. This is contextual stock: never pretend it depicts the actual incident, named person, company or place. Do not generate images. Return JSON {"queries":["2 to 5 words"]}.';
 
 export const VISUAL_COVER_INSTRUCTIONS = `Evalúa la fotografía según su función declarada:
+- Usa fotografías reales: primero la fuente o una referencia directa del asunto; Pexels es la alternativa contextual. Nunca crees una portada con IA. Solo se permite editar una fotografía existente para encuadre, tamaño o mejora, sin inventar hechos, personas ni lugares. Conserva procedencia y créditos internamente, no en las leyendas públicas.
 - Documental/fuente: debe mostrar el sujeto central real o un contexto directamente relacionado, sin confundir hechos, identidades ni lugares.
 - Pexels/recurso contextual: puede mostrar la acción u objeto principal sin ser del municipio ni del episodio concreto. Una foto de lluvia sirve para una previsión; una ciudad soleada no. Se presentará como fotografía de recurso, nunca como prueba del suceso. No exijas que una foto contextual muestre un aviso o documento.
 - Distingue protagonista y fuente: mencionar AEMET, un ministerio o un ayuntamiento como emisor no obliga a mostrar esa institución. Si el protagonista es una persona, empresa, equipo u obra específica, no lo sustituyas por otra identidad ni por una imagen genérica sin relación.
 - Para ampliación industrial, muestra instalaciones/actividad/productos relacionados, no un retrato ajeno. Para una entrevista, muestra a la persona real.
 - Rechaza escenas de otro tema, publicidad, identidades falsas, imágenes sintéticas, logos, iconos, banners, flyers, collages, capturas o imágenes dominadas por texto.
 - Exige calidad fotográfica y un encuadre utilizable; no confundas recurso contextual pertinente con una imagen ajena o decorativa.`;
+
+export function editorialSourceTime(value) {
+  const timestamp = Date.parse(value || '');
+  if (!Number.isFinite(timestamp)) return 'fecha desconocida';
+  return new Intl.DateTimeFormat('es-ES', {timeZone: EDITORIAL_POLICY.timeZone,
+    dateStyle: 'long', timeStyle: 'short'}).format(timestamp) + ' (hora peninsular española)';
+}
 
 export function qualifiesEditorialScore(value) {
   return value !== null && value !== '' && Number.isFinite(Number(value))
