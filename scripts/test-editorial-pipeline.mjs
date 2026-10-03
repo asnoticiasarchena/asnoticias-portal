@@ -15,6 +15,18 @@ function extract(name) {
 }
 
 const imageAttachment=vm.runInNewContext(`(${extract('isManualImageAttachment')})`);
+const manualCoverContext=vm.createContext({
+  normalizePublicUrl:x=>x,
+  normalizeCoverImageIdentityUrl:x=>x,
+  mirrorReferenceImageToSupabase:async()=>'',
+  isSupabasePostImageUrl:x=>x.startsWith('https://storage/'),
+});
+vm.runInContext(extract('resolveArticleCoverImage'),manualCoverContext);
+const requested={manualCoverImageUrl:'https://source/museum.jpg',coverImageCaption:'Museo real'};
+assert.equal((await manualCoverContext.resolveArticleCoverImage(requested,[],[],'museum',new Set())).source,'manual_cover_processing_failed');
+assert.equal((await manualCoverContext.resolveArticleCoverImage(requested,[],[],'museum',new Set([requested.manualCoverImageUrl]))).source,'manual_cover_already_used');
+manualCoverContext.mirrorReferenceImageToSupabase=async()=>'https://storage/museum.webp';
+assert.equal((await manualCoverContext.resolveArticleCoverImage(requested,[],[],'museum',new Set())).source,'manual_requested_cover');
 const dateContext=vm.createContext({stripHtml:x=>x.replace(/<[^>]*>/g,''),decodeBasicEntities:x=>x});
 for(const name of ['normalizeTwoDigitYear','buildUtcDate','parseSpanishDateFromText','parseMachineDateFromText','inferPublishedAtFromUrl','extractMetaContent','extractPublishedAtFromSourceHtml']) vm.runInContext(extract(name),dateContext);
 assert.equal(dateContext.extractPublishedAtFromSourceHtml('<header>3 octubre 2026</header><script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2026-10-02T16:00:02+00:00"}</script>'),'2026-10-02T16:00:02.000Z');

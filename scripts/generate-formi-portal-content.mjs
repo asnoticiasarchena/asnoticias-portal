@@ -6665,6 +6665,18 @@ async function insertVisualReferenceBlocks(content, visualReferences, article, c
 }
 
 async function resolveArticleCoverImage(article, researchItems, visualReferences, slug, usedCoverImageKeys = new Set()) {
+  // An editor-selected photograph is binding; processing failure must not replace its subject.
+  const requestedCoverUrl = normalizePublicUrl(article.manualCoverImageUrl || '');
+  if (requestedCoverUrl) {
+    if (usedCoverImageKeys.has(normalizeCoverImageIdentityUrl(requestedCoverUrl))) {
+      return {url:'',caption:'',source:'manual_cover_already_used',originalUrl:requestedCoverUrl};
+    }
+    const url = await mirrorReferenceImageToSupabase(requestedCoverUrl, slug, {allowManualCover:true,article});
+    if (!isSupabasePostImageUrl(url)) return {url:'',caption:'',source:'manual_cover_processing_failed',originalUrl:requestedCoverUrl};
+    usedCoverImageKeys.add(normalizeCoverImageIdentityUrl(requestedCoverUrl));
+    usedCoverImageKeys.add(normalizeCoverImageIdentityUrl(url));
+    return {url,caption:article.coverImageCaption || '',source:'manual_requested_cover',originalUrl:requestedCoverUrl};
+  }
   const candidates = [];
   const seen = new Set();
   const articleText = [
@@ -7745,6 +7757,14 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const secondarySources = needsPublicReferenceSearch
     ? await discoverManualSecondarySources(researchItem.description, researchItem)
     : [];
+  const suppliedEvidence = getSuggestionGenerationOptions(suggestion).recoveryReview?.evidenceUrls || [];
+  for (const evidenceUrl of [...new Set(suppliedEvidence)].slice(0, 5)) {
+    const url = normalizePublicUrl(evidenceUrl);
+    if (!isAllowedPublicEditorialUrl(url) || url === normalizePublicUrl(researchItem.link)) continue;
+    if (secondarySources.some(item => normalizePublicUrl(item.link) === url)) continue;
+    const item = (await enrichResearchItemsFromSources([{title:researchItem.title,link:url,sourceUrl:url,sourceName:inferSourceNameFromUrl(url),sourceTier:'local_priority'}]))[0];
+    if (!item?.sourceResolutionRejected && item?.sourceArticleText) secondarySources.push(item);
+  }
   if ((!secondarySources.length || !isAllowedPublicEditorialUrl(researchItem.link)) && forceSuggestionGeneration) {
     const aiSecondarySources = await discoverManualAiSecondarySources(researchItem);
     for (const source of aiSecondarySources) {
