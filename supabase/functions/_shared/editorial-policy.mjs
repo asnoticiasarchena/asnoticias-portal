@@ -59,6 +59,22 @@ export function editorialTopicText(item = {}) {
     .filter(Boolean).join(' ').replace(/https?:\/\/\S+/g, '').trim();
 }
 
+// Origin is provenance, never inferred from the subject or publisher's name.
+export function isPendingRadarSuggestion(item = {}) {
+  const options = item.generation_options || item.generationOptions || {};
+  const source = String(options.source || '').toLowerCase();
+  const tags = Array.isArray(item.tags) ? item.tags.map(value => String(value).toLowerCase()) : [];
+  if (options.manualContext || options.emailIngest || options.email || options.publicSuggestionId
+      || tags.some(tag => /^(manual|google-alerts?|email|official-email|public-suggestion)$/.test(tag))) return false;
+  if (source && source !== 'radar') return false;
+  const legacyRadar = !source && /^Territorio: [^\n]+\. Coincidencia (?:reciente en fuente RSS|local detectada)\s*\(/.test(String(item.reason || ''));
+  if (source !== 'radar' && !legacyRadar) return false;
+  if (['accepted', 'published', 'scheduled', 'rejected', 'archived', 'cancelled'].includes(String(item.status || ''))) return false;
+  if (['draft_ready', 'completed'].includes(String(item.generation_status || item.generationStatus || ''))) return false;
+  return ![item.generated_post_id, item.generatedPostId, item.generated_post_slug, item.generatedPostSlug,
+    item.generated_reel_url, item.generatedReelUrl, item.generated_reel_provider_url, item.generatedReelProviderUrl].some(Boolean);
+}
+
 export function approvedRecovery(review, sourceUrl, now = Date.now()) {
   if (!review || review.decision !== 'recover' || review.sourceUrl !== sourceUrl) return false;
   const checked = Date.parse(review.reviewedAt || '');

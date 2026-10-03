@@ -23,6 +23,23 @@ for (const territory of ['Cieza', 'Molina de Segura', 'Región de Murcia']) {
 const unrelatedLink = 'https://asnoticias.es/noticia/el-paro-baja-en-cieza';
 const topic = policy.editorialTopicText({title:'La Peña Barcelonista abre su sede', summary:'Jornada para aficionados al fútbol', content:[`El paro baja en Cieza ${unrelatedLink}`]});
 assert(!topic.includes('paro'));
+const radarItem = {generation_options:{source:'radar'},status:'new',generation_status:'idle'};
+assert(policy.isPendingRadarSuggestion(radarItem));
+assert(policy.isPendingRadarSuggestion({...radarItem,generation_status:'failed'}));
+assert(policy.isPendingRadarSuggestion({...radarItem,generation_status:'running'}));
+const legacyRadar = {...radarItem,generation_options:{},reason:'Territorio: Cieza. Coincidencia reciente en fuente RSS (52/100).'};
+assert(policy.isPendingRadarSuggestion(legacyRadar));
+assert(!policy.isPendingRadarSuggestion({...legacyRadar,generation_options:{source:'google_alert_email'}}));
+for(const source of ['official_email','official_email_emergency','official_monitor','manual','priority-article-video']) {
+  assert(!policy.isPendingRadarSuggestion({...radarItem,generation_options:{source}}));
+}
+assert(!policy.isPendingRadarSuggestion({title:'Noticia encontrada manualmente',generation_options:{}}));
+assert(!policy.isPendingRadarSuggestion({...radarItem,generation_options:{source:'radar',manualContext:{}}}));
+for(const status of ['published','scheduled','rejected','archived','accepted','cancelled']) assert(!policy.isPendingRadarSuggestion({...radarItem,status}));
+for(const generation_status of ['completed','draft_ready']) assert(!policy.isPendingRadarSuggestion({...radarItem,generation_status}));
+assert(!policy.isPendingRadarSuggestion({...radarItem,generated_post_id:'post-1'}));
+assert(!policy.isPendingRadarSuggestion({generationOptions:{source:'radar'},status:'new',generationStatus:'idle',generatedPostId:'post-1'}));
+assert(policy.isPendingRadarSuggestion({generationOptions:{source:'radar'},status:'new',generationStatus:'failed'}));
 const recovery = {decision:'recover',sourceUrl:'https://example.org/job',reviewedAt:'2026-10-03T08:00:00Z',validUntil:'2026-10-18T21:59:00Z',reason:'Convocatoria revisada: el plazo sigue abierto y no está cubierta en el portal.'};
 assert(policy.approvedRecovery(recovery,recovery.sourceUrl,Date.parse('2026-10-03T08:10:00Z')));
 assert(!policy.approvedRecovery(recovery,'https://example.org/other',Date.parse('2026-10-03T08:10:00Z')));

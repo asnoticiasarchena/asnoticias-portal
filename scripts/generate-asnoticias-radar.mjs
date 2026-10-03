@@ -900,8 +900,8 @@ async function main() {
       const result = await pool.query(
         `
         insert into public.editorial_suggestions
-          (title, summary, category, source_name, source_url, source_published_at, territory, score, reason, tags)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          (title, summary, category, source_name, source_url, source_published_at, territory, score, reason, tags, generation_options)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, '{"source":"radar"}'::jsonb)
         on conflict (lower(source_url)) where source_url <> '' do nothing
         `,
         [
@@ -927,7 +927,7 @@ async function main() {
     for (const candidate of candidates) {
       const sql = `
         insert into public.editorial_suggestions
-          (title, summary, category, source_name, source_url, source_published_at, territory, score, reason, tags)
+          (title, summary, category, source_name, source_url, source_published_at, territory, score, reason, tags, generation_options)
         values (
           ${sqlLiteral(candidate.title)},
           ${sqlLiteral(candidate.summary)},
@@ -938,7 +938,8 @@ async function main() {
           ${sqlLiteral(candidate.territory)},
           ${Number(candidate.score) || 0},
           ${sqlLiteral(candidate.reason)},
-          ${sqlArray(candidate.tags)}
+          ${sqlArray(candidate.tags)},
+          '{"source":"radar"}'::jsonb
         )
         on conflict (lower(source_url)) where source_url <> '' do nothing
         returning id;

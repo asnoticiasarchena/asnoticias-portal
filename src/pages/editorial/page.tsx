@@ -23,6 +23,7 @@ import { ensurePortalSupabaseSessionFromFormiApp } from '@/lib/portalAuth';
 import { getRelativeTime } from '@/lib/timeUtils';
 import AdvertisingAdminPage from '@/pages/advertising-admin/page';
 import AdvertisingClientPage from '@/pages/advertising-client/page';
+import { isPendingRadarSuggestion } from '../../../supabase/functions/_shared/editorial-policy.mjs';
 
 type PostStatus = 'draft' | 'pending_review' | 'published' | 'scheduled' | 'rejected' | 'archived' | 'cancelled';
 type PostCategory =
@@ -277,7 +278,7 @@ interface PublicNewsSuggestion {
 }
 
 type PublicSuggestionStatusFilter = 'active' | 'new' | 'accepted' | 'published' | 'rejected' | 'all';
-type RadarGenerationFilter = 'active' | 'running' | 'generated' | 'failed' | 'all';
+type RadarGenerationFilter = 'active' | 'running' | 'failed' | 'all';
 
 interface ManualSuggestionFormState {
   prompt: string;
@@ -4656,7 +4657,7 @@ export default function EditorialPage() {
   }, [postMetrics, posts, query, sortDirection, sortKey, statusFilter]);
 
   const radarSourceSuggestions = useMemo(() => (
-    editorialSuggestions.filter((item) => !isManualEditorialSuggestion(item))
+    editorialSuggestions.filter(isPendingRadarSuggestion)
   ), [editorialSuggestions]);
 
   const radarTerritoryOptions = useMemo(() => (
@@ -4698,7 +4699,6 @@ export default function EditorialPage() {
       const isRunning = item.generationStatus === 'running'
         || generatingSuggestionIds.includes(item.id);
       const matchGeneration = radarGenerationFilter === 'all'
-        || (radarGenerationFilter === 'generated' ? isGenerated : false)
         || (radarGenerationFilter === 'failed' ? item.generationStatus === 'failed' : false)
         || (radarGenerationFilter === 'running' ? isRunning : false)
         || (radarGenerationFilter === 'active' ? (hasSearch ? !isRejected : (!isGenerated && !isRejected && item.generationStatus !== 'failed')) : false);
@@ -9914,7 +9914,7 @@ export default function EditorialPage() {
 	                          <h2 className="font-heading text-xl font-bold text-foreground-950">Generador de contenido</h2>
 	                          {radarPanelTab === 'suggestions' && (
 	                            <p className="mt-1 text-sm text-foreground-500">
-	                              {`${filteredEditorialSuggestions.length} de ${radarSourceSuggestions.length} pautas visibles · ${formatDateKeyForDisplay(radarDateFilter)}`}
+	                              {`${filteredEditorialSuggestions.length} de ${radarSourceSuggestions.length} pautas del radar · ${formatDateKeyForDisplay(radarDateFilter)}`}
 	                            </p>
 	                          )}
 	                          {radarPanelTab === 'reels' && (
@@ -9986,7 +9986,6 @@ export default function EditorialPage() {
 	                                      <select value={radarGenerationFilter} onChange={(event) => setRadarGenerationFilter(event.target.value as RadarGenerationFilter)} className="h-10 w-full rounded-md border border-background-200 bg-background-50 px-3 text-sm outline-none focus:border-accent-500">
 	                                        <option value="active">Pendientes ({radarGenerationCounts.active})</option>
 	                                        <option value="running">Generando ({radarGenerationCounts.running})</option>
-	                                        <option value="generated">Generadas ({radarGenerationCounts.generated})</option>
 	                                        <option value="failed">Con error ({radarGenerationCounts.failed})</option>
 	                                        <option value="all">Todas ({radarGenerationCounts.all})</option>
 	                                      </select>
