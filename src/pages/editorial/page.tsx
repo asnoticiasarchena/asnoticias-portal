@@ -1277,21 +1277,6 @@ function isManualEditorialSuggestion(item: EditorialSuggestion) {
     || /\b(vamos|gerar|quero|publicar essa noticia|referencia do|referência do|prompt)\b/i.test(promptText);
 }
 
-function isEmailAlertEditorialSuggestion(item: EditorialSuggestion) {
-  const options = parseRecord(item.generationOptions);
-  const normalizedMarkers = [
-    options.trigger,
-    options.source,
-    options.sourceLabel,
-    item.sourceName,
-    item.reason,
-    item.sourceUrl,
-    ...item.tags,
-  ].map((value) => String(value || '').trim().toLowerCase()).join(' ');
-
-  return options.trigger === 'email_arrival'
-    || /email[_\s-]?alert|google[_\s-]?alert|google alerts|alerta de google|alerta do google/.test(normalizedMarkers);
-}
 
 function getManualSuggestionPrompt(summary: string, generationOptions?: Record<string, unknown>) {
   const manualContext = parseRecord(generationOptions?.manualContext);
@@ -4517,7 +4502,7 @@ export default function EditorialPage() {
   const [radarFilterOpen, setRadarFilterOpen] = useState(false);
   const [radarTerritoryFilter, setRadarTerritoryFilter] = useState('all');
   const [radarCategoryFilter, setRadarCategoryFilter] = useState('all');
-  const [radarGenerationFilter, setRadarGenerationFilter] = useState<RadarGenerationFilter>('active');
+  const [radarGenerationFilter, setRadarGenerationFilter] = useState<RadarGenerationFilter>('all');
   const [radarDateFilter, setRadarDateFilter] = useState(() => getMadridDateKey());
   const [radarFavoritesOnly, setRadarFavoritesOnly] = useState(false);
   const [radarPanelTab, setRadarPanelTab] = useState<StudioPanelTab>(getStudioPanelTabFromUrl(location.pathname, location.search) || 'suggestions');
@@ -4671,7 +4656,7 @@ export default function EditorialPage() {
   }, [postMetrics, posts, query, sortDirection, sortKey, statusFilter]);
 
   const radarSourceSuggestions = useMemo(() => (
-    editorialSuggestions.filter((item) => !isManualEditorialSuggestion(item) && !isEmailAlertEditorialSuggestion(item))
+    editorialSuggestions.filter((item) => !isManualEditorialSuggestion(item))
   ), [editorialSuggestions]);
 
   const radarTerritoryOptions = useMemo(() => (
@@ -9929,9 +9914,7 @@ export default function EditorialPage() {
 	                          <h2 className="font-heading text-xl font-bold text-foreground-950">Generador de contenido</h2>
 	                          {radarPanelTab === 'suggestions' && (
 	                            <p className="mt-1 text-sm text-foreground-500">
-	                              {filteredEditorialSuggestions.length === 0
-	                                ? `0 pautas visibles · ${formatDateKeyForDisplay(radarDateFilter)}`
-	                                : `${filteredEditorialSuggestions.length} de ${radarSourceSuggestions.length} pautas visibles · ${formatDateKeyForDisplay(radarDateFilter)}`}
+	                              {`${filteredEditorialSuggestions.length} de ${radarSourceSuggestions.length} pautas visibles · ${formatDateKeyForDisplay(radarDateFilter)}`}
 	                            </p>
 	                          )}
 	                          {radarPanelTab === 'reels' && (

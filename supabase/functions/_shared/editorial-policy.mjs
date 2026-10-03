@@ -1,6 +1,6 @@
 // Runtime-independent editorial policy, shared by Actions and Edge Functions.
 export const EDITORIAL_POLICY = Object.freeze({
-  version: '2026-10-03.4',
+  version: '2026-10-03.5',
   timeZone: 'Europe/Madrid',
   minimumScore: 50,
   minimumWords: 500,
@@ -42,6 +42,29 @@ export function editorialSourceTime(value) {
 export function qualifiesEditorialScore(value) {
   return value !== null && value !== '' && Number.isFinite(Number(value))
     && Number(value) >= EDITORIAL_POLICY.minimumScore;
+}
+
+// Intake ordering is not an editorial verdict. Full-source triage decides eligibility.
+export function discoveryPriority({territory = ''} = {}) {
+  if (territory === EDITORIAL_POLICY.coreTerritory) return 75;
+  if (EDITORIAL_POLICY.pueblos.includes(territory)) return 65;
+  if (['Murcia', 'Murcia ciudad', 'Región de Murcia'].includes(territory)) return 60;
+  if (['España', 'Europa'].includes(territory)) return 50;
+  return 0;
+}
+
+export function editorialTopicText(item = {}) {
+  return [item.title, item.subtitle, item.summary || item.sourceDescription]
+    .filter(Boolean).join(' ').replace(/https?:\/\/\S+/g, '').trim();
+}
+
+export function approvedRecovery(review, sourceUrl, now = Date.now()) {
+  if (!review || review.decision !== 'recover' || review.sourceUrl !== sourceUrl) return false;
+  const checked = Date.parse(review.reviewedAt || '');
+  const expires = Date.parse(review.validUntil || '');
+  return Number.isFinite(checked) && checked <= now && now - checked <= 86400000
+    && Number.isFinite(expires) && expires > now
+    && typeof review.reason === 'string' && review.reason.trim().length >= 30;
 }
 
 export function editorialDay(timestamp) {

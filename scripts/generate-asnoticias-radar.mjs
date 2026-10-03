@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import pg from 'pg';
-import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticCandidateExclusion } from '../supabase/functions/_shared/editorial-policy.mjs';
+import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticCandidateExclusion, discoveryPriority } from '../supabase/functions/_shared/editorial-policy.mjs';
 
 function readEnv(...names) {
   for (const name of names) {
@@ -314,20 +314,7 @@ function sourcePriority(sourceName = '') {
 }
 
 function scoreText(text, territory = '') {
-  const normalized = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  let score = 0;
-  for (const term of LOCAL_TERMS) {
-    const normalizedTerm = term.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    if (normalized.includes(normalizedTerm)) score += 18;
-  }
-  if (/última hora|urgente|aviso|convocatoria|abierto|corte|alerta|fallece|detenido|incendio|accidente|rescate|terremoto|112|policía|guardia civil/i.test(text)) score += 18;
-  if (/programa|agenda|fiesta|campeonato|curso|ayuda|empleo|obra|servicio|salud|sanidad|comercio|turismo|colegio|educación/i.test(text)) score += 10;
-  if (/cine de verano|cine aroca|cinearoca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|film|largometraje/i.test(text)) score += 26;
-  if (/cookie|privacy|newsletter|login|publicidad|contactar|aviso legal/i.test(text)) score -= 60;
-  if (territory === 'Archena') score += 40;
-  else if (CORE_PUEBLOS.has(territory)) score += 28;
-  else if (BROAD_TERRITORIES.has(territory)) score -= 10;
-  return Math.min(score, 100);
+  return discoveryPriority({territory});
 }
 
 const TOPIC_STOPWORDS = new Set([

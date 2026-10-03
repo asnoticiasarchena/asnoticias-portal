@@ -15,6 +15,28 @@ function extract(name) {
 }
 
 assert(qualifiesEditorialScore(50));
+for (const territory of ['Cieza', 'Molina de Segura', 'Región de Murcia']) {
+  const plain = policy.discoveryPriority({territory, title:'Datos de empleo'});
+  assert(qualifiesEditorialScore(plain));
+  assert.equal(policy.discoveryPriority({territory, sourceUrl:'https://www.laopiniondemurcia.es/noticias', title:'Datos de empleo'}), plain);
+}
+const unrelatedLink = 'https://asnoticias.es/noticia/el-paro-baja-en-cieza';
+const topic = policy.editorialTopicText({title:'La Peña Barcelonista abre su sede', summary:'Jornada para aficionados al fútbol', content:[`El paro baja en Cieza ${unrelatedLink}`]});
+assert(!topic.includes('paro'));
+const recovery = {decision:'recover',sourceUrl:'https://example.org/job',reviewedAt:'2026-10-03T08:00:00Z',validUntil:'2026-10-18T21:59:00Z',reason:'Convocatoria revisada: el plazo sigue abierto y no está cubierta en el portal.'};
+assert(policy.approvedRecovery(recovery,recovery.sourceUrl,Date.parse('2026-10-03T08:10:00Z')));
+assert(!policy.approvedRecovery(recovery,'https://example.org/other',Date.parse('2026-10-03T08:10:00Z')));
+assert(!policy.approvedRecovery(recovery,recovery.sourceUrl,Date.parse('2026-10-04T08:10:00Z')));
+assert(!policy.approvedRecovery({...recovery,validUntil:'2026-10-03T08:05:00Z'},recovery.sourceUrl,Date.parse('2026-10-03T08:10:00Z')));
+assert(extract('fetchRecentTopics').includes('rows.map(editorialTopicText)'));
+assert(!extract('fetchRecentTopics').includes('content::text'));
+assert(!extract('findPublishedTopicDuplicate').includes('sourceArticleText'));
+assert(!extract('articleAlreadyCovered').includes('article.content'));
+const analytics=fs.readFileSync(new URL('../server/api/routes/asnoticias-editorial-analytics.ts',import.meta.url),'utf8');
+assert(!analytics.includes('if (isEmailAlertSuggestion(suggestion)) return false'));
+const intake=fs.readFileSync(new URL('../supabase/functions/ingest-google-alert-email/index.ts',import.meta.url),'utf8');
+assert(intake.includes('return discoveryPriority({territory: input.territoryRule.territory})'));
+assert(!intake.includes('score -= 28'));
 for (const score of [49, null, undefined, '', NaN]) assert(!qualifiesEditorialScore(score));
 const madridMidnight = Date.parse('2026-10-02T22:10:00Z');
 assert(automaticSourceDateStatus(Date.parse('2026-10-02T22:01:00Z'), madridMidnight).ok);

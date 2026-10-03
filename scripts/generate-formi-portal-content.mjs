@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
-import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS, editorialSourceTime, CANDIDATE_RUBRIC } from '../supabase/functions/_shared/editorial-policy.mjs';
+import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS, editorialSourceTime, CANDIDATE_RUBRIC, editorialTopicText, approvedRecovery } from '../supabase/functions/_shared/editorial-policy.mjs';
 import path from 'node:path';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
@@ -992,19 +992,7 @@ function isStrongPublishedTopicDuplicate(candidateText, existingText) {
 }
 
 function findPublishedTopicDuplicate(item, recentTopics) {
-  const itemText = [
-    item.title,
-    item.description,
-    item.summary,
-    item.sourceTitle,
-    item.sourceDescription,
-    item.sourceArticleText,
-    item.territory,
-    item.category,
-    item.link,
-    item.sourceUrl,
-    item.sourceName,
-  ].filter(Boolean).join(' ');
+  const itemText = editorialTopicText(item);
   return recentTopics.find((topic) => isStrongPublishedTopicDuplicate(itemText, topic)) || '';
 }
 
@@ -2869,8 +2857,7 @@ async function fetchRecentTopics(pool) {
       summary,
       category,
       tags,
-      editorial_meta->>'primaryUrl' as primary_url,
-      left(coalesce(content::text, ''), 5000) as content_text
+      editorial_meta->>'primaryUrl' as primary_url
     from public.posts
     where deleted_at is null
       and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'draft'::public.post_status, 'pending_review'::public.post_status)
@@ -2881,14 +2868,7 @@ async function fetchRecentTopics(pool) {
     [lookbackDays, resultLimit],
     'temas recentes',
   );
-  return rows.map((row) => [
-    row.title || '',
-    row.summary || '',
-    row.category || '',
-    Array.isArray(row.tags) ? row.tags.join(' ') : '',
-    row.primary_url || '',
-    row.content_text || '',
-  ].filter(Boolean).join(' ')).filter(Boolean);
+  return rows.map(editorialTopicText).filter(Boolean);
 }
 
 async function findActivePostTopicDuplicate(pool, post) {
@@ -3063,16 +3043,7 @@ function topicAlreadyCovered(item, recentTopics) {
 }
 
 function articleAlreadyCovered(article, recentTopics) {
-  const articleText = [
-    article.title,
-    article.subtitle,
-    article.summary,
-    Array.isArray(article.tags) ? article.tags.join(' ') : '',
-    Array.isArray(article.content) ? article.content.join(' ') : '',
-    article.primarySourceUrl,
-    article.primarySourceName,
-    ...(Array.isArray(article.consultedSources) ? article.consultedSources.flatMap((source) => [source?.name, source?.url]) : []),
-  ].filter(Boolean).join(' ');
+  const articleText = editorialTopicText(article);
   if (!articleText.trim()) return false;
   return recentTopics.some((topic) => isStrongPublishedTopicDuplicate(articleText, topic));
 }
@@ -7829,12 +7800,16 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     console.log(`Pesquisa secundaria da pauta manual encontrou ${secondarySources.length} fonte(s): ${secondarySources.map((item) => item.title).join(' | ').slice(0, 700)}`);
   }
   const manualResearchItems = [researchItem, ...secondarySources];
+  const recoveryReview = getSuggestionGenerationOptions(suggestion).recoveryReview;
+  const reviewedRecovery = MANUAL_SUGGESTION_ID === suggestion.id
+    && getSuggestionGenerationOptions(suggestion).mode === 'review'
+    && approvedRecovery(recoveryReview, normalizePublicUrl(researchItem.link || researchItem.sourceUrl));
   if (!forceSuggestionGeneration) {
     const freshnessIssue = validateAutomaticSourceFreshness(researchItem, {
       allowEmailArrivalFallback: false,
       emailReceivedAt: suggestion.created_at || suggestion.updated_at || '',
     });
-    if (!freshnessIssue.ok) {
+    if (!freshnessIssue.ok && !(reviewedRecovery && freshnessIssue.reason === 'source_publication_date_outside_today')) {
       const reason = `${freshnessIssue.reason}:${String(freshnessIssue.detail || '').slice(0, 180)}`;
       await writeSkippedManifest(reason);
       await markManualSuggestionFailed(pool, suggestionId, reason);
@@ -7849,13 +7824,21 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     }
   }
   const manualPublicSources = getPublicEditorialSourceItems(manualResearchItems);
+  if (automatedArrivalSuggestion && !forceSuggestionGeneration && !reviewedRecovery) {
+    const approved = await triageResearchItemsWithAi(pool, [researchItem], recentTopics);
+    if (!approved.length) {
+      await writeSkippedManifest('automated_arrival_triage_rejected');
+      return {status: 'skipped', reason: 'automated_arrival_triage_rejected'};
+    }
+  }
   if (!manualPublicSources.length) {
     console.log(`Pauta manual sem fonte pública direta seguirá por garantia editorial do envio: ${suggestion.title} (${suggestionId})`);
   }
 
   activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
   console.log(`Geracao manual acionada pela pauta: ${suggestion.title} (${suggestionId})`);
-  let article = forceSuggestionGeneration
+  if (reviewedRecovery) researchItem.description += `\nRecuperación editorial revisada: ${recoveryReview.reason}. Conserva la fecha real del hecho; no lo presentes como un anuncio de hoy ni como última hora.`;
+  let article = forceSuggestionGeneration || reviewedRecovery
     ? await generateExplicitSuggestionArticle(manualResearchItems, internalLinks, [], '')
     : await generateArticle(manualResearchItems, internalLinks, recentTopics);
   if (article?.skip === true) {
@@ -7916,6 +7899,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   post.editorial_meta = {
     ...post.editorial_meta,
     generatedFromSuggestionId: suggestion.id,
+    ...(reviewedRecovery ? {recoveryReview} : {}),
     generationMode: automatedArrivalSuggestion ? 'radar_suggestion_automation' : 'manual_suggestion_github_action',
     manualSuggestion: !automatedArrivalSuggestion,
     manualSourceTrustedByEditor: !automatedArrivalSuggestion,

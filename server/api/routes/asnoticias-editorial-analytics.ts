@@ -84,22 +84,6 @@ function parseRecord(value: unknown): Record<string, unknown> {
   return {};
 }
 
-function isEmailAlertSuggestion(suggestion: Record<string, unknown>) {
-  const options = parseRecord(suggestion.generation_options);
-  const tags = Array.isArray(suggestion.tags) ? suggestion.tags : [];
-  const markerText = [
-    options.trigger,
-    options.source,
-    options.sourceLabel,
-    suggestion.source_name,
-    suggestion.source_url,
-    suggestion.reason,
-    ...tags,
-  ].map((value) => String(value || '').trim().toLowerCase()).join(' ');
-
-  return options.trigger === 'email_arrival'
-    || /email[_\s-]?alert|google[_\s-]?alert|google alerts|alerta de google|alerta do google/.test(markerText);
-}
 
 function madridDateKeyFromIso(value: unknown) {
   const timestamp = typeof value === 'number'
@@ -233,7 +217,6 @@ async function loadEditorialSuggestions(radarDate: string, options: { includeHis
       };
     })
     .filter((suggestion) => {
-      if (isEmailAlertSuggestion(suggestion)) return false;
       const territory = String(suggestion.territory || '').trim();
       const hasGeneratedReel = Boolean(String(suggestion.generated_reel_url || '').trim());
       if ((!territory || territory === 'Sin territorio') && !hasGeneratedReel) return false;

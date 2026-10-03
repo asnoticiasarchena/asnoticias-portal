@@ -48,3 +48,12 @@ Run `node scripts/test-editorial-safety-policy.mjs` and
 and tourism regressions, missing-cover continuation, midnight/score boundaries,
 review/schedule preservation, feed/video separation and classifier examples.
 The workflow summary distinguishes a technical success from an article outcome.
+# Intake And Outage Recovery
+
+Intake priority is not publication eligibility or reach. `discoveryPriority` in the shared policy orders covered territories without publisher-name or keyword penalties. Both email intake and radar use it. Automatic email items receive the same full-source AI triage as radar before writing. A publication still needs source, date, duplicate, text and real-image validation.
+
+Topic comparisons use title, subtitle and summary. Article bodies and contextual internal links must never make unrelated stories duplicates. Exact primary-source and database topic guards remain enabled.
+
+The Studio generator includes email leads and initially shows all states for the selected source date, including failures. Its visible/total count is not a count of publishable stories or incoming email messages.
+
+Historical recovery is an individual editorial action, not an automatic replay. A `recoveryReview` records `decision: recover`, `sourceUrl`, `reviewedAt`, `validUntil` and a substantive reason. It only permits a matching explicit suggestion run in review mode, within 24 hours of verification, to pass an outside-today date check. Missing/future dates, duplicate checks, source checks and real-cover guards remain enforced. Recovery creates a review draft, never an immediate publication. Only after reviewing that draft should the editor assign reach and a separated publication slot. Preserve the true source/event date; do not label delayed news breaking without a new urgent development.
