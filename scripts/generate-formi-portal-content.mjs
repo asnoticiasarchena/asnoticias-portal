@@ -4792,10 +4792,6 @@ async function validateCoverBufferForSocialCrops(buffer, article) {
     return { ok: false, reason: 'qa_unavailable' };
   }
 
-  if (await imageHasHardSplitCardSeam(buffer, 'imagem gerada por IA')) {
-    return { ok: false, reason: 'La imagen parece un card/flyer dividido en bloques o collage.' };
-  }
-
   let previewBuffer;
   try {
     previewBuffer = await sharp(buffer)
@@ -4817,10 +4813,11 @@ ${article.summary || article.subtitle || ''}
 
 Criterios obligatorios:
 - Debe ser una foto/editorial realista, no flyer, cartel, card, collage, screenshot ni imagen llena de texto.
-- El sujeto principal debe quedar dentro del recorte central de Stories 9:16: cara, torso/objeto clave y la razón visual de la noticia deben seguir siendo claros si se recortan los laterales.
+- El sujeto principal debe seguir siendo reconocible en Stories 9:16: rostro completo y objeto clave visibles. Es normal perder parte de los hombros, brazos, mobiliario o contexto lateral al pasar de horizontal a vertical; no rechaces una fotografía por esas pérdidas si conserva el motivo informativo.
 - También debe funcionar en recorte central 4:5 para feed.
 - No aceptes sujetos principales pegados a la derecha/izquierda o dependientes de zonas laterales.
-- Si hay persona protagonista, su rostro y cuerpo principal deben estar centrados o dentro del área central segura; no basta con dejar espacio para texto.
+- Si hay persona protagonista, su rostro debe quedar completo dentro del área central segura; no exijas mostrar el cuerpo entero en un retrato.
+- Una línea vertical de un edificio, mueble o fondo real no convierte una fotografía en collage. Valora el contenido visual, no una supuesta división geométrica.
 - Rechaza cualquier rostro, cabeza o parte superior del cabello cortados por el encuadre final. No aceptes un torso sin cabeza.
 
 Devuelve solo JSON:
@@ -5406,9 +5403,6 @@ async function mirrorReferenceImageToSupabase(imageUrl, slug, options = {}) {
     if (!buffer.length) return options.article ? '' : imageUrl;
     const metadata = await sharp(buffer).metadata().catch(() => ({}));
     if (!allowManualCover && ((metadata.width && metadata.width < 960) || (metadata.height && metadata.height < 540))) {
-      return '';
-    }
-    if (!allowManualCover && await imageHasHardSplitCardSeam(buffer, imageUrl)) {
       return '';
     }
     if (!allowManualCover && await imageLooksLikeTextDominatedGraphic(buffer, imageUrl)) {
@@ -6112,7 +6106,7 @@ function buildEditorialBoldTerms(article = {}, contentBlocks = [], researchItems
   }
   const institutionMatches = contentBlocks.join('\n').match(/\b(?:Ayuntamiento|Concejal[ií]a|Consejer[ií]a|Comunidad Aut[oó]noma|Regi[oó]n de Murcia|CARM|Guardia Civil|Polic[ií]a Local|Protecci[oó]n Civil|Centro de Salud|Hospital|Instituto|Colegio|Universidad|Federaci[oó]n|Club|Asociaci[oó]n|Balneario|Festival|Certamen|Escenario|Auditorio|Teatro)\s+(?:de\s+)?[A-ZÀ-Ý][\wÀ-ÿ.-]+(?:\s+[A-ZÀ-Ý][\wÀ-ÿ.-]+){0,4}/g) || [];
   for (const term of institutionMatches.slice(0, 10)) addUniqueBoldTerm(terms, term);
-  const addressMatches = contentBlocks.join('\n').match(/\b(?:calle|avenida|plaza|paseo|camino|carretera|ronda|paraje|sal[oó]n|centro|escenario|auditorio|teatro)\s+[A-ZÀ-Ý0-9][\wÀ-ÿ0-9ºª., -]{3,55}/gi) || [];
+  const addressMatches = contentBlocks.join('\n').match(/\b(?:[Cc]alle|[Aa]venida|[Pp]laza|[Pp]aseo|[Cc]amino|[Cc]arretera|[Rr]onda|[Pp]araje|[Ss]al[oó]n|[Cc]entro|[Ee]scenario|[Aa]uditorio|[Tt]eatro)\s+(?:(?:de|del|la|las|los)\s+)*[A-ZÀ-Ý0-9][\wÀ-ÿ0-9ºª-]*(?:\s+(?:(?:de|del|la|las|los)\s+)*[A-ZÀ-Ý0-9][\wÀ-ÿ0-9ºª-]*){0,4}/g) || [];
   for (const term of addressMatches.slice(0, 8)) addUniqueBoldTerm(terms, term);
   const titleTerms = String(article.title || '')
     .split(/\s+(?:y|e|con|para|por|tras|ante|del|de|la|el|los|las|en|a)\s+/i)
@@ -6186,10 +6180,6 @@ function ensureEditorialBoldHighlights(content = [], article = {}, researchItems
     for (let index = 0; index < blocks.length && currentBoldPairs < targetBoldPairs; index += 1) {
       if (applyAt(index, (block) => boldFirstTermInBlock(block, term))) break;
     }
-  }
-
-  for (let index = 0; index < blocks.length && currentBoldPairs < targetBoldPairs; index += 1) {
-    applyAt(index, boldFirstImportantPhraseInBlock);
   }
 
   return blocks;
@@ -7323,9 +7313,8 @@ function normalizeSuggestionStringArray(value) {
 }
 
 function isManualImageAttachment(url, kind = '', name = '') {
-  const text = `${url || ''} ${kind || ''} ${name || ''}`;
-  return /^image\//i.test(String(kind || ''))
-    || /\.(?:jpe?g|png|webp|avif|gif|heic|heif|tiff?)(?:[?#].*)?$/i.test(text);
+  return /^image(?:\/|$)/i.test(String(kind || ''))
+    || [url, name].some(value => /\.(?:jpe?g|png|webp|avif|gif|heic|heif|tiff?)(?:[?#].*)?$/i.test(String(value || '')));
 }
 
 function manualAttachmentIntentText(suggestion) {

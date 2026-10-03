@@ -14,6 +14,16 @@ function extract(name) {
   return generator.slice(start, end + 2);
 }
 
+const imageAttachment=vm.runInNewContext(`(${extract('isManualImageAttachment')})`);
+assert(imageAttachment('https://example.org/portrait.jpg','image','Retrato real para portada'));
+assert(imageAttachment('https://example.org/portrait.jpg?size=1200','','Nombre sin extension'));
+assert(imageAttachment('https://example.org/asset','image/jpeg','Retrato'));
+assert(!imageAttachment('https://example.org/asset.pdf','application/pdf','Bases'));
+assert(!extract('validateCoverBufferForSocialCrops').includes('imageHasHardSplitCardSeam'));
+assert(!extract('mirrorReferenceImageToSupabase').includes('imageHasHardSplitCardSeam'));
+assert(!extract('ensureEditorialBoldHighlights').includes('boldFirstImportantPhraseInBlock'));
+assert(extract('validateCoverBufferForSocialCrops').includes('rostro completo'));
+
 assert(qualifiesEditorialScore(50));
 for (const territory of ['Cieza', 'Molina de Segura', 'Región de Murcia']) {
   const plain = policy.discoveryPriority({territory, title:'Datos de empleo'});
