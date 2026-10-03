@@ -1672,6 +1672,24 @@ function parseMachineDateFromText(value) {
 
 function extractPublishedAtFromSourceHtml(html, title = '', url = '') {
   const raw = String(html || '');
+  // Publication metadata belongs to the article; a page header may show today's date.
+  const metadataDate = extractMetaContent(raw, ['article:published_time', 'datePublished', 'pubdate']);
+  if (/^\d{4}-\d{2}-\d{2}/.test(metadataDate) && Number.isFinite(Date.parse(metadataDate))) {
+    return new Date(metadataDate).toISOString();
+  }
+  for (const script of raw.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const data = JSON.parse(script[1]);
+      const nodes = Array.isArray(data) ? data : [data, ...(Array.isArray(data['@graph']) ? data['@graph'] : [])];
+      for (const node of nodes) {
+        const types = [node?.['@type']].flat();
+        if (!types.some(type => /^(?:NewsArticle|Article|BlogPosting|ReportageNewsArticle)$/.test(type))) continue;
+        if (/^\d{4}-\d{2}-\d{2}/.test(node.datePublished || '') && Number.isFinite(Date.parse(node.datePublished))) {
+          return new Date(node.datePublished).toISOString();
+        }
+      }
+    } catch { /* Other valid date fields can still identify the publication. */ }
+  }
   const articleFocusedPatterns = [
     /publicado\s*:?\s*(?:el\s*)?([0-3]?\d\s*(?:de\s*)?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)\s*,?\s*(?:de\s*)?(?:20\d{2}|\d{2}))/i,
     /publicado\s*:?\s*(?:el\s*)?([0-3]?\d[/.-][01]?\d[/.-](?:20\d{2}|\d{2}))/i,
@@ -1679,7 +1697,7 @@ function extractPublishedAtFromSourceHtml(html, title = '', url = '') {
   ];
   for (const pattern of articleFocusedPatterns) {
     const match = raw.match(pattern);
-    const timestamp = match ? (Date.parse(match[1]) || parseSpanishDateFromText(match[1])) : null;
+    const timestamp = match ? (/^\d{4}-\d{2}-\d{2}/.test(match[1]) ? Date.parse(match[1]) : parseSpanishDateFromText(match[1])) : null;
     if (timestamp) return new Date(timestamp).toISOString();
   }
 
@@ -3471,7 +3489,7 @@ async function fetchInternalLinkCandidates(pool) {
       and slug is not null
       and title !~* '(^\\s*quando\\b|\\bplaybook\\b|\\bmanual\\s+para\\s+CMOs\\b|\\bCMOs\\s+brasileiros\\b)'
     order by coalesce(published_at, created_at) desc
-    limit 24
+    limit 200
     `,
     [],
     'links internos',
@@ -3530,7 +3548,7 @@ ${VISUAL_COVER_INSTRUCTIONS}
 Regras obrigatórias do texto:
 - Todos os campos editoriais em espanhol precisam usar alfabeto latino/espanhol. Nunca misture caracteres de qualquer alfabeto não latino, como árabe, cirílico, grego, georgiano, hebraico, bengalí, devanágari, chinês, japonês ou coreano em títulos, resumo, tags, alt, legenda ou conteúdo.
 - O corpo final precisa mirar cerca de ${EDITORIAL_TARGET_ARTICLE_WORDS} palavras reais em "content" e nunca ficar abaixo de ${EDITORIAL_MIN_ARTICLE_WORDS}, sem contar JSON, metadados, resumo, tags ou referências.
-- Escreva como portal de notícias. Não use fórmula de artigo de opinião, aula, consultoria ou "manual".
+- Escreva notícia profissional: cada parágrafo deve acrescentar um fato, contexto verificado, antecedente concreto ou informação prática diferente. Não preencha a extensão repetindo data/local/horário ou explicando reiteradamente o que a fonte não informa. Para chegar ao mínimo, pesquise contexto diretamente relacionado; não escreva conselhos genéricos, comentários sobre a apuração, previsões sem base ou uma conclusão que repete a abertura. Uma ressalva breve é suficiente quando uma ausência é realmente relevante.
 - A headline precisa ser própria do AS Noticias: não copie a manchete da fonte, não traduza literalmente, não mantenha a mesma estrutura e não use a fonte como sujeito principal quando o fato puder ser contado pelo impacto local.
 - A escrita também precisa ser própria: jornalística, clara e verificável, com tom 50/50 entre formal e natural. Deve soar profissional, mas amigável para moradores e leitores locais.
 - A pauta 1 da lista é a pauta âncora desta tentativa. Use a pauta 1 como assunto principal da matéria. Se a pauta 1 não for publicável, retorne "skip": true. Nunca substitua a pauta 1 por outra pauta da lista.
@@ -3557,7 +3575,7 @@ Regras obrigatórias do texto:
 - Não cite nomes de veículos concorrentes dentro do texto editorial, exceto quando o próprio veículo for o assunto da notícia. Fontes externas ficam apenas em consultedSources/editorial_meta para aparecerem pequenas no final da página.
 - Use negrito Markdown em "content" de forma seletiva para destacar informações principais: nomes de pessoas, instituições, empresas, entidades, eventos, serviços, datas, horários, valores, lugares e dados centrais da notícia. Destaque só a primeira menção útil ou as menções mais importantes; não use negrito em excesso e nunca envolva um link Markdown inteiro em negrito.
 - Dentro de "content", inclua pelo menos 3 hiperlinks internos do AS Noticias quando houver matérias internas disponíveis: um no começo, um no meio e um no fim. Use apenas palavras-chave ou frases que já pertencem naturalmente ao parágrafo. Não crie chamada, não escreva "leia também", não direcione o texto e não acrescente uma seção de links.
-- Estruture "content" com subtítulos H2 em Markdown usando blocos separados que começam com "## ". Use pelo menos 3 subtítulos objetivos e úteis para SEO.
+- Estruture "content" com subtítulos H2 específicos do assunto, em blocos separados que começam com "## ". Evite títulos intercambiáveis como "Qué se sabe y qué falta por confirmar", "Por qué importa" e "Próximos pasos". Use seções com fatos suficientes, não três seções artificiais para repetir um anúncio curto.
 - Cada H2 deve ocupar um bloco sozinho, apenas com o texto do subtítulo. O parágrafo explicativo vem sempre no bloco seguinte, sem começar por "#".
 - Nunca retorne dois H2 seguidos. Nunca coloque parágrafo, frase longa ou corpo da matéria dentro do mesmo bloco do H2.
 - O primeiro bloco de "content" deve ser um parágrafo de abertura jornalístico, não um subtítulo.
@@ -3785,7 +3803,7 @@ Mensaje anterior del sistema si existía: ${cleanMarkdownLabel(skipReason || 'si
 Reglas específicas:
 - No filtres si la pauta merece publicarse; esa decisión ya la tomó el editor al hacer clic.
 - Está prohibido devolver "skip": true por "sem pauta factual concreta", "sin pauta factual", "no_concrete", "abstract_or_non_factual", "sin prioridad editorial suficiente" o motivos equivalentes.
-- La generación explícita salta la valoración de oportunidad, pero no salta el estándar del portal: el cuerpo final debe apuntar a unas ${EDITORIAL_TARGET_ARTICLE_WORDS} palabras reales, nunca bajar de ${EDITORIAL_MIN_ARTICLE_WORDS}, incluir 3 subtítulos H2 y fuente pública directa validada.
+- La generación explícita salta la valoración de oportunidad, pero no salta el estándar del portal: el cuerpo final debe apuntar a unas ${EDITORIAL_TARGET_ARTICLE_WORDS} palabras reales, nunca bajar de ${EDITORIAL_MIN_ARTICLE_WORDS}, incluir secciones específicas con información distinta y fuente pública directa validada.
 - primarySourceUrl y consultedSources deben contener URL pública directa de fuente oficial, medio o publicación social pública que confirme el mismo hecho central. Nunca uses Google News, un archivo interno, un anexo subido, una URL genérica ni una fuente de tema parecido.
 - Redacta una pieza cautelosa y atribuida usando el hecho central de la pauta 1.
 - Si solo hay una fuente pública válida, úsala como fuente principal y deja consultedSources con esa fuente.
@@ -5664,7 +5682,7 @@ async function searchPexelsCoverCandidates(article, researchItems = [], usedCove
       endpoint.searchParams.set('query', query);
       endpoint.searchParams.set('orientation', 'landscape');
       endpoint.searchParams.set('per_page', '8');
-      endpoint.searchParams.set('locale', 'es-ES');
+      endpoint.searchParams.set('locale', 'en-US');
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 12000);
       const response = await fetch(endpoint, {
@@ -5858,15 +5876,15 @@ function validateGeneratedArticleStandard(articleOrPost) {
     return {
       reason: 'article_below_minimum_words',
       detail: `article_below_minimum_words:${wordCount}/${minWords}`,
-      feedback: `El cuerpo generado tiene ${wordCount} palabras y el estándar mínimo del portal es ${minWords}. Reescribe ampliando contexto, impacto local/regional, datos verificados, antecedentes y próximos pasos, sin relleno y manteniendo atribución.`,
+      feedback: `El cuerpo generado tiene ${wordCount} palabras y el estándar mínimo del portal es ${minWords}. Investiga antecedentes y datos adicionales directamente relacionados y verificados. No amplíes repitiendo fechas, consejos genéricos o lo que la fuente no dice; cada párrafo debe aportar información distinta.`,
     };
   }
   const h2Count = countArticleH2Blocks(articleOrPost);
-  if (h2Count < 3) {
+  if (h2Count < 2) {
     return {
       reason: 'article_missing_h2_sections',
-      detail: `article_missing_h2_sections:${h2Count}/3`,
-      feedback: 'El artículo debe incluir al menos 3 subtítulos H2 en bloques separados dentro de content. Reestructura la pieza con secciones claras y párrafos completos debajo de cada H2.',
+      detail: `article_missing_h2_sections:${h2Count}/2`,
+      feedback: 'Organiza los hechos en al menos dos secciones con subtítulos específicos del asunto, sin repetir información para crear apartados.',
     };
   }
   if (!hasDirectPublicArticleReference(articleOrPost) && !isTrustedManualSuggestionArticle(articleOrPost)) {
@@ -5882,21 +5900,6 @@ function validateGeneratedArticleStandard(articleOrPost) {
       reason: `article_text_quality_${textQualityIssue.reason}`,
       detail: `article_text_quality_${textQualityIssue.reason}:${textQualityIssue.field}`,
       feedback: `Hay una frase rota o mal ensamblada en ${textQualityIssue.field}: "${textQualityIssue.sample}". Revisa conectores, preposiciones repetidas y frases incompletas antes de devolver el JSON final.`,
-    };
-  }
-  const coverSource = String(articleOrPost?.editorial_meta?.coverImageSource || '');
-  if (
-    /^(source_image|source_page_image|source_og_image|manual_source_image)$/i.test(coverSource)
-    && isThirdPartyEditorialSource({
-      url: articleOrPost?.editorial_meta?.coverImageOriginalUrl || articleOrPost?.image_url || '',
-      sourceName: articleOrPost?.editorial_meta?.primarySource || articleOrPost?.primarySourceName || '',
-      sourceUrl: articleOrPost?.editorial_meta?.primaryUrl || articleOrPost?.primarySourceUrl || '',
-    })
-  ) {
-    return {
-      reason: 'third_party_raw_cover_image',
-      detail: 'third_party_raw_cover_image',
-      feedback: 'La imagen de portada procede cruda de un medio tercero. Úsala solo como referencia visual y genera o selecciona una foto editorial orgánica propia, sin logos, marcas de agua, textos grandes ni diseño de otro portal.',
     };
   }
   return null;
@@ -6204,24 +6207,6 @@ function escapeRegExp(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-const INTERNAL_LINK_FALLBACK_PHRASES = [
-  'Archena',
-  'Valle de Ricote',
-  'Región de Murcia',
-  'Murcia',
-  'deporte local',
-  'servicios públicos',
-  'comercio local',
-  'turismo',
-  'salud',
-  'fiestas',
-  'agenda local',
-  'Ayuntamiento',
-  'río Segura',
-  'vecinos',
-  'visitantes',
-];
-
 function deriveInternalLinkPhrases(link) {
   const words = stripHtml(link.title || '')
     .toLowerCase()
@@ -6232,16 +6217,19 @@ function deriveInternalLinkPhrases(link) {
   for (let index = 0; index < words.length - 1; index += 1) {
     phrases.push(`${words[index]} ${words[index + 1]}`);
   }
-  return [...new Set([...phrases, ...words.slice(0, 4), ...INTERNAL_LINK_FALLBACK_PHRASES])];
+  return [...new Set([...phrases, ...words.slice(0, 4)])];
 }
 
 function linkExistingPhrase(block, link) {
   const value = String(block || '');
   if (/<a\b/i.test(value) || /\[[^\]]+\]\([^)]+\)/.test(value)) return value;
+  if (/^\s*(?:#|!\[)/.test(value)) return value;
+  const protectedRanges = [...value.matchAll(/\*\*[\s\S]*?\*\*|`[^`]*`/g)].map(match => [match.index, match.index + match[0].length]);
   for (const phrase of deriveInternalLinkPhrases(link)) {
     if (!phrase || phrase.length < 4) continue;
     const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_])(${escapeRegExp(phrase)})(?=$|[^\\p{L}\\p{N}_])`, 'iu');
-    if (pattern.test(value)) {
+    const match = pattern.exec(value);
+    if (match && !protectedRanges.some(([start, end]) => match.index < end && match.index + match[0].length > start)) {
       return value.replace(pattern, (_match, prefix, label) => `${prefix}[${label}](${link.url})`);
     }
   }
@@ -6251,10 +6239,13 @@ function linkExistingPhrase(block, link) {
 function ensureInternalPortalLinks(content, article, internalLinks = []) {
   let portalLinkCount = countPortalLinks(content);
   if (portalLinkCount >= 3 || !internalLinks.length) return content;
+  const usedUrls = new Set([...content.join('\n').matchAll(/\]\((https?:\/\/[^)]+)\)/g)].map(match => match[1]));
   const ranked = [...internalLinks]
+    .filter(link => !usedUrls.has(link.url))
     .map((link) => ({ ...link, score: scoreInternalLink(link, article) }))
+    .filter(link => link.score >= 2)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
+    .slice(0, 12);
   if (!ranked.length) return content;
   if (!content.length) return content;
 
@@ -6272,6 +6263,7 @@ function ensureInternalPortalLinks(content, article, internalLinks = []) {
     if (linkedBlock !== nextContent[slot]) {
       nextContent[slot] = linkedBlock;
       portalLinkCount += 1;
+      usedUrls.add(link.url);
     }
     linkIndex += 1;
   }

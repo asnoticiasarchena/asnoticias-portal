@@ -15,6 +15,17 @@ function extract(name) {
 }
 
 const imageAttachment=vm.runInNewContext(`(${extract('isManualImageAttachment')})`);
+const dateContext=vm.createContext({stripHtml:x=>x.replace(/<[^>]*>/g,''),decodeBasicEntities:x=>x});
+for(const name of ['normalizeTwoDigitYear','buildUtcDate','parseSpanishDateFromText','parseMachineDateFromText','inferPublishedAtFromUrl','extractMetaContent','extractPublishedAtFromSourceHtml']) vm.runInContext(extract(name),dateContext);
+assert.equal(dateContext.extractPublishedAtFromSourceHtml('<header>3 octubre 2026</header><script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2026-10-02T16:00:02+00:00"}</script>'),'2026-10-02T16:00:02.000Z');
+assert.equal(dateContext.extractPublishedAtFromSourceHtml('Publicado: 02/10/2026'),'2026-10-02T00:00:00.000Z');
+assert.equal(dateContext.extractPublishedAtFromSourceHtml('<time datetime="2026-10-02T16:00:02Z">ayer</time>'),'2026-10-02T16:00:02.000Z');
+const linkContext=vm.createContext({stripHtml:x=>x});
+for(const name of ['escapeRegExp','deriveInternalLinkPhrases','linkExistingPhrase']) vm.runInContext(extract(name),linkContext);
+assert.equal(linkContext.linkExistingPhrase('Talleres en **Cieza**.',{title:'Cieza suma agentes',url:'https://example.org/police'}),'Talleres en **Cieza**.');
+assert.equal(linkContext.linkExistingPhrase('Vecinos de Archena aprenderán pintura.',{title:'Investigación sobre cáncer',url:'https://example.org/health'}),'Vecinos de Archena aprenderán pintura.');
+assert.equal(linkContext.linkExistingPhrase('La formación de adultos abre plazo.',{title:'Formación adultos Cieza',url:'https://example.org/adults'}),'La [formación](https://example.org/adults) de adultos abre plazo.');
+assert(extract('searchPexelsCoverCandidates').includes("set('locale', 'en-US')"));
 assert(imageAttachment('https://example.org/portrait.jpg','image','Retrato real para portada'));
 assert(imageAttachment('https://example.org/portrait.jpg?size=1200','','Nombre sin extension'));
 assert(imageAttachment('https://example.org/asset','image/jpeg','Retrato'));
