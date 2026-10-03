@@ -96,7 +96,7 @@ const ctx=vm.createContext({console:{log(){}}, ...policy, EDITORIAL_MAX_ATTEMPTS
   validateAutomaticSourceFreshness:()=>({ok:true}),discoverSecondarySourcesForResearchItem:async()=>[],
   generateArticle:async items=>({title:items[0].title}),isOutOfCoverageLocalTopic:()=>false,
   resolveArticleTerritory:()=> 'Cieza',detectUnsupportedTerritoryDrift:()=>null,
-  hasConcreteAutomationSubject:()=>true,articleAlreadyCovered:()=>false,
+  articleAlreadyCovered:()=>false,
   findActivePostTopicDuplicate:async()=>null,buildTopicDuplicateCandidateFromArticle:()=>({}),
   normalizeArticle:async article=>({...realPost(),title:article.title,image_url:article.title==='Bad cover'?'':realPost().image_url}),
   validateGeneratedArticleStandard:()=>null,evaluateSourceSupport:()=>facts.sourceSupport,
@@ -137,6 +137,12 @@ assert(extract('buildEditorialPrompt').includes('${VISUAL_COVER_INSTRUCTIONS}'))
 assert(!extract('buildEditorialPrompt').includes('IA é último recurso'));
 assert(!generator.includes('function shouldMarkBreaking('));
 assert(!generator.includes('function shouldMarkFeatured('));
+assert(!generator.includes('function hasConcreteAutomationSubject('));
+assert(!generator.includes('AUTOMATION_ABSTRACT_TOPIC_PATTERN'));
+const selectionContext=vm.createContext({hasStrategicPortalRelevance:()=>true,isOutOfCoverageLocalTopic:()=>false});
+vm.runInContext(extract('hasTriageableResearchSubject'),selectionContext);
+assert(selectionContext.hasTriageableResearchSubject({title:'Balance del 112: 424 llamadas por las lluvias en Murcia',description:'Datos oficiales publicados hoy'}));
+assert(selectionContext.hasTriageableResearchSubject({title:'Blanca presenta su agenda cultural',description:'Actividades de hoy y acceso gratuito'}));
 assert(extract('triageResearchItemsWithAi').includes('${CANDIDATE_RUBRIC}'));
 assert(!extract('triageResearchItemsWithAi').includes('una pauta local, curiosa o rutinaria no basta'));
 assert(policy.CANDIDATE_RUBRIC.includes('NO su alcance'));

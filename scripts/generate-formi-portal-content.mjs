@@ -2041,7 +2041,6 @@ function scoreResearchItem(item) {
   else if (CORE_PUEBLOS.has(territoryLabel)) score += 30;
   else if (BROAD_TERRITORIES.has(territoryLabel)) score -= 12;
 
-  if (AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text)) score -= 45;
   if (!hasStrategicPortalRelevance(rawText)) score -= 80;
   if (/newsletter|opini[oó]n|columna|podcast/i.test(text)) score -= 25;
   if (/archdaily|galer[ií]a de edificio|edificio residencial/i.test(text)) score -= 85;
@@ -3092,23 +3091,6 @@ async function dedupeCandidateTopicsForGeneration(pool, items) {
 }
 
 const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|carretera|contrato|adjudica|conservaci[oó]n|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|festival|cartel|programaci[oó]n|m[uú]sica|musical|grupo|banda|actuaci[oó]n|actuaciones|re[uú]ne|reune|cultura|agenda|evento|concierto|cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|educaci[oó]n|ense[ñn]anza|colegio|instituto|universidad|alumnado|alumn(?:o|a|os|as)|estudiantes?|profesorado|docentes?|pisa|lomloe|informe|estudio|ranking|datos?|resultados?|evaluaci[oó]n|evaluaciones|absentismo|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
-const AUTOMATION_ABSTRACT_TOPIC_PATTERN = /(reflexi[oó]n|opini[oó]n|ensayo|manual|gu[ií]a|consejos|tendencias|balance|resumen|historia de|efem[eé]ride|sin fecha|atemporal|rumor|trasciende sin confirmar)/i;
-
-function hasConcreteAutomationSubject(article) {
-  const text = [
-    article.title,
-    article.subtitle,
-    article.summary,
-    article.primarySourceName,
-    article.primarySourceUrl,
-    ...(Array.isArray(article.tags) ? article.tags : []),
-  ].join(' ');
-  const hasConcreteTerm = AUTOMATION_CONCRETE_TOPIC_PATTERN.test(text) || isRegionalEducationOrDataTopic(text);
-  const hasStrategicRelevance = hasStrategicPortalRelevance(text);
-  const isAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !isRegionalEducationOrDataTopic(text);
-  return hasConcreteTerm && hasStrategicRelevance && !isAbstract && !isOutOfCoverageLocalTopic(article);
-}
-
 function hasConcreteResearchSubject(item) {
   const text = [
     item.title,
@@ -3117,8 +3099,7 @@ function hasConcreteResearchSubject(item) {
   ].join(' ');
   const hasConcreteTerm = AUTOMATION_CONCRETE_TOPIC_PATTERN.test(text) || isRegionalEducationOrDataTopic(text);
   const hasStrategicRelevance = hasStrategicPortalRelevance(text);
-  const isAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !isRegionalEducationOrDataTopic(text);
-  return hasConcreteTerm && hasStrategicRelevance && !isAbstract && !isOutOfCoverageLocalTopic(item);
+  return hasConcreteTerm && hasStrategicRelevance && !isOutOfCoverageLocalTopic(item);
 }
 
 function hasTriageableResearchSubject(item) {
@@ -3128,9 +3109,7 @@ function hasTriageableResearchSubject(item) {
     item.link,
   ].join(' ');
   const hasNamedSubject = hasStrategicPortalRelevance(text);
-  const hasBusinessSignal = /(noticia|actualidad|municipal|servicio|deporte|salud|comercio|fiesta|evento|agenda|cine de verano|cine aroca|cartelera|pel[ií]cula|proyecci[oó]n|sesi[oó]n|estreno|empleo|turismo|suceso|aviso|alerta|educaci[oó]n|ense[ñn]anza|colegio|instituto|universidad|alumnado|alumn(?:o|a|os|as)|estudiantes?|profesorado|pisa|lomloe|informe|estudio|ranking|datos?|resultados?|evaluaci[oó]n|ayuntamiento|murcia|archena|molina de segura|valle de ricote)/i.test(text);
-  const isColdAbstract = AUTOMATION_ABSTRACT_TOPIC_PATTERN.test(text) && !hasKnownEnterpriseSubject(text) && !isRegionalEducationOrDataTopic(text);
-  return hasNamedSubject && hasBusinessSignal && !isColdAbstract;
+  return hasNamedSubject && !isOutOfCoverageLocalTopic(item);
 }
 
 function compactResearchItemForAiTriage(item, index) {
@@ -8149,12 +8128,6 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       lastSkipReason = 'unsupported_territory_drift';
       console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada por forçar território sem fonte (${territoryDrift}) em pauta ${resolvedTerritory}: ${article.title || 'sem titulo'}`);
       await markAnchorFailed(`${lastSkipReason}:${territoryDrift}`);
-      continue;
-    }
-    if (!hasConcreteAutomationSubject(article)) {
-      lastSkipReason = 'abstract_or_non_factual_topic';
-      console.log(`Tentativa ${attempt + 1}/${attempts} sem assunto factual/concreto suficiente: ${article.title || 'sem titulo'}`);
-      await markAnchorFailed(lastSkipReason);
       continue;
     }
     if (articleAlreadyCovered(article, recentTopics)) {
