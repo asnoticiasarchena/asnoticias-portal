@@ -1,6 +1,6 @@
 // Runtime-independent editorial policy, shared by Actions and Edge Functions.
 export const EDITORIAL_POLICY = Object.freeze({
-  version: '2026-10-03.3',
+  version: '2026-10-03.4',
   timeZone: 'Europe/Madrid',
   minimumScore: 50,
   minimumWords: 500,
@@ -124,6 +124,16 @@ export function automaticCandidateExclusion(item = {}) {
       && /^(?:MURCIA|CIEZA|ARCHENA|ABAR[AÁ]N|BLANCA)$/i.test(title)) return 'official_notice_without_news_subject';
   return '';
 }
+
+export const CANDIDATE_RUBRIC = `Decide qué pautas merecen verificación y redacción, NO su alcance ni su presencia en el feed.
+Cobertura prioritaria: ${[EDITORIAL_POLICY.coreTerritory, ...EDITORIAL_POLICY.pueblos].join(', ')}. Murcia y Región de Murcia: utilidad o interés regional concreto. España/Europa: relevancia excepcional para esta audiencia.
+Una noticia modesta pero útil es publicable: agenda con fecha/acceso, actividad cultural, deporte local, servicios, empleo, plazos y novedades municipales. No exijas alto impacto, urgencia ni interés masivo a los pueblos cubiertos.
+Prioridad 50-65: hecho local concreto con utilidad limitada; 66-84: utilidad o consecuencia municipal/regional clara; 85-100: hecho excepcional o urgente. Esta prioridad ordena trabajo, NO asigna destaque ni breaking.
+Aprueba candidatos con título, fuente identificable, fecha de hoy en Europe/Madrid y un hecho verificable. Si el resumen es corto, no confundas falta de contexto en el extracto con inexistencia del hecho: la siguiente etapa leerá y verificará la fuente antes de publicar.
+Rechaza hechos antiguos, fuera de cobertura, rumores, publicidad, opiniones sin hecho nuevo, páginas técnicas o galerías sin hecho noticioso. Una noticia local de un municipio no cubierto necesita consecuencia regional real.
+Rechaza duplicados solo del mismo hecho: conserva el mejor candidato de cada grupo. Una previsión nueva, cambio de horario o actualización material no es el balance de un episodio anterior.
+diversityPenalty solo ordena candidatos equivalentes; no justifica descartar noticias útiles porque ya haya otra del mismo municipio o tema.
+No inventes hechos ni fuerces vínculos con Archena. Explica cada aprobación o rechazo con el dato concreto que lo sustenta.`;
 
 export const REACH_RUBRIC = `Evalúa hechos, no palabras clave, y devuelve una ficha de evidencias. No elijas canales.
 La noticia ya pasó la verificación de fuentes, fecha, imagen y duplicados. No la rechaces por ser modesta ni por no merecer portada.

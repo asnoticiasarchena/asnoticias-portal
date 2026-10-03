@@ -137,6 +137,9 @@ assert(extract('buildEditorialPrompt').includes('${VISUAL_COVER_INSTRUCTIONS}'))
 assert(!extract('buildEditorialPrompt').includes('IA é último recurso'));
 assert(!generator.includes('function shouldMarkBreaking('));
 assert(!generator.includes('function shouldMarkFeatured('));
+assert(extract('triageResearchItemsWithAi').includes('${CANDIDATE_RUBRIC}'));
+assert(!extract('triageResearchItemsWithAi').includes('una pauta local, curiosa o rutinaria no basta'));
+assert(policy.CANDIDATE_RUBRIC.includes('NO su alcance'));
 const xml='<alert><info><description>Precipitación acumulada en una hora: 15 mm.</description><onset>2026-10-03T15:00:00+02:00</onset></info></alert>';
 const sourceContext=vm.createContext({...policy,console,normalizePublicUrl:x=>x,isSupabasePostImageUrl:()=>false,
   EDITORIAL_USER_AGENT:'test',fetchWithTimeout:async()=>({ok:true,status:200,headers:{get:()=> 'application/xml'}}),

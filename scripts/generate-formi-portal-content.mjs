@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
-import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS, editorialSourceTime } from '../supabase/functions/_shared/editorial-policy.mjs';
+import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS, editorialSourceTime, CANDIDATE_RUBRIC } from '../supabase/functions/_shared/editorial-policy.mjs';
 import path from 'node:path';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
@@ -3215,22 +3215,9 @@ async function triageResearchItemsWithAi(pool, items, recentTopics = []) {
   const compactItems = ranked.slice(0, maxItems).map(compactResearchItemForAiTriage);
   const recentContext = recentTopics.slice(0, 30).map((title, index) => `${index + 1}. ${title}`).join('\n') || 'Sin temas recientes.';
   const prompt = `
-Actúa como editor jefe de AS Noticias. No escribas artículos. Solo clasifica pautas candidatas para decidir cuáles merecen gastar generación de noticia.
-
-Cobertura editorial:
-- Solo aprueba pautas con prioridad editorial real de al menos ${Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 50}/100; una pauta local, curiosa o rutinaria no basta si no aporta impacto público, relevancia social o interés general claro.
-- Prioridad máxima: Archena.
-- Prioridad alta: Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas y Las Torres de Cotillas.
-- Murcia ciudad y Región de Murcia solo si el tema tiene impacto real para lectores del Valle del Segura o interés regional claro.
-- Aprueba como factual una apertura comercial concreta en un pueblo cubierto, un casting/rodaje con fecha o mes definido en la Región, avisos AEMET vigentes, servicios municipales, eventos locales con fecha y datos económicos recientes con fuente pública.
-- Aprueba como factual informes, rankings o resultados educativos recientes, como PISA o LOMLOE, cuando hablen de la Región de Murcia, Murcia o España con fuente pública directa.
-- España y Europa solo si es una noticia fuerte, factual, relevante o curiosa para la audiencia local.
-- Rechaza noticias locales de municipios fuera de la lista cuando sean obras, fiestas, tráfico, sucesos menores o agenda sin impacto regional.
-- Rechaza duplicados solo cuando el mismo hecho ya esté cubierto en AS Noticias o cuando haya dos candidatos sobre el mismo hecho; en ese caso debe quedar aprobado el mejor candidato, no rechazar todo el grupo.
-- Rechaza galerías puras sin hecho noticioso, titulares genéricos, agregadores sin asunto claro, opinión, efemérides flojas y temas sin fecha/fuente concreta.
-- Rechaza pautas antiguas: para publicación automática la fecha real de la fuente debe ser de hoy en Europe/Madrid.
-- No fuerces Archena ni ningún pueblo si la fuente no lo sustenta.
-- Si una pauta llega con "diversityPenalty" mayor que 0, trátala con más exigencia: solo apruébala si el hecho es claramente relevante, reciente y aporta algo que no esté dominando ya el portal.
+Actúa como editor de selección de AS Noticias. No escribas artículos.
+${CANDIDATE_RUBRIC}
+Fecha actual: ${editorialSourceTime(new Date().toISOString())}.
 
 Devuelve JSON válido con este formato:
 {
@@ -3299,10 +3286,10 @@ ${recentContext}
           territory: normalizeTerritoryLabel(decision.territory || item.territory || inferItemTerritory(item)) || item.territory,
           category: mapTopicToDbCategory([decision.category, item.category, item.title, item.description].filter(Boolean).join(' ')),
           aiTriagePriority: priority,
-          aiTriageReason: cleanMarkdownLabel(decision.reason || '', '').slice(0, 300),
+          aiTriageReason: cleanShortArticleTextField(decision.reason || '').slice(0, 300),
         });
       } else {
-        rejectedSuggestions.push([item, `ai_triage_rejected:${cleanMarkdownLabel(decision.reason || 'sin prioridad editorial suficiente', '').slice(0, 180)}`]);
+        rejectedSuggestions.push([item, `ai_triage_rejected:${cleanShortArticleTextField(decision.reason || 'sin hecho publicable identificado').slice(0, 300)}`]);
       }
     }
 
@@ -3311,6 +3298,7 @@ ${recentContext}
       console.log(`Triagem GPT aprovou: ${item.aiTriagePriority}/100 - ${item.territory} - ${item.title}${item.aiTriageReason ? ` (${item.aiTriageReason})` : ''}`);
     }
     for (const [item, reason] of rejectedSuggestions) {
+      console.log(`Triagem GPT rejeitou: ${item.title} (${reason})`);
       if (item?.suggestionId) await markManualSuggestionFailed(pool, item.suggestionId, reason);
     }
     return approved.sort((a, b) => (b.aiTriagePriority || 0) - (a.aiTriagePriority || 0));
