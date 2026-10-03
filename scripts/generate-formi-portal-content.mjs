@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
-import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration } from '../supabase/functions/_shared/editorial-policy.mjs';
+import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS } from '../supabase/functions/_shared/editorial-policy.mjs';
 import path from 'node:path';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
@@ -1006,29 +1006,6 @@ function findPublishedTopicDuplicate(item, recentTopics) {
     item.sourceName,
   ].filter(Boolean).join(' ');
   return recentTopics.find((topic) => isStrongPublishedTopicDuplicate(itemText, topic)) || '';
-}
-
-function isSameCandidateTopic(a, b) {
-  const aUrl = normalizePublicUrl(a?.link || a?.sourceUrl);
-  const bUrl = normalizePublicUrl(b?.link || b?.sourceUrl);
-  if (aUrl && bUrl && aUrl === bUrl) return true;
-  const aText = `${a?.title || ''} ${a?.description || ''}`;
-  const bText = `${b?.title || ''} ${b?.description || ''}`;
-  const aEventKey = topicEventKey(`${aText} ${aUrl}`);
-  const bEventKey = topicEventKey(`${bText} ${bUrl}`);
-  if (aEventKey && bEventKey && aEventKey === bEventKey) return true;
-  const aTerritory = normalizeTerritoryLabel(a?.territory || inferItemTerritory(a));
-  const bTerritory = normalizeTerritoryLabel(b?.territory || inferItemTerritory(b));
-  const sameTerritory = aTerritory && bTerritory && aTerritory === bTerritory;
-  if (sameTerritory) {
-    const aTokens = getTopicDedupTokens(aText);
-    const bTokens = getTopicDedupTokens(bText);
-    const bSet = new Set(bTokens);
-    const sharedTokens = aTokens.filter((token) => bSet.has(token));
-    const overlapRatio = sharedTokens.length / Math.max(1, Math.min(aTokens.length, bTokens.length));
-    if (sharedTokens.length >= 3 && (overlapRatio >= 0.42 || hasSharedConcreteAnchor(aTokens, bTokens))) return true;
-  }
-  return isStrongPublishedTopicDuplicate(aText, bText);
 }
 
 function getUrlHostname(value) {
@@ -3100,31 +3077,16 @@ function articleAlreadyCovered(article, recentTopics) {
 }
 
 async function dedupeCandidateTopicsForGeneration(pool, items) {
-  const clusters = [];
+  // Only identical source URLs are conclusive before reading the articles.
+  // Topic similarity is assessed by triage and the verified-post duplicate guard.
+  const sources = new Map();
   for (const item of items) {
-    let cluster = clusters.find((candidateCluster) => candidateCluster.some((candidate) => isSameCandidateTopic(candidate, item)));
-    if (!cluster) {
-      cluster = [];
-      clusters.push(cluster);
-    }
-    cluster.push(item);
+    const url = normalizePublicUrl(item.link || item.sourceUrl);
+    if (!url) continue;
+    const existing = sources.get(url);
+    if (!existing || scoreResearchItem(item) > scoreResearchItem(existing)) sources.set(url, item);
   }
-
-  const selected = [];
-  for (const cluster of clusters) {
-    const rankedCluster = [...cluster].sort((a, b) => {
-      const sourceTierDelta = scoreSourceTier(b?.sourceTier) - scoreSourceTier(a?.sourceTier);
-      if (sourceTierDelta) return sourceTierDelta;
-      return scoreResearchItem(b) - scoreResearchItem(a);
-    });
-    const winner = rankedCluster[0];
-    selected.push(winner);
-    for (const loser of rankedCluster.slice(1)) {
-      if (!loser?.suggestionId) continue;
-      await markManualSuggestionFailed(pool, loser.suggestionId, `duplicate_candidate_kept:${winner.title || winner.link || 'selected_candidate'}`);
-    }
-  }
-  return selected.sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
+  return [...sources.values()].sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
 }
 
 const AUTOMATION_CONCRETE_TOPIC_PATTERN = /(ayuntamiento|municipal|pleno|obra|servicio|aviso|alerta|suceso|polic[ií]a|guardia civil|112|accidente|incendio|rescate|tr[aá]fico|carretera|contrato|adjudica|conservaci[oó]n|corte|salud|sanidad|hospital|centro de salud|deporte|f[uú]tbol|club|campeonato|carrera|fiesta|feria|festival|cartel|programaci[oó]n|m[uú]sica|musical|grupo|banda|actuaci[oó]n|actuaciones|re[uú]ne|reune|cultura|agenda|evento|concierto|cine de verano|cine aroca|cartelera|pel[ií]cula|peliculas|películas|proyecci[oó]n|sesi[oó]n|estreno|educaci[oó]n|ense[ñn]anza|colegio|instituto|universidad|alumnado|alumn(?:o|a|os|as)|estudiantes?|profesorado|docentes?|pisa|lomloe|informe|estudio|ranking|datos?|resultados?|evaluaci[oó]n|evaluaciones|absentismo|comercio|empleo|empresa|hosteler[ií]a|turismo|ayuda|subvenci[oó]n|convocatoria|inversi[oó]n|abre|abierto|renueva|presenta|anuncia|publica|convoca|aprueba|inicia|finaliza|suspende|cancela)/i;
@@ -3176,7 +3138,7 @@ function compactResearchItemForAiTriage(item, index) {
   return {
     id: String(index + 1),
     url,
-    title: cleanMarkdownLabel(item?.title || item?.sourceTitle || '', '').slice(0, 180),
+    title: cleanShortArticleTextField(item?.title || item?.sourceTitle || '').slice(0, 180),
     sourceName: cleanMarkdownLabel(item?.sourceName || '', '').slice(0, 80),
     sourceTier: String(item?.sourceTier || '').slice(0, 40),
     territory: territory || 'Interés general',
@@ -3184,7 +3146,8 @@ function compactResearchItemForAiTriage(item, index) {
     score: Math.round(scoreResearchItem(item)),
     diversityPenalty: Number.isFinite(item?.diversityPenalty) ? Math.round(item.diversityPenalty) : 0,
     publishedAt: publishedAt ? new Date(publishedAt).toISOString() : '',
-    summary: cleanMarkdownLabel(item?.description || item?.sourceDescription || '', '').slice(0, 280),
+    summary: cleanShortArticleTextField(item?.description || item?.sourceDescription || '').slice(0, 800),
+    sourceExcerpt: cleanShortArticleTextField(item?.sourceArticleText || '').slice(0, 2000),
   };
 }
 
@@ -5024,20 +4987,10 @@ Datos de la imagen:
 URL: ${candidate.url || ''}
 Leyenda/metadatos: ${candidate.caption || ''}
 Fuente: ${candidate.sourceName || ''} ${candidate.sourceUrl || ''}
+Función: ${candidate.source === 'pexels_contextual_image' ? 'Pexels/recurso contextual' : 'Documental/fuente'}
 
 Reglas:
-- Acepta solo si la imagen representa directamente el hecho central, la persona, el lugar, el objeto o la acción de la noticia.
-- Rechaza si parece foto de otra noticia, anuncio, motor/coche, deporte, comida, salud, cartelera u otro tema no mencionado por el artículo.
-- Rechaza si es logo, icono, banner, card, flyer, collage, screenshot, publicidad o imagen genérica.
-- Si la fuente es subject_visual_search_image, acepta solo si la imagen se relaciona con el asunto concreto buscado. No basta que comparta una palabra, una persona o un municipio si la escena visual no representa el hecho central.
-- Si la fuente es ai_public_visual_image, aplica el mismo criterio de búsqueda visual pública: debe representar el asunto, persona, institución, lugar, evento, equipo, producto, objeto o acción de la noticia, con buena calidad y proporción usable. Rechaza coincidencias flojas, solo territoriales o basadas en una palabra suelta.
-- Si la fuente es public_subject_image, acepta una imagen pública real del asunto, lugar, institución, persona, evento u objeto citado. Para temas municipales/administrativos rutinarios, una foto real del ayuntamiento, sede, plaza o municipio citado es preferible a documentos falsos o IA, pero solo si no contradice el asunto de la noticia.
-- Si la fuente es Pexels o stock_contextual, acepta una fotografía real contextual cuando representa de forma limpia la categoría, el lugar general o la acción principal de la noticia sin inventar identidades, logos, equipos, marcadores ni detalles factuales.
-- Si la noticia nombra a una persona, artista, político, deportista, equipo, evento concreto, institución u organismo reconocible, acepta solo una imagen real o pública directamente ligada a ese sujeto. Rechaza paisajes, plazas, valles o fotos solo territoriales aunque el municipio coincida.
-- Para artistas/personas, la portada debe mostrar a esa persona o material visual directamente vinculado a su actuación/obra. No sustituyas a la persona por una foto bonita del pueblo.
-- Para instituciones u órganos, prioriza sede, edificio, fachada, acto público o escena real de atención/servicio. Rechaza logos aislados como portada.
-- Para una ampliación industrial o noticia de una empresa, muestra la fábrica, instalaciones, producción o producto relacionado. Un retrato de una persona no sustituye a la empresa cuando la persona no es el sujeto de la noticia.
-- Para eventos, deportes, sucesos o temas sensibles, la imagen debe representar el hecho o su contexto visual directo. No aceptes una imagen solo porque comparta una palabra, una fuente o el mismo lugar.
+${VISUAL_COVER_INSTRUCTIONS}
 
 Devuelve solo JSON:
 {"ok":true|false,"reason":"motivo breve en español"}
@@ -5755,65 +5708,32 @@ function articleRequiresConcreteCoverBeforeAi(article = {}) {
     || articleLooksTooSpecificForStockCover(article);
 }
 
-function buildPexelsCoverQueries(article = {}, researchItems = []) {
-  const queries = [];
-  const add = (value) => {
-    const cleaned = cleanMarkdownLabel(value, '')
-      .replace(/\b(noticia|noticias|regi[oó]n|region|seg[uú]n|hoy|ayer|ma[ñn]ana)\b/gi, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (cleaned.length >= 4 && !queries.some((query) => normalizeText(query) === normalizeText(cleaned))) {
-      queries.push(cleaned);
-    }
-  };
-
-  const text = normalizeText([
-    article.title,
-    article.subtitle,
-    article.summary,
-    article.categoryTopic,
-    ...(Array.isArray(article.tags) ? article.tags : []),
-  ].filter(Boolean).join(' '));
-  if (isEducationalOpportunityArticle(article, researchItems)) {
-    add('adult education classroom');
-    add('adult students exam classroom');
-  }
-  if (isMunicipalAdministrativeArticle(article, researchItems)) {
-    add('ayuntamiento pueblo España');
-    add('edificio municipal España');
-    add('administración municipal España');
-    add('oficina municipal España');
-    add('pueblo español ayuntamiento');
-  }
-  if (/\b(formaci[oó]n profesional|fp|alumnado|aula|educaci[oó]n|curso|estudiantes)\b/.test(text)) add('aula formación profesional España');
-  if (/\b(salud|sanidad|hospital|embarazo|alcohol fetal|prevenci[oó]n)\b/.test(text)) add('salud pública España');
-  if (/\b(murcia|regi[oó]n de murcia|carm)\b/.test(text)) add('Murcia España ciudad');
-  if (/\b(archena|valle de ricote|segura)\b/.test(text)) add('Murcia pueblo España');
-  if (/\b(empresa|comercio|supermercado|empleo|turismo|hosteler[ií]a)\b/.test(text)) add('comercio local España');
-  if (/\b(tecnolog[ií]a|ia|inteligencia artificial|ciberseguridad|digital)\b/.test(text)) add('tecnología aula España');
-  if (/\b(fiesta|feria|cultura|concierto|m[uú]sica)\b/.test(text)) add('fiesta local España');
-  if (/\b(trump|estados unidos|eeuu)\b/.test(text)) add('Donald Trump');
-
-  const subjects = extractNamedSubjects([
-    article.title,
-    article.summary,
-    ...(researchItems || []).map((item) => item?.title || ''),
-  ].join(' ')).slice(0, 2);
-  for (const subject of subjects) {
-    if (!/(as noticias|regi[oó]n de murcia|murcia|espa[ñn]a)/i.test(subject)) add(subject);
-  }
-
-  // Territory is useful only after the subject/action searches. Otherwise a
-  // generic city result can consume the whole Pexels candidate budget.
-  const territory = normalizeTerritoryLabel(article?.editorial_meta?.territory || article?.territory || (Array.isArray(article.tags) ? article.tags.find((tag) => TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(tag))) : ''), '');
-  if (territory && territory !== 'Interés general') add(`${territory} Murcia España`);
-
-  return queries.slice(0, 5);
+async function buildPexelsCoverQueries(article = {}) {
+  if (!OPENAI_API_KEY) return [];
+  const response = await fetchOpenAiWithRetry('Termos para fotografia real de recurso', 'https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {Authorization: `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      model: OPENAI_SEARCH_MODEL,
+      reasoning_effort: OPENAI_SEARCH_REASONING_EFFORT,
+      response_format: {type: 'json_object'},
+      messages: [
+        {role: 'system', content: VISUAL_SEARCH_INSTRUCTIONS},
+        {role: 'user', content: JSON.stringify({title:article.title,summary:article.summary,subtitle:article.subtitle})},
+      ],
+    }),
+  }, OPENAI_TEXT_RETRY_ATTEMPTS);
+  const payload = await response.json();
+  const result = JSON.parse(payload.choices?.[0]?.message?.content || '{}');
+  return [...new Set((Array.isArray(result.queries) ? result.queries : [])
+    .filter(query => typeof query === 'string')
+    .map(query => query.replace(/\s+/g, ' ').trim())
+    .filter(query => query.length >= 4 && query.length <= 80))].slice(0, 3);
 }
 
 async function searchPexelsCoverCandidates(article, researchItems = [], usedCoverImageKeys = new Set()) {
   if (!PEXELS_API_KEY) return [];
-  const queries = buildPexelsCoverQueries(article, researchItems);
+  const queries = await buildPexelsCoverQueries(article, researchItems);
   const candidates = [];
   const seen = new Set();
 
@@ -7145,7 +7065,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   if (referenceCover) return referenceCover;
 
   const pexelsCandidates = await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
-  const fallbackPexelsCover = await tryUseRawCoverCandidates(pexelsCandidates, 'Usou imagem contextual do Pexels como fallback antes da IA');
+  const fallbackPexelsCover = await tryUseRawCoverCandidates(pexelsCandidates, 'Usou fotografia real contextual do Pexels');
   if (fallbackPexelsCover) return fallbackPexelsCover;
   // No synthetic cover fallback: a missing real photo requires editorial review.
   return { url: '', caption: '', source: 'missing_real_photo', originalUrl: '' };

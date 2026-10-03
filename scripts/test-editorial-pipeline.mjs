@@ -117,4 +117,18 @@ assert.deepEqual(failures,[{id:'1',reason:'cover_fallback_failed'}]);
 assert(extract('generatePostFromManualSuggestion').includes("if (disposition === 'blocked')"));
 assert(extract('fetchTodayRadarSuggestions').includes('and score >= $2'));
 assert(extract('fetchPendingAutomatedArrivalSuggestions').includes('and score >= $1'));
+const candidateContext = vm.createContext({normalizePublicUrl:x=>x,scoreResearchItem:item=>item.score || 50});
+vm.runInContext(extract('dedupeCandidateTopicsForGeneration'),candidateContext);
+const weatherCandidates=[
+  {link:'https://example.org/forecast',title:'La Aemet avisa de lo que viene este fin de semana tras la alerta roja',score:50},
+  {link:'https://example.org/recap',title:'Alerta roja: el temporal deja más de 100 litros y 301 llamadas al 112',score:50},
+];
+assert.equal((await candidateContext.dedupeCandidateTopicsForGeneration({},weatherCandidates)).length,2,'Different facts about the same weather episode reach editorial triage');
+assert.equal((await candidateContext.dedupeCandidateTopicsForGeneration({},[weatherCandidates[0],weatherCandidates[0]])).length,1);
+const visualContext=vm.createContext({...policy,OPENAI_API_KEY:'mock',OPENAI_SEARCH_MODEL:'mock',OPENAI_SEARCH_REASONING_EFFORT:'low',OPENAI_TEXT_RETRY_ATTEMPTS:1,
+  fetchOpenAiWithRetry:async(_,__,request)=>{const input=JSON.parse(request.body);assert.equal(input.messages[0].content,policy.VISUAL_SEARCH_INSTRUCTIONS);return {json:async()=>({choices:[{message:{content:'{"queries":["rain wet pavement","rain wet pavement","storm clouds"]}'}}]})};},
+});
+vm.runInContext(extract('buildPexelsCoverQueries'),visualContext);
+assert.deepEqual(Array.from(await visualContext.buildPexelsCoverQueries({title:'Aviso por lluvias'})),['rain wet pavement','storm clouds']);
+assert(extract('validateRawCoverCandidateRelevance').includes('${VISUAL_COVER_INSTRUCTIONS}'));
 console.log('PASS: shared policy, midnight/date/score boundaries, real-cover regressions, review/schedule safety, candidate continuation, evidence-based reach and all channel levels.');
