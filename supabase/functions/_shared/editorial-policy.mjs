@@ -1,6 +1,6 @@
 // Runtime-independent editorial policy, shared by Actions and Edge Functions.
 export const EDITORIAL_POLICY = Object.freeze({
-  version: '2026-10-03.6',
+  version: '2026-10-03.7',
   timeZone: 'Europe/Madrid',
   minimumScore: 50,
   minimumWords: 500,
@@ -157,12 +157,40 @@ export function channelsForReach(reach) {
 }
 
 export function automaticCandidateExclusion(item = {}) {
-  const url = String(item.source_url || item.sourceUrl || item.link || '');
+  const url = String(item.source_url || item.sourceUrl || item.link || item.editorial_meta?.primaryUrl || '');
   const title = String(item.title || '').trim();
+  const weather = officialWeatherBulletin(item);
+  if (weather?.severity === 'yellow' && weather.zone !== '733003') return 'routine_weather_outside_core';
+  if (/^https?:\/\/(?:www\.)?aemet\.es\//i.test(url) && /\/observacion\/|ultimosdatos/i.test(url)) return 'weather_observation_not_news';
   if (/\.(?:tar\.gz|zip|tgz)(?:[?#]|$)/i.test(url)) return 'technical_source_bundle';
   if (/boe\.es\/.*[?&]id=BOE-B-/i.test(url)
       && /^(?:MURCIA|CIEZA|ARCHENA|ABAR[AÁ]N|BLANCA)$/i.test(title)) return 'official_notice_without_news_subject';
   return '';
+}
+
+// CAP filenames identify zone and validity day independently of issue time and hazard.
+export function officialWeatherBulletin(item = {}) {
+  const source = String(item.source_url || item.sourceUrl || item.link || item.editorial_meta?.primaryUrl || '');
+  let url;
+  try { url = new URL(source); } catch { return null; }
+  if (!/(^|\.)aemet\.es$/i.test(url.hostname)) return null;
+  const match = url.pathname.match(/Z_CAP_C_LEMM_(\d{4})(\d{2})(\d{2})\d{6}_AFAZ(73300[1-5])(?:PRP[12]|TOTO|V[IM]EN|TMAX|TMIN|NEVI)(\d{2})\d{2}\.xml$/i);
+  if (!match) return null;
+  const title = String(item.title || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const severity = /\b(?:rojo|roja)\b/.test(title) ? 'red' : /\bnaranja\b/.test(title) ? 'orange' : /\bamarill[oa]\b/.test(title) ? 'yellow' : '';
+  if (!severity) return null;
+  const issued = Date.UTC(Number(match[1]),Number(match[2])-1,Number(match[3]));
+  const valid = new Date(Date.UTC(Number(match[1]),Number(match[2])-1,Number(match[5])));
+  if (valid.getTime() < issued-86400000) valid.setUTCMonth(valid.getUTCMonth()+1);
+  return {zone:match[4],severity,day:valid.toISOString().slice(0,10)};
+}
+
+export function sameOfficialWeatherEpisode(candidate, existing) {
+  const left = officialWeatherBulletin(candidate), right = officialWeatherBulletin(existing);
+  if (!left || !right || left.zone !== right.zone) return false;
+  const rank = {yellow:1,orange:2,red:3};
+  if (rank[left.severity] > rank[right.severity]) return false;
+  return left.day === right.day;
 }
 
 export const CANDIDATE_RUBRIC = `Decide qué pautas merecen verificación y redacción, NO su alcance ni su presencia en el feed.
@@ -172,6 +200,7 @@ Prioridad 50-65: hecho local concreto con utilidad limitada; 66-84: utilidad o c
 Aprueba candidatos con título, fuente identificable, fecha de hoy en Europe/Madrid y un hecho verificable. Si el resumen es corto, no confundas falta de contexto en el extracto con inexistencia del hecho: la siguiente etapa leerá y verificará la fuente antes de publicar.
 Rechaza hechos antiguos, fuera de cobertura, rumores, publicidad, opiniones sin hecho nuevo, páginas técnicas o galerías sin hecho noticioso. Una noticia local de un municipio no cubierto necesita consecuencia regional real.
 Rechaza duplicados solo del mismo hecho: conserva el mejor candidato de cada grupo. Una previsión nueva, cambio de horario o actualización material no es el balance de un episodio anterior.
+Los boletines CAP de lluvia y tormenta del mismo episodio no son noticias independientes. Un cambio de archivo, hora de emisión o prórroga sin agravamiento se incorpora al seguimiento, sin otra publicación. Los amarillos rutinarios fuera de la Vega del Segura no justifican noticias autónomas para esta cobertura; conserva avisos graves e incidencias concretas.
 diversityPenalty solo ordena candidatos equivalentes; no justifica descartar noticias útiles porque ya haya otra del mismo municipio o tema.
 No inventes hechos ni fuerces vínculos con Archena. Explica cada aprobación o rechazo con el dato concreto que lo sustenta.`;
 
@@ -185,6 +214,7 @@ Escalas de 0 a 3:
 - urgency: 0 sin urgencia; 1 interés de agenda; 2 plazo próximo o decisión importante sin efecto inmediato; 3 obliga a actuar ahora ante un hecho en curso.
 Incluye utilityEvidence, impactEvidence, noveltyEvidence y urgencyEvidence: datos breves presentes en el texto. Sin datos, puntúa 0. No inventes afectados, plazos, riesgos ni magnitudes.
 immediateEffect solo es true si hay un efecto inmediato concreto (evacuación, corte activo, retirada sanitaria urgente, cierre vigente, emergencia en curso o decisión excepcional con efecto ahora). Ni "alerta", ni "policía", ni una cifra grande bastan.
+Un boletín amarillo aislado, sin incidencias ni servicios afectados, no tiene por sí solo impacto 2 ni utilidad 2. Lluvia y tormenta de un mismo episodio son seguimiento, no novedades separadas. Las incidencias verificadas, cierres o aumentos de nivel sí pueden justificar nueva difusión.
 invalidReason queda vacío salvo problema claro: out_of_coverage, unsubstantiated, expired, cancelled o no_news_fact; explica la evidencia. Un acto celebrado hoy con balance útil NO está caducado; una cancelación nueva puede ser información útil.
 Ejemplos: actividad local con fecha y acceso = utilidad 1, novedad 2; nuevos agentes o convocatoria laboral municipal = utilidad 2, impacto 2; subvención rutinaria no es hito; gran infraestructura o logro cultural/deportivo excepcional local puede tener impacto 3 sin urgencia; evacuación activa recién anunciada = utilidad 3, impacto 3, urgencia 3.
 La ausencia de urgencia no hace silenciosa una noticia útil. No conviertas toda agenda o nota municipal en destacado. No hay cuotas que obliguen a llenar el feed.

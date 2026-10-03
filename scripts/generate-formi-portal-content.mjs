@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
-import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS, editorialSourceTime, CANDIDATE_RUBRIC, editorialTopicText, approvedRecovery } from '../supabase/functions/_shared/editorial-policy.mjs';
+import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS, editorialSourceTime, CANDIDATE_RUBRIC, editorialTopicText, approvedRecovery, officialWeatherBulletin, sameOfficialWeatherEpisode } from '../supabase/functions/_shared/editorial-policy.mjs';
 import path from 'node:path';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
@@ -2891,6 +2891,16 @@ async function fetchRecentTopics(pool) {
 
 async function findActivePostTopicDuplicate(pool, post) {
   if (!pool || !post) return null;
+  if (officialWeatherBulletin(post)) {
+    const {rows} = await queryWithRetry(pool,
+      `select id,title,editorial_meta from public.posts where deleted_at is null
+       and status in ('draft','pending_review','scheduled','published')
+       and created_at >= now() - interval '7 days'
+       and editorial_meta->>'primaryUrl' like '%aemet.es/%/cap/%'`,
+      [], 'episodios CAP ya cubiertos');
+    const duplicate = rows.find(existing => sameOfficialWeatherEpisode(post, existing));
+    if (duplicate) return duplicate;
+  }
   try {
     const { rows } = await queryWithRetry(pool,
       `

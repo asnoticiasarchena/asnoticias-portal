@@ -1,3 +1,5 @@
+import { sameOfficialWeatherEpisode } from './editorial-policy.mjs';
+
 type SupabaseClientLike = {
   from: (table: string) => any;
 };
@@ -450,6 +452,7 @@ function duplicateReason(candidate: DuplicateCandidate, post: ExistingPortalPost
   const postText = postSubjectText(post);
 
   if (sourceUrlAlreadyUsed(candidate, post)) return { reason: "source_url_already_used", score: 1 };
+  if (sameOfficialWeatherEpisode(candidate, post)) return { reason: 'same_official_weather_episode', score: 1 };
   if (normalizeText(candidateTitle).length > 20 && normalizeText(candidateTitle) === normalizeText(post.title)) {
     return { reason: "same_normalized_headline", score: 1 };
   }

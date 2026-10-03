@@ -7,6 +7,7 @@ import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
 import { pgPoolConfig } from '../_database.js';
 import { readEnv, readUrlEnv } from '../_env.js';
+import { buildStorritoVideoStoryHtml } from '../_storrito-story.mjs';
 import {
   demoArtalyPlacement,
   resolveContextualSponsorForPost,
@@ -2395,11 +2396,9 @@ async function publishGeneratedReelToInstagramApi(suggestion: any, contentType: 
 async function publishGeneratedReelStoryWithStorrito(suggestion: any, retryIndex = 0) {
   const mediaUrl = compactText(suggestion?.generated_reel_url);
   if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en Stories.');
-  const storyPostUuid = deterministicUuid(`asnoticias-storrito-reel-story:${suggestion.id}:${retryIndex}:${Date.now()}`);
-  const html = `<insta-story>
-    <video src="${escapeHtmlAttribute(mediaUrl)}" autoplay muted loop playsinline style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover"></video>
-    ${storritoLinkStickerMarkup(buildSuggestionPostUrl(suggestion), { hasSponsor: hasGeneratedReelSponsor(suggestion) })}
-  </insta-story>`;
+  const storyPostUuid = deterministicUuid(`asnoticias-storrito-reel-story:video-v2:${suggestion.id}:${mediaUrl}`);
+  const html = buildStorritoVideoStoryHtml(mediaUrl,
+    storritoLinkStickerMarkup(buildSuggestionPostUrl(suggestion), { hasSponsor: hasGeneratedReelSponsor(suggestion) }));
   await storritoRpc('schedule-instagram-story', {
     html,
     instagramUsername: storritoInstagramUsername,
