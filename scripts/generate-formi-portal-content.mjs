@@ -6829,25 +6829,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   };
   const tryUseRawCoverCandidate = async (candidate, label, options = {}) => {
     if (!candidate?.url) return null;
-    const directSubjectRequired = articleRequiresDirectSubjectCover(article, researchItems);
-    const candidateSource = [candidate.source, candidate.sourceTier, candidate.sourceName].filter(Boolean).join(' ');
-    if (
-      directSubjectRequired
-      && !isMunicipalAdministrativeArticle(article, researchItems)
-      && !isEducationalOpportunityArticle(article, researchItems)
-      && /pexels_contextual_image|stock_contextual/i.test(candidateSource)
-    ) {
-      console.log(`${label}: Pexels/stock rejeitado porque a pauta exige imagem direta do sujeito, não recurso genérico: ${candidate.url}`);
-      return null;
-    }
-    if (
-      directSubjectRequired
-      && candidateIsOnlyLooseTerritoryMatch(candidate, article, researchItems)
-      && !isMunicipalAdministrativeArticle(article, researchItems)
-    ) {
-      console.log(`${label}: imagem rejeitada por ser só correspondência territorial, sem sujeito concreto da pauta: ${candidate.url}`);
-      return null;
-    }
+    // Documentary versus contextual suitability is decided by the shared visual policy.
     if (!shouldUseCandidateAsRawCover(candidate)) {
       console.log(`${label}: imagem rejeitada pelo padrão visual do portal: ${candidate.url}`);
       return null;
@@ -7427,7 +7409,7 @@ function applyManualAttachmentDirectivesToArticle(article, researchItem, suggest
       visualReferences,
       imagePrompt: [
         article.imagePrompt,
-        'La redacción adjuntó imágenes sin indicar portada ni cuerpo. Interpreta cuál funciona mejor como referencia visual; si ninguna sirve como portada directa, úsala solo como briefing para crear una portada editorial 16:9 limpia y contextual.',
+        'La redacción adjuntó imágenes sin indicar portada ni cuerpo. Selecciona una fotografía real pertinente; si ninguna sirve, busca una fotografía real de la fuente o de Pexels. Nunca sintetices una portada.',
       ].filter(Boolean).join('\n\n'),
     };
   }

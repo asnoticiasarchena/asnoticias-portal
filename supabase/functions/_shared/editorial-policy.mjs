@@ -1,6 +1,6 @@
 // Runtime-independent editorial policy, shared by Actions and Edge Functions.
 export const EDITORIAL_POLICY = Object.freeze({
-  version: '2026-10-03.5',
+  version: '2026-10-03.6',
   timeZone: 'Europe/Madrid',
   minimumScore: 50,
   minimumWords: 500,
@@ -27,6 +27,7 @@ export const VISUAL_COVER_INSTRUCTIONS = `Evalúa la fotografía según su funci
 - Usa fotografías reales: primero la fuente o una referencia directa del asunto; Pexels es la alternativa contextual. Nunca crees una portada con IA. Solo se permite editar una fotografía existente para encuadre, tamaño o mejora, sin inventar hechos, personas ni lugares. Conserva procedencia y créditos internamente, no en las leyendas públicas.
 - Documental/fuente: debe mostrar el sujeto central real o un contexto directamente relacionado, sin confundir hechos, identidades ni lugares.
 - Pexels/recurso contextual: puede mostrar la acción u objeto principal sin ser del municipio ni del episodio concreto. Una foto de lluvia sirve para una previsión; una ciudad soleada no. Se presentará como fotografía de recurso, nunca como prueba del suceso. No exijas que una foto contextual muestre un aviso o documento.
+- En convocatorias de empleo o formación, el servicio es el tema: una fotografía real de la actividad profesional o del aprendizaje puede ilustrarlo, aunque la empresa convocante tenga nombre propio. No atribuyas a esa empresa las instalaciones o personas de la foto de recurso.
 - Distingue protagonista y fuente: mencionar AEMET, un ministerio o un ayuntamiento como emisor no obliga a mostrar esa institución. Si el protagonista es una persona, empresa, equipo u obra específica, no lo sustituyas por otra identidad ni por una imagen genérica sin relación.
 - Para ampliación industrial, muestra instalaciones/actividad/productos relacionados, no un retrato ajeno. Para una entrevista, muestra a la persona real.
 - Rechaza escenas de otro tema, publicidad, identidades falsas, imágenes sintéticas, logos, iconos, banners, flyers, collages, capturas o imágenes dominadas por texto.

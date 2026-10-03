@@ -153,6 +153,7 @@ const visualContext=vm.createContext({...policy,OPENAI_API_KEY:'mock',OPENAI_SEA
 vm.runInContext(extract('buildPexelsCoverQueries'),visualContext);
 assert.deepEqual(Array.from(await visualContext.buildPexelsCoverQueries({title:'Aviso por lluvias'})),['rain wet pavement','storm clouds']);
 assert(extract('validateRawCoverCandidateRelevance').includes('${VISUAL_COVER_INSTRUCTIONS}'));
+assert(!generator.includes('Pexels/stock rejeitado porque a pauta exige imagem direta'), 'No keyword-based stock veto before shared semantic visual assessment');
 assert(policy.editorialSourceTime('2026-10-03T06:35:26Z').includes('8:35'));
 assert(policy.editorialSourceTime('2026-12-03T06:35:26Z').includes('7:35'));
 assert(extract('buildEditorialPrompt').includes('${VISUAL_COVER_INSTRUCTIONS}'));
