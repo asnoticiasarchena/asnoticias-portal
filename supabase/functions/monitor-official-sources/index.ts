@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { filterCandidatesAlreadyCovered, summarizeDuplicateMatches } from "../_shared/duplicate-posts.ts";
+import { automaticSourceDateStatus, automaticCandidateExclusion } from "../_shared/editorial-policy.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -399,10 +400,7 @@ function parseDate(value: unknown) {
 
 function isFresh(value: string | null) {
   if (!value) return false;
-  const time = new Date(value).getTime();
-  if (!Number.isFinite(time) || time > Date.now() + 6 * 60 * 60 * 1000) return false;
-  const format = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'});
-  return format.format(time) === format.format(Date.now());
+  return automaticSourceDateStatus(new Date(value).getTime()).ok;
 }
 
 function inferTerritory(text: string, fallback = "") {
@@ -598,6 +596,7 @@ async function fetchSource(source: OfficialSource): Promise<Candidate[]> {
 
   for (const item of parsed) {
     if (!item.title || !item.sourceUrl || seen.has(item.sourceUrl.toLowerCase())) continue;
+    if (automaticCandidateExclusion(item)) continue;
     seen.add(item.sourceUrl.toLowerCase());
     if (source.requireDate && !item.publishedAt) continue;
     if (!isFresh(item.publishedAt)) continue;

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import pg from 'pg';
+import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticCandidateExclusion } from '../supabase/functions/_shared/editorial-policy.mjs';
 
 function readEnv(...names) {
   for (const name of names) {
@@ -25,8 +26,6 @@ const DATABASE_URL = normalizeDatabaseUrlForPool(readEnv('DATABASE_URL', 'SUPABA
 const SUPABASE_ACCESS_TOKEN = readEnv('SUPABASE_ACCESS_TOKEN');
 const SUPABASE_PROJECT_REF = readEnv('SUPABASE_PROJECT_REF', 'SUPABASE_PROJECT_ID') || 'ruhstkkmkzxttxhowhjs';
 const { Pool } = pg;
-const RADAR_MAX_AGE_HOURS = Number.parseInt(process.env.ASNOTICIAS_RADAR_MAX_AGE_HOURS || '168', 10);
-const RADAR_MAX_AGE_MS = Math.max(1, Number.isFinite(RADAR_MAX_AGE_HOURS) ? RADAR_MAX_AGE_HOURS : 168) * 60 * 60 * 1000;
 const SEARCH_SOURCE_TERRITORIES = new Map([
   ['Ayuntamiento de Archena', 'Archena'],
   ['Facebook oficial Ayuntamiento de Archena', 'Archena'],
@@ -220,7 +219,7 @@ const COVERED_TERRITORIES = [
   ['Región de Murcia', /\bregi[oó]n de murcia\b|\bcarm\b|\b112 regi[oó]n\b|\basamblea regional\b|\bgobierno regional\b|\bmurcia\b/i],
 ];
 
-const CORE_PUEBLOS = new Set(['Abarán', 'Blanca', 'Cieza', 'Ricote', 'Ojós', 'Ulea', 'Villanueva del Río Segura', 'Ceutí', 'Lorquí', 'Molina de Segura', 'Alguazas', 'Las Torres de Cotillas']);
+const CORE_PUEBLOS = new Set(EDITORIAL_POLICY.pueblos);
 const BROAD_TERRITORIES = new Set(['Europa', 'España', 'Región de Murcia', 'Murcia', 'Interés general']);
 const BROAD_IMPORTANCE_PATTERN = /\b(terremoto|se[ií]smo|dana|inundaci[oó]n|incendio forestal|alerta roja|emergencia nacional|papa|vaticano|gobierno de espa[ñn]a|boe|estado de alarma|protecci[oó]n civil|sanidad alerta|crisis migratoria|guardia civil|seguridad|costa|temporal|ola de calor|aviso amarillo|aviso naranja)\b/i;
 const ARCHENA_AUDIENCE_INTEREST_PATTERN = /\b(archena|valle de ricote|vega media|segura|murcia|transporte|carretera|sanidad|hospital|centro de salud|educaci[oó]n|colegio|ayudas|empleo|turismo|comercio|112|meteorolog[ií]a|alerta|dana|incendio|accidente|impuesto|vivienda|agua|sequ[ií]a|agricultura|movilidad|tren|autob[uú]s)\b/i;
@@ -619,15 +618,7 @@ function inferReliablePublishedAt(url, title, anchorHtml, contextHtml) {
 
 function isRecentTimestamp(timestamp) {
   if (!timestamp) return false;
-  const ageMs = Date.now() - timestamp;
-  if (ageMs < 0 || ageMs > RADAR_MAX_AGE_MS) return false;
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Madrid',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  return formatter.format(new Date(timestamp)) === formatter.format(new Date());
+  return automaticSourceDateStatus(timestamp).ok;
 }
 
 function sqlLiteral(value) {
@@ -890,6 +881,7 @@ async function main() {
   const seen = new Set();
   const uniqueByUrl = batches.flat()
     .filter((candidate) => {
+      if (automaticCandidateExclusion(candidate)) return false;
       const key = candidate.source_url.toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);

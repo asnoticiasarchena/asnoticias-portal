@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
+import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration } from '../supabase/functions/_shared/editorial-policy.mjs';
 import path from 'node:path';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
@@ -62,10 +63,10 @@ const EDITORIAL_ATTEMPT_BATCH_SIZE = Number.parseInt(process.env.EDITORIAL_ATTEM
 const DB_QUERY_RETRY_ATTEMPTS = Number.parseInt(process.env.DB_QUERY_RETRY_ATTEMPTS || '5', 10);
 const RECENT_NEWS_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_WINDOW_MINUTES || '60', 10);
 const RECENT_NEWS_FALLBACK_WINDOW_MINUTES = Number.parseInt(process.env.RECENT_NEWS_FALLBACK_WINDOW_MINUTES || '2880', 10);
-const EDITORIAL_SOURCE_DATE_TIME_ZONE = readEnv('EDITORIAL_SOURCE_DATE_TIME_ZONE') || 'Europe/Madrid';
+const EDITORIAL_SOURCE_DATE_TIME_ZONE = EDITORIAL_POLICY.timeZone;
 const EDITORIAL_AI_TRIAGE_MAX_ITEMS = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MAX_ITEMS || '24', 10);
-const EDITORIAL_AI_TRIAGE_MIN_SCORE = Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_MIN_SCORE || '50', 10);
-const EDITORIAL_MIN_ARTICLE_WORDS = Number.parseInt(process.env.EDITORIAL_MIN_ARTICLE_WORDS || '500', 10);
+const EDITORIAL_AI_TRIAGE_MIN_SCORE = EDITORIAL_POLICY.minimumScore;
+const EDITORIAL_MIN_ARTICLE_WORDS = EDITORIAL_POLICY.minimumWords;
 const EDITORIAL_TARGET_ARTICLE_WORDS = Number.parseInt(process.env.EDITORIAL_TARGET_ARTICLE_WORDS || '650', 10);
 const EDITORIAL_MAX_CONTENT_BLOCKS = Number.parseInt(process.env.EDITORIAL_MAX_CONTENT_BLOCKS || '30', 10);
 const PORTAL_TOPIC_DEDUP_LOOKBACK_DAYS = Number.parseInt(process.env.PORTAL_TOPIC_DEDUP_LOOKBACK_DAYS || '90', 10);
@@ -79,8 +80,8 @@ const AUTOMATED_ARRIVAL_BATCH_ONLY = ['1', 'true', 'yes'].includes(
 const { Pool } = pg;
 const GENERATED_ARTICLE_MANIFEST = process.env.GENERATED_ARTICLE_MANIFEST || path.join(process.cwd(), '.asnoticias-portal', 'latest-generated-post.json');
 const PORTAL_ORIGIN = (process.env.PORTAL_PUBLIC_URL || 'https://asnoticias.es').replace(/\/+$/, '');
-const COVER_TARGET_WIDTH = 1024;
-const COVER_TARGET_HEIGHT = 576;
+const COVER_TARGET_WIDTH = EDITORIAL_POLICY.coverWidth;
+const COVER_TARGET_HEIGHT = EDITORIAL_POLICY.coverHeight;
 const COVER_TARGET_RATIO = COVER_TARGET_WIDTH / COVER_TARGET_HEIGHT;
 const EDITORIAL_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36 ASNoticias/1.0';
 let activeRecentNewsWindowMinutes = Number.isFinite(RECENT_NEWS_WINDOW_MINUTES) && RECENT_NEWS_WINDOW_MINUTES > 0
@@ -105,20 +106,7 @@ const SOURCE_TIER_SCORE = {
   agency_trade: -8,
 };
 
-const CORE_PUEBLOS = new Set([
-  'Abarán',
-  'Blanca',
-  'Cieza',
-  'Ricote',
-  'Ojós',
-  'Ulea',
-  'Villanueva del Río Segura',
-  'Ceutí',
-  'Lorquí',
-  'Molina de Segura',
-  'Alguazas',
-  'Las Torres de Cotillas',
-]);
+const CORE_PUEBLOS = new Set(EDITORIAL_POLICY.pueblos);
 
 const BROAD_TERRITORIES = new Set(['Europa', 'España', 'Región de Murcia', 'Murcia', 'Murcia ciudad', 'Interés general']);
 const REGION_DE_MURCIA_NON_COVERED_PATTERN = /\b(?:cartagena|lorca|yecla|jumilla|aguilas|[aá]guilas|alcantarilla|mazarr[oó]n|san\s+javier|san\s+pedro\s+del\s+pinatar|los\s+alc[aá]zares|torre\s+pacheco|fuente\s+[aá]lamo|totana|alhama\s+de\s+murcia|caravaca\s+de\s+la\s+cruz|ceheg[ií]n|bullas|mula|pliego|albudeite|campos\s+del\s+r[ií]o|calasparra|moratalla|fortuna|abanilla|santomera|beniel|sanomera|ben[ií]zar|otos|[aá]guilas|puerto\s+lumbreras|la\s+uni[oó]n|cabo\s+de\s+palos|mar\s+menor|la\s+manga)\b/i;
@@ -1669,13 +1657,7 @@ function shiftDateKey(dateKey, days) {
 }
 
 function getFreshAutomaticSourceDateStatus(timestamp) {
-  if (!Number.isFinite(timestamp)) return { ok: false, priority: 0, label: '', reason: 'missing' };
-  const now = Date.now();
-  const sourceKey = dateKeyInTimeZone(timestamp);
-  const todayKey = dateKeyInTimeZone(now);
-  if (timestamp > now + 6 * 60 * 60 * 1000) return { ok: false, priority: 0, label: sourceKey, reason: 'future_source_date' };
-  if (sourceKey === todayKey) return { ok: true, priority: 2, label: 'today', reason: '' };
-  return { ok: false, priority: 0, label: sourceKey, reason: 'outside_today' };
+  return automaticSourceDateStatus(timestamp);
 }
 
 function normalizeTwoDigitYear(value) {
@@ -1794,7 +1776,7 @@ function validateAutomaticSourceFreshness(item, options = {}) {
       reason: item.sourceResolvedFromGoogleNews === true
         ? 'resolved_source_missing_real_publication_date'
         : 'source_publication_date_missing',
-      detail: 'La fuente final no expuso una fecha real verificable; la publicación automática exige noticias de hoy o, como máximo, de ayer.',
+      detail: 'La fuente final no expuso una fecha real verificable; la publicación automática exige noticias de hoy.',
     };
   }
 
@@ -1804,8 +1786,8 @@ function validateAutomaticSourceFreshness(item, options = {}) {
       ok: false,
       reason: dateStatus.reason === 'future_source_date'
         ? 'source_publication_date_in_future'
-        : 'source_publication_date_outside_today_or_yesterday',
-      detail: `Fuente publicada en ${new Date(sourceTimestamp).toISOString()} (${dateStatus.label || 'sin día'} en ${EDITORIAL_SOURCE_DATE_TIME_ZONE}); la publicación automática solo acepta hoy o ayer.`,
+        : 'source_publication_date_outside_today',
+      detail: `Fuente publicada en ${new Date(sourceTimestamp).toISOString()} (${dateStatus.label || 'sin día'} en ${EDITORIAL_SOURCE_DATE_TIME_ZONE}); la publicación automática solo acepta hoy.`,
     };
   }
   return { ok: true, reason: '', detail: dateStatus.label };
@@ -3034,9 +3016,8 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       and source_url <> ''
       and source_published_at is not null
       and source_published_at >= now() - ($1::text || ' minutes')::interval
-      and (source_published_at at time zone $3)::date >= ((now() at time zone $3)::date - 1)
-      and (source_published_at at time zone $3)::date <= (now() at time zone $3)::date
-      and score > $2
+      and (source_published_at at time zone $3)::date = (now() at time zone $3)::date
+      and score >= $2
     order by
       is_favorite desc,
       case
@@ -3087,7 +3068,8 @@ async function fetchPendingAutomatedArrivalSuggestions(pool) {
       )
       and coalesce(generation_options->>'trigger', '') in ('email_arrival', 'official_source_update')
       and (created_at at time zone $2)::date = (now() at time zone $2)::date
-      and score > $1
+      and (source_published_at is null or (source_published_at at time zone $2)::date = (now() at time zone $2)::date)
+      and score >= $1
     order by score desc, created_at desc
     limit 12
     `,
@@ -3271,7 +3253,7 @@ async function triageResearchItemsWithAi(pool, items, recentTopics = []) {
 Actúa como editor jefe de AS Noticias. No escribas artículos. Solo clasifica pautas candidatas para decidir cuáles merecen gastar generación de noticia.
 
 Cobertura editorial:
-- Solo aprueba pautas con prioridad editorial real superior a ${Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 50}/100; una pauta local, curiosa o rutinaria no basta si no aporta impacto público, relevancia social o interés general claro.
+- Solo aprueba pautas con prioridad editorial real de al menos ${Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 50}/100; una pauta local, curiosa o rutinaria no basta si no aporta impacto público, relevancia social o interés general claro.
 - Prioridad máxima: Archena.
 - Prioridad alta: Abarán, Blanca, Cieza, Ricote, Ojós, Ulea, Villanueva del Río Segura, Ceutí, Lorquí, Molina de Segura, Alguazas y Las Torres de Cotillas.
 - Murcia ciudad y Región de Murcia solo si el tema tiene impacto real para lectores del Valle del Segura o interés regional claro.
@@ -3281,7 +3263,7 @@ Cobertura editorial:
 - Rechaza noticias locales de municipios fuera de la lista cuando sean obras, fiestas, tráfico, sucesos menores o agenda sin impacto regional.
 - Rechaza duplicados solo cuando el mismo hecho ya esté cubierto en AS Noticias o cuando haya dos candidatos sobre el mismo hecho; en ese caso debe quedar aprobado el mejor candidato, no rechazar todo el grupo.
 - Rechaza galerías puras sin hecho noticioso, titulares genéricos, agregadores sin asunto claro, opinión, efemérides flojas y temas sin fecha/fuente concreta.
-- Rechaza pautas antiguas: para publicación automática la fecha real de la fuente debe ser de hoy o, como máximo, de ayer. Prioriza siempre lo publicado hoy.
+- Rechaza pautas antiguas: para publicación automática la fecha real de la fuente debe ser de hoy en Europe/Madrid.
 - No fuerces Archena ni ningún pueblo si la fuente no lo sustenta.
 - Si una pauta llega con "diversityPenalty" mayor que 0, trátala con más exigencia: solo apruébala si el hecho es claramente relevante, reciente y aporta algo que no esté dominando ya el portal.
 
@@ -3346,7 +3328,7 @@ ${recentContext}
       }
       const approvedByAi = String(decision.decision || '').toLowerCase() === 'approve';
       const priority = Number.parseInt(decision.priority || '0', 10);
-      if (approvedByAi && Number.isFinite(priority) && priority > EDITORIAL_AI_TRIAGE_MIN_SCORE) {
+      if (approvedByAi && qualifiesEditorialScore(priority)) {
         approved.push({
           ...item,
           territory: normalizeTerritoryLabel(decision.territory || item.territory || inferItemTerritory(item)) || item.territory,
@@ -5600,7 +5582,7 @@ function articleLooksTooSpecificForStockCover(article = {}) {
     article.category,
     ...(Array.isArray(article.tags) ? article.tags : []),
   ].filter(Boolean).join(' '));
-  return /\b(preg[oó]n|pregonera|fiestas?\s+patronales|inauguraci[oó]n|detenido|detenida|accidente|incendio|rescate|fallece|muere|corte\s+de\s+agua|obra\s+concreta|curso\s+gratuito|taller\s+de\s+dj|polvor[ií]n|feria\s+de\s+murcia|noria|concierto|torneo|partido|presentaci[oó]n|alcalde|alcaldesa|concejal|carmina|nombre\s+propio|f[uú]tbol|club|equipo|liga|gol|marcador|descuento|jornada|derrota|victoria|empate|castellonense|cieza|[0-9]+\s*[-–]\s*[0-9]+)\b/.test(text)
+  return /\b(preg[oó]n|pregonera|fiestas?\s+patronales|inauguraci[oó]n|detenido|detenida|accidente|incendio|rescate|fallece|muere|corte\s+de\s+agua|obra\s+concreta|curso\s+gratuito|taller\s+de\s+dj|polvor[ií]n|feria\s+de\s+murcia|noria|concierto|torneo|partido|presentaci[oó]n|alcalde|alcaldesa|concejal|carmina|nombre\s+propio|f[uú]tbol|club|equipo|liga|gol|marcador|descuento|jornada|derrota|victoria|empate|castellonense|[0-9]+\s*[-–]\s*[0-9]+)\b/.test(text)
     || extractNamedSubjects(text).length >= 3;
 }
 
@@ -7277,72 +7259,26 @@ function getAutomationSuggestionScore(post = {}, researchItems = []) {
 }
 
 function hasConcreteRealCover(post = {}) {
-  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
-  const coverSource = String(meta.coverImageSource || '');
-  if (!post?.image_url) return false;
-  if (/^(source_article_image|source_similar_article_image|source_reference_cover|manual_source_image|manual_requested_cover)$/i.test(coverSource)) {
-    return Boolean(meta.coverImageOriginalUrl || /manual_requested_cover/i.test(coverSource));
-  }
-  return false;
+  return coverStatus(post) === 'concrete';
 }
 
 function hasAcceptedFallbackCover(post = {}) {
-  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
-  const coverSource = String(meta.coverImageSource || '');
-  if (!post?.image_url) return false;
-  return /^pexels_contextual_image$/i.test(coverSource);
+  return coverStatus(post) === 'contextual';
 }
 
 function hasAiGeneratedCover(post = {}) {
-  const meta = post?.editorial_meta && typeof post.editorial_meta === 'object' ? post.editorial_meta : {};
-  return /^generated/i.test(String(meta.coverImageSource || ''));
+  return coverStatus(post) === 'forbidden';
 }
 
 function evaluateAutomaticPublicationGuard(post, researchItems = [], sourceSupport = {}) {
-  if (hasAiGeneratedCover(post)) {
-    return { ok: false, reasons: ['ai_created_article_cover_forbidden'] };
-  }
-  if (!isRadarAutomationPost(post)) {
-    return { ok: true, reasons: [] };
-  }
-
-  const reasons = new Set();
-  const score = getAutomationSuggestionScore(post, researchItems);
-  const sourceLevel = String(sourceSupport?.level || '');
-  const needsConcreteCover = articleRequiresConcreteCoverBeforeAi(post);
-  const specificSportsResult = isSpecificSportsResultArticle(post);
-  const municipalAdministrative = isMunicipalAdministrativeArticle(post, researchItems);
-  const hasConcreteCover = hasConcreteRealCover(post);
-
-  if (needsConcreteCover && !hasConcreteCover && !hasAcceptedFallbackCover(post)) {
-    reasons.add(specificSportsResult
-      ? 'specific_sports_result_requires_real_cover'
-      : 'specific_topic_requires_real_cover');
-  }
-
-  if (municipalAdministrative && hasAiGeneratedCover(post)) {
-    reasons.add('municipal_administrative_cover_requires_public_or_pexels_image');
-  }
-
-  if (
-    sourceLevel === 'single_source_after_search'
-    && (
-      specificSportsResult
-      || articleLooksTooSpecificForStockCover(post)
-      || (Number.isFinite(score) && score < 55)
-    )
-  ) {
-    reasons.add('weak_single_source_for_automatic_topic');
-  }
-
-  return {
-    ok: reasons.size === 0,
-    reasons: Array.from(reasons),
-    score,
-    sourceLevel,
-    needsConcreteCover,
-    hasConcreteCover,
-  };
+  return automaticPublicationGuard(post, {
+    automatic: isRadarAutomationPost(post),
+    score: getAutomationSuggestionScore(post, researchItems),
+    sourceSupport,
+    needsConcreteCover: articleRequiresConcreteCoverBeforeAi(post),
+    specificSportsResult: isSpecificSportsResultArticle(post),
+    sensitiveTopic: requiresSourceCorroboration(post),
+  });
 }
 
 async function normalizeArticle(article, researchItems, internalLinks = [], usedCoverImageKeys = new Set()) {
@@ -7868,23 +7804,10 @@ async function dispatchPublishedGeneratedPostNow(post) {
   return results;
 }
 
-const DEFAULT_PUBLICATION_CHANNELS = {
-  push: true,
-  email: true,
-  whatsapp_channel: true,
-  instagram_story: true,
-  instagram_feed: false,
-  instagram_reel: false,
-  x_twitter: true,
-  youtube: false,
-  tiktok: false,
-  linkedin: false,
-  threads: true,
-  facebook: false,
-};
+const DEFAULT_PUBLICATION_CHANNELS = channelsForReach('normal');
 
 function emptyPublicationChannels() {
-  return Object.fromEntries(Object.keys(DEFAULT_PUBLICATION_CHANNELS).map((key) => [key, false]));
+  return channelsForReach('silent');
 }
 
 function readNullablePublicationFlag(raw, keys) {
@@ -7898,15 +7821,7 @@ function readNullablePublicationFlag(raw, keys) {
 }
 
 function buildPublicationChannelsForClassification(isFeatured, isBreaking) {
-  return {
-    ...DEFAULT_PUBLICATION_CHANNELS,
-    instagram_feed: isFeatured === true,
-    facebook: isFeatured === true,
-    linkedin: isFeatured === true,
-    instagram_reel: isBreaking === true,
-    youtube: isBreaking === true,
-    tiktok: isBreaking === true,
-  };
+  return channelsForReach(isBreaking === true ? 'breaking' : isFeatured === true ? 'featured' : 'normal');
 }
 
 function applyPendingDistributionAudit(post, source, reason) {
@@ -7988,11 +7903,18 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   const officialMonitorSuggestion = isOfficialMonitorSuggestion(suggestion);
   const automatedArrivalSuggestion = emailArrivalSuggestion || officialMonitorSuggestion;
   const suggestionScore = Number(suggestion.score);
-  if (automatedArrivalSuggestion && Number.isFinite(suggestionScore) && suggestionScore <= EDITORIAL_AI_TRIAGE_MIN_SCORE) {
-    const reason = `${emailArrivalSuggestion ? 'email_alert' : 'official_monitor'}_low_editorial_score:${suggestionScore}<=${EDITORIAL_AI_TRIAGE_MIN_SCORE}`;
+  if (automatedArrivalSuggestion && !qualifiesEditorialScore(suggestion.score)) {
+    const reason = `${emailArrivalSuggestion ? 'email_alert' : 'official_monitor'}_low_editorial_score:${suggestionScore}<${EDITORIAL_AI_TRIAGE_MIN_SCORE}`;
     await writeSkippedManifest(reason);
     await markManualSuggestionFailed(pool, suggestionId, reason);
     return { status: 'skipped', reason };
+  }
+
+  const excludedCandidate = !forceSuggestionGeneration && automaticCandidateExclusion(suggestion);
+  if (excludedCandidate) {
+    await writeSkippedManifest(excludedCandidate);
+    await markManualSuggestionFailed(pool, suggestionId, excludedCandidate);
+    return {status: 'skipped', reason: excludedCandidate};
   }
 
   const researchItemUrl = normalizePublicUrl(researchItem.link || researchItem.sourceUrl);
@@ -8199,17 +8121,26 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
       };
 
   const automaticGuard = evaluateAutomaticPublicationGuard(post, manualResearchItems, post.editorial_meta.sourceSupport);
-  const coverFallbackFailed = !post.image_url || /^missing/.test(String(post.editorial_meta?.coverImageSource || '')) || !automaticGuard.ok;
-  if (coverFallbackFailed) {
+  post.editorial_meta.publicationGuard = automaticGuard;
+  const disposition = generatedPublicationDisposition(post.status, automaticGuard);
+  if (disposition === 'blocked') {
+    // The database rejects review posts without a cover; keep the lead actionable instead.
+    const reason = automaticGuard.reasons[0] || 'automatic_publication_guard';
+    await writeSkippedManifest(reason);
+    await markManualSuggestionFailed(pool, suggestionId, reason);
+    return { status: 'skipped', reason };
+  }
+  if (!automaticGuard.ok) {
     post.status = 'pending_review';
     post.published_at = null;
     post.editorial_meta = {
       ...post.editorial_meta,
       publicationMode: 'review',
-      coverIssue: {
-        reason: 'cover_fallback_failed',
+      editorialReview: {
+        reason: automaticGuard.reasons[0] || 'automatic_publication_guard',
+        reasons: automaticGuard.reasons,
         requiresReview: true,
-        note: 'No se encontró una fotografía real publicable en las fuentes ni en Pexels. Revisar la portada manualmente; está prohibido crear una portada con IA.',
+        note: 'La publicación automática requiere revisión por los motivos registrados en publicationGuard.',
       },
     };
   }
@@ -8222,7 +8153,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   }
 
   const inserted = await saveGeneratedPostForSuggestion(pool, suggestion, post);
-  await markManualSuggestionAccepted(pool, suggestion.id, inserted.id, coverFallbackFailed || suggestion.content_kind === 'article_reels' ? 'draft_ready' : 'completed');
+  await markManualSuggestionAccepted(pool, suggestion.id, inserted.id, post.status === 'pending_review' || suggestion.content_kind === 'article_reels' ? 'draft_ready' : 'completed');
   await writeManifest(inserted);
   if (post.status === 'published') {
     if (inserted.editorial_meta?.distributionAudit?.status === 'pending') {
@@ -8233,8 +8164,9 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
     console.log(`Notícia manual gerada e publicada no Supabase: ${inserted.title} (${inserted.slug})`);
     return { status: 'published', reason: '', post: inserted };
   }
-  console.log(`Notícia manual gerada para revisão por falta de capa publicável: ${inserted.title} (${inserted.slug})`);
-  return { status: 'review', reason: coverFallbackFailed ? 'cover_fallback_failed' : '', post: inserted };
+  const holdReason = !automaticGuard.ok ? automaticGuard.reasons.join(',') : `requested_${publicationOptions.mode}`;
+  console.log(`Notícia gerada em ${post.status} (${holdReason}): ${inserted.title} (${inserted.slug})`);
+  return { status: post.status === 'scheduled' ? 'scheduled' : 'review', reason: holdReason, post: inserted };
 }
 
 async function writeSkippedManifest(reason) {
@@ -8259,6 +8191,11 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       if (!item.suggestionId) return;
       await markManualSuggestionFailed(pool, item.suggestionId, reason);
     };
+    const exclusion = automaticCandidateExclusion(item);
+    if (exclusion) {
+      await markItemFailed(exclusion);
+      continue;
+    }
     if (!itemUrl || excludedUrls.has(itemUrl)) {
       await markItemFailed('missing_public_reference');
       continue;
@@ -8400,18 +8337,12 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
         generationMode: 'radar_suggestion_automation',
       };
     }
-    const coverFallbackFailed = !post.image_url || ['missing'].includes(String(post.editorial_meta?.coverImageSource || ''));
+    const coverFallbackFailed = coverStatus(post) === 'missing';
     if (coverFallbackFailed) {
-      post.status = 'pending_review';
-      post.published_at = null;
-      post.editorial_meta = {
-        ...post.editorial_meta,
-        coverIssue: {
-          reason: 'cover_fallback_failed',
-          requiresReview: true,
-          note: 'La noticia fue generada, pero fuente, busqueda visual, Pexels e IA no entregaron una portada publicable. Revisar portada manualmente antes de publicar.',
-        },
-      };
+      lastSkipReason = 'cover_fallback_failed';
+      console.log(`Tentativa ${attempt + 1}/${attempts} sem fotografia real publicável; mantendo a pauta para revisão de imagem e seguindo para a próxima: ${post.title}`);
+      await markAnchorFailed(lastSkipReason);
+      continue;
     }
     const standardIssue = validateGeneratedArticleStandard(post);
     if (standardIssue) {
@@ -8430,15 +8361,6 @@ async function generatePostFromResearchItems(pool, researchItems, internalLinks,
       console.log(`Tentativa ${attempt + 1}/${attempts} rejeitada por suporte fraco de fontes (${sourceSupport.publicSourceCount}): ${post.title || 'sem titulo'}`);
       await markAnchorFailed(lastSkipReason);
       continue;
-    }
-    if (coverFallbackFailed) {
-      const inserted = await insertPost(pool, post);
-      if (selectedSuggestion?.suggestionId) {
-        await markManualSuggestionAccepted(pool, selectedSuggestion.suggestionId, inserted.id, 'draft_ready');
-      }
-      await writeManifest(inserted);
-      console.log(`Notícia automática gerada para revisão por falta de capa publicável: ${inserted.title} (${inserted.slug})`);
-      return { status: 'review', reason: 'cover_fallback_failed', post: inserted };
     }
     const publicationGuard = evaluateAutomaticPublicationGuard(post, selectedItems, sourceSupport);
     post.editorial_meta = {

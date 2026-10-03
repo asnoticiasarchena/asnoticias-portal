@@ -61,7 +61,9 @@ jobs:
         run: node scripts/check-editorial-env.mjs
 
       - name: Verificar protecoes editoriais
-        run: node scripts/test-editorial-safety-policy.mjs
+        run: |
+          node scripts/test-editorial-safety-policy.mjs
+          node scripts/test-editorial-pipeline.mjs
 
       - name: Verificar acesso a fotografias reais
         run: node scripts/check-pexels-editorial-key.mjs
@@ -157,3 +159,7 @@ jobs:
           ASNOTICIAS_GITHUB_REF: ${{ github.ref_name }}
           ASNOTICIAS_REELS_WORKFLOW: asnoticias-portal-reels.yml
         run: npm run audit:generated-post-distribution
+
+      - name: Registrar resultado editorial da rodada
+        if: always()
+        run: node scripts/summarize-editorial-run.mjs

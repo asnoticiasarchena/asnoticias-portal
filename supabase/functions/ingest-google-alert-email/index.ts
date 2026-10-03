@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { filterCandidatesAlreadyCovered, summarizeDuplicateMatches } from "../_shared/duplicate-posts.ts";
+import { EDITORIAL_POLICY, qualifiesEditorialScore } from "../_shared/editorial-policy.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,7 +13,7 @@ const GITHUB_REPO = Deno.env.get("ASNOTICIAS_GITHUB_REPO") || Deno.env.get("FORM
 const GITHUB_WORKFLOW = Deno.env.get("ASNOTICIAS_GITHUB_WORKFLOW") || Deno.env.get("FORMI_PORTAL_GITHUB_WORKFLOW") || "asnoticias-portal-editorial-hourly.yml";
 const GITHUB_REF = Deno.env.get("ASNOTICIAS_GITHUB_REF") || Deno.env.get("FORMI_PORTAL_GITHUB_REF") || "main";
 const DEFAULT_ALERT_SCORE = clampInteger(Deno.env.get("GOOGLE_ALERT_DEFAULT_SCORE"), 35, 100, 88);
-const MIN_ALERT_QUALIFICATION_SCORE = clampInteger(Deno.env.get("GOOGLE_ALERT_MIN_QUALIFICATION_SCORE"), 0, 100, 50);
+const MIN_ALERT_QUALIFICATION_SCORE = EDITORIAL_POLICY.minimumScore;
 const FORWARD_CONFIRMATION_TO = Deno.env.get("GOOGLE_ALERT_FORWARD_CONFIRMATION_TO") || "";
 const AUTO_CONFIRM_SUBSCRIPTIONS = (Deno.env.get("GOOGLE_ALERT_AUTO_CONFIRM_SUBSCRIPTIONS") || "true").toLowerCase() !== "false";
 const DEFAULT_CONFIRMATION_DOMAINS = [
@@ -803,8 +804,8 @@ Deno.serve(async (req) => {
     );
     const messageId = extractMessageId(payload);
     const { actionable, duplicates: existingPostDuplicates } = await filterCandidatesAlreadyCovered(supabase, alertItems);
-    const qualified = actionable.filter((item) => item.score > MIN_ALERT_QUALIFICATION_SCORE);
-    const lowScoreItems = actionable.filter((item) => item.score <= MIN_ALERT_QUALIFICATION_SCORE);
+    const qualified = actionable.filter((item) => qualifiesEditorialScore(item.score));
+    const lowScoreItems = actionable.filter((item) => !qualifiesEditorialScore(item.score));
     if (dryRun) {
       return json({
         success: true,
@@ -825,8 +826,8 @@ Deno.serve(async (req) => {
     let duplicateCount = 0;
 
     for (const item of actionable) {
-      const lowScoreReason = item.score <= MIN_ALERT_QUALIFICATION_SCORE
-        ? `low_editorial_score:${item.score}<=${MIN_ALERT_QUALIFICATION_SCORE}`
+      const lowScoreReason = !qualifiesEditorialScore(item.score)
+        ? `low_editorial_score:${item.score}<${MIN_ALERT_QUALIFICATION_SCORE}`
         : "";
       const { data, error } = await supabase
         .from("editorial_suggestions")

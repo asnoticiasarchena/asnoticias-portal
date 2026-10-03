@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import * as policy from '../supabase/functions/_shared/editorial-policy.mjs';
+
+const {EDITORIAL_POLICY, automaticPublicationGuard, automaticSourceDateStatus, coverStatus,
+  generatedPublicationDisposition, qualifiesEditorialScore, channelsForReach,
+  classifyEditorialReach, automaticCandidateExclusion, requiresSourceCorroboration} = policy;
+const generator = fs.readFileSync(new URL('./generate-formi-portal-content.mjs', import.meta.url), 'utf8');
+function extract(name) {
+  const start = generator.search(new RegExp(`^(?:async )?function ${name}\\(`, 'm'));
+  assert(start >= 0, name);
+  const end = generator.indexOf('\n}', start);
+  return generator.slice(start, end + 2);
+}
+
+assert(qualifiesEditorialScore(50));
+for (const score of [49, null, undefined, '', NaN]) assert(!qualifiesEditorialScore(score));
+const madridMidnight = Date.parse('2026-10-02T22:10:00Z');
+assert(automaticSourceDateStatus(Date.parse('2026-10-02T22:01:00Z'), madridMidnight).ok);
+assert(!automaticSourceDateStatus(Date.parse('2026-10-02T21:59:00Z'), madridMidnight).ok);
+assert(!automaticSourceDateStatus(NaN).ok);
+assert(!automaticSourceDateStatus(Date.now() + 86400000).ok);
+
+const realPost = (source = 'source_article_image') => ({title:'Cieza suma dos policías locales procedentes de Jumilla y anuncia seis futuras plazas', image_url:'https://example.org/real.webp', editorial_meta:{coverImageSource:source,coverImageOriginalUrl:'https://example.org/original.jpg'}});
+const facts = {automatic:true, sourceSupport:{ok:true,level:'single_source_after_search'}, score:100, needsConcreteCover:true};
+assert(!requiresSourceCorroboration(realPost()));
+assert(automaticPublicationGuard(realPost(), {...facts, sensitiveTopic:requiresSourceCorroboration(realPost())}).ok);
+for (const source of EDITORIAL_POLICY.realCoverSources) {
+  const post = realPost(source);
+  assert.equal(coverStatus(post), 'concrete', source);
+  assert(automaticPublicationGuard(post, facts).ok, source);
+}
+assert(automaticPublicationGuard(realPost('public_subject_image'), {...facts, sourceSupport:{ok:true,level:'single_authoritative_source'}}).ok);
+assert(automaticPublicationGuard(realPost('pexels_contextual_image'), facts).ok);
+for (const source of ['generated','generated_editorial_cover']) {
+  const guard = automaticPublicationGuard(realPost(source), facts);
+  assert(!guard.ok);
+  assert.equal(generatedPublicationDisposition('published',guard),'blocked');
+}
+const missing = automaticPublicationGuard({...realPost(),image_url:''},facts);
+assert.equal(generatedPublicationDisposition('published',missing),'blocked');
+const good = automaticPublicationGuard(realPost(),facts);
+for (const status of ['published','draft','scheduled','pending_review']) assert.equal(generatedPublicationDisposition(status,good),status);
+const weak = automaticPublicationGuard(realPost(),{...facts, sensitiveTopic:true});
+assert.equal(generatedPublicationDisposition('published',weak),'pending_review');
+assert.deepEqual(weak.reasons,['weak_single_source_for_automatic_topic']);
+assert(!weak.reasons.includes('cover_fallback_failed'));
+assert(!automaticPublicationGuard(realPost('unknown'),facts).ok);
+assert(!automaticPublicationGuard(realPost(),{...facts,sourceSupport:{ok:false}}).ok);
+
+const now = Date.parse('2026-10-03T07:00:00Z');
+const post = {editorial_meta:{sourcePublishedAt:'2026-10-03T06:30:00Z'}};
+const assess = (utility,impact,novelty,urgency,extra={}) => ({utility,impact,novelty,urgency,
+  utilityEvidence:'Datos de servicio verificados en la noticia.',impactEvidence:'Consecuencia municipal concreta y documentada.',
+  noveltyEvidence:'Hecho nuevo identificado por la fuente.',urgencyEvidence:'Plazo y efecto inmediato descritos en el texto.',
+  immediateEffect:false,reason:'Evaluación apoyada en datos concretos de la noticia.',...extra});
+const cases = [
+  ['Agenda cultural con fecha y acceso',assess(1,1,2,1),'basic'],
+  ['Nuevos agentes de Cieza',assess(2,2,2,0),'normal'],
+  ['Convocatoria laboral municipal',assess(2,2,2,1),'normal'],
+  ['Financiación rutinaria de colegios',assess(2,2,2,0),'normal'],
+  ['Gran infraestructura local confirmada',assess(2,3,2,1),'featured'],
+  ['Hito cultural local excepcional',assess(1,3,3,0),'featured'],
+  ['Evacuación activa recién anunciada',assess(3,3,3,3,{immediateEffect:true}),'breaking'],
+  ['Noticia importante sin efecto inmediato',assess(3,3,2,3),'featured'],
+  ['Nota de interés muy limitado',assess(0,1,1,0),'silent'],
+  ['Solo palabras alerta, policía, familias',assess(0,0,0,0),'silent'],
+  ['Acto cancelado sin utilidad nueva',assess(1,1,0,0,{invalidReason:'cancelled'}),'archive'],
+  ['Cancelación útil anunciada hoy',assess(2,2,2,2),'normal'],
+];
+for (const [label,assessment,expected] of cases) assert.equal(classifyEditorialReach(assessment,post,now).decision,expected,label);
+const urgent=assess(3,3,3,3,{immediateEffect:true});
+assert.equal(classifyEditorialReach(urgent,{editorial_meta:{sourcePublishedAt:'2026-10-02T06:00:00Z'}},now).decision,'featured');
+assert.equal(classifyEditorialReach(urgent,{},now).decision,'featured');
+assert.notEqual(classifyEditorialReach({...urgent,impactEvidence:'',urgencyEvidence:''},post,now).decision,'breaking');
+assert.equal(classifyEditorialReach({},post,now).decision,'basic');
+for (const level of ['basic','normal','featured','breaking']) {
+  const channels=channelsForReach(level);
+  assert(channels.push && channels.email);
+  assert.equal(channels.instagram_feed,level==='featured');
+  assert.equal(channels.instagram_reel,level==='breaking');
+}
+assert(Object.values(channelsForReach('silent')).every(value=>value===false));
+assert.equal(automaticCandidateExclusion({title:'Estado completo',source_url:'https://www.aemet.es/notices.tar.gz'}),'technical_source_bundle');
+assert.equal(automaticCandidateExclusion({title:'MURCIA',source_url:'https://www.boe.es/diario_boe/txt.php?id=BOE-B-2026-1'}),'official_notice_without_news_subject');
+assert.equal(automaticCandidateExclusion({title:'Aviso amarillo',source_url:'https://www.aemet.es/notice.xml'}),'');
+
+// Execute the real orchestration with mock I/O: a bad cover must not end the cycle.
+const failures=[],inserted=[];
+const ctx=vm.createContext({console:{log(){}}, ...policy, EDITORIAL_MAX_ATTEMPTS:2,
+  normalizePublicUrl:x=>x, findPublishedTopicDuplicate:()=>null,
+  hasConcreteResearchSubject:()=>true, hasTriageableResearchSubject:()=>true,
+  dedupeCandidateTopicsForGeneration:async(_,items)=>items,triageResearchItemsWithAi:async(_,items)=>items,
+  enrichResearchItemsFromSources:async items=>items,buildAttemptItems:anchor=>[anchor],
+  validateAutomaticSourceFreshness:()=>({ok:true}),discoverSecondarySourcesForResearchItem:async()=>[],
+  generateArticle:async items=>({title:items[0].title}),isOutOfCoverageLocalTopic:()=>false,
+  resolveArticleTerritory:()=> 'Cieza',detectUnsupportedTerritoryDrift:()=>null,
+  hasConcreteAutomationSubject:()=>true,articleAlreadyCovered:()=>false,
+  findActivePostTopicDuplicate:async()=>null,buildTopicDuplicateCandidateFromArticle:()=>({}),
+  normalizeArticle:async article=>({...realPost(),title:article.title,image_url:article.title==='Bad cover'?'':realPost().image_url}),
+  validateGeneratedArticleStandard:()=>null,evaluateSourceSupport:()=>facts.sourceSupport,
+  evaluateAutomaticPublicationGuard:post=>automaticPublicationGuard(post,facts),
+  applyPendingDistributionAudit:()=>{},insertPost:async(_,post)=>{assert(post.image_url);inserted.push(post);return {...post,id:'post-id'};},
+  markManualSuggestionFailed:async(_,id,reason)=>failures.push({id,reason}),
+  markManualSuggestionAccepted:async()=>{},writeManifest:async()=>{},
+});
+vm.runInContext(extract('generatePostFromResearchItems'),ctx);
+const result=await ctx.generatePostFromResearchItems({},[
+  {title:'Bad cover',link:'https://example.org/1',suggestionId:'1'},
+  {title:'Good cover',link:'https://example.org/2',suggestionId:'2'},
+],[],[],new Set());
+assert.equal(result.status,'published');
+assert.equal(inserted.length,1);
+assert.equal(inserted[0].title,'Good cover');
+assert.deepEqual(failures,[{id:'1',reason:'cover_fallback_failed'}]);
+assert(extract('generatePostFromManualSuggestion').includes("if (disposition === 'blocked')"));
+assert(extract('fetchTodayRadarSuggestions').includes('and score >= $2'));
+assert(extract('fetchPendingAutomatedArrivalSuggestions').includes('and score >= $1'));
+console.log('PASS: shared policy, midnight/date/score boundaries, real-cover regressions, review/schedule safety, candidate continuation, evidence-based reach and all channel levels.');

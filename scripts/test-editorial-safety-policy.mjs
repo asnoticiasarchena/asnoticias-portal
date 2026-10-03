@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
 import ts from 'typescript';
 import crypto from 'node:crypto';
+import { automaticSourceDateStatus, channelsForReach } from '../supabase/functions/_shared/editorial-policy.mjs';
 
 const generator = fs.readFileSync(new URL('./generate-formi-portal-content.mjs', import.meta.url), 'utf8');
 const auditor = fs.readFileSync(new URL('./audit-email-alert-post-distribution.mjs', import.meta.url), 'utf8');
@@ -32,7 +33,7 @@ assert(resolver.includes('missing_real_photo'));
 assert(extract(generator, 'mirrorReferenceImageToSupabase').includes('validateCoverBufferForSocialCrops(normalizedBuffer'));
 assert(!extract(generator, 'validateRawCoverCandidateRelevance').includes('ok: !candidateHasVisualDomainMismatch'));
 
-const dates = context(generator, ['dateKeyInTimeZone', 'getFreshAutomaticSourceDateStatus'], {EDITORIAL_SOURCE_DATE_TIME_ZONE:'Europe/Madrid'});
+const dates = context(generator, ['dateKeyInTimeZone', 'getFreshAutomaticSourceDateStatus'], {EDITORIAL_SOURCE_DATE_TIME_ZONE:'Europe/Madrid', automaticSourceDateStatus});
 assert(dates.getFreshAutomaticSourceDateStatus(Date.now()).ok);
 assert(!dates.getFreshAutomaticSourceDateStatus(Date.now() - 86400000).ok);
 assert(!dates.getFreshAutomaticSourceDateStatus(NaN).ok);
@@ -58,11 +59,7 @@ for (const [source, tokenFn] of [[generator,'getTopicDedupTokens'],[auditor,'tok
   assert(!dedup.hasUpdateAllowance('El evento comienza mañana en Archena', 'El evento en Archena'));
 }
 
-const allChannels=auditor.slice(auditor.indexOf('const ALL_CHANNELS ='),auditor.indexOf('const SOCIAL_PLATFORM_BY_CHANNEL ='));
-const reach=context(auditor,['emptyChannels','ordinarySocialChannels','featuredSocialChannels','channelsForDecision','clampDecision'],{
-  postText:post=>post.title || '',hasBreakingImmediateEffectSignal:()=>true,hasFeaturedPublicImpactSignal:()=>true,hasRoutineSchoolFundingTopic:()=>false,
-});
-vm.runInContext(allChannels,reach);
+const reach=context(auditor,['emptyChannels','channelsForDecision'],{channelsForReach});
 for (const level of ['basic','normal','featured','breaking']) {
   const channels=reach.channelsForDecision(level);
   assert(channels.email && channels.push, level);
@@ -71,10 +68,6 @@ for (const level of ['basic','normal','featured','breaking']) {
   assert.equal(Boolean(channels.instagram_reel),level==='breaking');
 }
 for (const level of ['silent','archive']) assert(Object.values(reach.channelsForDecision(level)).every(value=>value===false));
-assert.equal(reach.clampDecision('silent',{title:'Familias, colegio, policía, alerta'}),'silent');
-assert.notEqual(reach.clampDecision('breaking',{editorial_meta:{sourcePublishedAt:new Date(Date.now()-86400000).toISOString()}}),'breaking');
-assert.notEqual(reach.clampDecision('breaking',{editorial_meta:{}}),'breaking');
-assert.equal(reach.clampDecision('breaking',{editorial_meta:{sourcePublishedAt:new Date().toISOString()}}),'breaking');
 assert(auditor.includes('editorialDistribution: finalDecision'));
 assert(auditor.includes("and editorial_meta->'distributionAudit'->>'status' = 'pending'"));
 const sharedSource = fs.readFileSync(new URL('../supabase/functions/_shared/duplicate-posts.ts',import.meta.url),'utf8');

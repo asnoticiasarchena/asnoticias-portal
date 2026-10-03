@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
+import { EDITORIAL_POLICY, channelsForReach, classifyEditorialReach, REACH_RUBRIC } from '../supabase/functions/_shared/editorial-policy.mjs';
 
 const { Pool } = pg;
 
@@ -28,20 +29,6 @@ const GITHUB_REF = readEnv('ASNOTICIAS_GITHUB_REF', 'GITHUB_REF_NAME') || 'main'
 const GITHUB_REELS_WORKFLOW = readEnv('ASNOTICIAS_REELS_WORKFLOW', 'ASNOTICIAS_GITHUB_REELS_WORKFLOW') || 'asnoticias-portal-reels.yml';
 const GENERATED_ARTICLE_MANIFEST = process.env.GENERATED_ARTICLE_MANIFEST || path.join(process.cwd(), '.asnoticias-portal', 'latest-generated-post.json');
 const PORTAL_ORIGIN = (readEnv('PORTAL_PUBLIC_URL', 'SITE_URL', 'VITE_SITE_URL') || 'https://asnoticias.es').replace(/\/+$/, '');
-
-const ALL_CHANNELS = [
-  'push',
-  'email',
-  'whatsapp_channel',
-  'instagram_story',
-  'instagram_feed',
-  'x_twitter',
-  'youtube',
-  'tiktok',
-  'linkedin',
-  'threads',
-  'facebook',
-];
 
 const SOCIAL_PLATFORM_BY_CHANNEL = {
   whatsapp_channel: 'whatsapp_channel',
@@ -87,47 +74,11 @@ async function readManifest() {
 }
 
 function emptyChannels() {
-  return Object.fromEntries(ALL_CHANNELS.map((key) => [key, false]));
-}
-
-function ordinarySocialChannels() {
-  return {
-    ...emptyChannels(),
-    push: true,
-    email: true,
-    whatsapp_channel: true,
-    instagram_story: true,
-    x_twitter: true,
-    threads: true,
-  };
-}
-
-function featuredSocialChannels() {
-  return {
-    ...ordinarySocialChannels(),
-    instagram_feed: true,
-    facebook: true,
-    instagram_reel: false,
-    linkedin: true,
-  };
+  return channelsForReach('silent');
 }
 
 function channelsForDecision(decision) {
-  if (decision === 'basic' || decision === 'normal') return ordinarySocialChannels();
-  if (decision === 'featured') return featuredSocialChannels();
-  if (decision === 'breaking') {
-    return {
-      ...featuredSocialChannels(),
-      push: true,
-      email: true,
-      instagram_feed: false,
-      facebook: false,
-      instagram_reel: true,
-      youtube: true,
-      tiktok: true,
-    };
-  }
-  return emptyChannels();
+  return channelsForReach(decision);
 }
 
 function text(value) {
@@ -306,57 +257,6 @@ function strongDuplicate(left, right) {
   return shared.length >= 6 && overlap >= 0.68 && concrete;
 }
 
-function hasBreakingImmediateEffectSignal(value) {
-  return /(última hora|ultima hora|urgente|alerta(?:\s+(?:roja|naranja|amarilla|sanitaria|meteorológica|meteorologica|climática|climatica|oficial))?|aviso urgente|emergencia|112|incendio activo|fuego activo|accidente.*(?:corta|corte|retenci[oó]n|herid|fallecid)|desaparecid|b[uú]squeda activa|busqueda activa|rescate|evacuaci[oó]n|confinamiento|cierre inmediato|suspensi[oó]n inmediata|cancelaci[oó]n urgente|corte de (?:tr[aá]fico|agua|luz|electricidad)|carretera cortada|tr[aá]fico interrumpido|temporal|gota fr[ií]a|dana|riesgo (?:extremo|importante|alto)|brote|retirada alimentaria|alerta alimentaria|alerta de salud|decisi[oó]n.*efecto inmediato)/i.test(value);
-}
-
-function hasFeaturedPublicImpactSignal(value) {
-  return /(alto impacto|impacto p[uú]blico|relevancia social|gran inter[eé]s general|afecta(?:r[aá]?)?\s+(?:a\s+)?(?:todos|miles|centenares|vecinos|familias|usuarios|alumnos|pacientes|conductores)|servicio esencial|servicio p[uú]blico esencial|salud p[uú]blica|seguridad ciudadana|emergencia|alerta|evacuaci[oó]n|corte de (?:tr[aá]fico|agua|luz|electricidad)|carretera cortada|cierre (?:de|del|de la)|suspensi[oó]n inmediata|hospital|centro de salud|sanidad|vivienda|empleo|paro|presupuesto municipal|pleno extraordinario|investigaci[oó]n judicial|operaci[oó]n policial relevante|guardia civil|polic[ií]a nacional|112|fallece|fallecimiento|dana|temporal|riesgo (?:extremo|importante|alto)|evento excepcional|campeonato nacional|ascenso|t[ií]tulo nacional)/i.test(value);
-}
-
-function hasFeaturedEducationalOpportunitySignal(value) {
-  const text = String(value || '');
-  const education = /\b(educaci[oó]n|alumnado|estudiantes|eso|formaci[oó]n|personas adultas|adultos)\b/i.test(text);
-  const opportunity = /\b(premios?|becas?|ayudas?|galardones?|reconocimientos?)\b/i.test(text);
-  const concreteValue = /\b(?:[3-9]\d{2,}|[1-9]\d{3,})\s*euros\b|\b(?:diez|10|veinte|20)\s+(?:premios?|becas?|ayudas?|galardones?)\b/i.test(text);
-  return education && opportunity && concreteValue;
-}
-
-function hasNormalDistributionSignal(value) {
-  return /(ayuntamiento|municipal|servicio|obra|tr[aá]fico|cultura|agenda|fiesta|deporte|salud|educaci[oó]n|colegio|instituto|comercio|empleo|turismo|aviso|vecinos|familias|programa|actividad|plazo|inscripci[oó]n|convocatoria|guardia civil|polic[ií]a|seguridad ciudadana|seguridad p[uú]blica|patrulla|patrullas|vigilancia|videovigilancia|c[aá]maras|protecci[oó]n civil|moci[oó]n)/i.test(value);
-}
-
-function hasMandatoryNormalDistributionSignal(value) {
-  return /(guardia civil|polic[ií]a|seguridad ciudadana|seguridad p[uú]blica|patrulla|patrullas|vigilancia|videovigilancia|c[aá]maras|protecci[oó]n civil|robos?|asaltos?|agresi[oó]n|delito|detenid|descontento vecinal|tr[aá]fico|carretera|corte de (?:tr[aá]fico|agua|luz|electricidad)|servicio p[uú]blico|centro de salud|hospital|colegio|instituto|familias|vecinos)/i.test(value);
-}
-
-function clampDecision(decision, post) {
-  const value = ['archive', 'silent', 'basic', 'normal', 'featured', 'breaking'].includes(decision) ? decision : 'silent';
-  const body = postText(post);
-  const sourceTime = Date.parse(post.editorial_meta?.sourcePublishedAt || '');
-  const age = Date.now() - sourceTime;
-  if (value === 'breaking' && (!hasBreakingImmediateEffectSignal(body) || !Number.isFinite(age) || age < 0 || age > 2 * 60 * 60 * 1000)) {
-    return hasFeaturedPublicImpactSignal(body) ? 'featured' : 'normal';
-  }
-  if (value === 'featured') {
-    if (hasRoutineSchoolFundingTopic(body) && !hasBreakingImmediateEffectSignal(body)) return 'normal';
-    if (!hasFeaturedPublicImpactSignal(body) && !hasFeaturedEducationalOpportunitySignal(body)) return hasNormalDistributionSignal(body) ? 'normal' : 'silent';
-  }
-  // Respect the editorial decision; keywords alone never upgrade reach.
-  return value;
-}
-
-function heuristicDecision(post, duplicate) {
-  if (duplicate) return { decision: 'archive', reason: `Tema ya cubierto por "${duplicate.title}".` };
-  const body = postText(post);
-  if (hasBreakingImmediateEffectSignal(body)) return { decision: 'normal', reason: 'Posible aviso de servicio; sin evaluación editorial no se eleva a última hora.' };
-  if ((hasFeaturedPublicImpactSignal(body) || hasFeaturedEducationalOpportunitySignal(body)) && !(hasRoutineSchoolFundingTopic(body) && !hasBreakingImmediateEffectSignal(body))) {
-    return { decision: 'normal', reason: 'Interés público; pendiente de evaluación para un alcance superior.' };
-  }
-  if (hasNormalDistributionSignal(body)) return { decision: 'normal', reason: 'Pauta publicable con email, push y distribución social ordinaria, sin Feed.' };
-  return { decision: 'silent', reason: 'Pauta publicable, pero sin suficiente interés para amplificación automática.' };
-}
-
 async function loadPost(pool, id) {
   const { rows } = await pool.query(
     `
@@ -422,24 +322,7 @@ async function askOpenAiForDecision(post) {
         },
         {
           role: 'user',
-          content: `Decide el alcance de esta noticia ya publicada desde automatización editorial.
-
-Definiciones obligatorias:
-- "featured": solo si hay alto impacto publico, relevancia social clara o gran interes general. Debe ser una excepcion, no una salida habitual.
-- "breaking": solo si es un acontecimiento factual urgente de ultima hora que exige publicacion inmediata porque altera ahora la rutina o el entendimiento del publico sobre un evento en curso.
-- "normal": noticia comun con email, push y distribucion social ordinaria ligera (stories, WhatsApp, X/Threads), sin Feed.
-- "silent": queda publicada en el portal sin notificaciones ni redes.
-- "archive": debe archivarse por duplicada, floja, fuera de cobertura, poco sustentada o no merecer publicacion.
-
-Reglas:
-- Se muy restrictivo con Feed: si dudas entre normal y featured, elige normal; si dudas entre silent y normal, elige silent.
-- Excepcion a la duda silent/normal: una noticia local verificada sobre seguridad ciudadana, Guardia Civil, policia, patrullas, vigilancia, trafico, colegios, salud, servicios publicos o afectacion vecinal debe ser al menos "normal", salvo que sea duplicada, floja, antigua o fuera de cobertura.
-- No uses featured para noticias rutinarias, curiosas, municipales ordinarias, subvenciones/ayudas corrientes, agenda menor, cartelera o comunicados sin consecuencia publica fuerte.
-- Planes, ayudas, subvenciones o financiacion publica rutinaria para colegios/institutos/calor/climatizacion no son featured ni breaking salvo urgencia, cierre, riesgo inmediato o cambio excepcional confirmado.
-- En caso de duda, baja el alcance.
-- No marques breaking por importancia general: debe haber urgencia factual y efecto inmediato.
-- Una fecha de publicación del portal reciente no convierte un anuncio anterior en última hora. No eleves por palabras aisladas como alerta, familias, colegio o policía.
-- Una convocatoria cancelada no puede difundirse como vigente. Archívala si no contiene otra información útil actual.
+          content: `${REACH_RUBRIC}
 
 Hora actual: ${new Date().toISOString()}
 Fecha de la fuente: ${post.editorial_meta?.sourcePublishedAt || 'desconocida'}
@@ -447,8 +330,9 @@ Fecha de la fuente: ${post.editorial_meta?.sourcePublishedAt || 'desconocida'}
 Noticia:
 ${body}
 
-Responde exactamente:
-{"decision":"archive|silent|normal|featured|breaking","reason":"motivo editorial breve","confidence":0.0}`,
+Territorio: ${post.editorial_meta?.territory || ''}
+Fuentes verificadas: ${JSON.stringify(post.editorial_meta?.sourceSupport || {})}
+Devuelve únicamente la ficha JSON definida arriba.`,
         },
       ],
       response_format: { type: 'json_object' },
@@ -457,11 +341,7 @@ Responde exactamente:
   if (!response.ok) return null;
   const payload = await response.json();
   const parsed = parseJsonObject(payload.choices?.[0]?.message?.content || '{}');
-  return {
-    decision: String(parsed.decision || '').trim().toLowerCase(),
-    reason: text(parsed.reason || ''),
-    confidence: Number(parsed.confidence || 0),
-  };
+  return parsed;
 }
 
 async function decideReach(pool, post) {
@@ -469,17 +349,14 @@ async function decideReach(pool, post) {
     return { decision: 'archive', reason: 'Portada ausente o creada con IA: requiere una fotografía real antes de distribuir.' };
   }
   const duplicate = await findDuplicatePost(pool, post);
-  const heuristic = heuristicDecision(post, duplicate);
-  if (duplicate) return { ...heuristic, duplicate };
-  const ai = await askOpenAiForDecision(post);
-  if (!ai?.decision) return { ...heuristic, duplicate: null };
-  const clamped = clampDecision(ai.decision, post);
-  return {
-    decision: clamped,
-    reason: ai.reason || heuristic.reason,
-    confidence: Number.isFinite(ai.confidence) ? ai.confidence : 0,
-    duplicate: null,
-  };
+  if (duplicate) return {decision: 'archive', reason: `Tema ya cubierto por "${duplicate.title}".`, duplicate};
+  let assessment;
+  try {
+    assessment = await askOpenAiForDecision(post);
+  } catch (error) {
+    console.warn(`Classificação de alcance indisponível: ${error.message}`);
+  }
+  return {...classifyEditorialReach(assessment, post), duplicate: null};
 }
 
 function socialPlatformsForChannels(channels, post) {
@@ -647,7 +524,9 @@ async function ensurePriorityReel(pool, post) {
 }
 
 async function applyDecision(pool, post, decision) {
-  const finalDecision = clampDecision(decision.decision, post);
+  const finalDecision = decision.assessment
+    ? classifyEditorialReach(decision.assessment, post).decision
+    : decision.decision;
   const channels = channelsForDecision(finalDecision);
   const nextStatus = finalDecision === 'archive' ? 'archived' : post.status;
   const nextMeta = {
@@ -666,6 +545,9 @@ async function applyDecision(pool, post, decision) {
       decision: finalDecision,
       reason: decision.reason || '',
       confidence: Number.isFinite(decision.confidence) ? decision.confidence : null,
+      assessment: decision.assessment || null,
+      degraded: decision.degraded === true,
+      policyVersion: EDITORIAL_POLICY.version,
       auditedAt: new Date().toISOString(),
       model: OPENAI_API_KEY ? OPENAI_CHAT_MODEL : 'heuristic',
       duplicatePostId: decision.duplicate?.id || null,

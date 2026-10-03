@@ -1,0 +1,146 @@
+// Runtime-independent editorial policy, shared by Actions and Edge Functions.
+export const EDITORIAL_POLICY = Object.freeze({
+  version: '2026-10-03.1',
+  timeZone: 'Europe/Madrid',
+  minimumScore: 50,
+  minimumWords: 500,
+  coverWidth: 1024,
+  coverHeight: 576,
+  coreTerritory: 'Archena',
+  pueblos: Object.freeze(['Abarán', 'Blanca', 'Cieza', 'Ricote', 'Ojós', 'Ulea', 'Villanueva del Río Segura', 'Ceutí', 'Lorquí', 'Molina de Segura', 'Alguazas', 'Las Torres de Cotillas']),
+  realCoverSources: Object.freeze([
+    'source_article_image', 'source_similar_article_image', 'source_reference_cover',
+    'public_subject_image', 'subject_visual_search_image',
+    // Historical name for web-discovered photographs, not synthesized images.
+    'ai_public_visual_image', 'manual_source_image', 'manual_requested_cover',
+  ]),
+});
+
+export const PUBLICATION_CHANNELS = Object.freeze([
+  'push', 'email', 'whatsapp_channel', 'instagram_story', 'instagram_feed',
+  'instagram_reel', 'x_twitter', 'youtube', 'tiktok', 'linkedin', 'threads', 'facebook',
+]);
+
+export function qualifiesEditorialScore(value) {
+  return value !== null && value !== '' && Number.isFinite(Number(value))
+    && Number(value) >= EDITORIAL_POLICY.minimumScore;
+}
+
+export function editorialDay(timestamp) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: EDITORIAL_POLICY.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date(timestamp));
+}
+
+export function automaticSourceDateStatus(timestamp, now = Date.now()) {
+  if (!Number.isFinite(timestamp)) return {ok: false, priority: 0, label: '', reason: 'missing'};
+  if (timestamp > now + 6 * 60 * 60 * 1000) return {ok: false, priority: 0, label: '', reason: 'future_source_date'};
+  const day = editorialDay(timestamp);
+  return day === editorialDay(now)
+    ? {ok: true, priority: 2, label: 'today', reason: ''}
+    : {ok: false, priority: 0, label: day, reason: 'outside_today'};
+}
+
+export function coverStatus(post = {}) {
+  const meta = post.editorial_meta || {};
+  const source = String(meta.coverImageSource || '').toLowerCase();
+  if (/^generated/.test(source)) return 'forbidden';
+  if (!post.image_url || /^missing/.test(source)) return 'missing';
+  if (source === 'pexels_contextual_image') return 'contextual';
+  if (EDITORIAL_POLICY.realCoverSources.includes(source)
+      && (meta.coverImageOriginalUrl || source === 'manual_requested_cover')) return 'concrete';
+  return 'unverified';
+}
+
+export function automaticPublicationGuard(post, facts = {}) {
+  const {automatic = true, sourceSupport = {}, score = null,
+    needsConcreteCover = false, specificSportsResult = false, sensitiveTopic = false} = facts;
+  const cover = coverStatus(post);
+  const reasons = [];
+  if (cover === 'forbidden') reasons.push('ai_created_article_cover_forbidden');
+  if (cover === 'missing') reasons.push('cover_fallback_failed');
+  if (automatic) {
+    if (sourceSupport.ok !== true) reasons.push('insufficient_source_support');
+    if (cover === 'unverified') reasons.push('unverified_real_cover');
+    if (needsConcreteCover && !['concrete', 'contextual'].includes(cover)) {
+      reasons.push(specificSportsResult ? 'specific_sports_result_requires_real_cover' : 'specific_topic_requires_real_cover');
+    }
+    if (sourceSupport.level === 'single_source_after_search'
+        && (specificSportsResult || sensitiveTopic || (score !== null && Number.isFinite(score) && score < EDITORIAL_POLICY.minimumScore))) {
+      reasons.push('weak_single_source_for_automatic_topic');
+    }
+  }
+  return {ok: reasons.length === 0, reasons, score, sourceLevel: sourceSupport.level || '',
+    needsConcreteCover, hasConcreteCover: cover === 'concrete', cover, policyVersion: EDITORIAL_POLICY.version};
+}
+
+export function requiresSourceCorroboration(post = {}) {
+  const text = [post.title, post.subtitle, post.summary].filter(Boolean).join(' ');
+  return /\b(?:detenid[oa]s?|asesinat[oa]|homicidio|agresi[oó]n|abuso|acusad[oa]s?|investigad[oa]s?|fallecid[oa]s?|muere|brote|alerta sanitaria|retirada alimentaria|fraude|corrupci[oó]n)\b/i.test(text);
+}
+
+export function generatedPublicationDisposition(requestedStatus, guard) {
+  if (guard.cover === 'missing' || guard.cover === 'forbidden') return 'blocked';
+  if (!guard.ok) return 'pending_review';
+  return requestedStatus;
+}
+
+export function channelsForReach(reach) {
+  const channels = Object.fromEntries(PUBLICATION_CHANNELS.map(key => [key, false]));
+  if (!['basic', 'normal', 'featured', 'breaking'].includes(reach)) return channels;
+  for (const key of ['push', 'email', 'whatsapp_channel', 'instagram_story', 'x_twitter', 'threads']) channels[key] = true;
+  if (reach === 'featured') {
+    for (const key of ['instagram_feed', 'facebook', 'linkedin']) channels[key] = true;
+  }
+  if (reach === 'breaking') {
+    for (const key of ['instagram_reel', 'youtube', 'tiktok', 'linkedin']) channels[key] = true;
+  }
+  return channels;
+}
+
+export function automaticCandidateExclusion(item = {}) {
+  const url = String(item.source_url || item.sourceUrl || item.link || '');
+  const title = String(item.title || '').trim();
+  if (/\.(?:tar\.gz|zip|tgz)(?:[?#]|$)/i.test(url)) return 'technical_source_bundle';
+  if (/boe\.es\/.*[?&]id=BOE-B-/i.test(url)
+      && /^(?:MURCIA|CIEZA|ARCHENA|ABAR[AÁ]N|BLANCA)$/i.test(title)) return 'official_notice_without_news_subject';
+  return '';
+}
+
+export const REACH_RUBRIC = `Evalúa hechos, no palabras clave, y devuelve una ficha de evidencias. No elijas canales.
+La noticia ya pasó la verificación de fuentes, fecha, imagen y duplicados. No la rechaces por ser modesta ni por no merecer portada.
+Cobertura: Archena y los pueblos del Valle de Ricote/Vega Media; Murcia y Región de Murcia con utilidad regional; España/Europa solo con relevancia excepcional para esta audiencia.
+Escalas de 0 a 3:
+- utility: 0 sin utilidad concreta; 1 agenda/actividad/información práctica para un grupo; 2 servicio municipal, empleo, plazo, movilidad, salud o cambio útil para vecinos; 3 servicio esencial o información necesaria para actuar.
+- impact: 0 anecdótico; 1 limitado a participantes; 2 consecuencia relevante municipal/regional; 3 cambio excepcional o gran interés público para ese territorio. Mide el impacto según el tamaño de la comunidad, no según una audiencia nacional.
+- novelty: 0 repetición sin dato nuevo; 1 recordatorio o balance menor con interés residual; 2 hecho nuevo y verificable; 3 actualización decisiva o hito excepcional.
+- urgency: 0 sin urgencia; 1 interés de agenda; 2 plazo próximo o decisión importante sin efecto inmediato; 3 obliga a actuar ahora ante un hecho en curso.
+Incluye utilityEvidence, impactEvidence, noveltyEvidence y urgencyEvidence: datos breves presentes en el texto. Sin datos, puntúa 0. No inventes afectados, plazos, riesgos ni magnitudes.
+immediateEffect solo es true si hay un efecto inmediato concreto (evacuación, corte activo, retirada sanitaria urgente, cierre vigente, emergencia en curso o decisión excepcional con efecto ahora). Ni "alerta", ni "policía", ni una cifra grande bastan.
+invalidReason queda vacío salvo problema claro: out_of_coverage, unsubstantiated, expired, cancelled o no_news_fact; explica la evidencia. Un acto celebrado hoy con balance útil NO está caducado; una cancelación nueva puede ser información útil.
+Ejemplos: actividad local con fecha y acceso = utilidad 1, novedad 2; nuevos agentes o convocatoria laboral municipal = utilidad 2, impacto 2; subvención rutinaria no es hito; gran infraestructura o logro cultural/deportivo excepcional local puede tener impacto 3 sin urgencia; evacuación activa recién anunciada = utilidad 3, impacto 3, urgencia 3.
+La ausencia de urgencia no hace silenciosa una noticia útil. No conviertas toda agenda o nota municipal en destacado. No hay cuotas que obliguen a llenar el feed.
+JSON: {"utility":0,"impact":0,"novelty":0,"urgency":0,"utilityEvidence":"","impactEvidence":"","noveltyEvidence":"","urgencyEvidence":"","immediateEffect":false,"invalidReason":"","reason":"justificación breve","confidence":0.0}`;
+
+export function classifyEditorialReach(assessment, post = {}, now = Date.now()) {
+  const a = assessment || {};
+  const valid = ['utility', 'impact', 'novelty', 'urgency'].every(key =>
+    Number.isInteger(a[key]) && a[key] >= 0 && a[key] <= 3);
+  if (!valid) return {decision: 'basic', reason: 'Noticia verificada; distribución básica sin Feed mientras no haya una evaluación de alcance válida.', degraded: true, policyVersion: EDITORIAL_POLICY.version};
+  const grade = key => String(a[`${key}Evidence`] || '').trim().length >= 12 ? a[key] : 0;
+  const utility = grade('utility'), impact = grade('impact'), novelty = grade('novelty'), urgency = grade('urgency');
+  const invalid = ['out_of_coverage', 'unsubstantiated', 'expired', 'cancelled', 'no_news_fact'].includes(a.invalidReason)
+    && String(a.reason || '').trim().length >= 20;
+  const age = now - Date.parse(post.editorial_meta?.sourcePublishedAt || '');
+  const freshBreaking = Number.isFinite(age) && age >= 0 && age <= 2 * 60 * 60 * 1000;
+  let decision;
+  if (invalid) decision = 'archive';
+  else if (urgency === 3 && a.immediateEffect === true && impact >= 2 && novelty >= 2 && freshBreaking) decision = 'breaking';
+  else if (impact === 3 && novelty >= 2) decision = 'featured';
+  else if (utility >= 2 || impact >= 2) decision = 'normal';
+  else if (utility >= 1 || (impact >= 1 && novelty >= 2)) decision = 'basic';
+  else decision = 'silent';
+  return {decision, reason: String(a.reason || ''), assessment: a,
+    confidence: Number.isFinite(a.confidence) ? Math.max(0, Math.min(1, a.confidence)) : null,
+    policyVersion: EDITORIAL_POLICY.version};
+}
