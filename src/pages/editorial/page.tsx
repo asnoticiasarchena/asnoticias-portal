@@ -588,7 +588,7 @@ interface ConfirmDialogState {
 }
 
 type SocialPublishPlatform = 'instagram_story' | 'instagram_feed' | 'whatsapp_channel' | 'x_twitter' | 'youtube_video' | 'tiktok_video' | 'linkedin' | 'threads' | 'facebook';
-type ReelSocialPlatform = 'instagram_story' | 'instagram_reel' | 'x_twitter' | 'youtube_video' | 'tiktok_video' | 'linkedin' | 'threads' | 'facebook';
+type ReelSocialPlatform = 'instagram_reel' | 'x_twitter' | 'youtube_video' | 'tiktok_video' | 'linkedin' | 'threads' | 'facebook';
 
 interface SocialPublicationStatus {
   id: string;
@@ -658,7 +658,6 @@ const reelSocialChannels: Array<{
   customIcon?: 'story' | 'reel';
   colorClass: string;
 }> = [
-  { platform: 'instagram_story', label: 'Stories', icon: 'ri-instagram-line', customIcon: 'story', colorClass: 'text-pink-600 bg-pink-50' },
   { platform: 'instagram_reel', label: 'Reels', icon: 'ri-instagram-line', customIcon: 'reel', colorClass: 'text-fuchsia-600 bg-fuchsia-50' },
   { platform: 'x_twitter', label: 'X', icon: 'ri-twitter-x-line', colorClass: 'text-foreground-950 bg-background-100' },
   { platform: 'youtube_video', label: 'YouTube', icon: 'ri-youtube-line', colorClass: 'text-red-600 bg-red-50' },

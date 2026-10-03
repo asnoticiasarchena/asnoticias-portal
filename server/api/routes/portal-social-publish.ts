@@ -7,7 +7,6 @@ import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
 import { pgPoolConfig } from '../_database.js';
 import { readEnv, readUrlEnv } from '../_env.js';
-import { buildStorritoVideoStoryHtml } from '../_storrito-story.mjs';
 import {
   demoArtalyPlacement,
   resolveContextualSponsorForPost,
@@ -204,7 +203,7 @@ function canAccessPromotionKit(value: unknown) {
 }
 
 const allowedManualSocialPlatforms = new Set(['instagram_feed', 'instagram_story', 'whatsapp_channel', 'x_twitter', 'youtube_video', 'tiktok_video', 'linkedin', 'threads', 'facebook']);
-const allowedReelSocialPlatforms = new Set(['instagram_story', 'instagram_reel', 'x_twitter', 'youtube_video', 'tiktok_video', 'linkedin', 'threads', 'facebook']);
+const allowedReelSocialPlatforms = new Set(['instagram_reel', 'x_twitter', 'youtube_video', 'tiktok_video', 'linkedin', 'threads', 'facebook']);
 const articleReelQueueSyncPlatforms = new Set(['youtube_video', 'tiktok_video']);
 
 function parseLimit(value: unknown) {
@@ -2034,12 +2033,6 @@ function escapeHtmlAttribute(value: unknown) {
     .replace(/>/g, '&gt;');
 }
 
-function hasGeneratedReelSponsor(suggestion: any) {
-  const generationOptions = parseJsonObject(suggestion?.generation_options);
-  const sponsor = parseJsonObject(generationOptions.reelSponsor);
-  return Boolean(compactText(sponsor.companyName || sponsor.company_name) && compactText(sponsor.tagline) && compactText(sponsor.logoUrl || sponsor.logo_url));
-}
-
 function storritoLinkStickerMarkup(url: string, options: { hasSponsor?: boolean } = {}) {
   const top = STORRITO_LINK_STICKER_TOP;
   return `<insta-link url="${escapeHtmlAttribute(url)}" text="SABER MÁS" design="black" style="position:absolute;left:${STORRITO_LINK_STICKER_LEFT}px;top:${top}px;transform:scale(${STORRITO_LINK_STICKER_SCALE}) rotate(0deg);transform-origin:top left;text-transform:none"></insta-link>`;
@@ -2363,12 +2356,7 @@ function resolveReelTitle(suggestion: any) {
     .find((value) => value && !looksLikeRawReelPrompt(value)) || 'AS Noticias';
 }
 
-function buildSuggestionPostUrl(suggestion: any) {
-  const slug = compactText(suggestion?.generated_post_slug);
-  return slug ? `${siteUrl.replace(/\/+$/, '')}/noticia/${encodeURIComponent(slug)}` : siteUrl.replace(/\/+$/, '');
-}
-
-async function publishGeneratedReelToInstagramApi(suggestion: any, contentType: 'reels' | 'story', captionOverride?: unknown) {
+async function publishGeneratedReelToInstagramApi(suggestion: any, captionOverride?: unknown) {
   const mediaUrl = compactText(suggestion?.generated_reel_url);
   if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar.');
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -2379,53 +2367,18 @@ async function publishGeneratedReelToInstagramApi(suggestion: any, contentType: 
     body: JSON.stringify({
       description: resolveReelCaption(suggestion, captionOverride),
       media: mediaUrl,
-      contentType,
+      contentType: 'reels',
     }),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.success === false || data?.ok === false) {
-    throw new Error(data?.error || data?.message || `Instagram ${contentType} ${response.status}`);
+    throw new Error(data?.error || data?.message || `Instagram reels ${response.status}`);
   }
   return {
     providerId: String(data?.postId || data?.scheduleUid || data?.id || ''),
     providerUrl: String(data?.postUrl || data?.url || ''),
     assetUrl: mediaUrl,
   };
-}
-
-async function publishGeneratedReelStoryWithStorrito(suggestion: any, retryIndex = 0) {
-  const mediaUrl = compactText(suggestion?.generated_reel_url);
-  if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en Stories.');
-  const storyPostUuid = deterministicUuid(`asnoticias-storrito-reel-story:video-v2:${suggestion.id}:${mediaUrl}`);
-  const html = buildStorritoVideoStoryHtml(mediaUrl,
-    storritoLinkStickerMarkup(buildSuggestionPostUrl(suggestion), { hasSponsor: hasGeneratedReelSponsor(suggestion) }));
-  await storritoRpc('schedule-instagram-story', {
-    html,
-    instagramUsername: storritoInstagramUsername,
-    storyPostUuid,
-  });
-  const data = await waitForStorritoStoryExecution(storyPostUuid);
-  return {
-    providerId: String(data?.storyPostUuid || storyPostUuid),
-    providerUrl: '',
-    assetUrl: mediaUrl,
-  };
-}
-
-async function publishGeneratedReelStory(suggestion: any) {
-  let lastError: unknown = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      return await publishGeneratedReelStoryWithStorrito(suggestion, attempt);
-    } catch (error) {
-      lastError = error;
-      console.warn(`Storrito falhou na tentativa ${attempt + 1}/2 para reel stories: ${error instanceof Error ? error.message : String(error)}`);
-      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 2500));
-    }
-  }
-  if (lastError instanceof PermanentSocialPublishError) throw lastError;
-  const detail = lastError instanceof Error ? lastError.message : String(lastError || 'falha desconhecida');
-  throw new Error(`Stories de reel precisam sair com sticker de link via Storrito; fallback sem sticker bloqueado. Ultimo erro: ${detail}`);
 }
 
 async function publishGeneratedReelToYouTube(suggestion: any, captionOverride?: unknown) {
@@ -2501,8 +2454,10 @@ async function publishGeneratedReelToExternalNetwork(suggestion: any, endpoint: 
 }
 
 async function publishGeneratedReelToPlatform(suggestion: any, platform: string, captionOverride?: unknown) {
-  if (platform === 'instagram_story') return publishGeneratedReelStory(suggestion);
-  if (platform === 'instagram_reel') return publishGeneratedReelToInstagramApi(suggestion, 'reels', captionOverride);
+  if (!allowedReelSocialPlatforms.has(platform)) {
+    throw new PermanentSocialPublishError(`Canal de vídeo no permitido: ${platform}. Stories solo admite piezas estáticas del artículo.`);
+  }
+  if (platform === 'instagram_reel') return publishGeneratedReelToInstagramApi(suggestion, captionOverride);
   if (platform === 'x_twitter') return publishGeneratedReelToXTwitter(suggestion, captionOverride);
   if (platform === 'youtube_video') return publishGeneratedReelToYouTube(suggestion, captionOverride);
   if (platform === 'tiktok_video') return publishGeneratedReelToTikTok(suggestion, captionOverride);
@@ -2577,7 +2532,7 @@ async function handleRepublishReel(request, response) {
   }
   const platform = String(request.body?.platform || 'instagram_reel').trim();
   if (!allowedReelSocialPlatforms.has(platform)) {
-    response.status(400).json({ success: false, error: 'Canal de reels ausente.' });
+    response.status(400).json({ success: false, error: 'Canal de vídeo no permitido. Stories solo admite piezas estáticas del artículo.' });
     return;
   }
   const captionOverride = compactText(request.body?.caption).slice(0, 2200);
