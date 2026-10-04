@@ -43,6 +43,15 @@ const weakCover=context(generator,['normalizeText','isLikelyWeakCoverImageCandid
 assert(!weakCover.isLikelyWeakCoverImageCandidate('https://estaticos-cdn.prensaiberica.es/clip/870e075f_16-9-discover-aspect-ratio_default_0_x1024y307.jpg'));
 assert(weakCover.isLikelyWeakCoverImageCandidate('https://example.org/default-avatar.jpg'));
 assert(weakCover.isLikelyWeakCoverImageCandidate('https://example.org/placeholder.png'));
+assert(!weakCover.isLikelyWeakCoverImageCandidate('https://example.org/photo-thumbnail.jpg','Foto con texto sobreimpreso',{allowPhotoRepair:true}));
+assert(!weakCover.isLikelyWeakCoverImageCandidate('https://example.org/captura-acto.jpg','Fotografia de la visita',{allowPhotoRepair:true}));
+assert(weakCover.isLikelyWeakCoverImageCandidate('https://example.org/placeholder.png','',{allowPhotoRepair:true}));
+const editInputs=context(generator,['buildReferenceImageInputs'],{
+  normalizePublicUrl:v=>v,
+  isLikelyWeakCoverImageCandidate:()=>{throw Error('Already assessed photo must not be rejected again by filename');},
+  referenceImageToInputDataUrl:async url=>({imageUrl:'data:image/png;base64,photo',sourceUrl:url}),
+});
+assert.equal((await editInputs.buildReferenceImageInputs([{url:'https://example.org/captura-photo-thumbnail.jpg',caption:'Foto con texto sobreimpreso'}])).length,1);
 const cropSizes=[];
 const crops=context(generator,['validateCoverBufferForSocialCrops','extractResponseText'],{
   OPENAI_API_KEY:'test',OPENAI_CHAT_MODEL:'test',OPENAI_TEXT_REASONING_EFFORT:'low',
@@ -136,6 +145,26 @@ resolveCover.discoverSubjectVisualCandidates=async()=>{widerSearchCalls++;return
 const referenceSelected=await resolveCover.resolveArticleCoverImage({title:'Ceutí pact'},[{link:candidate.sourceUrl}], [{embedKind:'image',imageUrl:candidate.url,sourceUrl:candidate.sourceUrl}], 'test');
 assert.equal(referenceSelected.originalUrl,candidate.url);
 assert.equal(widerSearchCalls,0);
+
+// Two unsuccessful source photos must not exhaust repair for later public photos.
+for (const stage of ['subject_visual_search_image','public_subject_image','ai_public_visual_image']) {
+  const attempted=[];
+  const publicPhoto={url:'https://public.example/photo.jpg',source:stage,sourceUrl:'https://public.example/news',caption:'Pertinent public photo with poor framing'};
+  const publicContext=context(generator,['resolveArticleCoverImage','isDirectSourceCoverCandidate','isReferenceCoverCandidate'],{
+    ...resolveCover,
+    validateRawCoverCandidateRelevance:async()=>({ok:false,relatedPhoto:true,repairable:true,reason:'Poor framing and removable overlay'}),
+    discoverSubjectVisualCandidates:async()=>stage==='subject_visual_search_image'?[publicPhoto]:[],
+    discoverPublicSubjectImageCandidates:async()=>stage==='public_subject_image'?[publicPhoto]:[],
+    discoverAiPublicVisualCandidates:async()=>stage==='ai_public_visual_image'?[publicPhoto]:[],
+    searchPexelsCoverCandidates:async()=>{throw Error('Stock attempted before recovering public photo');},
+    generateImage:async(_,refs)=>{attempted.push(refs[0].url);return refs[0].url===publicPhoto.url?recoveredImage:'';},
+  });
+  const twoSources={...sourceItem,sourceImages:[...sourceItem.sourceImages,{imageUrl:'https://source.example/second.jpg',caption:'Second real source photo',source:'source_article_figure'}]};
+  const publicResult=await publicContext.resolveArticleCoverImage({title:'Real event'},[twoSources],[],'test');
+  assert.equal(publicResult.originalUrl,publicPhoto.url);
+  assert.deepEqual(attempted,[candidate.url,'https://source.example/second.jpg',publicPhoto.url]);
+  assert.equal(publicResult.provenance.aiEdited,true);
+}
 
 // Run generateImage's actual retry branch with a failed first crop, not a stub.
 let editRequests=0,cropChecks=0,fidelityChecks=0,uploads=0;

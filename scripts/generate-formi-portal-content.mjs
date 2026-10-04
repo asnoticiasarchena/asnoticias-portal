@@ -1315,9 +1315,14 @@ async function normalizeImageToSixteenByNine(inputBuffer, source = 'imagem') {
   }
 }
 
-function isLikelyWeakCoverImageCandidate(candidateUrl = '', candidateCaption = '') {
+function isLikelyWeakCoverImageCandidate(candidateUrl = '', candidateCaption = '', options = {}) {
   // Prensa Iberica uses "default" for the size of genuine article photos.
   const photoUrl = String(candidateUrl).replace(/(_aspect-ratio_|-aspect-ratio_)default(?=_)/gi, '$1original');
+  if (options.allowPhotoRepair === true) {
+    // Discovery must retain imperfect photos for visual assessment and repair.
+    return /(?:^|[/_.-])(?:1px|spacer|placeholder|favicon|avatar)(?:[/_.?-]|$)/i.test(photoUrl)
+      || /\.svg(?:$|[?#])/i.test(photoUrl);
+  }
   const text = normalizeText(`${photoUrl} ${candidateCaption}`);
   return /(1px|spacer|placeholder|default|favicon|avatar|icone|icon|perfil|profile|author|image not found|not found|generic|stock|template|newsletter|plantillas|plantilla|podcast|esquelas|hamburguesa|modulo_|m[oó]dulo_|educar en la verdad|qui[eé]n es qui[eé]n|talento femenino|screenshot|screen|captura|pantalla|whatsapp|telegram|tweet|post-card|card-noticia|text-heavy|texto sobreimpreso|infograf[ií]a|cartela|frame|thumbnail)/i.test(text)
     || /\.svg(?:$|[?#])/i.test(String(candidateUrl || ''));
@@ -2237,7 +2242,7 @@ function extractImageUrlFromImgTag(tag, baseUrl) {
     const imageUrl = normalizePublicUrl(candidate, baseUrl);
     if (!imageUrl) continue;
     const isConfirmedMoviePoster = /cartel\s+de/i.test(html) && /(?:^|\/\/)[^/]*acsta\.net\//i.test(imageUrl);
-    if (!isConfirmedMoviePoster && isLikelyWeakCoverImageCandidate(imageUrl, html)) continue;
+    if (!isConfirmedMoviePoster && isLikelyWeakCoverImageCandidate(imageUrl, html, {allowPhotoRepair:true})) continue;
     return imageUrl;
   }
   return '';
@@ -2328,7 +2333,7 @@ function extractImagesFromMarkup(markup, baseUrl, options = {}) {
   const add = (url, caption = '', source = '') => {
     const normalizedUrl = normalizePublicUrl(url, baseUrl);
     if (!normalizedUrl || seen.has(normalizedUrl)) return;
-    if (isLikelyWeakCoverImageCandidate(normalizedUrl, caption)) return;
+    if (isLikelyWeakCoverImageCandidate(normalizedUrl, caption, {allowPhotoRepair:true})) return;
     seen.add(normalizedUrl);
     images.push({
       imageUrl: normalizedUrl,
@@ -2381,7 +2386,7 @@ function extractPublicImagesFromFullMarkup(markup, baseUrl) {
   const add = (url, caption = '', source = 'public_subject_page_image') => {
     const normalizedUrl = normalizePublicUrl(url, baseUrl);
     if (!normalizedUrl || seen.has(normalizedUrl)) return;
-    if (isLikelyWeakCoverImageCandidate(normalizedUrl, caption)) return;
+    if (isLikelyWeakCoverImageCandidate(normalizedUrl, caption, {allowPhotoRepair:true})) return;
     seen.add(normalizedUrl);
     images.push({
       imageUrl: normalizedUrl,
@@ -4529,7 +4534,7 @@ La búsqueda debe ser por el asunto concreto de la noticia, no solo por el terri
 Orden editorial:
 - Prioriza imágenes publicadas dentro del artículo/fuente, galerías oficiales, páginas institucionales, perfiles oficiales o páginas públicas directamente relacionadas.
 - Si no hay imagen exacta, busca una imagen pública contextual claramente relacionada con el tema.
-- No devuelvas carteles, flyers, screenshots, logos aislados, banners, imágenes genéricas, imágenes de otra noticia que contradigan el contexto ni fotos elegidas solo porque comparten municipio, persona o palabra clave.
+- No devuelvas imágenes ajenas, logos aislados ni gráficos sin fotografía recuperable. Una foto real pertinente con texto/logos superpuestos, baja resolución moderada, color deficiente, proporción incorrecta o sujeto descentrado SÍ sirve como candidata para edición fiel. Busca primero el original de mejor calidad; si no está disponible, devuelve la mejor fotografía real recuperable y describe el defecto. No descartes la foto solo por su presentación ni inventes su contenido.
 - Cuando el hecho sea específico, exige relación visual concreta con el hecho central. Los ejemplos no son reglas cerradas: la regla es evitar cualquier imagen que no haga sentido con la materia.
 - Si encuentras una URL directa de imagen real, úsala en imageUrl. Si solo encuentras la página donde está la imagen, usa pageUrl. No inventes URLs.
 - No uses Pexels ni bancos de stock en esta etapa.
@@ -4796,7 +4801,6 @@ async function buildReferenceImageInputs(referenceImages = []) {
     if (
       !url
       || seen.has(url)
-      || isLikelyWeakCoverImageCandidate(url, reference?.caption)
     ) continue;
     seen.add(url);
     const prepared = await referenceImageToInputDataUrl(url, reference?.sourceUrl || reference?.sourceName || reference?.caption || 'referência visual');
@@ -6716,6 +6720,7 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const repairedCandidates = new Set();
   const assessedCandidates = new Set();
   const selectionTrace = [];
+  let imageEditingUnavailable = false;
   const queueSourceRepair = (candidate, assessment) => {
     if (candidate.source === 'pexels_contextual_image' || !assessment.relatedPhoto || (!assessment.repairable && !assessment.ok)) return;
     if (!isDirectSourceCoverCandidate(candidate) && !isReferenceCoverCandidate(candidate)) return;
@@ -6922,20 +6927,23 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     return null;
   };
   const tryRepairSourcePhotos = async () => {
+    if (imageEditingUnavailable) return null;
     for (const candidate of repairQueue) {
       if (repairedCandidates.has(candidate.url)) continue;
-      if (repairedCandidates.size >= 2) break;
       repairedCandidates.add(candidate.url);
       let url = '';
       try {
         url = await generateImage({
           ...article,
-          imagePrompt:`Return a true landscape 16:9 version of this same photograph. Repair only its technical presentation. Reframe the main subject so the complete face, head and key object remain inside x=34.2% to x=65.8% of the final image, with headroom: this is the central 9:16 Stories crop. Preserve the 4:5 feed and 16:9 web crops too. Retain the original action and important heads and objects; extend only neutral background. Do not replace or restage the scene. Specific defect to fix: ${candidate.cropFeedback || 'technical presentation'}`,
+          imagePrompt:`Return a true landscape 16:9 version of this same photograph. Repair only its technical presentation: framing, proportion, exposure, white balance, color cast, noise and moderate resolution/sharpness problems. Remove only removable superimposed promotional graphics, never physical signs or photographer credits. Reframe the main subject so the complete face, head and key object remain inside x=34.2% to x=65.8% of the final image, with headroom: this is the central 9:16 Stories crop. Preserve the 4:5 feed and 16:9 web crops too. Retain the original action and important heads and objects; extend only neutral background. Do not replace or restage the scene or reconstruct missing factual details. Specific defect to fix: ${candidate.cropFeedback || 'technical presentation'}`,
         }, [candidate], 1, {photoEditOnly:true,retryQa:true});
       } catch (error) {
         selectionTrace.push({stage:'source_repair',url:candidate.url,ok:false,reason:'image_edit_unavailable'});
         console.warn(`Edição da fotografia indisponível; outras fotos reais continuam elegíveis: ${error.message}`);
-        if (error.openAiQuotaExhausted) repairQueue.length = 0;
+        if (error.openAiQuotaExhausted) {
+          imageEditingUnavailable = true;
+          break;
+        }
         continue;
       }
       selectionTrace.push({stage:'source_repair',url:candidate.url,ok:isSupabasePostImageUrl(url),reason:isSupabasePostImageUrl(url) ? 'fidelity_and_crops_passed' : 'repair_did_not_pass_qa'});
@@ -7005,10 +7013,14 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const subjectVisualCandidates = await discoverSubjectVisualCandidates(article, researchItems, usedCoverImageKeys);
   const subjectVisualCover = await tryUseRawCoverCandidates(subjectVisualCandidates, 'Usou imagem pública encontrada por busca temática antes do Pexels');
   if (subjectVisualCover) return subjectVisualCover;
+  const repairedSubjectVisualCover = await tryRepairSourcePhotos();
+  if (repairedSubjectVisualCover) return repairedSubjectVisualCover;
 
   const publicSubjectCandidates = await discoverPublicSubjectImageCandidates(article, researchItems, usedCoverImageKeys);
   const publicSubjectCover = await tryUseRawCoverCandidates(publicSubjectCandidates, 'Usou imagem pública do assunto antes do Pexels');
   if (publicSubjectCover) return publicSubjectCover;
+  const repairedPublicSubjectCover = await tryRepairSourcePhotos();
+  if (repairedPublicSubjectCover) return repairedPublicSubjectCover;
 
   const aiPublicVisualCandidates = await discoverAiPublicVisualCandidates(article, researchItems, usedCoverImageKeys);
   const aiPublicVisualCover = await tryUseRawCoverCandidates(aiPublicVisualCandidates, 'Usou imagem pública encontrada por busca visual antes do Pexels');

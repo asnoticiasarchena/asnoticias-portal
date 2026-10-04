@@ -45,10 +45,17 @@ gallery at their original resolution. If a relevant photograph needs a different
 aspect ratio, moderate quality improvement or removal of overlaid promotional
 text/logos, attempt a faithful AI edit before Pexels. Inspect the complete source
 photo before deciding whether it is relevant; a premature center crop must not
-make it appear headless. At most two source candidates are repaired per article;
-each gets at most two attempts, the second correcting the explicit crop-QA defect.
+make it appear headless. Every relevant recoverable candidate gets at most two
+attempts, the second correcting the explicit crop-QA defect. There is no global
+two-photo quota that can consume all attempts before public-search photos arrive.
 Pass the original failed crop's reason to the first edit too. All direct source
 references, including OG and article visual references, precede broader searches.
+Apply the same recovery step after each public-search stage before proceeding:
+position, framing, aspect ratio, color, exposure, moderate resolution and removable
+graphic clutter are repair reasons, not reasons to jump to stock. Discovery and
+edit-input preparation retain imperfect photos; visual QA rejects irrelevant or
+irrecoverable content. Quota exhaustion disables further edit calls for that
+article but does not stop trying other genuine photographs.
 Off-center but otherwise good source photos also enter the editing step: reframe
 and centrally position the existing subject before falling back to stock. Final
 QA inspects actual 16:9, 4:5 and 9:16 crops, not just a hypothetical crop description.
