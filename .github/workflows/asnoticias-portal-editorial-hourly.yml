@@ -60,11 +60,6 @@ jobs:
       - name: Verificar configuracao obrigatoria
         run: node scripts/check-editorial-env.mjs
 
-      - name: Verificar protecoes editoriais
-        run: |
-          node scripts/test-editorial-safety-policy.mjs
-          node scripts/test-editorial-pipeline.mjs
-
       - name: Verificar acesso a fotografias reais
         run: node scripts/check-pexels-editorial-key.mjs
 

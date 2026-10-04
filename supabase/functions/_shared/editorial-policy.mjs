@@ -1,6 +1,6 @@
 // Runtime-independent editorial policy, shared by Actions and Edge Functions.
 export const EDITORIAL_POLICY = Object.freeze({
-  version: '2026-10-03.7',
+  version: '2026-10-04.1',
   timeZone: 'Europe/Madrid',
   minimumScore: 50,
   minimumWords: 500,
@@ -146,12 +146,12 @@ export function generatedPublicationDisposition(requestedStatus, guard) {
 export function channelsForReach(reach) {
   const channels = Object.fromEntries(PUBLICATION_CHANNELS.map(key => [key, false]));
   if (!['basic', 'normal', 'featured', 'breaking'].includes(reach)) return channels;
-  for (const key of ['push', 'email', 'whatsapp_channel', 'instagram_story', 'x_twitter', 'threads']) channels[key] = true;
-  if (reach === 'featured') {
-    for (const key of ['instagram_feed', 'facebook', 'linkedin']) channels[key] = true;
+  for (const key of ['whatsapp_channel', 'instagram_story', 'threads']) channels[key] = true;
+  if (reach === 'featured' || reach === 'breaking') {
+    for (const key of ['instagram_feed', 'facebook', 'linkedin', 'email', 'push']) channels[key] = true;
   }
   if (reach === 'breaking') {
-    for (const key of ['instagram_reel', 'youtube', 'tiktok', 'linkedin']) channels[key] = true;
+    for (const key of ['instagram_reel', 'youtube', 'tiktok']) channels[key] = true;
   }
   return channels;
 }

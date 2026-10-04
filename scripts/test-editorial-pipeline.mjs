@@ -149,11 +149,16 @@ assert.notEqual(classifyEditorialReach({...urgent,impactEvidence:'',urgencyEvide
 assert.equal(classifyEditorialReach({},post,now).decision,'basic');
 for (const level of ['basic','normal','featured','breaking']) {
   const channels=channelsForReach(level);
-  assert(channels.push && channels.email);
-  assert.equal(channels.instagram_feed,level==='featured');
+  assert.equal(channels.email,['featured','breaking'].includes(level));
+  assert.equal(channels.push,['featured','breaking'].includes(level));
+  assert.equal(channels.instagram_feed,['featured','breaking'].includes(level));
   assert.equal(channels.instagram_reel,level==='breaking');
 }
 assert(Object.values(channelsForReach('silent')).every(value=>value===false));
+for (const level of ['basic','normal']) {
+  assert.deepEqual(Object.keys(channelsForReach(level)).filter(key=>channelsForReach(level)[key]).sort(),
+    ['instagram_story','threads','whatsapp_channel']);
+}
 assert.equal(automaticCandidateExclusion({title:'Estado completo',source_url:'https://www.aemet.es/notices.tar.gz'}),'technical_source_bundle');
 assert.equal(automaticCandidateExclusion({title:'MURCIA',source_url:'https://www.boe.es/diario_boe/txt.php?id=BOE-B-2026-1'}),'official_notice_without_news_subject');
 assert.equal(automaticCandidateExclusion({title:'Aviso amarillo',source_url:'https://www.aemet.es/notice.xml'}),'');

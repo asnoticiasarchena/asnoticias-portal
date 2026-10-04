@@ -5,6 +5,7 @@ import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
 import ts from 'typescript';
 import crypto from 'node:crypto';
 import { automaticSourceDateStatus, channelsForReach } from '../supabase/functions/_shared/editorial-policy.mjs';
+import * as editorialPolicy from '../supabase/functions/_shared/editorial-policy.mjs';
 
 const generator = fs.readFileSync(new URL('./generate-formi-portal-content.mjs', import.meta.url), 'utf8');
 const auditor = fs.readFileSync(new URL('./audit-email-alert-post-distribution.mjs', import.meta.url), 'utf8');
@@ -62,16 +63,23 @@ for (const [source, tokenFn] of [[generator,'getTopicDedupTokens'],[auditor,'tok
 const reach=context(auditor,['emptyChannels','channelsForDecision'],{channelsForReach});
 for (const level of ['basic','normal','featured','breaking']) {
   const channels=reach.channelsForDecision(level);
-  assert(channels.email && channels.push, level);
-  assert.equal(channels.instagram_feed,level==='featured','Featured uses static feed; only breaking uses automatic video');
-  assert.equal(channels.facebook,level==='featured');
+  assert.equal(channels.email, ['featured','breaking'].includes(level), level);
+  assert.equal(channels.push, ['featured','breaking'].includes(level), level);
+  assert.equal(channels.instagram_feed,['featured','breaking'].includes(level));
+  assert.equal(channels.facebook,['featured','breaking'].includes(level));
+  assert.equal(channels.x_twitter,false);
   assert.equal(Boolean(channels.instagram_reel),level==='breaking');
 }
 for (const level of ['silent','archive']) assert(Object.values(reach.channelsForDecision(level)).every(value=>value===false));
 assert(auditor.includes('editorialDistribution: finalDecision'));
 assert(auditor.includes("and editorial_meta->'distributionAudit'->>'status' = 'pending'"));
 const sharedSource = fs.readFileSync(new URL('../supabase/functions/_shared/duplicate-posts.ts',import.meta.url),'utf8');
-const shared = vm.createContext({exports:{},Deno:{env:{get:()=>''}},URL,Date});
+const shared = vm.createContext({exports:{},Deno:{env:{get:()=>''}},URL,Date,
+  require(specifier) {
+    assert.equal(specifier, './editorial-policy.mjs', 'Unexpected duplicate guard dependency');
+    return editorialPolicy;
+  },
+});
 vm.runInContext(ts.transpile(sharedSource,{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}),shared);
 let lookups=0;
 const query={};
@@ -85,6 +93,13 @@ const checked=await shared.exports.filterCandidatesAlreadyCovered(client,[
 assert.equal(lookups,1,'Only one database lookup per source scan');
 assert.equal(checked.duplicates.length,1);
 assert.equal(checked.actionable.length,1,'Internal links are not primary sources');
+query.limit=async()=>({data:[{id:'weather',title:'Aviso amarillo por lluvia en el Noroeste',editorial_meta:{primaryUrl:'https://www.aemet.es/documentos_d/eltiempo/prediccion/avisos/cap/Z_CAP_C_LEMM_20261003170158_AFAZ733002PRP10520.xml'}}]});
+const weatherChecked=await shared.exports.filterCandidatesAlreadyCovered(client,[
+  {title:'Aviso amarillo por tormentas en el Noroeste',source_url:'https://www.aemet.es/documentos_d/eltiempo/prediccion/avisos/cap/Z_CAP_C_LEMM_20261003180158_AFAZ733002TOTO0520.xml'},
+  {title:'Aviso naranja por tormentas en el Noroeste',source_url:'https://www.aemet.es/documentos_d/eltiempo/prediccion/avisos/cap/Z_CAP_C_LEMM_20261003180158_AFAZ733002TOTO0521.xml'},
+]);
+assert.equal(weatherChecked.duplicates.length,1,'The real imported weather policy merges related bulletins');
+assert.equal(weatherChecked.actionable.length,1,'A severity upgrade remains actionable');
 console.log('PASS: real covers, crop QA, freshness, duplicate guards, single-post processing, reach and notifications.');
 
 const reelSource = fs.readFileSync(new URL('./generate-asnoticias-reel.mjs', import.meta.url), 'utf8');

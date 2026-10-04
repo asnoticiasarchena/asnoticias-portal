@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test:editorial": "node scripts/test-editorial-safety-policy.mjs && node scripts/test-editorial-pipeline.mjs && node scripts/test-weather-story-regressions.mjs",
     "dev": "vite",
     "build": "vite build && node scripts/generate-sitemaps.mjs",
     "preview": "vite preview",

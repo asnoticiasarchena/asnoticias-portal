@@ -24,14 +24,17 @@ maps or thresholds into another caller.
 
 | Level | Criterion | Email/Push | Static Feed | Automatic Video |
 | --- | --- | --- | --- | --- |
-| Basic | Useful local agenda or limited practical information | Yes | No | No |
-| Normal | Concrete municipal/regional usefulness or consequence | Yes | No | No |
+| Basic | Useful local agenda or limited practical information | No | No | No |
+| Normal (legacy basic) | Concrete municipal/regional usefulness or consequence | No | No | No |
 | Featured | Exceptional, new public-interest impact in its territory | Yes | Yes | No |
 | Breaking | Fresh, ongoing event with an immediate concrete effect | Yes | No | Yes |
 | Silent | Legitimate but residual or very narrow interest | No | No | No |
 | Archive | Duplicate, unsubstantiated, irrelevant or invalid information | No | No | No |
 
-Basic and normal retain ordinary Stories/WhatsApp/X/Threads distribution. Video
+Basic and normal use only static Stories, WhatsApp and Threads. Featured adds
+Instagram Feed, Facebook Feed, LinkedIn, email and push. Breaking has maximum
+reach plus automatic video; its managed video supplies the video feed destinations
+without duplicate static feed posts. No level enables X automatically. Video
 preparation is independent of publication: scheduled breaking waits until the
 article is published and due. Database delivery functions enforce this final
 boundary; they do not reclassify editorial importance.
@@ -43,11 +46,22 @@ are allowed. Source corroboration is a factual issue, not a stock-photo heuristi
 
 ## Verification
 
-Run `node scripts/test-editorial-safety-policy.mjs` and
-`node scripts/test-editorial-pipeline.mjs` before deployment. Tests cover the Cieza
+Run `npm run test:editorial` before deployment; the production deployment workflow
+enforces the same suite. Test harnesses run in CI, not in each scheduled news cycle.
+Actual source, duplicate, image and publication guards remain in the generator.
+Tests cover the Cieza
 and tourism regressions, missing-cover continuation, midnight/score boundaries,
 review/schedule preservation, feed/video separation and classifier examples.
 The workflow summary distinguishes a technical success from an article outcome.
+
+## Schedules
+
+Supabase cron dispatches radar discovery every 30 minutes and editorial generation
+every two hours. Email ingestion dispatches an arrival-only run when it inserts
+new Google Alerts or official newsletter leads. Official-source monitoring remains
+separate. Every generated automatic article starts silent with a pending reach
+audit; classification enables only its chosen destinations. Never replay the
+archive or publish a recovery backlog in bulk.
 # Intake And Outage Recovery
 
 Intake priority is not publication eligibility or reach. `discoveryPriority` in the shared policy orders covered territories without publisher-name or keyword penalties. Both email intake and radar use it. Automatic email items receive the same full-source AI triage as radar before writing. A publication still needs source, date, duplicate, text and real-image validation.
