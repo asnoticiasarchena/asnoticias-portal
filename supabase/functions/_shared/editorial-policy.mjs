@@ -21,17 +21,44 @@ export const PUBLICATION_CHANNELS = Object.freeze([
   'instagram_reel', 'x_twitter', 'youtube', 'tiktok', 'linkedin', 'threads', 'facebook',
 ]);
 
-export const VISUAL_SEARCH_INSTRUCTIONS = 'Choose up to 3 short English search queries for existing real photographs on Pexels. Search the visible subject or action of the news, not just the municipality. For weather use rain/storm photographs, not generic city skylines. For industry show the activity or facilities, not an unrelated portrait. This is contextual stock: never pretend it depicts the actual incident, named person, company or place. Do not generate images. Return JSON {"queries":["2 to 5 words"]}.';
+export const VISUAL_SEARCH_INSTRUCTIONS = `Choose up to 3 short English search queries for existing real photographs on Pexels, only after source photographs and their faithful repair have been exhausted. Identify the main reported fact, not an incidental keyword or a future beneficiary. Search concrete objects, activity or verified geographic context that directly explain that fact. For an agreement between Spanish and Italian municipalities, search the Spanish and Italian flags or a relevant real location, not young people, students, crowds, friendship or a generic meeting. Future cultural/sports/youth exchanges are not evidence that a photographed group participated. For weather use rain/storm photographs; for industry show the activity or facilities. Avoid identifiable stock people and unrelated named places, companies or institutions. Return no queries if no truthful context exists. Do not generate images. Return JSON {"queries":["2 to 5 words"]}.`;
 
 export const VISUAL_COVER_INSTRUCTIONS = `Evalúa la fotografía según su función declarada:
 - Usa fotografías reales: primero la fuente o una referencia directa del asunto; Pexels es la alternativa contextual. Nunca crees una portada con IA. Solo se permite editar una fotografía existente para encuadre, tamaño o mejora, sin inventar hechos, personas ni lugares. Conserva procedencia y créditos internamente, no en las leyendas públicas.
 - Documental/fuente: debe mostrar el sujeto central real o un contexto directamente relacionado, sin confundir hechos, identidades ni lugares.
 - Pexels/recurso contextual: puede mostrar la acción u objeto principal sin ser del municipio ni del episodio concreto. Una foto de lluvia sirve para una previsión; una ciudad soleada no. Se presentará como fotografía de recurso, nunca como prueba del suceso. No exijas que una foto contextual muestre un aviso o documento.
+- Coincidir con una palabra secundaria, categoría o colectivo beneficiario NO basta: jóvenes ajenos no representan un pacto municipal con futuros intercambios juveniles. Exige un vínculo visual concreto con el hecho principal; las banderas correctas de los países implicados sí pueden aportar contexto. No aceptes personas reconocibles de stock como sustitutos de los protagonistas o participantes. Evalúa la imagen también sin leyenda, como aparecerá en Stories; una leyenda de recurso no corrige una asociación engañosa. No deduzcas nacionalidad o procedencia por la apariencia de las personas.
 - En convocatorias de empleo o formación, el servicio es el tema: una fotografía real de la actividad profesional o del aprendizaje puede ilustrarlo, aunque la empresa convocante tenga nombre propio. No atribuyas a esa empresa las instalaciones o personas de la foto de recurso.
 - Distingue protagonista y fuente: mencionar AEMET, un ministerio o un ayuntamiento como emisor no obliga a mostrar esa institución. Si el protagonista es una persona, empresa, equipo u obra específica, no lo sustituyas por otra identidad ni por una imagen genérica sin relación.
 - Para ampliación industrial, muestra instalaciones/actividad/productos relacionados, no un retrato ajeno. Para una entrevista, muestra a la persona real.
 - Rechaza escenas de otro tema, publicidad, identidades falsas, imágenes sintéticas, logos, iconos, banners, flyers, collages, capturas o imágenes dominadas por texto.
 - Exige calidad fotográfica y un encuadre utilizable; no confundas recurso contextual pertinente con una imagen ajena o decorativa.`;
+
+// The model supplies visual evidence; a bare approval cannot bypass these rules.
+export function assessVisualCandidate(candidate = {}, assessment = {}) {
+  const relation = assessment.relation;
+  const visualEvidence = String(assessment.visualEvidence || '').trim().slice(0, 500);
+  const contextual = candidate.source === 'pexels_contextual_image';
+  let rejection = '';
+  if (!['documentary', 'direct_context'].includes(relation) || !visualEvidence) {
+    rejection = 'visual_relation_not_established';
+  } else if (typeof assessment.identifiablePeople !== 'boolean') {
+    rejection = 'visual_identity_not_assessed';
+  } else if (contextual && assessment.identifiablePeople) {
+    rejection = 'stock_people_cannot_represent_news_participants';
+  } else if (contextual && relation !== 'direct_context') {
+    rejection = 'stock_cannot_be_documentary_evidence';
+  }
+  const relatedPhoto = !rejection && assessment.relatedPhoto === true;
+  return {
+    ok: relatedPhoto && assessment.ok === true,
+    relatedPhoto,
+    repairable: relatedPhoto && assessment.repairable === true,
+    relation: relation || 'unknown', visualEvidence,
+    identifiablePeople: assessment.identifiablePeople,
+    reason: rejection || String(assessment.reason || 'visual_qa_rejected').slice(0, 280),
+  };
+}
 
 export function editorialSourceTime(value) {
   const timestamp = Date.parse(value || '');

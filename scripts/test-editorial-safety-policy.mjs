@@ -29,8 +29,9 @@ assert.equal(await cover.generateImage({imagePrompt:'invent a factory'}, []), ''
 assert.equal(await cover.generateImage({imagePrompt:'invent a factory'}, [{url:'https://example.org/photo.jpg'}]), '');
 assert.equal((await cover.validateCoverBufferForSocialCrops(Buffer.alloc(2048), {})).ok, false);
 const resolver = extract(generator, 'resolveArticleCoverImage');
-assert(resolver.includes('{photoEditOnly:true,retryQa:false}'), 'Source recovery explicitly enables bounded editing only');
+assert(resolver.includes('{photoEditOnly:true,retryQa:true}'), 'Source recovery enables a bounded correction of rejected crops');
 assert(resolver.indexOf('const repairedSourceCover') < resolver.indexOf('await searchPexelsCoverCandidates'), 'Recover the source photograph before stock');
+assert(resolver.indexOf('const repairedReferenceCover') < resolver.indexOf('await discoverSubjectVisualCandidates'), 'All source references precede wider searches');
 assert(resolver.includes('missing_real_photo'));
 assert(extract(generator, 'mirrorReferenceImageToSupabase').includes('validateCoverBufferForSocialCrops(normalizedBuffer'));
 assert(!extract(generator, 'validateRawCoverCandidateRelevance').includes('ok: !candidateHasVisualDomainMismatch'));
@@ -64,13 +65,13 @@ const resolveCover=context(generator,['resolveArticleCoverImage'],{
   fetchVisualReferenceFromUrl:async()=>'',articleLooksTooSpecificForStockCover:()=>true,
   isArticleBodyImageCandidate:()=>true,candidateMatchesArticleSubject:()=>true,candidateMissesArticleSubject:()=>false,
   isLikelySourceBrandingImage:()=>false,isLikelyWeakCoverImageCandidate:()=>false,isLikelyPosterOrBannerCoverCandidate:()=>false,
-  candidateHasVisualDomainMismatch:()=>false,isManualRequestedCoverCandidate:()=>false,isReferenceCoverCandidate:()=>false,
+  candidateHasVisualDomainMismatch:()=>false,isManualRequestedCoverCandidate:()=>false,isReferenceCoverCandidate:c=>c.source==='source_reference_cover',
   isDirectSourceCoverCandidate:c=>c.source==='source_article_image',shouldUseCandidateAsRawCover:()=>true,
   validateRawCoverCandidateRelevance:async c=>({ok:related || c.source==='pexels_contextual_image',relatedPhoto:related,repairable:related}),
-  mirrorReferenceImageToSupabase:async()=>rawUsable?recoveredImage:'',isSupabasePostImageUrl:v=>v===recoveredImage,
+  mirrorReferenceImageToSupabase:async(url,slug,options)=>{if(!rawUsable)options.onCropRejected?.('speaker face lost in Stories');return rawUsable?recoveredImage:'';},isSupabasePostImageUrl:v=>v===recoveredImage,
   discoverSubjectVisualCandidates:async()=>[],discoverPublicSubjectImageCandidates:async()=>[],discoverAiPublicVisualCandidates:async()=>[],
   searchPexelsCoverCandidates:async()=>{stockCalls++;return [];},
-  generateImage:async(article,refs,attempt,options)=>{editCalls++;assert.equal(options.photoEditOnly,true);assert.equal(refs.length,1);assert.equal(refs[0].url,candidate.url);return editSucceeds?recoveredImage:'';},
+  generateImage:async(article,refs,attempt,options)=>{editCalls++;assert.equal(options.photoEditOnly,true);assert.equal(options.retryQa,true);assert(article.imagePrompt.includes('speaker face lost in Stories'));assert.equal(refs.length,1);assert.equal(refs[0].url,candidate.url);return editSucceeds?recoveredImage:'';},
   OPENAI_IMAGE_MODEL:'configured-edit-model',
 });
 const sourceItem={link:candidate.sourceUrl,sourceName:'Source',imageUrl:candidate.url,sourceImages:[{imageUrl:candidate.url,caption:candidate.caption,source:'source_article_figure'}]};
@@ -91,6 +92,74 @@ assert.equal(stockCalls,2,'Failed editing may continue to real stock');
 resolveCover.generateImage=async()=>{throw Object.assign(new Error('image quota unavailable'),{openAiQuotaExhausted:true});};
 await resolveCover.resolveArticleCoverImage({title:'Relevant event'},[sourceItem],[],'test');
 assert.equal(stockCalls,3,'Image-edit API failure must not prevent real-photo fallback');
+
+const stockCandidate={source:'pexels_contextual_image',url:'https://images.pexels.com/photos/27678032/pexels-photo-27678032.jpeg'};
+const stockVerdict={ok:true,relatedPhoto:true,repairable:false,relation:'direct_context',visualEvidence:'Young people standing together',identifiablePeople:true};
+assert.equal(editorialPolicy.assessVisualCandidate(stockCandidate,stockVerdict).ok,false,'Unrelated recognizable stock people cannot become news participants, even with an AI approval');
+assert.equal(editorialPolicy.assessVisualCandidate(stockCandidate,{...stockVerdict,identifiablePeople:false,relation:'topic_only'}).ok,false,'A matching keyword is not an editorial relationship');
+assert.equal(editorialPolicy.assessVisualCandidate(stockCandidate,{ok:true,relatedPhoto:true}).ok,false,'A bare approval fails closed');
+assert.equal(editorialPolicy.assessVisualCandidate(stockCandidate,{...stockVerdict,identifiablePeople:false,relation:'documentary'}).ok,false,'Stock cannot claim documentary identity');
+assert.equal(editorialPolicy.assessVisualCandidate(stockCandidate,{...stockVerdict,identifiablePeople:false,visualEvidence:'Spanish and Italian flags representing the two countries in the agreement'}).ok,true,'Correct real flags remain an eligible contextual alternative');
+assert.equal(editorialPolicy.assessVisualCandidate(candidate,{...stockVerdict,relation:'documentary',visualEvidence:'The mayor and Italian authorities at the visit documented by the source'}).ok,true,'The real participants must not be blocked by the stock identity guard');
+
+// Exercise the actual semantic-QA parser, not just a resolver stub returning false.
+let semanticVerdict=stockVerdict;
+const semantic=context(generator,['validateRawCoverCandidateRelevance','extractResponseText'],{
+  OPENAI_API_KEY:'test',OPENAI_CHAT_MODEL:'test',OPENAI_TEXT_REASONING_EFFORT:'low',
+  PORTAL_ORIGIN:'https://asnoticias.es',EDITORIAL_USER_AGENT:'test',
+  VISUAL_COVER_INSTRUCTIONS:editorialPolicy.VISUAL_COVER_INSTRUCTIONS,assessVisualCandidate:editorialPolicy.assessVisualCandidate,
+  isManualRequestedCoverCandidate:()=>false,candidateHasVisualDomainMismatch:()=>false,normalizePublicUrl:v=>v||'',
+  fetchWithTimeout:async()=>({ok:true,headers:new Map([['content-type','image/jpeg']]),arrayBuffer:async()=>Buffer.alloc(2048)}),
+  sharp:()=>{const im={rotate:()=>im,resize:()=>im,jpeg:()=>im,toBuffer:async()=>Buffer.alloc(2048)};return im;},
+  fetchOpenAiWithRetry:async()=>({json:async()=>({output_text:JSON.stringify(semanticVerdict)})}),
+});
+assert.equal((await semantic.validateRawCoverCandidateRelevance(stockCandidate,{title:'Ceutí acuerda con Caslino d\'Erba impulsar encuentros culturales, deportivos y juveniles'})).ok,false);
+semanticVerdict={...stockVerdict,identifiablePeople:false,visualEvidence:'Flags of Spain and Italy'};
+assert.equal((await semantic.validateRawCoverCandidateRelevance(stockCandidate,{})).ok,true);
+
+// Reproduce the failure path: source crop rejected, edit fails, wrong stock must not win.
+resolveCover.validateRawCoverCandidateRelevance=async c=>editorialPolicy.assessVisualCandidate(c,c.source==='pexels_contextual_image'?stockVerdict:{...stockVerdict,relation:'documentary'});
+resolveCover.generateImage=async()=>'';
+resolveCover.searchPexelsCoverCandidates=async()=>[stockCandidate];
+const blockedCover=await resolveCover.resolveArticleCoverImage({title:'Ceutí pact and youth exchanges'},[sourceItem],[],'test');
+assert.equal(blockedCover.source,'missing_real_photo');
+assert(blockedCover.selectionTrace.some(step=>step.reason==='stock_people_cannot_represent_news_participants'));
+resolveCover.searchPexelsCoverCandidates=async()=>[{...stockCandidate,url:'https://example.org/flags.jpg',flags:true}];
+resolveCover.validateRawCoverCandidateRelevance=async c=>editorialPolicy.assessVisualCandidate(c,c.flags?semanticVerdict:{...stockVerdict,relation:'documentary'});
+resolveCover.mirrorReferenceImageToSupabase=async url=>url.endsWith('/flags.jpg')?recoveredImage:'';
+assert.equal((await resolveCover.resolveArticleCoverImage({title:'Ceutí pact'},[sourceItem],[],'test')).originalUrl,'https://example.org/flags.jpg');
+
+// A source image carried only as a visual reference still wins before public/stock search.
+let widerSearchCalls=0;
+resolveCover.mirrorReferenceImageToSupabase=async()=>recoveredImage;
+resolveCover.discoverSubjectVisualCandidates=async()=>{widerSearchCalls++;return [];};
+const referenceSelected=await resolveCover.resolveArticleCoverImage({title:'Ceutí pact'},[{link:candidate.sourceUrl}], [{embedKind:'image',imageUrl:candidate.url,sourceUrl:candidate.sourceUrl}], 'test');
+assert.equal(referenceSelected.originalUrl,candidate.url);
+assert.equal(widerSearchCalls,0);
+
+// Run generateImage's actual retry branch with a failed first crop, not a stub.
+let editRequests=0,cropChecks=0,fidelityChecks=0,uploads=0;
+const retryEdit=context(generator,['generateImage'],{
+  OPENAI_API_KEY:'test',SUPABASE_URL:'https://test.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'test',
+  OPENAI_IMAGE_MAIN_MODEL:'test',OPENAI_IMAGE_REASONING_EFFORT:'low',OPENAI_IMAGE_MODEL:'test',OPENAI_IMAGE_QUALITY:'medium',OPENAI_IMAGE_RETRY_ATTEMPTS:1,
+  buildReferenceImageInputs:async()=>[{imageUrl:'data:image/jpeg;base64,original'}],
+  AbortController,setTimeout,clearTimeout,crypto,slugify:()=> 'test',
+  fetch:async(url,request)=>{editRequests++;const body=JSON.parse(request.body);assert.equal(body.tools[0].action,'edit');assert.equal(body.input[0].content[1].image_url,'data:image/jpeg;base64,original');if(editRequests===2)assert(body.input[0].content[0].text.includes('speaker face lost in Stories'));return {ok:true,json:async()=>({output:[{type:'image_generation_call',result:Buffer.alloc(2048).toString('base64')}]})};},
+  normalizeImageToSixteenByNine:async b=>b,
+  validateEditedPhotoFidelity:async()=>{fidelityChecks++;return true;},
+  validateCoverBufferForSocialCrops:async()=>({ok:++cropChecks===2,reason:'speaker face lost in Stories'}),
+  createClient:()=>({storage:{from:()=>({upload:async()=>{uploads++;return {};},getPublicUrl:()=>({data:{publicUrl:recoveredImage}})})}}),
+});
+assert.equal(await retryEdit.generateImage({imagePrompt:'Reframe the original'},[candidate],1,{photoEditOnly:true,retryQa:true}),recoveredImage);
+assert.equal(editRequests,2);
+assert.equal(fidelityChecks,2);
+assert.equal(uploads,1,'Never upload the rejected first edit');
+editRequests=0;cropChecks=0;fidelityChecks=0;uploads=0;
+retryEdit.validateCoverBufferForSocialCrops=async()=>({ok:false,reason:'speaker face lost in Stories'});
+assert.equal(await retryEdit.generateImage({imagePrompt:'Reframe the original'},[candidate],1,{photoEditOnly:true,retryQa:true}),'');
+assert.equal(editRequests,2,'A second failed crop ends recovery rather than looping');
+assert.equal(uploads,0,'No rejected edit is ever uploaded');
+console.log('PASS: source recovery feedback, Ceuti stock regression, truthful contextual fallback and source-first ordering.');
 
 const dates = context(generator, ['dateKeyInTimeZone', 'getFreshAutomaticSourceDateStatus'], {EDITORIAL_SOURCE_DATE_TIME_ZONE:'Europe/Madrid', automaticSourceDateStatus});
 assert(dates.getFreshAutomaticSourceDateStatus(Date.now()).ok);

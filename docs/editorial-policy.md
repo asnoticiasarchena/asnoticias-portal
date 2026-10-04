@@ -45,7 +45,10 @@ gallery at their original resolution. If a relevant photograph needs a different
 aspect ratio, moderate quality improvement or removal of overlaid promotional
 text/logos, attempt a faithful AI edit before Pexels. Inspect the complete source
 photo before deciding whether it is relevant; a premature center crop must not
-make it appear headless. At most two source candidates are repaired per article.
+make it appear headless. At most two source candidates are repaired per article;
+each gets at most two attempts, the second correcting the explicit crop-QA defect.
+Pass the original failed crop's reason to the first edit too. All direct source
+references, including OG and article visual references, precede broader searches.
 Off-center but otherwise good source photos also enter the editing step: reframe
 and centrally position the existing subject before falling back to stock. Final
 QA inspects actual 16:9, 4:5 and 9:16 crops, not just a hypothetical crop description.
@@ -53,7 +56,14 @@ Edits require both original-versus-output identity QA and final framing QA. Pres
 people, action, actual signs, uniforms, physical branding, architecture, evidence
 and photographer/agency watermarks; never reconstruct absent faces or turn a
 graphic poster into a fabricated photograph. Save the original URL and edit
-provenance. A failed repair may continue to other real photos or Pexels. AI
+provenance. A failed repair may continue to other real photos or Pexels. Stock
+must show a concrete relationship to the main reported fact, not merely match
+a secondary keyword or beneficiary. Recognizable stock people cannot represent
+news participants. For a municipal pact, real flags of the countries involved
+are eligible context; unrelated young people are not evidence of an exchange.
+The shared policy enforces structured visual evidence and rejects incomplete
+or contradictory approvals. Record source, crop, repair and fallback decisions
+in `coverSelectionTrace`; no suitable real photograph means image review. AI
 creation is never a cover fallback. Source corroboration is a factual issue, not
 a stock-photo heuristic.
 
