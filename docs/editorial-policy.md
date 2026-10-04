@@ -40,9 +40,22 @@ article is published and due. Database delivery functions enforce this final
 boundary; they do not reclassify editorial importance.
 
 Today means the current calendar day in Europe/Madrid. Score 50 is inclusive.
-Real source photographs are preferred; Pexels is the real-photo fallback. AI
-creation is never a cover fallback. Only approved edits of existing real images
-are allowed. Source corroboration is a factual issue, not a stock-photo heuristic.
+Real source photographs are preferred. First check the source's photographs and
+gallery at their original resolution. If a relevant photograph needs a different
+aspect ratio, moderate quality improvement or removal of overlaid promotional
+text/logos, attempt a faithful AI edit before Pexels. Inspect the complete source
+photo before deciding whether it is relevant; a premature center crop must not
+make it appear headless. At most two source candidates are repaired per article.
+Off-center but otherwise good source photos also enter the editing step: reframe
+and centrally position the existing subject before falling back to stock. Final
+QA inspects actual 16:9, 4:5 and 9:16 crops, not just a hypothetical crop description.
+Edits require both original-versus-output identity QA and final framing QA. Preserve
+people, action, actual signs, uniforms, physical branding, architecture, evidence
+and photographer/agency watermarks; never reconstruct absent faces or turn a
+graphic poster into a fabricated photograph. Save the original URL and edit
+provenance. A failed repair may continue to other real photos or Pexels. AI
+creation is never a cover fallback. Source corroboration is a factual issue, not
+a stock-photo heuristic.
 
 ## Verification
 

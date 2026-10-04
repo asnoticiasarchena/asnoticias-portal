@@ -29,10 +29,65 @@ assert.equal(await cover.generateImage({imagePrompt:'invent a factory'}, []), ''
 assert.equal(await cover.generateImage({imagePrompt:'invent a factory'}, [{url:'https://example.org/photo.jpg'}]), '');
 assert.equal((await cover.validateCoverBufferForSocialCrops(Buffer.alloc(2048), {})).ok, false);
 const resolver = extract(generator, 'resolveArticleCoverImage');
-assert(!resolver.includes('generateImage('), 'Covers never fall back to AI creation');
+assert(resolver.includes('{photoEditOnly:true,retryQa:false}'), 'Source recovery explicitly enables bounded editing only');
+assert(resolver.indexOf('const repairedSourceCover') < resolver.indexOf('await searchPexelsCoverCandidates'), 'Recover the source photograph before stock');
 assert(resolver.includes('missing_real_photo'));
 assert(extract(generator, 'mirrorReferenceImageToSupabase').includes('validateCoverBufferForSocialCrops(normalizedBuffer'));
 assert(!extract(generator, 'validateRawCoverCandidateRelevance').includes('ok: !candidateHasVisualDomainMismatch'));
+assert(extract(generator,'validateRawCoverCandidateRelevance').includes("fit: 'inside'"), 'Inspect the whole source photo before judging its crop');
+assert(extract(generator,'generateImage').includes('validateEditedPhotoFidelity(referenceInputs, normalizedBuffer, article)'), 'Edited photos require original-versus-output identity QA');
+assert(!extract(generator,'generateImage').includes('options.allowLastResort'), 'No bypass when edited photo fails QA');
+
+const weakCover=context(generator,['normalizeText','isLikelyWeakCoverImageCandidate']);
+assert(!weakCover.isLikelyWeakCoverImageCandidate('https://estaticos-cdn.prensaiberica.es/clip/870e075f_16-9-discover-aspect-ratio_default_0_x1024y307.jpg'));
+assert(weakCover.isLikelyWeakCoverImageCandidate('https://example.org/default-avatar.jpg'));
+assert(weakCover.isLikelyWeakCoverImageCandidate('https://example.org/placeholder.png'));
+const cropSizes=[];
+const crops=context(generator,['validateCoverBufferForSocialCrops','extractResponseText'],{
+  OPENAI_API_KEY:'test',OPENAI_CHAT_MODEL:'test',OPENAI_TEXT_REASONING_EFFORT:'low',
+  sharp:()=>{const image={rotate:()=>image,resize:(w,h)=>{cropSizes.push([w,h]);return image;},jpeg:()=>image,toBuffer:async()=>Buffer.alloc(2048)};return image;},
+  fetchOpenAiWithRetry:async(_,url,request)=>{
+    const images=JSON.parse(request.body).input[0].content.filter(c=>c.type==='input_image');
+    assert.equal(images.length,3,'Visual QA receives three actual crops');
+    return {json:async()=>({output_text:'{"ok":true,"reason":"subject preserved"}'})};
+  },
+});
+assert((await crops.validateCoverBufferForSocialCrops(Buffer.alloc(2048),{title:'Test'})).ok);
+assert.deepEqual(cropSizes,[[768,432],[480,600],[360,640]]);
+
+const recoveredImage='https://test.supabase.co/storage/v1/object/public/post-images/repaired.webp';
+const candidate={url:'https://source.example/photo.jpg',source:'source_article_image',sourceImageKind:'source_article_figure',sourceUrl:'https://source.example/article',caption:'A relevant real photo',sourceName:'Source'};
+let editCalls=0,stockCalls=0,rawUsable=false,editSucceeds=true,related=true;
+const resolveCover=context(generator,['resolveArticleCoverImage'],{
+  normalizePublicUrl:v=>v||'',normalizeCoverImageIdentityUrl:v=>v||'',cleanMarkdownLabel:v=>v,
+  resolveTrustedPrimarySourceUrl:()=>candidate.sourceUrl,toArticleSourceItems:()=>[],sourceDirectlyMatchesArticle:()=>true,
+  fetchVisualReferenceFromUrl:async()=>'',articleLooksTooSpecificForStockCover:()=>true,
+  isArticleBodyImageCandidate:()=>true,candidateMatchesArticleSubject:()=>true,candidateMissesArticleSubject:()=>false,
+  isLikelySourceBrandingImage:()=>false,isLikelyWeakCoverImageCandidate:()=>false,isLikelyPosterOrBannerCoverCandidate:()=>false,
+  candidateHasVisualDomainMismatch:()=>false,isManualRequestedCoverCandidate:()=>false,isReferenceCoverCandidate:()=>false,
+  isDirectSourceCoverCandidate:c=>c.source==='source_article_image',shouldUseCandidateAsRawCover:()=>true,
+  validateRawCoverCandidateRelevance:async c=>({ok:related || c.source==='pexels_contextual_image',relatedPhoto:related,repairable:related}),
+  mirrorReferenceImageToSupabase:async()=>rawUsable?recoveredImage:'',isSupabasePostImageUrl:v=>v===recoveredImage,
+  discoverSubjectVisualCandidates:async()=>[],discoverPublicSubjectImageCandidates:async()=>[],discoverAiPublicVisualCandidates:async()=>[],
+  searchPexelsCoverCandidates:async()=>{stockCalls++;return [];},
+  generateImage:async(article,refs,attempt,options)=>{editCalls++;assert.equal(options.photoEditOnly,true);assert.equal(refs.length,1);assert.equal(refs[0].url,candidate.url);return editSucceeds?recoveredImage:'';},
+  OPENAI_IMAGE_MODEL:'configured-edit-model',
+});
+const sourceItem={link:candidate.sourceUrl,sourceName:'Source',imageUrl:candidate.url,sourceImages:[{imageUrl:candidate.url,caption:candidate.caption,source:'source_article_figure'}]};
+let selected=await resolveCover.resolveArticleCoverImage({title:'Relevant event'},[sourceItem],[],'test');
+assert.equal(selected.url,recoveredImage);
+assert.equal(selected.originalUrl,candidate.url);
+assert.equal(selected.provenance.aiEdited,true);
+assert.equal(stockCalls,0,'Recoverable source photo must win over stock');
+rawUsable=true;
+await resolveCover.resolveArticleCoverImage({title:'Relevant event'},[sourceItem],[],'test');
+assert.equal(editCalls,1,'An already usable source photo must not be edited');
+rawUsable=false;related=false;
+await resolveCover.resolveArticleCoverImage({title:'Different event'},[sourceItem],[],'test');
+assert.equal(editCalls,1,'Do not repair a photograph unrelated to the article');
+related=true;editSucceeds=false;
+await resolveCover.resolveArticleCoverImage({title:'Relevant event'},[sourceItem],[],'test');
+assert.equal(stockCalls,2,'Failed editing may continue to real stock');
 
 const dates = context(generator, ['dateKeyInTimeZone', 'getFreshAutomaticSourceDateStatus'], {EDITORIAL_SOURCE_DATE_TIME_ZONE:'Europe/Madrid', automaticSourceDateStatus});
 assert(dates.getFreshAutomaticSourceDateStatus(Date.now()).ok);

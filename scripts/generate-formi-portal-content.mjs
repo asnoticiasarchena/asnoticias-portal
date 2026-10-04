@@ -1316,7 +1316,9 @@ async function normalizeImageToSixteenByNine(inputBuffer, source = 'imagem') {
 }
 
 function isLikelyWeakCoverImageCandidate(candidateUrl = '', candidateCaption = '') {
-  const text = normalizeText(`${candidateUrl} ${candidateCaption}`);
+  // Prensa Iberica uses "default" for the size of genuine article photos.
+  const photoUrl = String(candidateUrl).replace(/(_aspect-ratio_|-aspect-ratio_)default(?=_)/gi, '$1original');
+  const text = normalizeText(`${photoUrl} ${candidateCaption}`);
   return /(1px|spacer|placeholder|default|favicon|avatar|icone|icon|perfil|profile|author|image not found|not found|generic|stock|template|newsletter|plantillas|plantilla|podcast|esquelas|hamburguesa|modulo_|m[oó]dulo_|educar en la verdad|qui[eé]n es qui[eé]n|talento femenino|screenshot|screen|captura|pantalla|whatsapp|telegram|tweet|post-card|card-noticia|text-heavy|texto sobreimpreso|infograf[ií]a|cartela|frame|thumbnail)/i.test(text)
     || /\.svg(?:$|[?#])/i.test(String(candidateUrl || ''));
 }
@@ -4820,20 +4822,19 @@ async function validateCoverBufferForSocialCrops(buffer, article) {
     return { ok: false, reason: 'qa_unavailable' };
   }
 
-  let previewBuffer;
+  const previews = [];
   try {
-    previewBuffer = await sharp(buffer)
-      .rotate()
-      .resize(768, 432, { fit: 'cover', position: 'center' })
-      .jpeg({ quality: 78 })
-      .toBuffer();
+    for (const [label,width,height] of [['Web 16:9',768,432],['Feed 4:5',480,600],['Stories 9:16',360,640]]) {
+      const preview = await sharp(buffer).rotate().resize(width,height,{fit:'cover',position:'center'}).jpeg({quality:82}).toBuffer();
+      previews.push({type:'input_text',text:label},{type:'input_image',image_url:`data:image/jpeg;base64,${preview.toString('base64')}`,detail:'high'});
+    }
   } catch (error) {
     console.warn(`Falha ao preparar QA visual da capa: ${error.message}`);
     return { ok: false, reason: 'qa_prepare_failed' };
   }
 
   const prompt = `
-Eres director visual de AS Noticias. Evalúa si esta portada 16:9 puede publicarse como master para web, Instagram feed 4:5 y Stories 9:16.
+Eres director visual de AS Noticias. Evalúa las TRES imágenes adjuntas: son los recortes reales de la misma portada para web 16:9, Instagram feed 4:5 y Stories 9:16. Deben conservar el motivo principal en los tres formatos.
 
 Artículo:
 ${article.title || ''}
@@ -4846,7 +4847,7 @@ Criterios obligatorios:
 - No aceptes sujetos principales pegados a la derecha/izquierda o dependientes de zonas laterales.
 - Si hay persona protagonista, su rostro debe quedar completo dentro del área central segura; no exijas mostrar el cuerpo entero en un retrato.
 - Una línea vertical de un edificio, mueble o fondo real no convierte una fotografía en collage. Valora el contenido visual, no una supuesta división geométrica.
-- Rechaza cualquier rostro, cabeza o parte superior del cabello cortados por el encuadre final. No aceptes un torso sin cabeza.
+- Rechaza el rostro, cabeza o parte superior del cabello del protagonista cortados por el encuadre final. No aceptes un torso protagonista sin cabeza. El recorte de espectadores secundarios en los bordes no invalida una foto si conserva íntegro el motivo principal.
 
 Devuelve solo JSON:
 {"ok":true|false,"reason":"motivo breve en español"}
@@ -4866,11 +4867,7 @@ Devuelve solo JSON:
           role: 'user',
           content: [
             { type: 'input_text', text: prompt },
-            {
-              type: 'input_image',
-              image_url: `data:image/jpeg;base64,${previewBuffer.toString('base64')}`,
-              detail: 'low',
-            },
+            ...previews,
           ],
         }],
       }),
@@ -4915,7 +4912,7 @@ async function validateRawCoverCandidateRelevance(candidate = {}, article = {}) 
     if (buffer.length < 1024) return { ok: false, reason: 'La candidata está vacía o corrupta.' };
     previewBuffer = await sharp(buffer)
       .rotate()
-      .resize(640, 360, { fit: 'cover', position: 'center' })
+      .resize(768, 768, { fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 76 })
       .toBuffer();
   } catch (error) {
@@ -4944,8 +4941,12 @@ Función: ${candidate.source === 'pexels_contextual_image' ? 'Pexels/recurso con
 Reglas:
 ${VISUAL_COVER_INSTRUCTIONS}
 
+Evalúa la fotografía completa, sin suponer un recorte central. Separa la pertinencia documental de problemas reparables de encuadre, proporción, resolución moderada, rótulos o logotipos superpuestos.
+Marca relatedPhoto=true solo si contiene una fotografía real y pertinente. Marca repairable=true cuando esa fotografía puede conservarse mediante una edición fiel: reencuadre, ampliación de fondo neutro, mejora moderada de nitidez o limpieza de elementos gráficos añadidos.
+Un cartel puramente gráfico, una foto ajena, rostros ausentes, personas irreconocibles o detalle irrecuperable NO son reparables. No se puede inventar un rostro, una persona ni información de la escena. Los logos físicos, uniformes, señales y demás elementos reales no se eliminan.
+
 Devuelve solo JSON:
-{"ok":true|false,"reason":"motivo breve en español"}
+{"ok":true|false,"relatedPhoto":true|false,"repairable":true|false,"reason":"motivo breve en español"}
 `.trim();
 
   try {
@@ -4977,11 +4978,35 @@ Devuelve solo JSON:
     const parsed = match ? JSON.parse(match[0]) : JSON.parse(text);
     return {
       ok: parsed?.ok === true,
+      relatedPhoto: parsed?.relatedPhoto === true,
+      repairable: parsed?.relatedPhoto === true && parsed?.repairable === true,
       reason: String(parsed?.reason || 'QA semántico rechazó la portada.').slice(0, 280),
     };
   } catch (error) {
     console.warn(`QA semântico de capa indisponível: ${error.message}`);
     return { ok: false, reason: 'semantic_qa_failed_closed' };
+  }
+}
+
+async function validateEditedPhotoFidelity(referenceInputs, editedBuffer, article) {
+  if (!OPENAI_API_KEY || referenceInputs.length !== 1 || !Buffer.isBuffer(editedBuffer)) return false;
+  try {
+    const preview = await sharp(editedBuffer).resize(1024, 1024, {fit:'inside'}).jpeg({quality:85}).toBuffer();
+    const response = await fetchOpenAiWithRetry('Fidelidade da fotografia editada', 'https://api.openai.com/v1/responses', {
+      method:'POST', headers:{Authorization:`Bearer ${OPENAI_API_KEY}`, 'Content-Type':'application/json'},
+      body:JSON.stringify({model:OPENAI_CHAT_MODEL, reasoning:{effort:OPENAI_TEXT_REASONING_EFFORT}, input:[{role:'user',content:[
+        {type:'input_text',text:`Compara la foto original (primera imagen) con su edición (segunda) para ${article.title || 'una noticia'}. Acepta SOLO la misma fotografía con cambios de encuadre, proporción, exposición, nitidez moderada o eliminación de textos y logos superpuestos. Puede ampliar fondo neutro, no inventar otra escena, personas, caras, objetos, uniformes, arquitectura, acción o evidencia. Rechaza cambios de identidad, caras reconstruidas, personas/objetos añadidos o suprimidos y alteraciones de logos físicos, señales, matrículas o texto real. No aceptes la retirada de una marca de autor o agencia. Si no puedes comprobar la fidelidad, rechaza. Responde únicamente {"ok":true|false,"reason":"motivo"}.`},
+        {type:'input_image',image_url:referenceInputs[0].imageUrl,detail:'high'},
+        {type:'input_image',image_url:`data:image/jpeg;base64,${preview.toString('base64')}`,detail:'high'},
+      ]}]}),
+    },1);
+    const text=extractResponseText(await response.json());
+    const result=JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || text);
+    if(result.ok!==true)console.warn(`Edição rejeitada por fidelidade: ${result.reason || 'sem confirmação'}`);
+    return result.ok===true;
+  } catch(error) {
+    console.warn(`QA de fidelidade indisponível: ${error.message}`);
+    return false;
   }
 }
 
@@ -5059,7 +5084,7 @@ Hard requirements:
 }
 
 async function generateImage(article, referenceImages = [], qaAttempt = 1, options = {}) {
-  if (options.photoEditOnly !== true || !referenceImages.length) {
+  if (options.photoEditOnly !== true || referenceImages.length !== 1) {
     console.log('Criação de imagens por IA proibida: somente edição explícita de fotografia existente.');
     return '';
   }
@@ -5068,7 +5093,7 @@ async function generateImage(article, referenceImages = [], qaAttempt = 1, optio
 
   const referenceInputs = await buildReferenceImageInputs(referenceImages);
   if (!referenceInputs.length) return '';
-  const prompt = `Edit only the supplied real photograph to improve its framing, resolution and exposure. Preserve the photographed person, identity, pose, scene, objects and factual details. Do not invent people, buildings, events, text or evidence. Extend only neutral background if necessary for 16:9. Keep the entire head and main subject inside the central safe area. Never create a new scene. ${article.imagePrompt || ''}`;
+  const prompt = `Edit only the supplied real photograph to improve its framing, resolution and exposure. Preserve the photographed person, identity, pose, scene, objects and factual details. Do not invent people, faces, buildings, events, text or evidence. Extend only neutral background if necessary for 16:9. Keep the entire head and main subject inside the central safe area. Remove only added editorial text, graphic borders and overlaid promotional logos when the underlying photograph remains recoverable. Preserve physical signs, real logos, uniforms, number plates, artwork and documentary evidence; preserve photographer/agency watermarks. Never turn a graphic poster into a fabricated photo. Never create a new scene. ${article.imagePrompt || ''}`;
   const input = referenceInputs.length
     ? [
       {
@@ -5095,7 +5120,7 @@ async function generateImage(article, referenceImages = [], qaAttempt = 1, optio
         type: 'image_generation',
         model: OPENAI_IMAGE_MODEL,
         action: 'edit',
-        size: OPENAI_IMAGE_SIZE,
+        size: options.photoEditOnly === true ? 'auto' : OPENAI_IMAGE_SIZE,
         quality: OPENAI_IMAGE_QUALITY,
         output_format: 'webp',
       },
@@ -5174,11 +5199,12 @@ async function generateImage(article, referenceImages = [], qaAttempt = 1, optio
 
   const normalizedBuffer = await normalizeImageToSixteenByNine(generatedBuffer, 'imagem gerada por IA');
   if (!normalizedBuffer) return '';
+  if (!(await validateEditedPhotoFidelity(referenceInputs, normalizedBuffer, article))) return '';
 
   const coverQa = await validateCoverBufferForSocialCrops(normalizedBuffer, article);
   if (!coverQa.ok) {
     console.warn(`Capa gerada rejeitada pelo QA visual (${qaAttempt}/2): ${coverQa.reason}`);
-    if (qaAttempt < 2) {
+    if (qaAttempt < 2 && options.retryQa !== false) {
       return generateImage({
         ...article,
         imagePrompt: [
@@ -5188,11 +5214,7 @@ async function generateImage(article, referenceImages = [], qaAttempt = 1, optio
         ].filter(Boolean).join('\n\n'),
       }, referenceImages, qaAttempt + 1, options);
     }
-    if (options.allowLastResort === true) {
-      console.warn(`Capa gerada aceita como fallback manual de último recurso apesar do QA visual: ${coverQa.reason}`);
-    } else {
-      return '';
-    }
+    return '';
   }
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
@@ -6689,6 +6711,13 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   }
   const candidates = [];
   const seen = new Set();
+  const repairQueue = [];
+  const repairedCandidates = new Set();
+  const queueSourceRepair = (candidate, assessment) => {
+    if (candidate.source === 'pexels_contextual_image' || !assessment.relatedPhoto || (!assessment.repairable && !assessment.ok)) return;
+    if (!isDirectSourceCoverCandidate(candidate) && !isReferenceCoverCandidate(candidate)) return;
+    if (!repairQueue.some(item => item.url === candidate.url)) repairQueue.push(candidate);
+  };
   const articleText = [
     article.title,
     article.subtitle,
@@ -6708,7 +6737,14 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     });
   const addCandidate = (url, caption, source, baseUrl = '', extra = {}) => {
     const normalizedUrl = normalizePublicUrl(url, baseUrl);
-    if (!normalizedUrl || seen.has(normalizedUrl)) return;
+    if (!normalizedUrl) return;
+    if (seen.has(normalizedUrl)) {
+      const existing = candidates.find(candidate => candidate.url === normalizedUrl);
+      if (existing?.source === 'source_reference_cover' && /source_article_image|source_similar_article_image/.test(source)) {
+        Object.assign(existing, extra, {source,caption:cleanMarkdownLabel(caption, existing.caption)});
+      }
+      return;
+    }
     seen.add(normalizedUrl);
     const sourceItem = sourcePool.find((item) => normalizePublicUrl(item?.link || item?.sourceUrl) === normalizePublicUrl(baseUrl));
     candidates.push({
@@ -6834,21 +6870,27 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
   const tryUseRawCoverCandidate = async (candidate, label, options = {}) => {
     if (!candidate?.url) return null;
     // Documentary versus contextual suitability is decided by the shared visual policy.
-    if (!shouldUseCandidateAsRawCover(candidate)) {
+    const usableWithoutRepair = shouldUseCandidateAsRawCover(candidate);
+    if (!usableWithoutRepair && !isDirectSourceCoverCandidate(candidate) && !isReferenceCoverCandidate(candidate)) {
       console.log(`${label}: imagem rejeitada pelo padrão visual do portal: ${candidate.url}`);
       return null;
     }
     const relevance = await validateRawCoverCandidateRelevance(candidate, article);
-    if (!relevance.ok) {
+    if (!relevance.ok || !usableWithoutRepair) {
+      queueSourceRepair(candidate, relevance);
       console.log(`${label}: imagem rejeitada por não ter relação visual direta com a pauta: ${candidate.url} (${relevance.reason})`);
       return null;
     }
     if (options.requireManualQuality === true && !(await shouldUseManualCandidateAsCover(candidate))) {
+      queueSourceRepair(candidate, relevance);
       console.log(`${label}: imagem rejeitada por qualidade/proporção insuficiente: ${candidate.url}`);
       return null;
     }
     const mirroredUrl = await mirrorReferenceImageToSupabase(candidate.url, slug, { allowManualCover: options.allowManualCover === true, article });
-    if (!isSupabasePostImageUrl(mirroredUrl)) return null;
+    if (!isSupabasePostImageUrl(mirroredUrl)) {
+      queueSourceRepair(candidate, relevance);
+      return null;
+    }
     markCoverImageUsed(candidate.url);
     markCoverImageUsed(mirroredUrl);
     console.log(`${label}: ${article.title || 'sem titulo'}`);
@@ -6864,6 +6906,25 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     for (const candidate of candidateList) {
       const result = await tryUseRawCoverCandidate(candidate, label, options);
       if (result?.url) return result;
+    }
+    return null;
+  };
+  const tryRepairSourcePhotos = async () => {
+    for (const candidate of repairQueue) {
+      if (repairedCandidates.has(candidate.url)) continue;
+      if (repairedCandidates.size >= 2) break;
+      repairedCandidates.add(candidate.url);
+      const url = await generateImage({
+        ...article,
+        imagePrompt:'Return a true landscape 16:9 version of this same photograph. Repair only its technical presentation. Reframe and reposition the original subject centrally so the entire face, head and key object remain visible in the central 4:5 feed and 9:16 Stories crops as well as the 16:9 web cover. Prefer minimal edits, retain the original action and preserve all important heads and objects. Extend only neutral background where needed. Do not replace or restage the scene.',
+      }, [candidate], 1, {photoEditOnly:true,retryQa:false});
+      if (!isSupabasePostImageUrl(url)) continue;
+      markCoverImageUsed(candidate.url);
+      markCoverImageUsed(url);
+      console.log(`Fotografia da fonte recuperada com edição fiel antes do Pexels: ${candidate.url}`);
+      return {url,caption:candidate.caption,source:candidate.source,originalUrl:candidate.url,
+        provenance:{photographer:candidate.photographer || '',provider:candidate.sourceName || '',sourceUrl:candidate.sourceUrl || '',
+          aiEdited:true,editOnly:true,identityVerified:true,editModel:OPENAI_IMAGE_MODEL}};
     }
     return null;
   };
@@ -6900,6 +6961,8 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     .filter((candidate) => !candidateMissesArticleSubject(candidate, article) || normalizePublicUrl(candidate.sourceUrl) === primaryUrl);
   const primaryArticleCover = await tryUseRawCoverCandidates(primaryArticleImageCandidates, 'Usou imagem real encontrada dentro do artigo como capa');
   if (primaryArticleCover) return primaryArticleCover;
+  const repairedPrimaryCover = await tryRepairSourcePhotos();
+  if (repairedPrimaryCover) return repairedPrimaryCover;
 
   const similarArticleImageCandidates = sortedCandidates
     .filter((candidate) => /source_similar_article_image/i.test(candidate.source))
@@ -6907,6 +6970,8 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     .filter((candidate) => !candidateMissesArticleSubject(candidate, article));
   const similarArticleCover = await tryUseRawCoverCandidates(similarArticleImageCandidates, 'Usou imagem real de fonte direta semelhante como capa');
   if (similarArticleCover) return similarArticleCover;
+  const repairedSimilarCover = await tryRepairSourcePhotos();
+  if (repairedSimilarCover) return repairedSimilarCover;
 
   const subjectVisualCandidates = await discoverSubjectVisualCandidates(article, researchItems, usedCoverImageKeys);
   const subjectVisualCover = await tryUseRawCoverCandidates(subjectVisualCandidates, 'Usou imagem pública encontrada por busca temática antes do Pexels');
@@ -6925,6 +6990,9 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
     .filter((candidate) => !candidateMissesArticleSubject(candidate, article) || normalizePublicUrl(candidate.sourceUrl) === primaryUrl);
   const referenceCover = await tryUseRawCoverCandidates(referenceCoverCandidates, 'Usou a capa original da referência como capa');
   if (referenceCover) return referenceCover;
+
+  const repairedSourceCover = await tryRepairSourcePhotos();
+  if (repairedSourceCover) return repairedSourceCover;
 
   const pexelsCandidates = await searchPexelsCoverCandidates(article, researchItems, usedCoverImageKeys);
   const fallbackPexelsCover = await tryUseRawCoverCandidates(pexelsCandidates, 'Usou fotografia real contextual do Pexels');
@@ -7090,7 +7158,7 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
     : [summary];
   const visualReferences = await resolveVisualReferences(article, researchItems, slug);
   const coverImage = await resolveArticleCoverImage(article, researchItems, visualReferences, slug, usedCoverImageKeys);
-  const coverWasGenerated = String(coverImage.source || '').startsWith('generated');
+  const coverWasGenerated = coverImage.provenance?.aiEdited === true;
   const consultedSources = normalizeConsultedSources(article, researchItems);
   const primaryPublicSource = pickPrimaryPublicSource(article, researchItems, consultedSources);
   const suppressManualPrimarySourceName = article.manualSuggestion === true && !primaryPublicSource.url;
