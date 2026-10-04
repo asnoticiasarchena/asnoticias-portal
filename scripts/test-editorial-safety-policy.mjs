@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
 import ts from 'typescript';
 import crypto from 'node:crypto';
+import sharp from 'sharp';
 import { automaticSourceDateStatus, channelsForReach } from '../supabase/functions/_shared/editorial-policy.mjs';
 import * as editorialPolicy from '../supabase/functions/_shared/editorial-policy.mjs';
 
@@ -55,6 +56,7 @@ assert.equal((await editInputs.buildReferenceImageInputs([{url:'https://example.
 const cropSizes=[];
 const crops=context(generator,['validateCoverBufferForSocialCrops','extractResponseText'],{
   OPENAI_API_KEY:'test',OPENAI_CHAT_MODEL:'test',OPENAI_TEXT_REASONING_EFFORT:'low',
+  validateCoverPixelGeometry:async()=>({ok:true}),
   sharp:()=>{const image={rotate:()=>image,resize:(w,h)=>{cropSizes.push([w,h]);return image;},jpeg:()=>image,toBuffer:async()=>Buffer.alloc(2048)};return image;},
   fetchOpenAiWithRetry:async(_,url,request)=>{
     const images=JSON.parse(request.body).input[0].content.filter(c=>c.type==='input_image');
@@ -64,6 +66,44 @@ const crops=context(generator,['validateCoverBufferForSocialCrops','extractRespo
 });
 assert((await crops.validateCoverBufferForSocialCrops(Buffer.alloc(2048),{title:'Test'})).ok);
 assert.deepEqual(cropSizes,[[768,432],[480,600],[360,640]]);
+
+const pixelQA=context(generator,['validateCoverPixelGeometry'],{sharp,assessCoverGeometry:editorialPolicy.assessCoverGeometry});
+const sample=Buffer.alloc(160*90*3);
+for(let y=0;y<90;y++)for(let x=0;x<160;x++) {
+  const offset=(y*160+x)*3;
+  sample[offset]=30+(x*13+y*7)%160; sample[offset+1]=40+(x*7+y*3)%150; sample[offset+2]=50+(x+y*9)%140;
+}
+const fullPhoto=await sharp(sample,{raw:{width:160,height:90,channels:3}}).resize(1600,900).png().toBuffer();
+assert((await pixelQA.validateCoverPixelGeometry(fullPhoto)).ok);
+for(const vertical of [true,false]) {
+  const boxed=Buffer.from(sample);
+  for(let y=0;y<90;y++)for(let x=0;x<160;x++) {
+    if(vertical ? x<18||x>=142 : y<9||y>=81) boxed.fill(0,(y*160+x)*3,(y*160+x)*3+3);
+  }
+  const image=await sharp(boxed,{raw:{width:160,height:90,channels:3}}).resize(1600,900,{kernel:'nearest'}).png().toBuffer();
+  const verdict=await pixelQA.validateCoverPixelGeometry(image);
+  assert.equal(verdict.ok,false,'A true 16:9 canvas with embedded black bars is not a filled photograph');
+  assert(verdict.reason.includes(vertical?'sidebars':'letterbox'));
+  crops.validateCoverPixelGeometry=async()=>verdict;
+  assert.equal((await crops.validateCoverBufferForSocialCrops(image,{})).ok,false,'Pixel rejection cannot be overridden by positive model QA');
+}
+const darkPhoto=Buffer.from(sample,0,sample.length).map(value=>5+value%20);
+assert((await pixelQA.validateCoverPixelGeometry(await sharp(darkPhoto,{raw:{width:160,height:90,channels:3}}).resize(1600,900).png().toBuffer())).ok,'A dark but textured full-frame image is not padding');
+const wrongRatio=await sharp(fullPhoto).resize(1200,840).png().toBuffer();
+assert.equal((await pixelQA.validateCoverPixelGeometry(wrongRatio)).reason,'cover_not_exact_16_9');
+
+const territoryLabels=['Archena','Cieza','Las Torres de Cotillas','Murcia','Región de Murcia','Interés general'];
+const territory=context(generator,['normalizeText','normalizeTerritoryKey','normalizeTerritoryLabel','sourceTerritoryText','sourceMentionsTerritory','isStrictLocalTerritory','inferItemTerritory','inferBroadTerritoryFromText','resolveResearchItemTerritory','resolveArticleTerritory'],{
+  CORE_PUEBLOS:new Set(['Cieza','Las Torres de Cotillas']),
+  TERRITORY_RULES:[['Archena',/\barchena\b/i],['Cieza',/\bcieza\b/i],['Las Torres de Cotillas',/\blas torres de cotillas\b/i],['Región de Murcia',/\bregi[oó]n de murcia\b|\bcarm\b/i]],
+  TERRITORY_KEY_TO_LABEL:new Map(territoryLabels.map(label=>[label.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),label])),
+});
+const housingLead={territory:'Las Torres de Cotillas',title:'Miles de murcianos salen a las calles contra la crisis de la vivienda',sourceArticleText:'Miles de personas marchan en Murcia por la vivienda.',sourceName:'Google Alerts Las Torres de Cotillas'};
+assert.equal(territory.resolveResearchItemTerritory(housingLead),'Murcia','Alert label cannot override the documented event location');
+assert.equal(territory.resolveArticleTerritory({},[housingLead]),'Murcia');
+assert.equal(territory.resolveResearchItemTerritory({...housingLead,title:'Las Torres de Cotillas abre su biblioteca'}),'Las Torres de Cotillas');
+assert.equal(territory.resolveResearchItemTerritory({territory:'Las Torres de Cotillas',title:'La Región de Murcia amplía las ayudas sociales',sourceName:'Las Torres de Cotillas'}),'Región de Murcia');
+assert.equal(territory.resolveResearchItemTerritory({territory:'Cieza',title:'Nueva ley de vivienda',sourceName:'Cieza noticias'}),'','Publisher/alert names alone cannot establish a local territory');
 
 const recoveredImage='https://test.supabase.co/storage/v1/object/public/post-images/repaired.webp';
 const candidate={url:'https://source.example/photo.jpg',source:'source_article_image',sourceImageKind:'source_article_figure',sourceUrl:'https://source.example/article',caption:'A relevant real photo',sourceName:'Source'};
@@ -110,6 +150,9 @@ assert.equal(editorialPolicy.assessVisualCandidate(stockCandidate,{ok:true,relat
 assert.equal(editorialPolicy.assessVisualCandidate(stockCandidate,{...stockVerdict,identifiablePeople:false,relation:'documentary'}).ok,false,'Stock cannot claim documentary identity');
 assert.equal(editorialPolicy.assessVisualCandidate(stockCandidate,{...stockVerdict,identifiablePeople:false,visualEvidence:'Spanish and Italian flags representing the two countries in the agreement'}).ok,true,'Correct real flags remain an eligible contextual alternative');
 assert.equal(editorialPolicy.assessVisualCandidate(candidate,{...stockVerdict,relation:'documentary',visualEvidence:'The mayor and Italian authorities at the visit documented by the source'}).ok,true,'The real participants must not be blocked by the stock identity guard');
+const needsRepair=editorialPolicy.assessVisualCandidate(candidate,{...stockVerdict,relation:'documentary',repairable:true,requiresRepair:true,reason:'Usable after cropping black sidebars'});
+assert.equal(needsRepair.ok,false,'Conditional visual approval must route to repair, not publish');
+assert.equal(needsRepair.repairable,true);
 
 // Exercise the actual semantic-QA parser, not just a resolver stub returning false.
 let semanticVerdict=stockVerdict;

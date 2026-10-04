@@ -76,6 +76,18 @@ a stock-photo heuristic.
 
 ## Verification
 
+A cover must contain a filled photograph, not just a 16:9 canvas. Before visual
+crop approval, inspect exact dimensions and image pixels for embedded paired
+black/white sidebars or letterboxing. Reject padding and route the original
+photograph to faithful editing; model approval cannot bypass the pixel guard.
+Visual assessment uses `requiresRepair` separately from relevance and repairability.
+A relevant photo requiring correction is not a publishable photo yet.
+
+Alert subscription territories are hints, not evidence. Resolve the primary
+source's headline/lead first and retain a local intake label only when supported
+by article evidence. Publisher names, URLs and email labels cannot establish
+where the reported event took place.
+
 Run `npm run test:editorial` before deployment; the production deployment workflow
 enforces the same suite. Test harnesses run in CI, not in each scheduled news cycle.
 Actual source, duplicate, image and publication guards remain in the generator.

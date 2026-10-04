@@ -52,13 +52,48 @@ export function assessVisualCandidate(candidate = {}, assessment = {}) {
   }
   const relatedPhoto = !rejection && assessment.relatedPhoto === true;
   return {
-    ok: relatedPhoto && assessment.ok === true,
+    ok: relatedPhoto && assessment.ok === true && assessment.requiresRepair !== true,
     relatedPhoto,
+    requiresRepair: assessment.requiresRepair === true,
     repairable: relatedPhoto && assessment.repairable === true,
     relation: relation || 'unknown', visualEvidence,
     identifiablePeople: assessment.identifiablePeople,
     reason: rejection || String(assessment.reason || 'visual_qa_rejected').slice(0, 280),
   };
+}
+
+// Inspect pixels as well as the canvas: a 16:9 file can still contain pillarboxing.
+export function assessCoverGeometry({ width, height, data, sampleWidth, sampleHeight, channels }) {
+  if (!(width > 0 && height > 0) || width * 9 !== height * 16) {
+    return { ok: false, reason: 'cover_not_exact_16_9' };
+  }
+  if (!data || channels < 3 || sampleWidth < 80 || sampleHeight < 45
+      || data.length !== sampleWidth * sampleHeight * channels) {
+    return { ok: false, reason: 'cover_pixels_unavailable' };
+  }
+  const flatLine = (vertical, line) => {
+    const length = vertical ? sampleHeight : sampleWidth;
+    let dark = 0, light = 0;
+    for (let i = 0; i < length; i++) {
+      const offset = (vertical ? i * sampleWidth + line : line * sampleWidth + i) * channels;
+      const rgb = [data[offset], data[offset + 1], data[offset + 2]];
+      if (rgb.every(value => value <= 12)) dark++;
+      if (rgb.every(value => value >= 248)) light++;
+    }
+    return dark / length >= 0.99 ? 'black' : light / length >= 0.99 ? 'white' : '';
+  };
+  for (const vertical of [true, false]) {
+    const size = vertical ? sampleWidth : sampleHeight;
+    const color = flatLine(vertical, 0);
+    if (!color || flatLine(vertical, size - 1) !== color) continue;
+    let first = 0, last = 0;
+    while (first < size && flatLine(vertical, first) === color) first++;
+    while (last < size && flatLine(vertical, size - last - 1) === color) last++;
+    if (first >= Math.ceil(size * 0.02) && last >= Math.ceil(size * 0.02)) {
+      return { ok: false, reason: `embedded_${color}_${vertical ? 'sidebars' : 'letterbox'}_requires_reframing` };
+    }
+  }
+  return { ok: true, reason: 'exact_16_9_without_detected_padding' };
 }
 
 export function editorialSourceTime(value) {

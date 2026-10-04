@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
-import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS, assessVisualCandidate, editorialSourceTime, CANDIDATE_RUBRIC, editorialTopicText, approvedRecovery, officialWeatherBulletin, sameOfficialWeatherEpisode } from '../supabase/functions/_shared/editorial-policy.mjs';
+import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS, assessVisualCandidate, assessCoverGeometry, editorialSourceTime, CANDIDATE_RUBRIC, editorialTopicText, approvedRecovery, officialWeatherBulletin, sameOfficialWeatherEpisode } from '../supabase/functions/_shared/editorial-policy.mjs';
 import path from 'node:path';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
@@ -1932,19 +1932,30 @@ function inferBroadTerritoryFromText(value) {
 
 function resolveResearchItemTerritory(item) {
   const explicit = normalizeTerritoryLabel(item?.territory);
+  // Alert subscriptions and publisher names describe provenance, not the event location.
+  const headline = [item?.title, item?.sourceTitle].filter(Boolean).join(' ');
+  const evidence = [headline, item?.description, item?.sourceDescription,
+    String(item?.sourceArticleText || '').slice(0, 2400)].filter(Boolean).join(' ');
+  const localFrom = (text) => {
+    for (const [territory, pattern] of TERRITORY_RULES) {
+      if (isStrictLocalTerritory(territory) && pattern.test(text)) return territory;
+    }
+    if (/\b(?:en Murcia\b|Murcia (?:acoge|celebra|re[uú]ne)|capital murciana\b|calles de Murcia\b)/i.test(text)) return 'Murcia';
+    return '';
+  };
+  const headlineLocal = localFrom(headline);
+  if (headlineLocal) return headlineLocal;
   if (explicit && explicit !== 'Interés general' && TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(explicit))) {
-    return explicit;
+    const evidenceItem = { title: evidence };
+    if (!isStrictLocalTerritory(explicit) || sourceMentionsTerritory(explicit, [evidenceItem])) return explicit;
   }
-  const inferred = normalizeTerritoryLabel(inferItemTerritory({ ...item, territory: '' }));
+  const evidenceLocal = localFrom(evidence);
+  if (evidenceLocal) return evidenceLocal;
+  const inferred = normalizeTerritoryLabel(inferItemTerritory({ title: evidence }));
   if (inferred && inferred !== 'Interés general' && TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(inferred))) {
     return inferred;
   }
-  const broad = normalizeTerritoryLabel(inferBroadTerritoryFromText([
-    item?.title,
-    item?.description,
-    item?.link,
-    item?.sourceName,
-  ].filter(Boolean).join(' ')));
+  const broad = normalizeTerritoryLabel(inferBroadTerritoryFromText(evidence));
   return broad && broad !== 'Interés general' ? broad : '';
 }
 
@@ -4821,11 +4832,26 @@ function extractResponseText(payload) {
     .trim();
 }
 
+async function validateCoverPixelGeometry(buffer) {
+  try {
+    const metadata = await sharp(buffer).metadata();
+    const { data, info } = await sharp(buffer).rotate().flatten({ background: '#ffffff' })
+      .toColourspace('srgb').resize(160, 90, { fit: 'fill', kernel: 'nearest' })
+      .removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    return assessCoverGeometry({ width: metadata.width, height: metadata.height, data,
+      sampleWidth: info.width, sampleHeight: info.height, channels: info.channels });
+  } catch {
+    return { ok: false, reason: 'cover_geometry_unavailable' };
+  }
+}
+
 async function validateCoverBufferForSocialCrops(buffer, article) {
   if (!OPENAI_API_KEY || !Buffer.isBuffer(buffer) || buffer.length < 1024) {
     return { ok: false, reason: 'qa_unavailable' };
   }
 
+  const geometry = await validateCoverPixelGeometry(buffer);
+  if (!geometry.ok) return geometry;
   const previews = [];
   try {
     for (const [label,width,height] of [['Web 16:9',768,432],['Feed 4:5',480,600],['Stories 9:16',360,640]]) {
@@ -4845,6 +4871,7 @@ ${article.title || ''}
 ${article.summary || article.subtitle || ''}
 
 Criterios obligatorios:
+- La fotografía debe llenar el cuadro. Rechaza barras negras/blancas, bandas laterales, relleno desenfocado o fondos duplicados usados para simular 16:9. El formato exterior del archivo no basta.
 - Debe ser una foto/editorial realista, no flyer, cartel, card, collage, screenshot ni imagen llena de texto.
 - El sujeto principal debe seguir siendo reconocible en Stories 9:16: rostro completo y objeto clave visibles. Es normal perder parte de los hombros, brazos, mobiliario o contexto lateral al pasar de horizontal a vertical; no rechaces una fotografía por esas pérdidas si conserva el motivo informativo.
 - También debe funcionar en recorte central 4:5 para feed.
@@ -4949,12 +4976,13 @@ ${VISUAL_COVER_INSTRUCTIONS}
 
 Evalúa la fotografía completa, sin suponer un recorte central. Separa la pertinencia documental de problemas reparables de encuadre, proporción, resolución moderada, rótulos o logotipos superpuestos.
 Marca relatedPhoto=true solo si contiene una fotografía real y pertinente. Marca repairable=true cuando esa fotografía puede conservarse mediante una edición fiel: reencuadre, ampliación de fondo neutro, mejora moderada de nitidez o limpieza de elementos gráficos añadidos.
+Marca requiresRepair=true y ok=false si necesita corregir barras, relleno, encuadre, proporción, rótulos o calidad antes de publicarse. Que la foto sea pertinente no significa que esté lista. No apruebes una foto "tras recortar" o "después de mejorar": envíala a reparación.
 Un cartel puramente gráfico, una foto ajena, rostros ausentes, personas irreconocibles o detalle irrecuperable NO son reparables. No se puede inventar un rostro, una persona ni información de la escena. Los logos físicos, uniformes, señales y demás elementos reales no se eliminan.
 
 Clasifica relation: documentary = fotografía del sujeto/hecho real respaldada por su procedencia; direct_context = objeto, actividad o lugar directamente relacionado con el hecho principal sin fingir documentarlo; topic_only = solo coincide con un tema, categoría, palabra o colectivo; unrelated = ajena. visualEvidence debe describir qué se ve y su relación concreta con el hecho principal, no repetir el título ni asumir participantes por el término de búsqueda. identifiablePeople indica si aparecen personas reconocibles. En stock, personas reconocibles no pueden representar a los protagonistas/participantes de esta noticia. Si falta evidencia, rechaza.
 
 Devuelve solo JSON:
-{"ok":true|false,"relatedPhoto":true|false,"repairable":true|false,"relation":"documentary|direct_context|topic_only|unrelated","visualEvidence":"evidencia visual concreta","identifiablePeople":true|false,"reason":"motivo breve en español"}
+{"ok":true|false,"relatedPhoto":true|false,"repairable":true|false,"requiresRepair":true|false,"relation":"documentary|direct_context|topic_only|unrelated","visualEvidence":"evidencia visual concreta","identifiablePeople":true|false,"reason":"motivo breve en español"}
 `.trim();
 
   try {
