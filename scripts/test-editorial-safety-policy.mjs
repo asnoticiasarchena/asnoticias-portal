@@ -88,6 +88,9 @@ assert.equal(editCalls,1,'Do not repair a photograph unrelated to the article');
 related=true;editSucceeds=false;
 await resolveCover.resolveArticleCoverImage({title:'Relevant event'},[sourceItem],[],'test');
 assert.equal(stockCalls,2,'Failed editing may continue to real stock');
+resolveCover.generateImage=async()=>{throw Object.assign(new Error('image quota unavailable'),{openAiQuotaExhausted:true});};
+await resolveCover.resolveArticleCoverImage({title:'Relevant event'},[sourceItem],[],'test');
+assert.equal(stockCalls,3,'Image-edit API failure must not prevent real-photo fallback');
 
 const dates = context(generator, ['dateKeyInTimeZone', 'getFreshAutomaticSourceDateStatus'], {EDITORIAL_SOURCE_DATE_TIME_ZONE:'Europe/Madrid', automaticSourceDateStatus});
 assert(dates.getFreshAutomaticSourceDateStatus(Date.now()).ok);

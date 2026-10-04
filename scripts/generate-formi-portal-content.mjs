@@ -6914,10 +6914,17 @@ async function resolveArticleCoverImage(article, researchItems, visualReferences
       if (repairedCandidates.has(candidate.url)) continue;
       if (repairedCandidates.size >= 2) break;
       repairedCandidates.add(candidate.url);
-      const url = await generateImage({
-        ...article,
-        imagePrompt:'Return a true landscape 16:9 version of this same photograph. Repair only its technical presentation. Reframe and reposition the original subject centrally so the entire face, head and key object remain visible in the central 4:5 feed and 9:16 Stories crops as well as the 16:9 web cover. Prefer minimal edits, retain the original action and preserve all important heads and objects. Extend only neutral background where needed. Do not replace or restage the scene.',
-      }, [candidate], 1, {photoEditOnly:true,retryQa:false});
+      let url = '';
+      try {
+        url = await generateImage({
+          ...article,
+          imagePrompt:'Return a true landscape 16:9 version of this same photograph. Repair only its technical presentation. Reframe and reposition the original subject centrally so the entire face, head and key object remain visible in the central 4:5 feed and 9:16 Stories crops as well as the 16:9 web cover. Prefer minimal edits, retain the original action and preserve all important heads and objects. Extend only neutral background where needed. Do not replace or restage the scene.',
+        }, [candidate], 1, {photoEditOnly:true,retryQa:false});
+      } catch (error) {
+        console.warn(`Edição da fotografia indisponível; outras fotos reais continuam elegíveis: ${error.message}`);
+        if (error.openAiQuotaExhausted) repairQueue.length = 0;
+        continue;
+      }
       if (!isSupabasePostImageUrl(url)) continue;
       markCoverImageUsed(candidate.url);
       markCoverImageUsed(url);
