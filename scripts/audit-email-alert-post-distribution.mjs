@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { relatedCoverage, assessCoverageReview, COVERAGE_REVIEW_INSTRUCTIONS } from '../supabase/functions/_shared/editorial-policy.mjs';
 import path from 'node:path';
 import pg from 'pg';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
@@ -270,20 +271,24 @@ async function loadPost(pool, id) {
   return rows[0] || null;
 }
 
-async function findDuplicatePost(pool, post) {
+async function loadCoverageHistory(pool, post) {
   const { rows } = await pool.query(
     `
-    select id, slug, title, subtitle, summary, category, tags, status, published_at, created_at, editorial_meta
+    select id, slug, title, subtitle, summary, content, category, tags, status, published_at, created_at, editorial_meta
     from public.posts
     where id <> $1
       and deleted_at is null
       and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'pending_review'::public.post_status, 'draft'::public.post_status)
-      and coalesce(published_at, created_at) >= now() - interval '21 days'
+      and coalesce(published_at, created_at) >= now() - interval '90 days'
     order by coalesce(published_at, created_at) desc
-    limit 120
     `,
     [post.id],
   );
+  return rows;
+}
+
+async function findDuplicatePost(pool, post, history) {
+  const rows = history || await loadCoverageHistory(pool, post);
   const currentText = postText(post);
   return rows.find((row) => strongDuplicate(currentText, postText(row))) || null;
 }
@@ -303,7 +308,7 @@ function parseJsonObject(value) {
   }
 }
 
-async function askOpenAiForDecision(post) {
+async function askOpenAiForDecision(post, history = []) {
   if (!OPENAI_API_KEY) return null;
   const body = postText(post).slice(0, 6500);
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -323,6 +328,7 @@ async function askOpenAiForDecision(post) {
         {
           role: 'user',
           content: `${REACH_RUBRIC}
+${COVERAGE_REVIEW_INSTRUCTIONS}
 
 Hora actual: ${new Date().toISOString()}
 Fecha de la fuente: ${post.editorial_meta?.sourcePublishedAt || 'desconocida'}
@@ -332,7 +338,8 @@ ${body}
 
 Territorio: ${post.editorial_meta?.territory || ''}
 Fuentes verificadas: ${JSON.stringify(post.editorial_meta?.sourceSupport || {})}
-Devuelve únicamente la ficha JSON definida arriba.`,
+Antecedentes relacionados: ${JSON.stringify(history)}
+Devuelve la ficha JSON de alcance con coverageReview. Valora novelty comparando estos antecedentes; no basta con que la fuente esté fechada hoy.`,
         },
       ],
       response_format: { type: 'json_object' },
@@ -348,15 +355,22 @@ async function decideReach(pool, post) {
   if (!post.image_url || /^generated/.test(String(post.editorial_meta?.coverImageSource || ''))) {
     return { decision: 'archive', reason: 'Portada ausente o creada con IA: requiere una fotografía real antes de distribuir.' };
   }
-  const duplicate = await findDuplicatePost(pool, post);
+  const history = await loadCoverageHistory(pool, post);
+  const duplicate = await findDuplicatePost(pool, post, history);
   if (duplicate) return {decision: 'archive', reason: `Tema ya cubierto por "${duplicate.title}".`, duplicate};
+  const related = relatedCoverage(post, history);
   let assessment;
   try {
-    assessment = await askOpenAiForDecision(post);
+    assessment = await askOpenAiForDecision(post, related);
   } catch (error) {
     console.warn(`Classificação de alcance indisponível: ${error.message}`);
   }
-  return {...classifyEditorialReach(assessment, post), duplicate: null};
+  const coverage = assessCoverageReview(assessment?.coverageReview, related);
+  if (!coverage.allowNew) return {
+    decision: coverage.kind === 'duplicate' ? 'archive' : coverage.kind === 'update' ? 'review' : 'defer', reason: coverage.evidence,
+    duplicate: history.find(row => row.id === coverage.relatedPostId) || null, coverageReview: coverage,
+  };
+  return {...classifyEditorialReach(assessment, post), duplicate: null, coverageReview: coverage};
 }
 
 function socialPlatformsForChannels(channels, post) {
@@ -524,14 +538,17 @@ async function ensurePriorityReel(pool, post) {
 }
 
 async function applyDecision(pool, post, decision) {
+  if (decision.decision === 'defer') {
+    return {updated: post, queued: 0, notified: {skipped: 'coverage_comparison_pending'}};
+  }
   const finalDecision = decision.assessment
     ? classifyEditorialReach(decision.assessment, post).decision
     : decision.decision;
   const channels = channelsForDecision(finalDecision);
-  const nextStatus = finalDecision === 'archive' ? 'archived' : post.status;
+  const nextStatus = finalDecision === 'archive' ? 'archived' : finalDecision === 'review' ? 'pending_review' : post.status;
   const nextMeta = {
     ...(post.editorial_meta || {}),
-    editorialDistribution: finalDecision === 'archive' ? 'silent' : finalDecision,
+    editorialDistribution: finalDecision === 'archive' || finalDecision === 'review' ? 'silent' : finalDecision,
     publicationChannels: channels,
     publicationClassification: {
       ...((post.editorial_meta || {}).publicationClassification || {}),
@@ -546,6 +563,7 @@ async function applyDecision(pool, post, decision) {
       reason: decision.reason || '',
       confidence: Number.isFinite(decision.confidence) ? decision.confidence : null,
       assessment: decision.assessment || null,
+      coverageReview: decision.coverageReview || null,
       degraded: decision.degraded === true,
       policyVersion: EDITORIAL_POLICY.version,
       auditedAt: new Date().toISOString(),
@@ -571,9 +589,9 @@ async function applyDecision(pool, post, decision) {
     [post.id, nextStatus, isBreaking, isFeatured, JSON.stringify(nextMeta)],
   );
   const updated = rows[0];
-  if (finalDecision === 'archive') {
+  if (['archive', 'review'].includes(finalDecision)) {
     await skipQueuedSocialPublications(pool, post.id, `Arquivado pela auditoria de alcance: ${decision.reason || finalDecision}`);
-    return { updated, queued: 0, notified: { skipped: 'archived' } };
+    return { updated, queued: 0, notified: { skipped: nextStatus } };
   }
   const queued = await queueSocialPublications(pool, { ...post, editorial_meta: nextMeta }, channels);
   const notified = channels.push || channels.email ? await notifyPost(post.id) : { skipped: 'notifications_not_enabled_for_reach_decision' };

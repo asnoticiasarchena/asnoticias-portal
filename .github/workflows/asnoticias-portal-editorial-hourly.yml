@@ -57,6 +57,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verificar comparación de novedades con la cobertura existente
+        run: node scripts/test-editorial-coverage-policy.mjs
+
       - name: Verificar configuracao obrigatoria
         run: node scripts/check-editorial-env.mjs
 

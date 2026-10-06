@@ -116,3 +116,12 @@ Historical recovery is an individual editorial action, not an automatic replay. 
 # Studio: Sugerencias
 
 Sugerencias contiene solo descubrimientos pendientes del radar. No es un historial de publicaciones ni una bandeja de emails. Se excluyen emails, monitor oficial independiente, pautas manuales, hallazgos externos sin procedencia del radar y registros que ya tienen artículo o vídeo generado. Los errores del radar siguen visibles para su revisión. La búsqueda histórica y los filtros no pueden saltarse esta separación. El productor del radar registra `generation_options.source = radar`; los registros antiguos se reconocen por su marcador de procedencia, no por el nombre del medio.
+# Comparación Con La Cobertura Existente
+
+El histórico de la ventana editorial se consulta por asunto, no solo por orden de publicación. La selección y la auditoría de alcance utilizan `relatedCoverage`, `COVERAGE_REVIEW_INSTRUCTIONS` y `assessCoverageReview` de la política compartida. Los antecedentes incluyen id, título, fecha, resumen y pasajes del cuerpo pertinentes.
+
+Una nueva URL o fecha de comunicado no acredita novedad. La comparación devuelve `new` para hechos independientes o cambios materiales; `update` para avances operativos del mismo proyecto que corresponden a la noticia existente; y `duplicate` para repeticiones sin hechos nuevos. Compartir municipio o temática no basta para impedir una publicación.
+
+Las actualizaciones se registran en la pauta con el id del antecedente y `needs_editorial_update`; no generan un segundo artículo ni distribución. Una comparación inválida o no disponible se conserva para reintento, sin detener candidatos sin antecedentes relacionados. La auditoría anterior a la distribución aplica la misma decisión y retiene para revisión una actualización que haya llegado a generar un artículo. No se modifican automáticamente artículos antiguos ni se reenvían sus canales.
+
+Regresión: `node scripts/test-editorial-coverage-policy.mjs`.

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { relatedCoverage, assessCoverageReview, COVERAGE_REVIEW_INSTRUCTIONS } from '../supabase/functions/_shared/editorial-policy.mjs';
 import fs from 'node:fs/promises';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
 import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS, assessVisualCandidate, assessCoverGeometry, editorialSourceTime, CANDIDATE_RUBRIC, editorialTopicText, approvedRecovery, officialWeatherBulletin, sameOfficialWeatherEpisode } from '../supabase/functions/_shared/editorial-policy.mjs';
@@ -993,7 +994,8 @@ function isStrongPublishedTopicDuplicate(candidateText, existingText) {
 
 function findPublishedTopicDuplicate(item, recentTopics) {
   const itemText = editorialTopicText(item);
-  return recentTopics.find((topic) => isStrongPublishedTopicDuplicate(itemText, topic)) || '';
+  const match = recentTopics.find((topic) => isStrongPublishedTopicDuplicate(itemText, editorialTopicText(topic)));
+  return match ? editorialTopicText(match) : '';
 }
 
 function getUrlHostname(value) {
@@ -2883,28 +2885,25 @@ async function fetchRecentTopics(pool) {
   const lookbackDays = Number.isFinite(PORTAL_TOPIC_DEDUP_LOOKBACK_DAYS) && PORTAL_TOPIC_DEDUP_LOOKBACK_DAYS > 0
     ? Math.min(PORTAL_TOPIC_DEDUP_LOOKBACK_DAYS, 365)
     : 90;
-  const resultLimit = Number.isFinite(PORTAL_TOPIC_DEDUP_LIMIT) && PORTAL_TOPIC_DEDUP_LIMIT > 0
-    ? Math.min(PORTAL_TOPIC_DEDUP_LIMIT, 500)
-    : 250;
   const { rows } = await queryWithRetry(pool,
     `
     select
-      title,
+      id, title, subtitle, content, published_at, created_at,
       summary,
       category,
       tags,
-      editorial_meta->>'primaryUrl' as primary_url
+      editorial_meta->>'primaryUrl' as primary_url,
+      editorial_meta->>'territory' as territory
     from public.posts
     where deleted_at is null
       and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'draft'::public.post_status, 'pending_review'::public.post_status)
       and coalesce(published_at, created_at) >= now() - ($1::text || ' days')::interval
     order by coalesce(published_at, created_at) desc
-    limit $2
     `,
-    [lookbackDays, resultLimit],
+    [lookbackDays],
     'temas recentes',
   );
-  return rows.map(editorialTopicText).filter(Boolean);
+  return rows;
 }
 
 async function findActivePostTopicDuplicate(pool, post) {
@@ -3015,7 +3014,8 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
     select *
     from public.editorial_suggestions
     where status = 'new'
-      and coalesce(generation_status, 'idle') = 'idle'
+      and (coalesce(generation_status, 'idle') = 'idle'
+        or (generation_status = 'failed' and generation_error = 'coverage_review_unavailable'))
       and source_url is not null
       and source_url <> ''
       and source_published_at is not null
@@ -3067,7 +3067,7 @@ async function fetchPendingAutomatedArrivalSuggestions(pool) {
         coalesce(generation_status, 'idle') = 'idle'
         or (
           generation_status = 'failed'
-          and generation_error = 'openai_quota_exhausted'
+          and generation_error in ('openai_quota_exhausted', 'coverage_review_unavailable')
         )
       )
       and coalesce(generation_options->>'trigger', '') in ('email_arrival', 'official_source_update')
@@ -3085,13 +3085,13 @@ async function fetchPendingAutomatedArrivalSuggestions(pool) {
 
 function topicAlreadyCovered(item, recentTopics) {
   const itemText = `${item.title || ''} ${item.description || ''} ${item.sourceName || ''}`;
-  return recentTopics.some((topic) => isClearlyDuplicateTopic(itemText, topic));
+  return recentTopics.some((topic) => isClearlyDuplicateTopic(itemText, editorialTopicText(topic)));
 }
 
 function articleAlreadyCovered(article, recentTopics) {
   const articleText = editorialTopicText(article);
   if (!articleText.trim()) return false;
-  return recentTopics.some((topic) => isStrongPublishedTopicDuplicate(articleText, topic));
+  return recentTopics.some((topic) => isStrongPublishedTopicDuplicate(articleText, editorialTopicText(topic)));
 }
 
 async function dedupeCandidateTopicsForGeneration(pool, items) {
@@ -3201,18 +3201,20 @@ function extractFirstJsonObject(text) {
 
 async function triageResearchItemsWithAi(pool, items, recentTopics = []) {
   if (EDITORIAL_AI_TRIAGE_DISABLED || !OPENAI_API_KEY) {
-    return items.sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
+    return retainUnreviewedCandidates(pool, [...items].sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a)), recentTopics);
   }
 
   const maxItems = Number.isFinite(EDITORIAL_AI_TRIAGE_MAX_ITEMS) && EDITORIAL_AI_TRIAGE_MAX_ITEMS > 0
     ? EDITORIAL_AI_TRIAGE_MAX_ITEMS
     : 24;
   const ranked = [...items].sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a));
-  const compactItems = ranked.slice(0, maxItems).map(compactResearchItemForAiTriage);
-  const recentContext = recentTopics.slice(0, 30).map((title, index) => `${index + 1}. ${title}`).join('\n') || 'Sin temas recientes.';
+  const compactItems = ranked.slice(0, maxItems).map((item, index) => ({
+    ...compactResearchItemForAiTriage(item, index), relatedCoverage: relatedCoverage(item, recentTopics),
+  }));
   const prompt = `
 Actúa como editor de selección de AS Noticias. No escribas artículos.
 ${CANDIDATE_RUBRIC}
+${COVERAGE_REVIEW_INSTRUCTIONS}
 Fecha actual: ${editorialSourceTime(new Date().toISOString())}.
 
 Devuelve JSON válido con este formato:
@@ -3225,7 +3227,8 @@ Devuelve JSON válido con este formato:
       "priority": 0-100,
       "territory": "territorio correcto",
       "category": "noticias|politica|sucesos|deporte|salud|comercio|cultura|educacion|tecnologia|juegos|opinion",
-      "reason": "motivo editorial breve"
+      "reason": "motivo editorial breve",
+      "coverageReview": {"kind": "new|update|duplicate", "relatedPostId": null, "evidence": "comparación concreta con los antecedentes de esta pauta"}
     }
   ]
 }
@@ -3233,8 +3236,7 @@ Devuelve JSON válido con este formato:
 Pautas candidatas:
 ${JSON.stringify(compactItems, null, 2)}
 
-Temas recientes que NO se deben duplicar:
-${recentContext}
+Cada pauta contiene sus antecedentes relacionados, seleccionados de todo el histórico disponible. No se limitan a las últimas publicaciones. Aprueba un artículo independiente solo cuando coverageReview.kind sea new.
 `;
 
   try {
@@ -3276,6 +3278,12 @@ ${recentContext}
       }
       const approvedByAi = String(decision.decision || '').toLowerCase() === 'approve';
       const priority = Number.parseInt(decision.priority || '0', 10);
+      const coverage = assessCoverageReview(decision.coverageReview, compact.relatedCoverage);
+      if (!coverage.allowNew) {
+        await recordCoverageReview(pool, item, coverage);
+        console.log(`Comparación de cobertura: ${item.title} -> ${coverage.kind} (${coverage.relatedPostId || 'pendiente'})`);
+        continue;
+      }
       if (approvedByAi && qualifiesEditorialScore(priority)) {
         approved.push({
           ...item,
@@ -3283,6 +3291,7 @@ ${recentContext}
           category: mapTopicToDbCategory([decision.category, item.category, item.title, item.description].filter(Boolean).join(' ')),
           aiTriagePriority: priority,
           aiTriageReason: cleanShortArticleTextField(decision.reason || '').slice(0, 300),
+          coverageReview: coverage,
         });
       } else {
         rejectedSuggestions.push([item, `ai_triage_rejected:${cleanShortArticleTextField(decision.reason || 'sin hecho publicable identificado').slice(0, 300)}`]);
@@ -3299,9 +3308,33 @@ ${recentContext}
     }
     return approved.sort((a, b) => (b.aiTriagePriority || 0) - (a.aiTriagePriority || 0));
   } catch (error) {
-    console.warn(`Triagem GPT indisponível; usando ordenação heurística atual: ${error.message}`);
-    return ranked;
+    console.warn(`Triagem GPT indisponível; retendo somente pautas com antecedentes para comparação: ${error.message}`);
+    return retainUnreviewedCandidates(pool, ranked, recentTopics);
   }
+}
+
+async function retainUnreviewedCandidates(pool, items, recentTopics) {
+  const unrelated = [];
+  for (const item of items) {
+    const history = relatedCoverage(item, recentTopics);
+    if (history.length) await recordCoverageReview(pool, item, assessCoverageReview(null, history));
+    else unrelated.push(item);
+  }
+  return unrelated;
+}
+
+async function recordCoverageReview(pool, item, coverage) {
+  if (!pool || !item.suggestionId) return;
+  await queryWithRetry(pool, `
+    update public.editorial_suggestions
+    set generation_status = case when $4 then 'failed' else 'completed' end, generation_finished_at = now(),
+        generation_error = case when $4 then 'coverage_review_unavailable' else null end,
+        generation_options = coalesce(generation_options, '{}'::jsonb) || $2::jsonb,
+        reason = concat_ws(E'\n', nullif(reason, ''), $3::text)
+    where id = $1
+  `, [item.suggestionId, JSON.stringify({coverageReview: {...coverage, reviewedAt: new Date().toISOString(),
+    status: coverage.kind === 'duplicate' ? 'already_covered' : coverage.kind === 'update' ? 'needs_editorial_update' : 'pending_comparison'}}),
+    `Cobertura ${coverage.kind}: ${coverage.evidence}`, coverage.kind === 'unresolved'], 'registro de seguimiento editorial');
 }
 
 function extractResponsesText(payload) {
@@ -3339,7 +3372,7 @@ function normalizeAiSearchCandidate(candidate) {
 
 async function discoverAiEditorialSearchCandidates(recentTopics = []) {
   if (EDITORIAL_AI_SEARCH_DISABLED || !OPENAI_API_KEY) return [];
-  const recentContext = recentTopics.slice(0, 25).map((title, index) => `${index + 1}. ${title}`).join('\n') || 'Sin temas recientes.';
+  const recentContext = recentTopics.slice(0, 25).map((topic, index) => `${index + 1}. ${editorialTopicText(topic)}`).join('\n') || 'Sin temas recientes.';
   const today = new Intl.DateTimeFormat('es-ES', {
     dateStyle: 'full',
     timeZone: 'Europe/Madrid',
@@ -3544,9 +3577,7 @@ function buildEditorialPrompt(items, internalLinks = [], recentTopics = []) {
   const internalContext = internalLinks.length
     ? internalLinks.map((item, index) => `${index + 1}. ${item.title}\nURL: ${item.url}\nCategoria: ${item.category || 'portal'}`).join('\n\n')
     : 'Nenhuma matéria interna disponível ainda.';
-  const recentContext = recentTopics.length
-    ? recentTopics.slice(0, 14).map((topic, index) => `${index + 1}. ${cleanMarkdownLabel(String(topic).slice(0, 220), 'tema recente')}`).join('\n')
-    : 'Nenhum tema recente registrado.';
+  const recentContext = JSON.stringify(relatedCoverage(items[0] || {}, recentTopics));
   const recentWindowLabel = formatRecentNewsWindowLabel();
   return `
 Você é a redação do AS Noticias, um portal local com foco prioritário em Archena e cobertura dos pueblos do entorno do río Segura.
@@ -3572,6 +3603,10 @@ Território e foco factual:
 
 Política visual compartida:
 ${VISUAL_COVER_INSTRUCTIONS}
+
+Comparación con la cobertura existente:
+${COVERAGE_REVIEW_INSTRUCTIONS}
+Si la pauta corresponde a update o duplicate, devuelve skip: true. No conviertas un seguimiento operativo del mismo proyecto en otra noticia por cambiar el enfoque.
 
 Regras obrigatórias do texto:
 - Todos os campos editoriais em espanhol precisam usar alfabeto latino/espanhol. Nunca misture caracteres de qualquer alfabeto não latino, como árabe, cirílico, grego, georgiano, hebraico, bengalí, devanágari, chinês, japonês ou coreano em títulos, resumo, tags, alt, legenda ou conteúdo.

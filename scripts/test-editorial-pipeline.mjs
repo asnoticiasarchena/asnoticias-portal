@@ -78,7 +78,8 @@ assert(policy.approvedRecovery(recovery,recovery.sourceUrl,Date.parse('2026-10-0
 assert(!policy.approvedRecovery(recovery,'https://example.org/other',Date.parse('2026-10-03T08:10:00Z')));
 assert(!policy.approvedRecovery(recovery,recovery.sourceUrl,Date.parse('2026-10-04T08:10:00Z')));
 assert(!policy.approvedRecovery({...recovery,validUntil:'2026-10-03T08:05:00Z'},recovery.sourceUrl,Date.parse('2026-10-03T08:10:00Z')));
-assert(extract('fetchRecentTopics').includes('rows.map(editorialTopicText)'));
+assert(extract('fetchRecentTopics').includes('return rows;'), 'Coverage history preserves ids and body evidence for candidate-specific retrieval');
+assert(extract('fetchRecentTopics').includes('id, title, subtitle, content'));
 assert(!extract('fetchRecentTopics').includes('content::text'));
 assert(!extract('findPublishedTopicDuplicate').includes('sourceArticleText'));
 assert(!extract('articleAlreadyCovered').includes('article.content'));
