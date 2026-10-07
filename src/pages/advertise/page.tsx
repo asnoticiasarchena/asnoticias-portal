@@ -1933,14 +1933,14 @@ export default function AdvertisePage() {
                           label={buyerType === 'company' ? 'Razón social' : 'Nombre completo'}
                           value={legalName}
                           onChange={setLegalName}
-                          placeholder={buyerType === 'company' ? 'Ej. Artaly Energy S.L.' : 'Ej. María García López'}
+                          placeholder={buyerType === 'company' ? 'Razón social de tu empresa' : 'Ej. María García López'}
                           required
                         />
                         <InputField
                           label={buyerType === 'company' ? 'Nombre comercial' : 'Nombre visible'}
                           value={tradeName}
                           onChange={(value) => setTradeName(value.slice(0, BRAND_VISIBLE_MAX_LENGTH))}
-                          placeholder={buyerType === 'company' ? 'Ej. Artaly Energy' : 'Ej. María García / Comercio local'}
+                          placeholder={buyerType === 'company' ? 'Nombre comercial de tu empresa' : 'Ej. María García / Comercio local'}
                           maxLength={BRAND_VISIBLE_MAX_LENGTH}
                           showCounter
                           required
@@ -2233,7 +2233,7 @@ export default function AdvertisePage() {
                         label="Marca visible"
                         value={tradeName}
                         onChange={(value) => setTradeName(value.slice(0, BRAND_VISIBLE_MAX_LENGTH))}
-                        placeholder="Ej. Artaly Energy"
+                        placeholder="Nombre de tu marca"
                         maxLength={BRAND_VISIBLE_MAX_LENGTH}
                         showCounter
                         required
@@ -2242,7 +2242,7 @@ export default function AdvertisePage() {
                         label="Frase corta"
                         value={tagline}
                         onChange={(value) => setTagline(value.slice(0, SPONSOR_PHRASE_MAX_LENGTH))}
-                        placeholder="Paga menos en tus suministros"
+                        placeholder="Frase breve de tu campaña"
                         maxLength={SPONSOR_PHRASE_MAX_LENGTH}
                         showCounter
                         required
