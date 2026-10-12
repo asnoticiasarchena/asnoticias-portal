@@ -5,7 +5,8 @@ export const MUNICIPAL_SOURCES = [
   ['Blanca', 'blanca', 'https://blanca.es/nuevaweb/feed/', 'rss', ['https://www.instagram.com/ayuntamientodeblanca/', 'https://x.com/ayto_blanca']],
   ['Cieza', 'cieza', 'https://cieza.es/', 'html', ['https://www.instagram.com/aytodecieza/']],
   ['Ricote', 'ricote', 'https://www.ricote.es/feed/', 'rss', ['https://www.instagram.com/ayuntamientodericote/']],
-  ['Ojós', 'ojos', 'https://www.ayuntamientodeojos.es/', 'html', ['https://www.instagram.com/ayuntamiento_oxox/']],
+  // This public municipal site serves HTTP; its HTTPS endpoint fails TLS negotiation.
+  ['Ojós', 'ojos', 'http://www.ayuntamientodeojos.es/index.php?format=feed&type=rss', 'rss', ['https://www.instagram.com/ayuntamiento_oxox/']],
   ['Ulea', 'ulea', 'https://ulea.info/noticias/', 'html', ['https://www.instagram.com/ayuntamiento_ulea/']],
   ['Villanueva del Río Segura', 'villanuevadelriosegura', 'https://www.villanuevadelsegura.es/', 'html', ['https://www.instagram.com/ayuntamientovillanuevadelrio/']],
   ['Ceutí', 'ceuti', 'https://ceuti.es/', 'html', ['https://www.facebook.com/prensaytoceuti/', 'https://www.instagram.com/ceutimurcia/']],
