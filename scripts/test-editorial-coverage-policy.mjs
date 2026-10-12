@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import {editorialSelectionScore} from '../supabase/functions/_shared/editorial-policy.mjs';
 import {relatedCoverage, assessCoverageReview, editorialTopicText, COVERAGE_REVIEW_INSTRUCTIONS, qualifiesEditorialScore} from '../supabase/functions/_shared/editorial-policy.mjs';
 
 const previous = {id:'previous',title:'Blanca instala 60 sensores para saber cuándo se llenan los contenedores',
@@ -38,7 +39,7 @@ assert(!/limit \$2/i.test(historyFn));
 assert(historyFn.includes('content') && historyFn.includes('return rows;'));
 assert(!extract(auditor,'loadCoverageHistory').includes('limit 120'));
 let response, recorded=[];
-const ctx=vm.createContext({console, Date, relatedCoverage, assessCoverageReview, COVERAGE_REVIEW_INSTRUCTIONS, qualifiesEditorialScore,
+const ctx=vm.createContext({console, Date, relatedCoverage, assessCoverageReview, COVERAGE_REVIEW_INSTRUCTIONS, qualifiesEditorialScore, editorialSelectionScore,
   EDITORIAL_AI_TRIAGE_DISABLED:false,OPENAI_API_KEY:'test',EDITORIAL_AI_TRIAGE_MAX_ITEMS:24,CANDIDATE_RUBRIC:'',
   OPENAI_TRIAGE_MODEL:'test',OPENAI_TRIAGE_REASONING_EFFORT:'low',OPENAI_TEXT_RETRY_ATTEMPTS:1,
   scoreResearchItem:()=>75,compactResearchItemForAiTriage:(item,index)=>({...item,id:String(index+1)}),editorialSourceTime:()=>'',

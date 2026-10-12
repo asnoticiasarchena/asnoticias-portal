@@ -215,6 +215,16 @@ export function editorialDay(timestamp) {
   }).format(new Date(timestamp));
 }
 
+// Eligibility/reach are separate decisions; this orders already-approved work.
+export function editorialSelectionScore(item = {}) {
+  const priority = Number(item.aiTriagePriority || item.score || 50);
+  const emergency = priority >= 85 && /alerta roja|evacuaci[oó]n|riesgo extremo|emergencia activa/i.test(`${item.title || ''} ${item.description || ''}`);
+  if (emergency) return 200 + priority;
+  const localBoost = item.territory === EDITORIAL_POLICY.coreTerritory ? 40
+    : EDITORIAL_POLICY.pueblos.includes(item.territory) ? 28 : 0;
+  return priority + localBoost - Math.min(35, Math.max(0, Number(item.diversityPenalty) || 0));
+}
+
 export function automaticSourceDateStatus(timestamp, now = Date.now()) {
   if (!Number.isFinite(timestamp)) return {ok: false, priority: 0, label: '', reason: 'missing'};
   if (timestamp > now + 6 * 60 * 60 * 1000) return {ok: false, priority: 0, label: '', reason: 'future_source_date'};

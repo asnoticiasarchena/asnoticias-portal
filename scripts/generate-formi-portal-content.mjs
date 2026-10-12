@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { municipalDiscoverySources, parseMunicipalDate } from '../supabase/functions/_shared/editorial-sources.mjs';
-import { relatedCoverage, assessCoverageReview, COVERAGE_REVIEW_INSTRUCTIONS } from '../supabase/functions/_shared/editorial-policy.mjs';
+import { relatedCoverage, assessCoverageReview, COVERAGE_REVIEW_INSTRUCTIONS, editorialSelectionScore } from '../supabase/functions/_shared/editorial-policy.mjs';
 import fs from 'node:fs/promises';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
 import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticPublicationGuard, generatedPublicationDisposition, coverStatus, channelsForReach, qualifiesEditorialScore, automaticCandidateExclusion, requiresSourceCorroboration, VISUAL_SEARCH_INSTRUCTIONS, VISUAL_COVER_INSTRUCTIONS, assessVisualCandidate, assessCoverGeometry, editorialSourceTime, CANDIDATE_RUBRIC, editorialTopicText, approvedRecovery, officialWeatherBulletin, sameOfficialWeatherEpisode } from '../supabase/functions/_shared/editorial-policy.mjs';
@@ -3264,7 +3264,7 @@ Cada pauta contiene sus antecedentes relacionados, seleccionados de todo el hist
       console.log(`Triagem GPT rejeitou: ${item.title} (${reason})`);
       if (item?.suggestionId) await markManualSuggestionFailed(pool, item.suggestionId, reason);
     }
-    return approved.sort((a, b) => (b.aiTriagePriority || 0) - (a.aiTriagePriority || 0));
+    return approved.sort((a, b) => editorialSelectionScore(b) - editorialSelectionScore(a));
   } catch (error) {
     console.warn(`Triagem GPT indisponível; retendo somente pautas com antecedentes para comparação: ${error.message}`);
     return retainUnreviewedCandidates(pool, ranked, recentTopics);
@@ -8334,7 +8334,8 @@ async function main() {
     const pendingArrivalSuggestions = await fetchPendingAutomatedArrivalSuggestions(pool);
     if (AUTOMATED_ARRIVAL_BATCH_ONLY && pendingArrivalSuggestions.length) {
       console.log(`Processando ${pendingArrivalSuggestions.length} pauta(s) pendente(s) de email/fonte oficial.`);
-      for (const suggestion of pendingArrivalSuggestions) {
+      const arrivalOrder = applyEditorialDiversityPenalty(pendingArrivalSuggestions.map(suggestionToResearchItem), recentSourceDiversity);
+      for (const suggestion of arrivalOrder.map(item => pendingArrivalSuggestions.find(row => row.id === item.suggestionId))) {
         try {
           const result = await generatePostFromManualSuggestion(pool, suggestion.id, internalLinks, recentTopics, usedSourceUrls);
           // The downstream publisher and reach auditor consume one manifest per run.

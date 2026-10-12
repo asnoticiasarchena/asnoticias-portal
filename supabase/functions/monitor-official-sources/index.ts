@@ -453,7 +453,9 @@ function parseHtmlItems(text: string, source: OfficialSource) {
     const index = match.index || 0;
     const context = text.slice(Math.max(0, index - 900), Math.min(text.length, index + match[0].length + 900));
     const summary = cleanText(context, 700);
-    const publishedAt = parseDate(context.match(/datetime\s*=\s*["']([^"']+)["']/i)?.[1] || "") ||
+    const publishedAt = parseSpanishLongDateFromText(title) ||
+      parseDate(match[0].match(/datetime\s*=\s*["']([^"']+)["']/i)?.[1] || "") ||
+      parseDate(context.match(/datetime\s*=\s*["']([^"']+)["']/i)?.[1] || "") ||
       parseSpanishDateFromText(summary) ||
       parseSpanishLongDateFromText(summary);
 

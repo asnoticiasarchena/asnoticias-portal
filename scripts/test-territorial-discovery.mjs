@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {MUNICIPAL_SOURCES, municipalDiscoverySources, parseMunicipalDate, primaryTerritory, sourceHealth} from '../supabase/functions/_shared/editorial-sources.mjs';
-import {EDITORIAL_POLICY, automaticSourceDateStatus} from '../supabase/functions/_shared/editorial-policy.mjs';
+import {EDITORIAL_POLICY, automaticSourceDateStatus, editorialSelectionScore} from '../supabase/functions/_shared/editorial-policy.mjs';
 import {selectSearchTerritories, searchCandidates} from './lib/territorial-discovery.mjs';
 import {extractCandidates, detectTerritory, isCoveredOrHighlyRelevant, SOURCES} from './generate-asnoticias-radar.mjs';
 
@@ -36,6 +36,10 @@ assert.equal(new Set(history.map(s=>s.territory)).size,14,'Every municipality pl
 assert.equal(selectSearchTerritories([],now)[0].territory,'Archena');
 assert(automaticSourceDateStatus(now-24*3600000,now).ok);
 assert(!automaticSourceDateStatus(now-49*3600000,now).ok);
+const regional={territory:'Región de Murcia', aiTriagePriority:80, diversityPenalty:70};
+assert(editorialSelectionScore({territory:'Ulea',aiTriagePriority:55}) > editorialSelectionScore(regional));
+assert(editorialSelectionScore({territory:'Archena',aiTriagePriority:55}) > editorialSelectionScore({territory:'Cieza',aiTriagePriority:65,diversityPenalty:35}));
+assert(editorialSelectionScore({...regional,aiTriagePriority:95,title:'Evacuación por emergencia activa'}) > editorialSelectionScore({territory:'Archena',aiTriagePriority:80}));
 const url='https://ulea.info/noticias/visita/';
 const payload={output:[{type:'web_search_call',action:{sources:[{url}]}}],output_text:JSON.stringify({candidates:[{title:'Ulea anuncia una visita cultural para sus vecinos',summary:'El Ayuntamiento de Ulea abre inscripciones para una visita cultural esta semana.',url,publishedAt:'2026-10-12T09:00:00Z'}]})};
 assert.equal(searchCandidates(payload,{territory:'Ulea'},now).length,1);
