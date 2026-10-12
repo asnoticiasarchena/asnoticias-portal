@@ -1,7 +1,8 @@
 // Runtime-independent editorial policy, shared by Actions and Edge Functions.
 export const EDITORIAL_POLICY = Object.freeze({
-  version: '2026-10-06.1',
+  version: '2026-10-12.1',
   timeZone: 'Europe/Madrid',
+  sourceMaxAgeHours: 48,
   minimumScore: 50,
   minimumWords: 500,
   coverWidth: 1024,
@@ -218,9 +219,9 @@ export function automaticSourceDateStatus(timestamp, now = Date.now()) {
   if (!Number.isFinite(timestamp)) return {ok: false, priority: 0, label: '', reason: 'missing'};
   if (timestamp > now + 6 * 60 * 60 * 1000) return {ok: false, priority: 0, label: '', reason: 'future_source_date'};
   const day = editorialDay(timestamp);
-  return day === editorialDay(now)
-    ? {ok: true, priority: 2, label: 'today', reason: ''}
-    : {ok: false, priority: 0, label: day, reason: 'outside_today'};
+  if (day === editorialDay(now)) return {ok: true, priority: 2, label: 'today', reason: ''};
+  if (timestamp <= now && now - timestamp <= EDITORIAL_POLICY.sourceMaxAgeHours * 3600000) return {ok: true, priority: 1, label: 'recent', reason: ''};
+  return {ok: false, priority: 0, label: day, reason: 'outside_today'};
 }
 
 export function coverStatus(post = {}) {
@@ -318,10 +319,10 @@ export function sameOfficialWeatherEpisode(candidate, existing) {
 }
 
 export const CANDIDATE_RUBRIC = `Decide qué pautas merecen verificación y redacción, NO su alcance ni su presencia en el feed.
-Cobertura prioritaria: ${[EDITORIAL_POLICY.coreTerritory, ...EDITORIAL_POLICY.pueblos].join(', ')}. Murcia y Región de Murcia: utilidad o interés regional concreto. España/Europa: relevancia excepcional para esta audiencia.
+Cobertura prioritaria: ${[EDITORIAL_POLICY.coreTerritory, ...EDITORIAL_POLICY.pueblos].join(', ')}. Murcia y Región de Murcia: utilidad o interés regional concreto. España/Europa: relevancia excepcional para esta audiencia. La agenda cívica nacional principal del día (Fiesta Nacional, Hispanidad o Constitución) tiene interés propio y no requiere inventar una consecuencia murciana. No rechaces esos hechos solo por ser nacionales; evita duplicar su cobertura.
 Una noticia modesta pero útil es publicable: agenda con fecha/acceso, actividad cultural, deporte local, servicios, empleo, plazos y novedades municipales. No exijas alto impacto, urgencia ni interés masivo a los pueblos cubiertos.
 Prioridad 50-65: hecho local concreto con utilidad limitada; 66-84: utilidad o consecuencia municipal/regional clara; 85-100: hecho excepcional o urgente. Esta prioridad ordena trabajo, NO asigna destaque ni breaking.
-Aprueba candidatos con título, fuente identificable, fecha de hoy en Europe/Madrid y un hecho verificable. Si el resumen es corto, no confundas falta de contexto en el extracto con inexistencia del hecho: la siguiente etapa leerá y verificará la fuente antes de publicar.
+Aprueba candidatos con título, fuente identificable, publicación real en las últimas ${EDITORIAL_POLICY.sourceMaxAgeHours} horas y un hecho verificable todavía útil. Prioriza hoy en Europe/Madrid; la medianoche no caduca una noticia recibida con retraso. No presentes un hecho anterior como ocurrido hoy ni apruebes una agenda ya vencida. Si el resumen es corto, no confundas falta de contexto en el extracto con inexistencia del hecho: la siguiente etapa leerá y verificará la fuente antes de publicar.
 Rechaza hechos antiguos, fuera de cobertura, rumores, publicidad, opiniones sin hecho nuevo, páginas técnicas o galerías sin hecho noticioso. Una noticia local de un municipio no cubierto necesita consecuencia regional real.
 Rechaza duplicados solo del mismo hecho: conserva el mejor candidato de cada grupo. Una previsión nueva, cambio de horario o actualización material no es el balance de un episodio anterior.
 Los boletines CAP de lluvia y tormenta del mismo episodio no son noticias independientes. Un cambio de archivo, hora de emisión o prórroga sin agravamiento se incorpora al seguimiento, sin otra publicación. Los amarillos rutinarios fuera de la Vega del Segura no justifican noticias autónomas para esta cobertura; conserva avisos graves e incidencias concretas.
@@ -330,7 +331,7 @@ No inventes hechos ni fuerces vínculos con Archena. Explica cada aprobación o 
 
 export const REACH_RUBRIC = `Evalúa hechos, no palabras clave, y devuelve una ficha de evidencias. No elijas canales.
 La noticia ya pasó la verificación de fuentes, fecha, imagen y duplicados. No la rechaces por ser modesta ni por no merecer portada.
-Cobertura: Archena y los pueblos del Valle de Ricote/Vega Media; Murcia y Región de Murcia con utilidad regional; España/Europa solo con relevancia excepcional para esta audiencia.
+Cobertura: Archena y los pueblos del Valle de Ricote/Vega Media; Murcia y Región de Murcia con utilidad regional; España/Europa con relevancia excepcional o agenda cívica nacional principal del día (Fiesta Nacional, Hispanidad, Constitución), sin exigir una consecuencia murciana inventada.
 Escalas de 0 a 3:
 - utility: 0 sin utilidad concreta; 1 agenda/actividad/información práctica para un grupo; 2 servicio municipal, empleo, plazo, movilidad, salud o cambio útil para vecinos; 3 servicio esencial o información necesaria para actuar.
 - impact: 0 anecdótico; 1 limitado a participantes; 2 consecuencia relevante municipal/regional; 3 cambio excepcional o gran interés público para ese territorio. Mide el impacto según el tamaño de la comunidad, no según una audiencia nacional.

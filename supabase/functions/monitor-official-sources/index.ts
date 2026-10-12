@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { filterCandidatesAlreadyCovered, summarizeDuplicateMatches } from "../_shared/duplicate-posts.ts";
 import { automaticSourceDateStatus, automaticCandidateExclusion } from "../_shared/editorial-policy.mjs";
+import { MUNICIPAL_SOURCES, parseMunicipalDate, primaryTerritory, sourceHealth } from "../_shared/editorial-sources.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -105,106 +106,7 @@ function municipalSource(
 }
 
 const SOURCES: OfficialSource[] = [
-  municipalSource(
-    "ayto-archena-web",
-    "Ayuntamiento de Archena",
-    "https://www.archena.es/",
-    "html",
-    "Archena",
-    98,
-  ),
-  municipalSource(
-    "ayto-archena-transparencia",
-    "Sede de transparencia Ayuntamiento de Archena",
-    "https://sede.archena.regiondemurcia.es/web/transparencia/QXl1bnRhbWllbnRvIGRlIEFyY2hlbmFAQEAxNQ==/30009",
-    "html",
-    "Archena",
-    90,
-  ),
-  municipalSource(
-    "ayto-ricote-feed",
-    "Ayuntamiento de Ricote",
-    "https://www.ricote.es/feed/",
-    "rss",
-    "Ricote",
-  ),
-  municipalSource(
-    "ayto-villanueva-web",
-    "Ayuntamiento de Villanueva del Río Segura",
-    "https://www.villanuevadelsegura.es/",
-    "html",
-    "Villanueva del Río Segura",
-  ),
-  municipalSource(
-    "ayto-ojos-web",
-    "Ayuntamiento de Ojós",
-    "https://www.ayuntamientodeojos.es/",
-    "html",
-    "Ojós",
-  ),
-  municipalSource(
-    "ayto-ulea-web",
-    "Ayuntamiento de Ulea",
-    "http://www.ulea.es/",
-    "html",
-    "Ulea",
-  ),
-  municipalSource(
-    "ayto-blanca-wp",
-    "Ayuntamiento de Blanca",
-    "https://www.blanca.es/wp-json/wp/v2/posts?per_page=8",
-    "wp-json",
-    "Blanca",
-  ),
-  municipalSource(
-    "ayto-abaran-feed",
-    "Ayuntamiento de Abarán",
-    "https://abaran.es/feed/",
-    "rss",
-    "Abarán",
-  ),
-  municipalSource(
-    "ayto-cieza-web",
-    "Ayuntamiento de Cieza",
-    "https://cieza.es/",
-    "html",
-    "Cieza",
-  ),
-  municipalSource(
-    "ayto-ceuti-wp",
-    "Ayuntamiento de Ceutí",
-    "https://www.ceuti.es/wp-json/wp/v2/posts?per_page=8",
-    "wp-json",
-    "Ceutí",
-  ),
-  municipalSource(
-    "ayto-alguazas-wp",
-    "Ayuntamiento de Alguazas",
-    "https://www.alguazas.es/wp-json/wp/v2/posts?per_page=8",
-    "wp-json",
-    "Alguazas",
-  ),
-  municipalSource(
-    "ayto-lorqui-web",
-    "Ayuntamiento de Lorquí",
-    "https://www.lorqui.es/",
-    "html",
-    "Lorquí",
-  ),
-  municipalSource(
-    "ayto-molina-web",
-    "Ayuntamiento de Molina de Segura",
-    "https://portal.molinadesegura.es/",
-    "html",
-    "Molina de Segura",
-  ),
-  municipalSource(
-    "ayto-las-torres-web",
-    "Ayuntamiento de Las Torres de Cotillas",
-    "https://www.lastorresdecotillas.es/noticias",
-    "html",
-    "Las Torres de Cotillas",
-  ),
+  ...MUNICIPAL_SOURCES.map(source => municipalSource(source.id, source.name, source.url, source.kind as SourceKind, source.territory, source.territory === "Archena" ? 98 : 92)),
   municipalSource(
     "ayto-murcia-web",
     "Ayuntamiento de Murcia",
@@ -480,6 +382,8 @@ function normalizeSpanishMonth(value: string) {
 }
 
 function parseSpanishLongDateFromText(value: string) {
+  const municipal = parseMunicipalDate(value);
+  if (municipal) return municipal;
   const text = cleanText(value, 1200);
   const numeric = text.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})(?:\s*[-–]?\s*(\d{1,2}):(\d{2}))?/);
   if (numeric) {
@@ -584,7 +488,7 @@ function refineTitle(source: OfficialSource, title: string, summary: string) {
   return cleanText(`Terremoto de magnitud ${match[1].replace(",", ".")} en ${titleCasePlace(match[2])}`, 180);
 }
 
-async function fetchSource(source: OfficialSource): Promise<Candidate[]> {
+async function fetchSource(source: OfficialSource) {
   const body = await fetchWithTimeout(source.url);
   const parsed = source.kind === "wp-json"
     ? parseWordPressItems(body, source)
@@ -605,7 +509,7 @@ async function fetchSource(source: OfficialSource): Promise<Candidate[]> {
 
     const title = refineTitle(source, item.title, item.summary);
     const combined = `${title} ${item.summary} ${source.name}`;
-    const territory = inferTerritory(combined, source.defaultTerritory || "");
+    const territory = inferTerritory(primaryTerritory(title, item.summary, source.defaultTerritory || "") || combined, source.defaultTerritory || "");
     if (!territory) continue;
 
     const category = categoryFor(source, combined, territory.category);
@@ -634,7 +538,8 @@ async function fetchSource(source: OfficialSource): Promise<Candidate[]> {
     if (candidates.length >= MAX_ITEMS_PER_SOURCE) break;
   }
 
-  return candidates;
+  const latest = parsed.map(item => item.publishedAt).filter(Boolean).sort().at(-1) || null;
+  return {candidates, health: sourceHealth({body, count: candidates.length, latest})};
 }
 
 async function dispatchWorkflow(suggestionId: string) {
@@ -673,17 +578,18 @@ Deno.serve(async (req) => {
   try {
     if (!isAuthorized(req)) return json({ success: false, error: "Nao autorizado" }, 401);
 
-    const sourceResults: Array<{ id: string; fetched: number; error?: string }> = [];
+    const sourceResults: Array<{ id: string; fetched: number; status: string; detail: string; error?: string }> = [];
     const candidates: Candidate[] = [];
     for (const source of SOURCES) {
       try {
-        const sourceCandidates = await fetchSource(source);
+        const {candidates: sourceCandidates, health} = await fetchSource(source);
         console.log('official_source_checked', source.id, sourceCandidates.length);
-        sourceResults.push({ id: source.id, fetched: sourceCandidates.length });
+        sourceResults.push({ id: source.id, fetched: sourceCandidates.length, ...health });
         candidates.push(...sourceCandidates);
       } catch (error) {
         console.error("official source monitor fetch error", source.id, error);
-        sourceResults.push({ id: source.id, fetched: 0, error: String(error instanceof Error ? error.message : error) });
+        const detail = String(error instanceof Error ? error.message : error);
+        sourceResults.push({ id: source.id, fetched: 0, status: "failed", detail, error: detail });
       }
     }
 
@@ -719,6 +625,13 @@ Deno.serve(async (req) => {
     }
 
     const inserted: InsertedSuggestion[] = [];
+    const {error: healthError} = await supabase.from("editorial_source_health").upsert(sourceResults.map(result => {
+      const source = SOURCES.find(source => source.id === result.id)!;
+      return {source_key: `official:${result.id}`, territory: source.defaultTerritory || "", url: source.url,
+        collector: "official_monitor", status: result.status, detail: result.detail,
+        candidate_count: result.fetched, checked_at: new Date().toISOString()};
+    }));
+    if (healthError) console.error("official_source_health_write_failed", healthError.message);
     let duplicateCount = 0;
     for (const candidate of actionable) {
       const { data, error } = await supabase

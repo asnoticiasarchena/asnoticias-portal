@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {parseMunicipalDate} from '../supabase/functions/_shared/editorial-sources.mjs';
 import * as policy from '../supabase/functions/_shared/editorial-policy.mjs';
 
 const {EDITORIAL_POLICY, automaticPublicationGuard, automaticSourceDateStatus, coverStatus,
@@ -27,7 +28,7 @@ assert.equal((await manualCoverContext.resolveArticleCoverImage(requested,[],[],
 assert.equal((await manualCoverContext.resolveArticleCoverImage(requested,[],[],'museum',new Set([requested.manualCoverImageUrl]))).source,'manual_cover_already_used');
 manualCoverContext.mirrorReferenceImageToSupabase=async()=>'https://storage/museum.webp';
 assert.equal((await manualCoverContext.resolveArticleCoverImage(requested,[],[],'museum',new Set())).source,'manual_requested_cover');
-const dateContext=vm.createContext({stripHtml:x=>x.replace(/<[^>]*>/g,''),decodeBasicEntities:x=>x});
+const dateContext=vm.createContext({parseMunicipalDate,stripHtml:x=>x.replace(/<[^>]*>/g,''),decodeBasicEntities:x=>x});
 for(const name of ['normalizeTwoDigitYear','buildUtcDate','parseSpanishDateFromText','parseMachineDateFromText','inferPublishedAtFromUrl','extractMetaContent','extractPublishedAtFromSourceHtml']) vm.runInContext(extract(name),dateContext);
 assert.equal(dateContext.extractPublishedAtFromSourceHtml('<header>3 octubre 2026</header><script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2026-10-02T16:00:02+00:00"}</script>'),'2026-10-02T16:00:02.000Z');
 assert.equal(dateContext.extractPublishedAtFromSourceHtml('Publicado: 02/10/2026'),'2026-10-02T00:00:00.000Z');
@@ -91,7 +92,8 @@ assert(!intake.includes('score -= 28'));
 for (const score of [49, null, undefined, '', NaN]) assert(!qualifiesEditorialScore(score));
 const madridMidnight = Date.parse('2026-10-02T22:10:00Z');
 assert(automaticSourceDateStatus(Date.parse('2026-10-02T22:01:00Z'), madridMidnight).ok);
-assert(!automaticSourceDateStatus(Date.parse('2026-10-02T21:59:00Z'), madridMidnight).ok);
+assert(automaticSourceDateStatus(Date.parse('2026-10-02T21:59:00Z'), madridMidnight).ok);
+assert(!automaticSourceDateStatus(madridMidnight - 48 * 3600000 - 1, madridMidnight).ok);
 assert(!automaticSourceDateStatus(NaN).ok);
 assert(!automaticSourceDateStatus(Date.now() + 86400000).ok);
 

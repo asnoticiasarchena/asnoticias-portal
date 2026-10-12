@@ -20,7 +20,9 @@ jobs:
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       SITE_URL: ${{ secrets.SITE_URL }}
-      ASNOTICIAS_RADAR_MAX_AGE_HOURS: 24
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_SEARCH_MODEL: gpt-6-luna
+      ASNOTICIAS_RADAR_MAX_AGE_HOURS: 48
 
     steps:
       - name: Checkout
@@ -43,4 +45,7 @@ jobs:
           fi
 
       - name: Encontrar pautas para revision de AS Noticias
+        run: node scripts/test-territorial-discovery.mjs
+
+      - name: Ejecutar radar y cobertura territorial
         run: npm run generate:asnoticias-radar

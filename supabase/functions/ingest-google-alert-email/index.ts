@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { primaryTerritory } from "../_shared/editorial-sources.mjs";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { filterCandidatesAlreadyCovered, summarizeDuplicateMatches } from "../_shared/duplicate-posts.ts";
 import { EDITORIAL_POLICY, qualifiesEditorialScore, discoveryPriority } from "../_shared/editorial-policy.mjs";
@@ -406,7 +407,9 @@ function inferTerritory(value: unknown) {
   const text = cleanText(value, 4000);
   const exact = TERRITORY_RULES.find((rule) => rule.territory.toLowerCase() === text.toLowerCase());
   if (exact) return exact;
-  return TERRITORY_RULES.find((rule) => rule.pattern.test(text)) || null;
+  const primary = primaryTerritory(text);
+  if (primary) return TERRITORY_RULES.find(rule => rule.territory === primary) || null;
+  return TERRITORY_RULES.find((rule) => !["Ojós", "Ceutí", "Blanca"].includes(rule.territory) && rule.pattern.test(text)) || null;
 }
 
 
@@ -475,7 +478,6 @@ function buildAlertItems(payload: Record<string, unknown>) {
   ];
 
   const seen = new Set<string>();
-  const context = `${subject} ${stripHtml(html)} ${text}`;
   const explicitTerritory = inferTerritory(payload.territory || payload.territorio || "");
   const subjectTerritory = inferTerritory(subjectWithoutGooglePrefix(subject));
 
@@ -491,11 +493,10 @@ function buildAlertItems(payload: Record<string, unknown>) {
     // let that shared email body override a municipality named in one link.
     const itemSummary = cleanText(raw.summary || "", 500);
     const summary = itemSummary || title;
-    const territoryRule = explicitTerritory
-      || inferTerritory(title)
+    const territoryRule = inferTerritory(title)
       || inferTerritory(itemSummary)
-      || subjectTerritory
-      || inferTerritory(context);
+      || explicitTerritory
+      || subjectTerritory;
     if (!territoryRule) return [];
 
     const itemRaw = parseJsonObject((raw as { raw?: unknown }).raw);

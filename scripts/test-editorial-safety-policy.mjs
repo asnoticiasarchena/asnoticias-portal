@@ -235,7 +235,8 @@ console.log('PASS: source recovery feedback, Ceuti stock regression, truthful co
 
 const dates = context(generator, ['dateKeyInTimeZone', 'getFreshAutomaticSourceDateStatus'], {EDITORIAL_SOURCE_DATE_TIME_ZONE:'Europe/Madrid', automaticSourceDateStatus});
 assert(dates.getFreshAutomaticSourceDateStatus(Date.now()).ok);
-assert(!dates.getFreshAutomaticSourceDateStatus(Date.now() - 86400000).ok);
+assert(dates.getFreshAutomaticSourceDateStatus(Date.now() - 86400000).ok);
+assert(!dates.getFreshAutomaticSourceDateStatus(Date.now() - 49 * 3600000).ok);
 assert(!dates.getFreshAutomaticSourceDateStatus(NaN).ok);
 assert(!dates.getFreshAutomaticSourceDateStatus(Date.now() + 86400000).ok);
 

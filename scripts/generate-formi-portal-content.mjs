@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { municipalDiscoverySources, parseMunicipalDate } from '../supabase/functions/_shared/editorial-sources.mjs';
 import { relatedCoverage, assessCoverageReview, COVERAGE_REVIEW_INSTRUCTIONS } from '../supabase/functions/_shared/editorial-policy.mjs';
 import fs from 'node:fs/promises';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
@@ -131,27 +132,15 @@ function territoryPriority(territory) {
 }
 
 const SOURCES = [
-  ['Ayuntamiento de Archena', 'https://www.archena.es/', 'official_government'],
-  ['Facebook oficial Ayuntamiento de Archena', 'https://www.facebook.com/archena.es/', 'official_social'],
-  ['Instagram oficial Ayuntamiento de Archena', 'https://www.instagram.com/ayuntamientodearchena/', 'official_social'],
-  ['X oficial Ayuntamiento de Archena', 'https://x.com/AytoArchena', 'official_social'],
+  ...municipalDiscoverySources(),
   ['SensaCine Cine de Verano de Archena', 'https://www.sensacine.com/cines/cine/E0962/', 'local_priority'],
   ['Cine de Verano Archena', 'https://www.facebook.com/cinearoca/', 'local_priority'],
   ['Facebook Cine de Verano Archena', 'https://www.facebook.com/groups/2532634160315816/', 'official_social'],
   ['Google News Cine de Verano Archena hoy', 'https://news.google.com/rss/search?q=%22Cine%20de%20Verano%20Archena%22%20OR%20%22Cine%20Aroca%22%20OR%20%22cinearoca%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es', 'google_news'],
   ['112 Región de Murcia', 'https://www.112rmurcia.es/', 'official_government'],
   ['Comunidad Autónoma Región de Murcia', 'https://www.carm.es/', 'official_government'],
-  ['Murcia.com Archena', 'https://www.murcia.com/archena/', 'local_priority'],
   ['Murcia.com Región', 'https://www.murcia.com/region/', 'regional_media'],
   ['Murcia.com Murcia', 'https://www.murcia.com/murcia/', 'regional_media'],
-  ['Murcia.com Cieza', 'https://www.murcia.com/cieza/', 'local_priority'],
-  ['Murcia.com Blanca', 'https://www.murcia.com/blanca/', 'local_priority'],
-  ['Murcia.com Abarán', 'https://www.murcia.com/abaran/', 'local_priority'],
-  ['Murcia.com Molina de Segura', 'https://www.murcia.com/molinadesegura/', 'local_priority'],
-  ['Murcia.com Ceutí', 'https://www.murcia.com/ceuti/', 'local_priority'],
-  ['Murcia.com Alguazas', 'https://www.murcia.com/alguazas/', 'local_priority'],
-  ['Murcia.com Lorquí', 'https://www.murcia.com/lorqui/', 'local_priority'],
-  ['Murcia.com Las Torres de Cotillas', 'https://www.murcia.com/lastorresdecotillas/', 'local_priority'],
   ['Onda Regional últimas noticias', 'https://www.orm.es/ultimas-noticias/', 'regional_media'],
   ['Onda Regional informativos', 'https://www.orm.es/informativos/', 'regional_media'],
   ['Onda Regional deportes', 'https://www.orm.es/deportes/', 'regional_media'],
@@ -181,40 +170,6 @@ const SOURCES = [
   ['Comisión Europea', 'https://ec.europa.eu/commission/presscorner/home/es', 'official_government'],
   ['Consejo Europeo', 'https://www.consilium.europa.eu/es/press/press-releases/', 'official_government'],
   ['Eurostat', 'https://ec.europa.eu/eurostat/web/products-eurostat-news', 'official_government'],
-  ['Ayuntamiento de Ricote', 'https://www.ricote.es/', 'official_government'],
-  ['Instagram oficial Ayuntamiento de Ricote', 'https://www.instagram.com/ayuntamientodericote/', 'official_social'],
-  ['Ayuntamiento de Villanueva del Río Segura', 'https://www.villanuevadelsegura.es/', 'official_government'],
-  ['Instagram oficial Ayuntamiento de Villanueva del Río Segura', 'https://www.instagram.com/ayuntamientovillanuevadelrio/', 'official_social'],
-  ['Ayuntamiento de Ojós', 'https://www.ojos.es/', 'official_government'],
-  ['Instagram oficial Ayuntamiento de Ojós', 'https://www.instagram.com/ayuntamiento_oxox/', 'official_social'],
-  ['Ayuntamiento de Ulea', 'https://www.ulea.es/', 'official_government'],
-  ['Instagram oficial Ayuntamiento de Ulea', 'https://www.instagram.com/ayuntamiento_ulea/', 'official_social'],
-  ['Ayuntamiento de Blanca', 'https://www.blanca.es/', 'official_government'],
-  ['Instagram oficial Ayuntamiento de Blanca', 'https://www.instagram.com/ayuntamientodeblanca/', 'official_social'],
-  ['X oficial Ayuntamiento de Blanca', 'https://x.com/ayto_blanca', 'official_social'],
-  ['Ayuntamiento de Abarán', 'https://abaran.es/', 'official_government'],
-  ['Facebook oficial Ayuntamiento de Abarán', 'https://www.facebook.com/aytoabaran/', 'official_social'],
-  ['Instagram oficial Ayuntamiento de Abarán', 'https://www.instagram.com/ayto.abaran/', 'official_social'],
-  ['X oficial Ayuntamiento de Abarán', 'https://x.com/aytoAbaran', 'official_social'],
-  ['Ayuntamiento de Cieza', 'https://www.cieza.es/', 'official_government'],
-  ['Instagram oficial Ayuntamiento de Cieza', 'https://www.instagram.com/aytodecieza/', 'official_social'],
-  ['Ayuntamiento de Ceutí', 'https://www.ceuti.es/', 'official_government'],
-  ['Instagram oficial Ayuntamiento de Ceutí', 'https://www.instagram.com/ceutimurcia/', 'official_social'],
-  ['Facebook oficial Ayuntamiento de Ceutí', 'https://www.facebook.com/prensaytoceuti/', 'official_social'],
-  ['YouTube oficial Ayuntamiento de Ceutí', 'https://www.youtube.com/@ayuntamientodeceuti8621/streams', 'official_social'],
-  ['Ayuntamiento de Alguazas', 'https://www.alguazas.es/', 'official_government'],
-  ['Instagram oficial Ayuntamiento de Alguazas', 'https://www.instagram.com/ayuntamientodealguazas/', 'official_social'],
-  ['Facebook oficial Ayuntamiento de Alguazas', 'https://www.facebook.com/ayuntamientoalguazas/', 'official_social'],
-  ['YouTube oficial Ayuntamiento de Alguazas', 'https://www.youtube.com/@ayuntamientoalguazas7195', 'official_social'],
-  ['Ayuntamiento de Lorquí', 'https://www.lorqui.es/', 'official_government'],
-  ['Instagram oficial Ayuntamiento de Lorquí', 'https://www.instagram.com/ayto.lorqui/', 'official_social'],
-  ['X oficial Ayuntamiento de Lorquí', 'https://x.com/AytoLorqui', 'official_social'],
-  ['Ayuntamiento de Molina de Segura', 'https://www.molinadesegura.es/', 'official_government'],
-  ['Facebook oficial Ayuntamiento de Molina de Segura', 'https://www.facebook.com/AytoMolinaSegura', 'official_social'],
-  ['Instagram oficial Ayuntamiento de Molina de Segura', 'https://www.instagram.com/aytomolina/', 'official_social'],
-  ['X oficial Ayuntamiento de Molina de Segura', 'https://x.com/AytMolinaSegura', 'official_social'],
-  ['Ayuntamiento de Las Torres de Cotillas', 'https://www.lastorresdecotillas.es/', 'official_government'],
-  ['Instagram oficial Ayuntamiento de Las Torres de Cotillas', 'https://www.instagram.com/aytolastorresdecotillas/', 'official_social'],
   ['Ayuntamiento de Murcia', 'https://www.murcia.es/', 'official_government'],
   ['Facebook oficial Ayuntamiento de Murcia', 'https://www.facebook.com/AyuntamientoDeMurcia', 'official_social'],
   ['Instagram oficial Ayuntamiento de Murcia', 'https://www.instagram.com/ayuntamientodemurcia', 'official_social'],
@@ -829,6 +784,7 @@ function isAgencyOnlyTopic(text) {
 
 function hasStrategicPortalRelevance(text) {
   const normalized = normalizeText(text);
+  if (/fiesta nacional|dia de la hispanidad|desfile (?:militar|del? 12 de octubre)|dia de la constitucion/.test(normalized)) return true;
   if (isOutOfCoverageLocalTopic({ title: text })) return false;
   const territory = inferItemTerritory({ title: text, description: '', link: '', sourceName: '' });
   const localMatchCount = (normalized.match(/archena|cine de verano archena|cine aroca|cinearoca|valle de ricote|ricote|villanueva del rio segura|ojos|ulea|blanca|abaran|cieza|ceuti|lorqui|alguazas|molina de segura|las torres de cotillas|vega media|region de murcia|segura/g) || []).length;
@@ -1654,6 +1610,8 @@ function buildUtcDate(year, month, day) {
 }
 
 function parseSpanishDateFromText(value) {
+  const municipal = parseMunicipalDate(value);
+  if (municipal) return Date.parse(municipal);
   const normalized = stripHtml(decodeBasicEntities(value));
   const monthNames = {
     enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6,
@@ -1779,7 +1737,7 @@ function validateAutomaticSourceFreshness(item, options = {}) {
       reason: dateStatus.reason === 'future_source_date'
         ? 'source_publication_date_in_future'
         : 'source_publication_date_outside_today',
-      detail: `Fuente publicada en ${new Date(sourceTimestamp).toISOString()} (${dateStatus.label || 'sin día'} en ${EDITORIAL_SOURCE_DATE_TIME_ZONE}); la publicación automática solo acepta hoy.`,
+      detail: `Fuente publicada en ${new Date(sourceTimestamp).toISOString()} (${dateStatus.label || 'sin día'} en ${EDITORIAL_SOURCE_DATE_TIME_ZONE}); fuera de la ventana de actualidad de ${EDITORIAL_POLICY.sourceMaxAgeHours} horas.`,
     };
   }
   return { ok: true, reason: '', detail: dateStatus.label };
@@ -1947,6 +1905,7 @@ function resolveResearchItemTerritory(item) {
   };
   const headlineLocal = localFrom(headline);
   if (headlineLocal) return headlineLocal;
+  if (/fiesta nacional|dia de la hispanidad|desfile (?:militar|del? 12 de octubre)|dia de la constitucion/.test(normalizeText(headline))) return 'España';
   if (explicit && explicit !== 'Interés general' && TERRITORY_KEY_TO_LABEL.has(normalizeTerritoryKey(explicit))) {
     const evidenceItem = { title: evidence };
     if (!isStrictLocalTerritory(explicit) || sourceMentionsTerritory(explicit, [evidenceItem])) return explicit;
@@ -2121,19 +2080,17 @@ async function fetchRecentSourceDiversity(pool) {
 }
 
 function sourceDiversityPenalty(item, diversity = {}) {
-  if (!item || isOfficialVisualSource(item)) return 0;
+  if (!item) return 0;
   const territory = normalizeTerritoryLabel(item.territory || inferItemTerritory(item));
   if (territory === 'Archena') return 0;
 
   const identity = sourceIdentityForItem(item);
   const sourceCount = identity.key ? Number(diversity.sourceCounts?.get(identity.key) || 0) : 0;
   const territoryCount = territory ? Number(diversity.territoryCounts?.get(territory) || 0) : 0;
-  let penalty = 0;
-  if (sourceCount >= 1) penalty += 26;
-  if (sourceCount >= 2) penalty += (sourceCount - 1) * 18;
-  if (CORE_PUEBLOS.has(territory) && territoryCount >= 3) penalty += 14;
-  if (BROAD_TERRITORIES.has(territory) && territoryCount >= 4) penalty += 10;
-  return Math.min(70, penalty);
+  if (/alerta roja|evacuaci[oó]n|riesgo extremo|emergencia activa/i.test(`${item.title} ${item.description}`)) return 0;
+  const sourcePenalty = Math.min(10, Math.max(0, sourceCount - 2) * 2);
+  const territoryPenalty = Math.max(0, territoryCount - 1) * (BROAD_TERRITORIES.has(territory) ? 18 : 12);
+  return Math.min(90, sourcePenalty + territoryPenalty);
 }
 
 function applyEditorialDiversityPenalty(items = [], diversity = {}) {
@@ -3020,7 +2977,8 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       and source_url <> ''
       and source_published_at is not null
       and source_published_at >= now() - ($1::text || ' minutes')::interval
-      and (source_published_at at time zone $3)::date = (now() at time zone $3)::date
+      and source_published_at >= now() - ($3::text || ' hours')::interval
+      and coalesce(generation_options->>'source', '') = 'radar'
       and score >= $2
     order by
       is_favorite desc,
@@ -3043,7 +3001,7 @@ async function fetchTodayRadarSuggestions(pool, usedSourceUrls) {
       discovered_at desc
     limit 30
     `,
-    [lookbackMinutes, Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 50, EDITORIAL_SOURCE_DATE_TIME_ZONE],
+    [Math.max(lookbackMinutes, EDITORIAL_POLICY.sourceMaxAgeHours * 60), Number.isFinite(EDITORIAL_AI_TRIAGE_MIN_SCORE) ? EDITORIAL_AI_TRIAGE_MIN_SCORE : 50, EDITORIAL_POLICY.sourceMaxAgeHours],
     'pautas recentes do radar',
   );
   const seen = new Set();
@@ -3071,13 +3029,13 @@ async function fetchPendingAutomatedArrivalSuggestions(pool) {
         )
       )
       and coalesce(generation_options->>'trigger', '') in ('email_arrival', 'official_source_update')
-      and (created_at at time zone $2)::date = (now() at time zone $2)::date
-      and (source_published_at is null or (source_published_at at time zone $2)::date = (now() at time zone $2)::date)
+      and created_at >= now() - ($2::text || ' hours')::interval
+      and (source_published_at is null or source_published_at >= now() - ($2::text || ' hours')::interval)
       and score >= $1
     order by score desc, created_at desc
     limit 12
     `,
-    [EDITORIAL_AI_TRIAGE_MIN_SCORE, EDITORIAL_SOURCE_DATE_TIME_ZONE],
+    [EDITORIAL_AI_TRIAGE_MIN_SCORE, EDITORIAL_POLICY.sourceMaxAgeHours],
     'pautas automáticas pendentes',
   );
   return rows || [];
@@ -3362,7 +3320,7 @@ function normalizeAiSearchCandidate(candidate) {
     title,
     link: url,
     description: cleanMarkdownLabel(candidate?.summary || candidate?.reason || '', '').slice(0, 500),
-    publishedAt: candidate?.publishedAt || candidate?.date || new Date().toISOString(),
+    publishedAt: candidate?.publishedAt || candidate?.date || '',
     imageUrl: normalizePublicUrl(candidate?.imageUrl || '', url),
     territory: territory || 'Interés general',
     category,
@@ -7990,6 +7948,7 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
       await writeSkippedManifest('automated_arrival_triage_rejected');
       return {status: 'skipped', reason: 'automated_arrival_triage_rejected'};
     }
+    Object.assign(researchItem, approved[0]);
   }
   if (!manualPublicSources.length) {
     console.log(`Pauta manual sem fonte pública direta seguirá por garantia editorial do envio: ${suggestion.title} (${suggestionId})`);
@@ -8373,7 +8332,7 @@ async function main() {
     const usedCoverImageKeys = await fetchUsedCoverImageKeys(pool);
     const recentSourceDiversity = await fetchRecentSourceDiversity(pool);
     const pendingArrivalSuggestions = await fetchPendingAutomatedArrivalSuggestions(pool);
-    if (pendingArrivalSuggestions.length) {
+    if (AUTOMATED_ARRIVAL_BATCH_ONLY && pendingArrivalSuggestions.length) {
       console.log(`Processando ${pendingArrivalSuggestions.length} pauta(s) pendente(s) de email/fonte oficial.`);
       for (const suggestion of pendingArrivalSuggestions) {
         try {
@@ -8393,11 +8352,11 @@ async function main() {
       console.log('Lote de alertas por email/fontes oficiais concluido; radar geral fica reservado ao cron regular.');
       return;
     }
-    const radarSuggestions = await fetchTodayRadarSuggestions(pool, usedSourceUrls);
+    const radarSuggestions = [...await fetchTodayRadarSuggestions(pool, usedSourceUrls), ...pendingArrivalSuggestions];
     if (radarSuggestions.length) {
       activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
       const radarItems = applyEditorialDiversityPenalty(radarSuggestions.map(suggestionToResearchItem), recentSourceDiversity);
-      console.log(`Tentando primeiro ${radarItems.length} pauta(s) visíveis do radar de hoje.`);
+      console.log(`Fila conjunta: ${radarItems.length} pauta(s) de radar/email/fontes oficiais, ordenadas por relevância e diversidade territorial.`);
       const radarResult = await generatePostFromResearchItems(
         pool,
         radarItems,

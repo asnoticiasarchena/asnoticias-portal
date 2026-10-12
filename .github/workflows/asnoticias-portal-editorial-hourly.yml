@@ -58,7 +58,9 @@ jobs:
         run: npm ci
 
       - name: Verificar comparación de novedades con la cobertura existente
-        run: node scripts/test-editorial-coverage-policy.mjs
+        run: |
+          node scripts/test-editorial-coverage-policy.mjs
+          node scripts/test-territorial-discovery.mjs
 
       - name: Verificar configuracao obrigatoria
         run: node scripts/check-editorial-env.mjs

@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
 import pg from 'pg';
+import { pathToFileURL } from 'node:url';
+import { municipalDiscoverySources, namedMunicipality, sourceTerritory, primaryTerritory, parseMunicipalDate, sourceHealth, NATIONAL_CIVIC_EVENT } from '../supabase/functions/_shared/editorial-sources.mjs';
+import { searchTerritorialCoverage, saveSourceHealth } from './lib/territorial-discovery.mjs';
 import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticCandidateExclusion, discoveryPriority } from '../supabase/functions/_shared/editorial-policy.mjs';
 
 function readEnv(...names) {
@@ -89,26 +92,14 @@ const SEARCH_SOURCE_TERRITORIES = new Map([
 ]);
 
 const SOURCES = [
-  ['Ayuntamiento de Archena', 'https://www.archena.es/'],
-  ['Facebook oficial Ayuntamiento de Archena', 'https://www.facebook.com/archena.es/'],
-  ['Instagram oficial Ayuntamiento de Archena', 'https://www.instagram.com/ayuntamientodearchena/'],
-  ['X oficial Ayuntamiento de Archena', 'https://x.com/AytoArchena'],
+  ...municipalDiscoverySources(),
   ['SensaCine Cine de Verano de Archena', 'https://www.sensacine.com/cines/cine/E0962/'],
   ['Cine de Verano Archena', 'https://www.facebook.com/cinearoca/'],
   ['Facebook Cine de Verano Archena', 'https://www.facebook.com/groups/2532634160315816/'],
   ['Comunidad Autónoma Región de Murcia', 'https://www.carm.es/'],
   ['112 Región de Murcia', 'https://www.112rmurcia.es/'],
-  ['Murcia.com Archena', 'https://www.murcia.com/archena/'],
   ['Murcia.com Región', 'https://www.murcia.com/region/'],
   ['Murcia.com Murcia', 'https://www.murcia.com/murcia/'],
-  ['Murcia.com Cieza', 'https://www.murcia.com/cieza/'],
-  ['Murcia.com Blanca', 'https://www.murcia.com/blanca/'],
-  ['Murcia.com Abarán', 'https://www.murcia.com/abaran/'],
-  ['Murcia.com Molina de Segura', 'https://www.murcia.com/molinadesegura/'],
-  ['Murcia.com Ceutí', 'https://www.murcia.com/ceuti/'],
-  ['Murcia.com Alguazas', 'https://www.murcia.com/alguazas/'],
-  ['Murcia.com Lorquí', 'https://www.murcia.com/lorqui/'],
-  ['Murcia.com Las Torres de Cotillas', 'https://www.murcia.com/lastorresdecotillas/'],
   ['Onda Regional últimas noticias', 'https://www.orm.es/ultimas-noticias/'],
   ['Onda Regional informativos', 'https://www.orm.es/informativos/'],
   ['Onda Regional deportes', 'https://www.orm.es/deportes/'],
@@ -138,58 +129,11 @@ const SOURCES = [
   ['Comisión Europea', 'https://ec.europa.eu/commission/presscorner/home/es'],
   ['Consejo Europeo', 'https://www.consilium.europa.eu/es/press/press-releases/'],
   ['Eurostat', 'https://ec.europa.eu/eurostat/web/products-eurostat-news'],
-  ['Ayuntamiento de Ricote', 'https://www.ricote.es/'],
-  ['Instagram oficial Ayuntamiento de Ricote', 'https://www.instagram.com/ayuntamientodericote/'],
-  ['Ayuntamiento de Villanueva del Río Segura', 'https://www.villanuevadelsegura.es/'],
-  ['Instagram oficial Ayuntamiento de Villanueva del Río Segura', 'https://www.instagram.com/ayuntamientovillanuevadelrio/'],
-  ['Ayuntamiento de Ojós', 'https://www.ojos.es/'],
-  ['Instagram oficial Ayuntamiento de Ojós', 'https://www.instagram.com/ayuntamiento_oxox/'],
-  ['Ayuntamiento de Ulea', 'https://www.ulea.es/'],
-  ['Instagram oficial Ayuntamiento de Ulea', 'https://www.instagram.com/ayuntamiento_ulea/'],
-  ['Ayuntamiento de Blanca', 'https://www.blanca.es/'],
-  ['Instagram oficial Ayuntamiento de Blanca', 'https://www.instagram.com/ayuntamientodeblanca/'],
-  ['X oficial Ayuntamiento de Blanca', 'https://x.com/ayto_blanca'],
-  ['Ayuntamiento de Abarán', 'https://abaran.es/'],
-  ['Facebook oficial Ayuntamiento de Abarán', 'https://www.facebook.com/aytoabaran/'],
-  ['Instagram oficial Ayuntamiento de Abarán', 'https://www.instagram.com/ayto.abaran/'],
-  ['X oficial Ayuntamiento de Abarán', 'https://x.com/aytoAbaran'],
-  ['Ayuntamiento de Cieza', 'https://www.cieza.es/'],
-  ['Instagram oficial Ayuntamiento de Cieza', 'https://www.instagram.com/aytodecieza/'],
-  ['Ayuntamiento de Ceutí', 'https://www.ceuti.es/'],
-  ['Instagram oficial Ayuntamiento de Ceutí', 'https://www.instagram.com/ceutimurcia/'],
-  ['Facebook oficial Ayuntamiento de Ceutí', 'https://www.facebook.com/prensaytoceuti/'],
-  ['YouTube oficial Ayuntamiento de Ceutí', 'https://www.youtube.com/@ayuntamientodeceuti8621/streams'],
-  ['Ayuntamiento de Alguazas', 'https://www.alguazas.es/'],
-  ['Instagram oficial Ayuntamiento de Alguazas', 'https://www.instagram.com/ayuntamientodealguazas/'],
-  ['Facebook oficial Ayuntamiento de Alguazas', 'https://www.facebook.com/ayuntamientoalguazas/'],
-  ['YouTube oficial Ayuntamiento de Alguazas', 'https://www.youtube.com/@ayuntamientoalguazas7195'],
-  ['Ayuntamiento de Lorquí', 'https://www.lorqui.es/'],
-  ['Instagram oficial Ayuntamiento de Lorquí', 'https://www.instagram.com/ayto.lorqui/'],
-  ['X oficial Ayuntamiento de Lorquí', 'https://x.com/AytoLorqui'],
-  ['Ayuntamiento de Molina de Segura', 'https://www.molinadesegura.es/'],
-  ['Facebook oficial Ayuntamiento de Molina de Segura', 'https://www.facebook.com/AytoMolinaSegura'],
-  ['Instagram oficial Ayuntamiento de Molina de Segura', 'https://www.instagram.com/aytomolina/'],
-  ['X oficial Ayuntamiento de Molina de Segura', 'https://x.com/AytMolinaSegura'],
-  ['Ayuntamiento de Las Torres de Cotillas', 'https://www.lastorresdecotillas.es/'],
-  ['Instagram oficial Ayuntamiento de Las Torres de Cotillas', 'https://www.instagram.com/aytolastorresdecotillas/'],
   ['Ayuntamiento de Murcia', 'https://www.murcia.es/'],
   ['Facebook oficial Ayuntamiento de Murcia', 'https://www.facebook.com/AyuntamientoDeMurcia'],
   ['Instagram oficial Ayuntamiento de Murcia', 'https://www.instagram.com/ayuntamientodemurcia'],
   ['X oficial Ayuntamiento de Murcia', 'https://x.com/aytomurcia'],
-  ['Google News Archena hoy', 'https://news.google.com/rss/search?q=Archena%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
   ['Google News Cine de Verano Archena hoy', 'https://news.google.com/rss/search?q=%22Cine%20de%20Verano%20Archena%22%20OR%20%22Cine%20Aroca%22%20OR%20%22cinearoca%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Abarán hoy', 'https://news.google.com/rss/search?q=Abar%C3%A1n%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Blanca hoy', 'https://news.google.com/rss/search?q=%22Blanca%22%20%22Regi%C3%B3n%20de%20Murcia%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Cieza hoy', 'https://news.google.com/rss/search?q=Cieza%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Ricote hoy', 'https://news.google.com/rss/search?q=Ricote%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Ojós hoy', 'https://news.google.com/rss/search?q=Oj%C3%B3s%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Ulea hoy', 'https://news.google.com/rss/search?q=Ulea%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Villanueva del Río Segura hoy', 'https://news.google.com/rss/search?q=%22Villanueva%20del%20R%C3%ADo%20Segura%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Molina de Segura hoy', 'https://news.google.com/rss/search?q=%22Molina%20de%20Segura%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Ceutí hoy', 'https://news.google.com/rss/search?q=Ceut%C3%AD%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Lorquí hoy', 'https://news.google.com/rss/search?q=Lorqu%C3%AD%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Alguazas hoy', 'https://news.google.com/rss/search?q=Alguazas%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
-  ['Google News Las Torres de Cotillas hoy', 'https://news.google.com/rss/search?q=%22Las%20Torres%20de%20Cotillas%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
   ['Google News Murcia ciudad hoy', 'https://news.google.com/rss/search?q=%22Murcia%20ciudad%22%20OR%20%22Ayuntamiento%20de%20Murcia%22%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
   ['Google News Región de Murcia hoy', 'https://news.google.com/rss/search?q=%22Regi%C3%B3n%20de%20Murcia%22%20%28sanidad%20OR%20educaci%C3%B3n%20OR%20transporte%20OR%20alerta%20OR%20112%20OR%20ayudas%20OR%20empleo%29%20when%3A1d&hl=es&gl=ES&ceid=ES:es'],
 ];
@@ -225,7 +169,7 @@ const BROAD_IMPORTANCE_PATTERN = /\b(terremoto|se[ií]smo|dana|inundaci[oó]n|in
 const ARCHENA_AUDIENCE_INTEREST_PATTERN = /\b(archena|valle de ricote|vega media|segura|murcia|transporte|carretera|sanidad|hospital|centro de salud|educaci[oó]n|colegio|ayudas|empleo|turismo|comercio|112|meteorolog[ií]a|alerta|dana|incendio|accidente|impuesto|vivienda|agua|sequ[ií]a|agricultura|movilidad|tren|autob[uú]s)\b/i;
 const BROAD_TERRITORY_HARD_RELEVANCE_PATTERN = /\b(regi[oó]n de murcia|carm|asamblea regional|gobierno regional|112|guardia civil|polic[ií]a nacional|alerta|emergencia|incendio forestal|dana|terremoto|inundaci[oó]n|ola de calor|temporal|aviso amarillo|aviso naranja|aviso rojo|sanidad|hospital|educaci[oó]n|colegio|transporte|carretera|ayudas|subvenciones|empleo|turismo regional|migraci[oó]n|costa|litoral|seguridad|protecci[oó]n civil|boe|gobierno de espa[ñn]a|estado de alarma|impuesto|vivienda|agua|sequ[ií]a|agricultura|movilidad|tren|autob[uú]s)\b/i;
 const GENERIC_BULLETIN_PATTERN = /^(actualidad:?|la\s*7\s*noticias|regi[oó]n de murcia noticias|informativos?|bolet[ií]n|edici[oó]n\s+(matinal|tarde|mediod[ií]a)|noticias\s*\([^)]*\)|m[aá]s noticias(?:\s+de\s+.+)?|ayuntamiento\s+de\s+.+\s*-\s*ayuntamiento\s+de\s+.+|(?:todas?|[uú]ltimas?)\s+noticias(?:\s+de\s+.+)?|agenda(?:\s+municipal)?|programaci[oó]n(?:\s+municipal)?)\b/i;
-const NON_NEWS_FORMAT_PATTERN = /\b(t\d{2}c\d+|podcast|episodio|programa completo|tertulia|magazine)\b/i;
+const NON_NEWS_FORMAT_PATTERN = /\b(t\d{2}c\d+|podcast|episodio|programa completo|tertulia|magazine|en im[aá]genes|mejores fotos)\b/i;
 const NON_NEWS_TITLE_PATTERN = /^\s*(?:\d{8,}|\d{1,2}[:/.-]\d{2}|\w+\s+\d{1,2}\s+\w+\s+20\d{2}(?:\s+\d{1,2}:\d{2}\s+horas?)?)\s*(?:\(\d+\))?\s*$/i;
 const OUT_OF_COVERAGE_LOCAL_PATTERN = /\b(vega baja|ceuta|cartagena|lorca|alcantarilla|san javier|san pedro del pinatar|yecla|jumilla|mazarr[oó]n|[aá]guilas|totana|alhama de murcia|torre pacheco|fuente [aá]lamo|abanilla|caravaca|bullas|moratalla|ceheg[ií]n|mula|pliego|campos del r[ií]o|santomera|alcantarilla|beniel|los alc[aá]zares|la uni[oó]n|librilla|fortuna|ca[ñn]ada gallego|matalasca[ñn]as|huelva|cantabria|santander|buenavista de valdavia|jorquera|salto|malague[ñn]o|san juan)\b/i;
 const REGIONAL_SCOPE_PATTERN = /\b(regi[oó]n de murcia|carm|asamblea regional|gobierno regional|l[oó]pez miras|sanidad|educaci[oó]n|transportes|carreteras|protecci[oó]n civil|112|meteorolog[ií]a|alerta|turismo regional|empleo regional|ayudas regionales|comunidad aut[oó]noma)\b/i;
@@ -372,6 +316,8 @@ function extractCinemaMovieKey(value) {
 function topicEventKey(value) {
   const text = normalizeTopicText(value);
   const has = (pattern) => pattern.test(text);
+  if (has(/desfile|fiesta nacional/) && has(/12 de octubre|hispanidad|fiesta nacional/)
+      && !has(/tension|disturbio|herido|detenido|protesta/)) return 'espana-desfile-fiesta-nacional';
 
   if (has(/\bcine\b/) && has(/\bverano\b/) && has(/\barchena\b/)) {
     const movie = extractCinemaMovieKey(value);
@@ -464,11 +410,14 @@ function dedupeCandidatesByTopic(candidates, existingTopics = []) {
 function detectTerritory(text, sourceName = '') {
   const haystack = String(text || '');
   if (FALSE_POSITIVE_LOCAL_TERM_PATTERN.test(haystack)) return '';
+  const primary = primaryTerritory(haystack, '', /^Google News/.test(sourceName) ? '' : sourceTerritory(sourceName));
+  if (primary) return primary;
   for (const [territory, pattern] of COVERED_TERRITORIES) {
+    if (['Ojós', 'Blanca', 'Ceutí'].includes(territory) && !namedMunicipality(haystack)) continue;
     if (pattern.test(haystack)) return territory;
   }
-  const sourceTerritory = SEARCH_SOURCE_TERRITORIES.get(sourceName);
-  if (sourceTerritory && !/^Google News\b/i.test(sourceName)) return sourceTerritory;
+  const fallbackTerritory = SEARCH_SOURCE_TERRITORIES.get(sourceName);
+  if (fallbackTerritory && !/^Google News\b/i.test(sourceName)) return fallbackTerritory;
   if (BROAD_IMPORTANCE_PATTERN.test(haystack)) {
     if (/\beuropa|uni[oó]n europea|bruselas|comisi[oó]n europea\b/i.test(haystack)) return 'Europa';
     if (/\bespa[ñn]a|madrid|barcelona|boe|gobierno de espa[ñn]a\b/i.test(haystack)) return 'España';
@@ -488,6 +437,7 @@ function isCoveredOrHighlyRelevant(text, sourceName = '') {
   }
   if (territory === 'Región de Murcia' && OUT_OF_COVERAGE_LOCAL_PATTERN.test(text) && !REGIONAL_SCOPE_PATTERN.test(text) && !BROAD_IMPORTANCE_PATTERN.test(text)) return false;
   if (territory === 'España' || territory === 'Europa' || territory === 'Interés general') {
+    if (NATIONAL_CIVIC_EVENT.test(text)) return true;
     return BROAD_IMPORTANCE_PATTERN.test(text) && BROAD_TERRITORY_HARD_RELEVANCE_PATTERN.test(text);
   }
   return false;
@@ -558,6 +508,8 @@ function inferDateFromUrl(value) {
 }
 
 function parseSpanishDateFromText(value) {
+  const municipal = parseMunicipalDate(value);
+  if (municipal) return Date.parse(municipal);
   const normalized = stripHtml(value);
   const monthNames = {
     enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6,
@@ -761,6 +713,7 @@ function extractCandidates(sourceName, sourceUrl, html) {
     const title = cleanCandidateTitle(match[2]);
     if (title.includes('�')) continue;
     if (isGenericSuggestionTitle(title, sourceName)) continue;
+    if (NON_NEWS_FORMAT_PATTERN.test(title)) continue;
     if (title.length < 28 || title.length > 180) continue;
     let url;
     try {
@@ -807,10 +760,15 @@ async function fetchSource(source) {
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
     });
-    if (!response.ok) return [];
-    return extractCandidates(name, url, await responseTextWithCharset(response));
-  } catch {
-    return [];
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const body = await responseTextWithCharset(response);
+    const candidates = extractCandidates(name, response.url || url, body);
+    const dates = [...body.matchAll(/<(?:pubDate|published|updated)[^>]*>([^<]+)</gi)].map(match => Date.parse(match[1])).filter(Number.isFinite);
+    const latest = dates.length ? new Date(Math.max(...dates)).toISOString() : parseMunicipalDate(body);
+    return {candidates, health: {source_key: `radar:${url}`, territory: sourceTerritory(name), url, collector: 'radar', candidate_count: candidates.length, ...sourceHealth({body, count: candidates.length, latest})}};
+  } catch (error) {
+    console.warn(`Radar source failed: ${name}: ${error.message}`);
+    return {candidates: [], health: {source_key: `radar:${url}`, territory: sourceTerritory(name), url, collector: 'radar', candidate_count: 0, ...sourceHealth({error: error.message})}};
   } finally {
     clearTimeout(timeout);
   }
@@ -865,8 +823,18 @@ async function fetchExistingTopicsViaSupabase() {
 
 async function main() {
   const batches = await Promise.all(SOURCES.map(fetchSource));
+  const health = batches.map(batch => batch.health);
+  const searchPool = DATABASE_URL ? new Pool({connectionString: DATABASE_URL, ssl: {rejectUnauthorized: false}, max: 1}) : null;
+  let searchCandidates = [];
+  try {
+    if (searchPool) {
+      for (const entry of health) await saveSourceHealth(searchPool, entry);
+      searchCandidates = await searchTerritorialCoverage(searchPool);
+    }
+  } finally { await searchPool?.end(); }
+  console.log('Source health:', JSON.stringify(health));
   const seen = new Set();
-  const uniqueByUrl = batches.flat()
+  const uniqueByUrl = [...batches.flatMap(batch => batch.candidates), ...searchCandidates]
     .filter((candidate) => {
       if (automaticCandidateExclusion(candidate)) return false;
       const key = candidate.source_url.toLowerCase();
@@ -954,7 +922,8 @@ async function main() {
   console.log(`Radar AS Noticias: ${inserted} pautas novas de ${candidates.length} candidatas.`);
 }
 
-main().catch((error) => {
+export { extractCandidates, detectTerritory, isCoveredOrHighlyRelevant, fetchSource, SOURCES };
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((error) => {
   console.error(error?.message || error);
   process.exit(1);
 });

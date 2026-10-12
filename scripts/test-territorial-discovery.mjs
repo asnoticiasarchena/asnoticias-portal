@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {MUNICIPAL_SOURCES, municipalDiscoverySources, parseMunicipalDate, primaryTerritory, sourceHealth} from '../supabase/functions/_shared/editorial-sources.mjs';
+import {EDITORIAL_POLICY, automaticSourceDateStatus} from '../supabase/functions/_shared/editorial-policy.mjs';
+import {selectSearchTerritories, searchCandidates} from './lib/territorial-discovery.mjs';
+import {extractCandidates, detectTerritory, isCoveredOrHighlyRelevant, SOURCES} from './generate-asnoticias-radar.mjs';
+
+assert.equal(MUNICIPAL_SOURCES.length, 13);
+assert.deepEqual(new Set(MUNICIPAL_SOURCES.map(s=>s.territory)), new Set([EDITORIAL_POLICY.coreTerritory,...EDITORIAL_POLICY.pueblos]));
+for (const s of municipalDiscoverySources()) assert(SOURCES.some(row=>row[0]===s[0] && row[1]===s[1]));
+assert(!SOURCES.some(s=>s[1]==='https://www.ojos.es/' || s[1]==='https://www.ulea.es/'));
+assert.equal(parseMunicipalDate('Publicado el sábado, 10 octubre 2026 11:47'), '2026-10-10T09:47:00.000Z');
+assert.equal(parseMunicipalDate('10 de enero de 2026 11:47'), '2026-01-10T10:47:00.000Z');
+assert.equal(parseMunicipalDate('31 febrero 2026'), null);
+assert.equal(detectTerritory('Tenía ojos saltones y parecía un gavial', 'Google News Ojós hoy'), '');
+assert.notEqual(detectTerritory('El equipo ceutí de Ceuta recibe al líder', 'Google News Ceutí hoy'), 'Ceutí');
+assert.equal(primaryTerritory('Ceutí abre las inscripciones del taller municipal'), 'Ceutí');
+assert.equal(primaryTerritory('Ojós anuncia un concierto de jazz'), 'Ojós');
+assert.equal(primaryTerritory('DIRECTO | Desfile militar del 12 de octubre en Madrid', '', 'Cieza'), 'España');
+assert.equal(primaryTerritory('Ulea abre una ruta', 'Participan vecinos de Cieza', 'Cieza'), 'Ulea');
+assert.equal(primaryTerritory('Ulea acoge un encuentro del Valle de Ricote'), 'Ulea');
+assert.notEqual(primaryTerritory('Miami celebra el Día de la Hispanidad'), 'España');
+assert(isCoveredOrHighlyRelevant('Desfile militar del 12 de octubre en Madrid', 'RTVE'));
+assert.equal(sourceHealth({error:'HTTP 403'}).status,'failed');
+assert.equal(sourceHealth({body:'You must log in'}).status,'blocked');
+assert.equal(sourceHealth({body:'Some homepage'}).status,'unparsed');
+assert.equal(sourceHealth({latest:'2024-01-01'}).status,'no_recent_items');
+
+const now=Date.parse('2026-10-12T17:00:00Z');
+const history=[];
+for (let i=0;i<4;i++) {
+  const selected=selectSearchTerritories(history,now+i*1800000);
+  for(const item of selected) history.push({territory:item.territory,checked_at:new Date(now+i*1800000).toISOString()});
+}
+assert.equal(new Set(history.map(s=>s.territory)).size,14,'Every municipality plus national agenda must be searched within four rounds');
+assert.equal(selectSearchTerritories([],now)[0].territory,'Archena');
+assert(automaticSourceDateStatus(now-24*3600000,now).ok);
+assert(!automaticSourceDateStatus(now-49*3600000,now).ok);
+const url='https://ulea.info/noticias/visita/';
+const payload={output:[{type:'web_search_call',action:{sources:[{url}]}}],output_text:JSON.stringify({candidates:[{title:'Ulea anuncia una visita cultural para sus vecinos',summary:'El Ayuntamiento de Ulea abre inscripciones para una visita cultural esta semana.',url,publishedAt:'2026-10-12T09:00:00Z'}]})};
+assert.equal(searchCandidates(payload,{territory:'Ulea'},now).length,1);
+assert.throws(()=>searchCandidates({...payload,output:[]},{territory:'Ulea'},now), /Search tool was not used/);
+const undated=JSON.parse(payload.output_text);undated.candidates[0].publishedAt=null;
+assert.equal(searchCandidates({...payload,output_text:JSON.stringify(undated)},{territory:'Ulea'},now).length,0);
+const date=new Date().toUTCString();
+assert.equal(extractCandidates('Ayuntamiento de Ulea','https://ulea.info/',`<rss><channel><item><title>Ulea anuncia una visita cultural para sus vecinos</title><link>${url}</link><pubDate>${date}</pubDate></item></channel></rss>`).length,1);
+const generator=fs.readFileSync(new URL('./generate-formi-portal-content.mjs',import.meta.url),'utf8');
+assert(generator.includes('if (AUTOMATED_ARRIVAL_BATCH_ONLY && pendingArrivalSuggestions.length)'));
+assert(generator.includes('...pendingArrivalSuggestions]'),'Regular runs merge arrivals with radar before ranking');
+assert(generator.includes('Object.assign(researchItem, approved[0])'),'Apply territorial correction from triage');
+assert(!generator.includes("candidate?.date || new Date().toISOString()"));
+console.log('PASS: all 13 towns, rotating searches, source failures, date boundaries, evidence URLs, ambiguity and shared queues.');
