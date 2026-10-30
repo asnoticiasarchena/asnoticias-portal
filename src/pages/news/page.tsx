@@ -551,7 +551,11 @@ function parseArticleGallery(value: string): ArticleGalleryData | null {
       : [];
     if (!images.length) return null;
     return {
-      title: String(parsed.title || 'Galería de fotos').trim(),
+      // An explicit empty title is editorially meaningful: render the gallery
+      // directly in the article without adding a generic heading above it.
+      title: Object.prototype.hasOwnProperty.call(parsed, 'title')
+        ? String(parsed.title || '').trim()
+        : 'Galería de fotos',
       credit: String(parsed.credit || '').trim(),
       images,
     };
@@ -622,8 +626,8 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
 
   return (
     <section className="my-10" aria-label={gallery.title || 'Galería de fotos'}>
-      <div className="mb-4">
-        <div>
+      {(gallery.title || gallery.credit) && (
+        <div className="mb-4">
           {gallery.title && (
             <h2 className="font-heading text-2xl font-bold leading-tight tracking-normal text-foreground-950 md:text-[30px]">
               {gallery.title}
@@ -631,7 +635,7 @@ function ArticleGallery({ gallery }: { gallery: ArticleGalleryData }) {
           )}
           {gallery.credit && <p className="mt-1 text-sm text-foreground-500">{gallery.credit}</p>}
         </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-2 gap-0 overflow-hidden rounded-xl bg-background-100">
         {previewImages.map((image, index) => {
