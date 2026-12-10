@@ -23,6 +23,16 @@ on:
         required: false
         type: boolean
         default: false
+      publish_draft_id:
+        description: 'Publicar um rascunho revisado da automação (id do post), sem gerar matéria nova'
+        required: false
+        type: string
+        default: ''
+      draft_text_fixes:
+        description: 'Correções opcionais do rascunho (JSON com replace e dropSourceUrls)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -96,7 +106,7 @@ jobs:
         run: echo "Preflight concluido; geracao desativada nesta execucao manual."
 
       - name: Encontrar pautas para revisión de AS Noticias
-        if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true' && github.event.inputs.suggestion_id == '' && github.event.inputs.automated_arrival_batch != 'true'
+        if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true' && github.event.inputs.suggestion_id == '' && github.event.inputs.automated_arrival_batch != 'true' && github.event.inputs.publish_draft_id == ''
         env:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           EDITORIAL_MAX_ATTEMPTS: 2
@@ -106,7 +116,7 @@ jobs:
         run: npm run generate:asnoticias-radar
 
       - name: Gerar rascunho editorial com fonte e mídia verificadas
-        if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
+        if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true' && github.event.inputs.publish_draft_id == ''
         env:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           EDITORIAL_MAX_ATTEMPTS: 2
@@ -114,6 +124,13 @@ jobs:
           RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 1440
           EDITORIAL_AI_TRIAGE_MIN_SCORE: 50
         run: npm run generate:asnoticias-portal-content
+
+      - name: Preparar rascunho revisado para publicar
+        if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true' && github.event.inputs.preview_only != 'true' && github.event.inputs.publish_draft_id != ''
+        env:
+          PUBLISH_DRAFT_ID: ${{ github.event.inputs.publish_draft_id }}
+          DRAFT_TEXT_FIXES: ${{ github.event.inputs.draft_text_fixes }}
+        run: node scripts/prepare-draft-publication.mjs
 
       - name: Publicar noticia generada validada
         if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true' && github.event.inputs.preview_only != 'true'
