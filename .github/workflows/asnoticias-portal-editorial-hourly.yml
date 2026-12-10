@@ -18,6 +18,11 @@ on:
         required: false
         type: boolean
         default: false
+      preview_only:
+        description: 'Gerar a matéria só como rascunho e anexar a prévia, sem publicar'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -111,11 +116,26 @@ jobs:
         run: npm run generate:asnoticias-portal-content
 
       - name: Publicar noticia generada validada
-        if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
+        if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true' && github.event.inputs.preview_only != 'true'
         run: npm run publish:generated-news
 
+      - name: Exportar prévia do rascunho sem publicar
+        if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preview_only == 'true'
+        run: node scripts/export-generated-preview.mjs
+
+      - name: Anexar prévia do rascunho
+        if: ${{ !cancelled() && github.event.inputs.preview_only == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: previa-materia-${{ github.run_id }}
+          path: |
+            .asnoticias-portal/preview/
+            .asnoticias-portal/latest-generated-post.json
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Auditar alcance de noticia generada
-        if: ${{ !cancelled() && github.event.inputs.preflight_only != 'true' }}
+        if: ${{ !cancelled() && github.event.inputs.preflight_only != 'true' && github.event.inputs.preview_only != 'true' }}
         env:
           GITHUB_ACTIONS_DISPATCH_TOKEN: ${{ github.token }}
           ASNOTICIAS_GITHUB_OWNER: ${{ github.repository_owner }}
