@@ -76,6 +76,7 @@ jobs:
         run: |
           node scripts/test-editorial-coverage-policy.mjs
           node scripts/test-territorial-discovery.mjs
+          node scripts/test-publication-volume.mjs
 
       - name: Verificar configuracao obrigatoria
         run: node scripts/check-editorial-env.mjs
@@ -123,6 +124,11 @@ jobs:
           RECENT_NEWS_WINDOW_MINUTES: 120
           RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 1440
           EDITORIAL_AI_TRIAGE_MIN_SCORE: 50
+          # Ritmo: até 10 matérias automáticas por dia, das 7h às 23h de Madri;
+          # urgências (acidente, 112, alerta...) podem sair fora do horário e até 3 além do limite.
+          EDITORIAL_DAILY_MAX_POSTS: 10
+          EDITORIAL_URGENT_EXTRA_POSTS: 3
+          EDITORIAL_ACTIVE_HOURS: '7-23'
         run: npm run generate:asnoticias-portal-content
 
       - name: Preparar rascunho revisado para publicar

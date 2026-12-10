@@ -9,6 +9,7 @@ import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 import { hasClaudeKey, askClaude, askClaudeJson, parseClaudeJson, imageBlock, jpegImageBlock, isAiQuotaError, CLAUDE_MODEL } from './lib/claude-ai.mjs';
+import { readVolumePolicy, madridHour, isUrgentEditorialText, volumeMode, countAutomaticPostsToday } from './lib/publication-volume.mjs';
 
 function readEnv(...names) {
   for (const name of names) {
@@ -8081,11 +8082,44 @@ async function main() {
   if (!pool) throw new Error('DATABASE_URL ausente. A automação do Formi grava no banco Supabase via Postgres.');
 
   try {
+    const volumePolicy = readVolumePolicy();
+    const publishedToday = await countAutomaticPostsToday(pool);
+    const madridNowHour = madridHour();
+    const volume = volumeMode(volumePolicy, { hour: madridNowHour, publishedToday });
+    console.log(`Ritmo de publicação: ${publishedToday}/${volumePolicy.maxPerDay} matéria(s) automática(s) hoje, ${madridNowHour}h em Madri (ativo ${volumePolicy.activeStart}h-${volumePolicy.activeEnd}h), modo ${volume.mode}.`);
+    const urgentOnly = volume.mode !== 'open';
+    // Outside active hours or past the daily cap only urgent stories go ahead.
+    const keepForVolume = (items, textOf) => {
+      if (!urgentOnly) return items;
+      const kept = items.filter((item) => isUrgentEditorialText(...textOf(item)));
+      if (kept.length !== items.length) console.log(`Ritmo de publicação (${volume.reason}): ${items.length - kept.length} pauta(s) não urgente(s) adiada(s).`);
+      return kept;
+    };
+    const skipForVolume = async () => {
+      await writeSkippedManifest(volume.reason);
+      console.log(`Nenhuma matéria agora: ${volume.reason === 'outside_active_hours' ? 'fora do horário ativo' : 'limite diário atingido'} e nenhuma pauta urgente.`);
+    };
+
     if (MANUAL_SUGGESTION_ID) {
+      if (urgentOnly) {
+        // Email/official-source arrivals count toward the cap; an editor's own suggestion does not.
+        // A deferred arrival stays idle, so a later open run can still take it while it is fresh.
+        const suggestion = await fetchManualSuggestion(pool, MANUAL_SUGGESTION_ID);
+        const automatedArrival = suggestion && (isEmailArrivalSuggestion(suggestion) || isOfficialMonitorSuggestion(suggestion));
+        if (automatedArrival && (volume.mode === 'closed' || !isUrgentEditorialText(suggestion.title, suggestion.summary))) {
+          await skipForVolume();
+          return;
+        }
+      }
       const internalLinks = await fetchInternalLinkCandidates(pool);
       const recentTopics = await fetchRecentTopics(pool);
       const usedSourceUrls = await fetchUsedSourceUrls(pool);
       await generatePostFromManualSuggestion(pool, MANUAL_SUGGESTION_ID, internalLinks, recentTopics, usedSourceUrls);
+      return;
+    }
+
+    if (volume.mode === 'closed') {
+      await skipForVolume();
       return;
     }
 
@@ -8094,7 +8128,7 @@ async function main() {
     const usedSourceUrls = await fetchUsedSourceUrls(pool);
     const usedCoverImageKeys = await fetchUsedCoverImageKeys(pool);
     const recentSourceDiversity = await fetchRecentSourceDiversity(pool);
-    const pendingArrivalSuggestions = await fetchPendingAutomatedArrivalSuggestions(pool);
+    const pendingArrivalSuggestions = keepForVolume(await fetchPendingAutomatedArrivalSuggestions(pool), (row) => [row.title, row.summary]);
     if (AUTOMATED_ARRIVAL_BATCH_ONLY && pendingArrivalSuggestions.length) {
       console.log(`Processando ${pendingArrivalSuggestions.length} pauta(s) pendente(s) de email/fonte oficial.`);
       const arrivalOrder = applyEditorialDiversityPenalty(pendingArrivalSuggestions.map(suggestionToResearchItem), recentSourceDiversity);
@@ -8116,7 +8150,8 @@ async function main() {
       console.log('Lote de alertas por email/fontes oficiais concluido; radar geral fica reservado ao cron regular.');
       return;
     }
-    const radarSuggestions = [...await fetchTodayRadarSuggestions(pool, usedSourceUrls), ...pendingArrivalSuggestions];
+    const todayRadarSuggestions = keepForVolume(await fetchTodayRadarSuggestions(pool, usedSourceUrls), (row) => [row.title, row.summary]);
+    const radarSuggestions = [...todayRadarSuggestions, ...pendingArrivalSuggestions];
     if (radarSuggestions.length) {
       activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
       const radarItems = applyEditorialDiversityPenalty(radarSuggestions.map(suggestionToResearchItem), recentSourceDiversity);
@@ -8147,6 +8182,12 @@ async function main() {
     } else {
       researchWindows.primary.items = applyEditorialDiversityPenalty(researchWindows.primary.items, recentSourceDiversity);
       researchWindows.fallback.items = applyEditorialDiversityPenalty(researchWindows.fallback.items, recentSourceDiversity);
+    }
+    researchWindows.primary.items = keepForVolume(researchWindows.primary.items, (item) => [item.title, item.description, item.summary]);
+    researchWindows.fallback.items = keepForVolume(researchWindows.fallback.items, (item) => [item.title, item.description, item.summary]);
+    if (urgentOnly && !researchWindows.primary.items.length && !researchWindows.fallback.items.length) {
+      await skipForVolume();
+      return;
     }
     if (!researchWindows.primary.items.length && !researchWindows.fallback.items.length) {
       activeRecentNewsWindowMinutes = researchWindows.fallback.minutes;

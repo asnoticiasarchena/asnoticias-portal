@@ -1,0 +1,37 @@
+name: AS Noticias Apply Migration
+
+# Applies one committed file from supabase/migrations to the production database.
+on:
+  workflow_dispatch:
+    inputs:
+      migration:
+        description: 'Nome do arquivo em supabase/migrations (ex.: 20261210150000_hourly_editorial_generation.sql)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asnoticias-apply-migration
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Aplicar migração no banco
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MIGRATION: ${{ github.event.inputs.migration }}
+        run: |
+          if ! printf '%s' "$MIGRATION" | grep -Eq '^[0-9]{14}_[a-z0-9_]+\.sql$'; then
+            echo "Nome de migração inválido: $MIGRATION"
+            exit 1
+          fi
+          test -f "supabase/migrations/$MIGRATION"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -X -q -f "supabase/migrations/$MIGRATION"
