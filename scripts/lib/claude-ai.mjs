@@ -80,7 +80,10 @@ function wrapClaudeError(error, label) {
   const type = apiError?.type || '';
   const code = apiError?.errorCode || '';
   const detail = code || type || error?.message || 'sem detalhe';
-  const wrapped = new Error(`Claude ${label} ${status || 'network'} (${detail})`);
+  // The API's own explanation and request id (never contain the key), kept short for logs.
+  const apiMessage = String(apiError?.apiMessage || '').replace(/\s+/g, ' ').slice(0, 400);
+  const requestId = apiError?.requestID ? ` [request_id ${apiError.requestID}]` : '';
+  const wrapped = new Error(`Claude ${label} ${status || 'network'} (${detail})${apiMessage ? `: ${apiMessage}` : ''}${requestId}`);
   wrapped.claudeWrapped = true;
   wrapped.status = status;
   wrapped.cause = error;
