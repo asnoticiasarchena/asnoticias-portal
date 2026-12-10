@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import heicConvert from 'heic-convert';
 import sharp from 'sharp';
+import Anthropic from '@anthropic-ai/sdk';
 import { pgPoolConfig } from '../_database.js';
 import { readEnv } from '../_env.js';
 
@@ -29,8 +30,17 @@ const SENDGRID_API_KEY = readEnv('SENDGRID_API_KEY');
 const SENDGRID_FROM_EMAIL = readEnv('SENDGRID_FROM_EMAIL') || 'news@asnoticias.es';
 const SENDGRID_FROM_NAME = readEnv('SENDGRID_FROM_NAME') || 'AS Noticias';
 const PUBLIC_SUGGESTION_NOTIFY_EMAIL = readEnv('PUBLIC_SUGGESTION_NOTIFY_EMAIL') || 'support@asnoticias.es';
-const OPENAI_API_KEY = readEnv('OPENAI_API_KEY', 'OPENAI_KEY', 'OPEN_AI_API_KEY', 'OPEN_AI_KEY');
-const OPENAI_CLASSIFICATION_MODEL = readEnv('OPENAI_TEXT_MODEL', 'OPENAI_CHAT_MODEL') || 'gpt-5.1';
+const ANTHROPIC_API_KEY = readEnv('ANTHROPIC_API_KEY');
+// This runs inside a web request with a 10 s budget, so it uses the fast model at low effort.
+const CLAUDE_CLASSIFICATION_MODEL = readEnv('CLAUDE_LIGHT_MODEL') || 'claude-haiku-5-5';
+let anthropicClient: Anthropic | null = null;
+
+function getAnthropicClient() {
+  if (!anthropicClient) {
+    anthropicClient = new Anthropic({ apiKey: ANTHROPIC_API_KEY, timeout: 10000, maxRetries: 0 });
+  }
+  return anthropicClient;
+}
 
 export const config = {
   api: {
@@ -392,48 +402,54 @@ async function classifyManualSuggestion(value: {
   attachmentNames: string[];
   contentKind: string;
 }) {
-  if (!OPENAI_API_KEY) return {};
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  if (!ANTHROPIC_API_KEY) return {};
   try {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
+    const message = await getAnthropicClient().messages.create({
+      model: CLAUDE_CLASSIFICATION_MODEL,
+      max_tokens: 2000,
+      output_config: {
+        effort: 'low',
+        format: {
+          type: 'json_schema',
+          schema: {
+            type: 'object',
+            properties: {
+              territory: { type: 'string', enum: manualTerritoryOptions },
+              category: { type: 'string', enum: manualCategoryOptions },
+              confidence: { type: 'number' },
+            },
+            required: ['territory', 'category', 'confidence'],
+            additionalProperties: false,
+          },
+        },
       },
-      body: JSON.stringify({
-        model: OPENAI_CLASSIFICATION_MODEL,
-        messages: [
-          {
-            role: 'system',
-            content: [
-              'Eres editor de AS Noticias. Clasifica una pauta manual sin inventar datos.',
-              `Territorio: responde exactamente uno de estos valores: ${manualTerritoryOptions.join(', ')}.`,
-              'Si el tema es de un pueblo cubierto, usa ese pueblo. Si es de otra ciudad de la Región de Murcia, usa Región de Murcia. Si es de España fuera de Murcia, usa España. Si es europeo, usa Europa. Si no hay base clara, usa Interés general.',
-              `Categoría: responde exactamente uno de estos slugs: ${manualCategoryOptions.join(', ')}.`,
-              'Usa musica para DJs, artistas musicales, conciertos, grupos, bandas, festivales musicales o escena musical. Usa cultura para agenda cultural no musical, patrimonio, teatro, cine o fiestas.',
-              'Devuelve solo JSON con territory, category y confidence de 0 a 1.',
-            ].join(' '),
-          },
-          {
-            role: 'user',
-            content: [
-              `Tipo: ${value.contentKind}`,
-              `Título: ${value.title}`,
-              `Prompt: ${value.prompt}`,
-              value.referenceUrl ? `Referencia: ${value.referenceUrl}` : '',
-              value.attachmentNames.length ? `Archivos: ${value.attachmentNames.join(', ')}` : '',
-            ].filter(Boolean).join('\n'),
-          },
-        ],
-        response_format: { type: 'json_object' },
-      }),
+      system: [
+        'Eres editor de AS Noticias. Clasifica una pauta manual sin inventar datos.',
+        `Territorio: responde exactamente uno de estos valores: ${manualTerritoryOptions.join(', ')}.`,
+        'Si el tema es de un pueblo cubierto, usa ese pueblo. Si es de otra ciudad de la Región de Murcia, usa Región de Murcia. Si es de España fuera de Murcia, usa España. Si es europeo, usa Europa. Si no hay base clara, usa Interés general.',
+        `Categoría: responde exactamente uno de estos slugs: ${manualCategoryOptions.join(', ')}.`,
+        'Usa musica para DJs, artistas musicales, conciertos, grupos, bandas, festivales musicales o escena musical. Usa cultura para agenda cultural no musical, patrimonio, teatro, cine o fiestas.',
+        'Devuelve solo JSON con territory, category y confidence de 0 a 1.',
+      ].join(' '),
+      messages: [
+        {
+          role: 'user',
+          content: [
+            `Tipo: ${value.contentKind}`,
+            `Título: ${value.title}`,
+            `Prompt: ${value.prompt}`,
+            value.referenceUrl ? `Referencia: ${value.referenceUrl}` : '',
+            value.attachmentNames.length ? `Archivos: ${value.attachmentNames.join(', ')}` : '',
+          ].filter(Boolean).join('\n'),
+        },
+      ],
     });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) return {};
-    const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
+    if (message.stop_reason !== 'end_turn') return {};
+    const text = message.content
+      .filter((block): block is Anthropic.TextBlock => block.type === 'text')
+      .map((block) => block.text)
+      .join('');
+    const parsed = JSON.parse(text || '{}');
     const confidence = Number(parsed.confidence || 0);
     return {
       territory: confidence >= 0.45 ? normalizeManualTerritory(parsed.territory) : '',
@@ -441,8 +457,6 @@ async function classifyManualSuggestion(value: {
     };
   } catch {
     return {};
-  } finally {
-    clearTimeout(timeout);
   }
 }
 

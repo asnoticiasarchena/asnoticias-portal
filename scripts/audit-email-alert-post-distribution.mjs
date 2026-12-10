@@ -3,6 +3,7 @@ import { relatedCoverage, assessCoverageReview, COVERAGE_REVIEW_INSTRUCTIONS } f
 import path from 'node:path';
 import pg from 'pg';
 import { sameMunicipalWeatherSuspension } from './editorial-topic-policy.mjs';
+import { askClaude, hasClaudeKey, CLAUDE_MODEL } from './lib/claude-ai.mjs';
 import { EDITORIAL_POLICY, channelsForReach, classifyEditorialReach, REACH_RUBRIC } from '../supabase/functions/_shared/editorial-policy.mjs';
 
 const { Pool } = pg;
@@ -18,11 +19,6 @@ function readEnv(...names) {
 const DATABASE_URL = readEnv('DATABASE_URL', 'SUPABASE_DATABASE_URL', 'SUPABASE_DB_URL');
 const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace(/\/+$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
-const OPENAI_API_KEY = readEnv('OPENAI_API_KEY');
-const OPENAI_CHAT_MODEL = readEnv('OPENAI_TEXT_MODEL', 'OPENAI_CHAT_MODEL') || 'gpt-6-sol';
-const OPENAI_REASONING_EFFORT = ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(readEnv('OPENAI_TEXT_REASONING_EFFORT'))
-  ? readEnv('OPENAI_TEXT_REASONING_EFFORT')
-  : 'low';
 const GITHUB_DISPATCH_TOKEN = readEnv('GITHUB_ACTIONS_DISPATCH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN');
 const GITHUB_OWNER = readEnv('ASNOTICIAS_GITHUB_OWNER', 'GITHUB_REPOSITORY_OWNER') || 'asnoticiasarchena';
 const GITHUB_REPO = readEnv('ASNOTICIAS_GITHUB_REPO') || String(process.env.GITHUB_REPOSITORY || '').split('/')[1] || 'asnoticias-portal';
@@ -308,26 +304,14 @@ function parseJsonObject(value) {
   }
 }
 
-async function askOpenAiForDecision(post, history = []) {
-  if (!OPENAI_API_KEY) return null;
+async function askClaudeForDecision(post, history = []) {
+  if (!hasClaudeKey()) return null;
   const body = postText(post).slice(0, 6500);
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${OPENAI_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: OPENAI_CHAT_MODEL,
-      reasoning_effort: OPENAI_REASONING_EFFORT,
-      messages: [
-        {
-          role: 'system',
-          content: 'Eres el editor de alcance de AS Noticias. Devuelve solo JSON valido. No escribas explicaciones fuera del JSON.',
-        },
-        {
-          role: 'user',
-          content: `${REACH_RUBRIC}
+  const text = await askClaude({
+    label: 'classificação de alcance',
+    system: 'Eres el editor de alcance de AS Noticias. Devuelve solo JSON valido. No escribas explicaciones fuera del JSON.',
+    maxTokens: 16000,
+    content: `${REACH_RUBRIC}
 ${COVERAGE_REVIEW_INSTRUCTIONS}
 
 Hora actual: ${new Date().toISOString()}
@@ -340,15 +324,8 @@ Territorio: ${post.editorial_meta?.territory || ''}
 Fuentes verificadas: ${JSON.stringify(post.editorial_meta?.sourceSupport || {})}
 Antecedentes relacionados: ${JSON.stringify(history)}
 Devuelve la ficha JSON de alcance con coverageReview. Valora novelty comparando estos antecedentes; no basta con que la fuente esté fechada hoy.`,
-        },
-      ],
-      response_format: { type: 'json_object' },
-    }),
   });
-  if (!response.ok) return null;
-  const payload = await response.json();
-  const parsed = parseJsonObject(payload.choices?.[0]?.message?.content || '{}');
-  return parsed;
+  return parseJsonObject(text || '{}');
 }
 
 async function decideReach(pool, post) {
@@ -361,7 +338,7 @@ async function decideReach(pool, post) {
   const related = relatedCoverage(post, history);
   let assessment;
   try {
-    assessment = await askOpenAiForDecision(post, related);
+    assessment = await askClaudeForDecision(post, related);
   } catch (error) {
     console.warn(`Classificação de alcance indisponível: ${error.message}`);
   }
@@ -567,7 +544,7 @@ async function applyDecision(pool, post, decision) {
       degraded: decision.degraded === true,
       policyVersion: EDITORIAL_POLICY.version,
       auditedAt: new Date().toISOString(),
-      model: OPENAI_API_KEY ? OPENAI_CHAT_MODEL : 'heuristic',
+      model: hasClaudeKey() ? CLAUDE_MODEL : 'heuristic',
       duplicatePostId: decision.duplicate?.id || null,
       duplicatePostTitle: decision.duplicate?.title || null,
     },

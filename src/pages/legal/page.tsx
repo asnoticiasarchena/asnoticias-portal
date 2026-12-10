@@ -172,7 +172,7 @@ const legalCopy: Record<LegalKind, {
         title: 'Proveedores y encargados',
         body: [
           'Para operar el portal usamos proveedores tecnológicos que pueden tratar datos por cuenta de AS Noticias, como hosting, base de datos, autenticación, almacenamiento, email, notificaciones, seguridad, análisis, generación de contenidos, automatización editorial y publicación social.',
-          'Entre los proveedores o categorías actuales pueden estar Supabase, Vercel, SendGrid, Google, OpenAI, servicios de mensajería/notificación y herramientas de automatización. Solo se les facilita la información necesaria para prestar cada servicio.',
+          'Entre los proveedores o categorías actuales pueden estar Supabase, Vercel, SendGrid, Google, Anthropic, servicios de mensajería/notificación y herramientas de automatización. Solo se les facilita la información necesaria para prestar cada servicio.',
         ],
       },
       {

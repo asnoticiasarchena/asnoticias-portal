@@ -1,8 +1,8 @@
 // Runtime-independent editorial policy, shared by Actions and Edge Functions.
 export const EDITORIAL_POLICY = Object.freeze({
-  version: '2026-10-12.1',
+  version: '2026-12-10.1',
   timeZone: 'Europe/Madrid',
-  sourceMaxAgeHours: 48,
+  sourceMaxAgeHours: 24,
   minimumScore: 50,
   minimumWords: 500,
   coverWidth: 1024,

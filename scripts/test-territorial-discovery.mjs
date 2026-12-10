@@ -44,11 +44,11 @@ assert(editorialSelectionScore({territory:'Ulea',aiTriagePriority:55}) > editori
 assert(editorialSelectionScore({territory:'Archena',aiTriagePriority:55}) > editorialSelectionScore({territory:'Cieza',aiTriagePriority:65,diversityPenalty:35}));
 assert(editorialSelectionScore({...regional,aiTriagePriority:95,title:'Evacuación por emergencia activa'}) > editorialSelectionScore({territory:'Archena',aiTriagePriority:80}));
 const url='https://ulea.info/noticias/visita/';
-const payload={output:[{type:'web_search_call',action:{sources:[{url}]}}],output_text:JSON.stringify({candidates:[{title:'Ulea anuncia una visita cultural para sus vecinos',summary:'El Ayuntamiento de Ulea abre inscripciones para una visita cultural esta semana.',url,publishedAt:'2026-10-12T09:00:00Z'}]})};
+const payload={content:[{type:'server_tool_use',id:'srvtoolu_1',name:'web_search',input:{query:'Ulea noticias'}},{type:'web_search_tool_result',tool_use_id:'srvtoolu_1',content:[{type:'web_search_result',url,title:'Visita cultural'}]}],text:JSON.stringify({candidates:[{title:'Ulea anuncia una visita cultural para sus vecinos',summary:'El Ayuntamiento de Ulea abre inscripciones para una visita cultural esta semana.',url,publishedAt:'2026-10-12T09:00:00Z'}]})};
 assert.equal(searchCandidates(payload,{territory:'Ulea'},now).length,1);
-assert.throws(()=>searchCandidates({...payload,output:[]},{territory:'Ulea'},now), /Search tool was not used/);
-const undated=JSON.parse(payload.output_text);undated.candidates[0].publishedAt=null;
-assert.equal(searchCandidates({...payload,output_text:JSON.stringify(undated)},{territory:'Ulea'},now).length,0);
+assert.throws(()=>searchCandidates({...payload,content:[]},{territory:'Ulea'},now), /Search tool was not used/);
+const undated=JSON.parse(payload.text);undated.candidates[0].publishedAt=null;
+assert.equal(searchCandidates({...payload,text:JSON.stringify(undated)},{territory:'Ulea'},now).length,0);
 const date=new Date().toUTCString();
 const ojosArticle='http://www.ayuntamientodeojos.es/index.php/noticias/631-apertura-inscripciones';
 const ojosFeed=`<rss><channel><item><title>Ojós abre las inscripciones para un taller municipal</title><link>${ojosArticle}</link><pubDate>${date}</pubDate></item></channel></rss>`;

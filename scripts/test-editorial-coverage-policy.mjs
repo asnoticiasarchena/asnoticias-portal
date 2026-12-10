@@ -40,10 +40,9 @@ assert(historyFn.includes('content') && historyFn.includes('return rows;'));
 assert(!extract(auditor,'loadCoverageHistory').includes('limit 120'));
 let response, recorded=[];
 const ctx=vm.createContext({console, Date, relatedCoverage, assessCoverageReview, COVERAGE_REVIEW_INSTRUCTIONS, qualifiesEditorialScore, editorialSelectionScore,
-  EDITORIAL_AI_TRIAGE_DISABLED:false,OPENAI_API_KEY:'test',EDITORIAL_AI_TRIAGE_MAX_ITEMS:24,CANDIDATE_RUBRIC:'',
-  OPENAI_TRIAGE_MODEL:'test',OPENAI_TRIAGE_REASONING_EFFORT:'low',OPENAI_TEXT_RETRY_ATTEMPTS:1,
+  EDITORIAL_AI_TRIAGE_DISABLED:false,hasClaudeKey:()=>true,EDITORIAL_AI_TRIAGE_MAX_ITEMS:24,CANDIDATE_RUBRIC:'',
   scoreResearchItem:()=>75,compactResearchItemForAiTriage:(item,index)=>({...item,id:String(index+1)}),editorialSourceTime:()=>'',
-  fetchOpenAiWithRetry:async()=>({json:async()=>({choices:[{message:{content:JSON.stringify(response)}}]})}),
+  askClaude:async()=>JSON.stringify(response),
   parseAiTriagePayload:text=>JSON.parse(text).decisions,normalizePublicUrl:value=>value,normalizeTerritoryLabel:value=>value,
   inferItemTerritory:()=>'',mapTopicToDbCategory:()=> 'noticias',cleanShortArticleTextField:value=>value,
   recordCoverageReview:async(_,item,review)=>recorded.push({item,review}),markManualSuggestionFailed:async()=>{},
@@ -54,12 +53,12 @@ assert.equal((await ctx.triageResearchItemsWithAi({},[candidate],history)).lengt
 assert.equal(recorded[0].review.relatedPostId,'previous');
 response.decisions[0].coverageReview={kind:'new',relatedPostId:'previous',evidence:'Se aprueba financiación nueva y se triplica el número de sensores, un cambio material verificable.'};
 assert.equal((await ctx.triageResearchItemsWithAi({},[candidate],history)).length,1);
-ctx.fetchOpenAiWithRetry=async()=>{throw Error('outage');};
+ctx.askClaude=async()=>{throw Error('outage');};
 assert.equal((await ctx.triageResearchItemsWithAi({},[candidate],history)).length,0);
 assert.equal((await ctx.triageResearchItemsWithAi({},[{title:'Archena inaugura una pista de pádel accesible',summary:'Deporte inclusivo'}],history)).length,1,'Model outage must not block unrelated candidates');
 
 const reach=vm.createContext({console,relatedCoverage,assessCoverageReview,loadCoverageHistory:async()=>history,
-  findDuplicatePost:async()=>null,askOpenAiForDecision:async()=>({coverageReview:{kind:'update',relatedPostId:'previous',evidence:'Mismos 60 equipos, presupuesto y finalidad: avance operativo del software anunciado anteriormente.'}}),
+  findDuplicatePost:async()=>null,askClaudeForDecision:async()=>({coverageReview:{kind:'update',relatedPostId:'previous',evidence:'Mismos 60 equipos, presupuesto y finalidad: avance operativo del software anunciado anteriormente.'}}),
   classifyEditorialReach:()=>{throw Error('An update must never reach distribution classification');}});
 vm.runInContext(extract(auditor,'decideReach'),reach);
 assert.equal((await reach.decideReach({}, {...candidate,image_url:'real.jpg'})).decision,'review');

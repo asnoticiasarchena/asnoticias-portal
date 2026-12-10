@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { createClient } from '@supabase/supabase-js';
+import { askClaudeJson, hasClaudeKey } from './lib/claude-ai.mjs';
 
 const requireModule = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -12,13 +13,10 @@ const FFMPEG = process.env.FFMPEG_PATH || requireModule('ffmpeg-static');
 const FFPROBE = process.env.FFPROBE_PATH || requireModule('ffprobe-static').path;
 const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace(/\/+$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
-const OPENAI_API_KEY = readEnv('OPENAI_API_KEY');
 const ELEVENLABS_API_KEY = readEnv('ELEVENLABS_API_KEY', 'ASNOTICIAS_ELEVENLABS_API_KEY');
 const NEWS_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_NEWS_ELEVENLABS_VOICE_ID') || 'EXAVITQu4vr4xnSDxMaL';
 const CULTURE_ELEVENLABS_VOICE_ID = readEnv('ASNOTICIAS_CULTURE_ELEVENLABS_VOICE_ID') || 'TX3LPaxmHKxFdv7VOQHJ';
 const ELEVENLABS_MODEL_ID = readEnv('ELEVENLABS_MODEL_ID') || 'eleven_multilingual_v2';
-const OPENAI_TTS_MODEL = readEnv('OPENAI_TTS_MODEL') || 'gpt-4o-mini-tts';
-const OPENAI_TTS_VOICE = readEnv('OPENAI_TTS_VOICE') || 'alloy';
 const INSTAGRAM_PUBLISH_URL = normalizeConfiguredUrl(
   readEnv('PORTAL_INSTAGRAM_PUBLISH_URL'),
   'https://app.oformi.com.br/api/external/as-noticias/instagram/publish',
@@ -652,39 +650,19 @@ async function generateReelBrief(suggestion, prompt) {
     brief.chips = sanitizeReelChips(brief, suggestion, prompt);
     return brief;
   }
-  if (!OPENAI_API_KEY) {
-    throw new Error('reel_brief_missing_openai');
+  if (!hasClaudeKey()) {
+    throw new Error('reel_brief_missing_claude');
   }
 
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${OPENAI_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: readEnv('OPENAI_TEXT_MODEL', 'OPENAI_CHAT_MODEL') || 'gpt-6-sol',
-      reasoning_effort: readEnv('OPENAI_TEXT_REASONING_EFFORT') || 'low',
-      messages: [
-        {
-          role: 'system',
-          content: 'No incluyas nombres de fotografos, creditos fotograficos ni proveedores como Pexels en la locucion o el caption. La procedencia visual se conserva solo en los metadatos internos.',
-        },
-        {
-          role: 'system',
-          content: `Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, directo, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. Headline: 6 a 9 palabras, maximo 58 caracteres, no copiar titulos largos, no cortar palabras ni fechas. Chips: incluye un chip de tema y, si el material lo sustenta claramente, un chip de territorio real; no uses "Interés general" como chip. ${narrationLengthRule} Regla master de locucion: la narracion debe cerrar siempre con un CTA claro para seguir el perfil, por ejemplo "${REEL_FOLLOW_CTA}". Puede sonar natural, pero debe estar al final y no puede omitirse. Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.`,
-        },
-        {
-          role: 'user',
-          content: `Pauta de reel:\nTitulo: ${suggestion.title}\nTerritorio seleccionado: ${selectedTerritory || 'sin territorio seleccionado'}\nCategoria: ${suggestion.category || 'tendencia'}\nPrompt: ${prompt}\n\nDevuelve JSON con headline, chips[{label,color}], narration, caption.`,
-        },
-      ],
-      response_format: { type: 'json_object' },
-    }),
+  const parsed = await askClaudeJson({
+    label: 'roteiro do reel',
+    system: [
+      'No incluyas nombres de fotografos, creditos fotograficos ni proveedores como Pexels en la locucion o el caption. La procedencia visual se conserva solo en los metadatos internos.',
+      `Eres editor de AS Noticias. Devuelve solo JSON valido. Escribe en castellano de España. Para reels: tono periodistico, natural, directo, algo polemico si el tema lo pide, sin inventar fuentes ni datos concretos no dados. Headline: 6 a 9 palabras, maximo 58 caracteres, no copiar titulos largos, no cortar palabras ni fechas. Chips: incluye un chip de tema y, si el material lo sustenta claramente, un chip de territorio real; no uses "Interés general" como chip. ${narrationLengthRule} Regla master de locucion: la narracion debe cerrar siempre con un CTA claro para seguir el perfil, por ejemplo "${REEL_FOLLOW_CTA}". Puede sonar natural, pero debe estar al final y no puede omitirse. Caption: un parrafo, linea en blanco, CTA para seguir, linea en blanco, exactamente 5 hashtags incluyendo #asnoticias y #archenaseguranoticias.`,
+    ].join('\n\n'),
+    content: `Pauta de reel:\nTitulo: ${suggestion.title}\nTerritorio seleccionado: ${selectedTerritory || 'sin territorio seleccionado'}\nCategoria: ${suggestion.category || 'tendencia'}\nPrompt: ${prompt}\n\nDevuelve JSON con headline, chips[{label,color}], narration, caption.`,
+    maxTokens: 16000,
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(`OpenAI reel brief falhou (${response.status}). ${JSON.stringify(data).slice(0, 500)}`);
-  const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
   const rawCaption = compactText(parsed.caption, 2200);
   const narration = narrationOverride || compactText(parsed.narration, 1800);
   const caption = normalizeCaption(rawCaption);
@@ -802,30 +780,6 @@ async function generateNarration(text, suggestion) {
     throw new Error(`ElevenLabs falhou (${response.status}). ${detail.slice(0, 500)}`);
   }
   await fs.writeFile(output, Buffer.from(await response.arrayBuffer()));
-  return output;
-}
-
-async function generateOpenAiNarration(text, output) {
-  const response = await fetch('https://api.openai.com/v1/audio/speech', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${OPENAI_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: OPENAI_TTS_MODEL,
-      voice: OPENAI_TTS_VOICE,
-      input: text,
-      format: 'mp3',
-      instructions: 'Voz informativa en castellano de España, natural, clara, con ritmo de reel periodístico.',
-    }),
-  });
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    throw new Error(`OpenAI TTS falhou (${response.status}). ${detail.slice(0, 500)}`);
-  }
-  await fs.writeFile(output, Buffer.from(await response.arrayBuffer()));
-  console.log('ElevenLabs sem quota suficiente; narracao gerada com fallback OpenAI TTS.');
   return output;
 }
 

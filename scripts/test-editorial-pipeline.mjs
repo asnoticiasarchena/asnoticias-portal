@@ -205,8 +205,8 @@ const weatherCandidates=[
 ];
 assert.equal((await candidateContext.dedupeCandidateTopicsForGeneration({},weatherCandidates)).length,2,'Different facts about the same weather episode reach editorial triage');
 assert.equal((await candidateContext.dedupeCandidateTopicsForGeneration({},[weatherCandidates[0],weatherCandidates[0]])).length,1);
-const visualContext=vm.createContext({...policy,OPENAI_API_KEY:'mock',OPENAI_SEARCH_MODEL:'mock',OPENAI_SEARCH_REASONING_EFFORT:'low',OPENAI_TEXT_RETRY_ATTEMPTS:1,
-  fetchOpenAiWithRetry:async(_,__,request)=>{const input=JSON.parse(request.body);assert.equal(input.messages[0].content,policy.VISUAL_SEARCH_INSTRUCTIONS);return {json:async()=>({choices:[{message:{content:'{"queries":["rain wet pavement","rain wet pavement","storm clouds"]}'}}]})};},
+const visualContext=vm.createContext({...policy,hasClaudeKey:()=>true,
+  askClaudeJson:async(options)=>{assert(options.system.startsWith(policy.VISUAL_SEARCH_INSTRUCTIONS));assert.equal(options.tier,'light');return {queries:['rain wet pavement','rain wet pavement','storm clouds']};},
 });
 vm.runInContext(extract('buildPexelsCoverQueries'),visualContext);
 assert.deepEqual(Array.from(await visualContext.buildPexelsCoverQueries({title:'Aviso por lluvias'})),['rain wet pavement','storm clouds']);

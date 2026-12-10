@@ -44,7 +44,7 @@ const pool = new Pool({
 
 try {
   const failure = String(reason || 'generation_failed').slice(0, 500);
-  const retryableQuotaFailure = failure === 'openai_quota_exhausted';
+  const retryableQuotaFailure = failure === 'ai_quota_exhausted' || failure === 'openai_quota_exhausted';
   const { rowCount } = await pool.query(
     `
     update public.editorial_suggestions

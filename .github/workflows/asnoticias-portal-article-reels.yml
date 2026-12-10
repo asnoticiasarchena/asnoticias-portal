@@ -26,21 +26,8 @@ jobs:
     timeout-minutes: 55
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      OPENAI_TEXT_MODEL: gpt-6-sol
-      OPENAI_CHAT_MODEL: gpt-6-sol
-      OPENAI_TEXT_REASONING_EFFORT: low
-      OPENAI_TRIAGE_MODEL: gpt-6-luna
-      OPENAI_TRIAGE_REASONING_EFFORT: low
-      OPENAI_SEARCH_MODEL: gpt-6-luna
-      OPENAI_SEARCH_REASONING_EFFORT: low
-      OPENAI_IMAGE_MAIN_MODEL: gpt-6-luna
-      OPENAI_IMAGE_REASONING_EFFORT: none
-      OPENAI_IMAGE_MODEL: gpt-image-2.5-flare
-      OPENAI_IMAGE_SIZE: 1024x1024
-      OPENAI_IMAGE_QUALITY: medium
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-      OPENAI_REQUEST_TIMEOUT_MS: 180000
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       VITE_PUBLIC_SUPABASE_URL: ${{ secrets.VITE_PUBLIC_SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -64,8 +51,6 @@ jobs:
       MANUAL_SUGGESTION_ID: ${{ github.event.inputs.suggestion_id }}
       ASNOTICIAS_REEL_DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '0' }}
       EDITORIAL_MAX_ATTEMPTS: 1
-      OPENAI_TEXT_RETRY_ATTEMPTS: 1
-      OPENAI_IMAGE_RETRY_ATTEMPTS: 2
       AUTOMATION_MIN_INTERVAL_MINUTES: 0
       RECENT_NEWS_WINDOW_MINUTES: 1440
       RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 1440

@@ -9,7 +9,7 @@ on:
         type: string
         default: ''
       preflight_only:
-        description: 'Apenas testar a chave OpenAI, sem gerar/publicar matéria'
+        description: 'Apenas testar a chave da Claude, sem gerar/publicar matéria'
         required: false
         type: boolean
         default: false
@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 35
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -68,25 +68,22 @@ jobs:
       - name: Verificar acesso a fotografias reais
         run: node scripts/check-pexels-editorial-key.mjs
 
-      - name: Verificar chave OpenAI do postador
-        id: openai-preflight
-        env:
-          OPENAI_PREFLIGHT_MODEL: gpt-6-luna
-          OPENAI_PREFLIGHT_REASONING_EFFORT: none
+      - name: Verificar chave da Claude do postador
+        id: ai-preflight
         run: |
-          node scripts/check-openai-editorial-key.mjs
-          if [ -f .asnoticias-portal/openai-preflight-skipped ]; then
+          node scripts/check-claude-editorial-key.mjs
+          if [ -f .asnoticias-portal/ai-preflight-skipped ]; then
             echo "skip_generation=1" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Registrar rodada pulada pelo preflight
-        if: steps.openai-preflight.outputs.skip_generation == '1'
+        if: steps.ai-preflight.outputs.skip_generation == '1'
         run: echo "Preflight sem geração."
 
       - name: Marcar pauta manual como falha pelo preflight
-        if: steps.openai-preflight.outputs.skip_generation == '1' && env.MANUAL_SUGGESTION_ID != ''
+        if: steps.ai-preflight.outputs.skip_generation == '1' && env.MANUAL_SUGGESTION_ID != ''
         env:
-          GENERATION_FAILURE_REASON: openai_quota_exhausted
+          GENERATION_FAILURE_REASON: ai_quota_exhausted
         run: node scripts/mark-manual-suggestion-failed.mjs
 
       - name: Encerrar apos preflight manual
@@ -94,65 +91,32 @@ jobs:
         run: echo "Preflight concluido; geracao desativada nesta execucao manual."
 
       - name: Encontrar pautas para revisión de AS Noticias
-        if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true' && github.event.inputs.suggestion_id == '' && github.event.inputs.automated_arrival_batch != 'true'
+        if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true' && github.event.inputs.suggestion_id == '' && github.event.inputs.automated_arrival_batch != 'true'
         env:
-          OPENAI_TEXT_MODEL: gpt-6-sol
-          OPENAI_CHAT_MODEL: gpt-6-sol
-          OPENAI_TEXT_REASONING_EFFORT: low
-          OPENAI_TRIAGE_MODEL: gpt-6-luna
-          OPENAI_TRIAGE_REASONING_EFFORT: low
-          OPENAI_SEARCH_MODEL: gpt-6-luna
-          OPENAI_SEARCH_REASONING_EFFORT: low
-          OPENAI_IMAGE_MAIN_MODEL: gpt-6-luna
-          OPENAI_IMAGE_REASONING_EFFORT: none
-          OPENAI_IMAGE_MODEL: gpt-image-2.5-flare
-          OPENAI_IMAGE_SIZE: 1024x1024
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           EDITORIAL_MAX_ATTEMPTS: 2
-          OPENAI_TEXT_RETRY_ATTEMPTS: 1
-          OPENAI_IMAGE_RETRY_ATTEMPTS: 2
-          OPENAI_IMAGE_QUALITY: medium
-          OPENAI_REQUEST_TIMEOUT_MS: 180000
           RECENT_NEWS_WINDOW_MINUTES: 120
-          RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 2880
+          RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 1440
           EDITORIAL_AI_TRIAGE_MIN_SCORE: 50
         run: npm run generate:asnoticias-radar
 
       - name: Gerar rascunho editorial com fonte e mídia verificadas
-        if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
+        if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
         env:
-          OPENAI_TEXT_MODEL: gpt-6-sol
-          OPENAI_CHAT_MODEL: gpt-6-sol
-          OPENAI_TEXT_REASONING_EFFORT: low
-          OPENAI_TRIAGE_MODEL: gpt-6-luna
-          OPENAI_TRIAGE_REASONING_EFFORT: low
-          OPENAI_SEARCH_MODEL: gpt-6-luna
-          OPENAI_SEARCH_REASONING_EFFORT: low
-          OPENAI_IMAGE_MAIN_MODEL: gpt-6-luna
-          OPENAI_IMAGE_REASONING_EFFORT: none
-          OPENAI_IMAGE_MODEL: gpt-image-2.5-flare
-          OPENAI_IMAGE_SIZE: 1024x1024
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           EDITORIAL_MAX_ATTEMPTS: 2
-          OPENAI_TEXT_RETRY_ATTEMPTS: 1
-          OPENAI_IMAGE_RETRY_ATTEMPTS: 2
-          OPENAI_IMAGE_QUALITY: medium
-          OPENAI_REQUEST_TIMEOUT_MS: 180000
           RECENT_NEWS_WINDOW_MINUTES: 120
-          RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 2880
+          RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 1440
           EDITORIAL_AI_TRIAGE_MIN_SCORE: 50
         run: npm run generate:asnoticias-portal-content
 
       - name: Publicar noticia generada validada
-        if: steps.openai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
+        if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true'
         run: npm run publish:generated-news
 
       - name: Auditar alcance de noticia generada
         if: ${{ !cancelled() && github.event.inputs.preflight_only != 'true' }}
         env:
-          OPENAI_TEXT_MODEL: gpt-6-sol
-          OPENAI_CHAT_MODEL: gpt-6-sol
-          OPENAI_TEXT_REASONING_EFFORT: low
           GITHUB_ACTIONS_DISPATCH_TOKEN: ${{ github.token }}
           ASNOTICIAS_GITHUB_OWNER: ${{ github.repository_owner }}
           ASNOTICIAS_GITHUB_REPO: ${{ github.event.repository.name }}

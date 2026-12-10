@@ -4,6 +4,7 @@ import path from 'node:path';
 const root = path.join(process.cwd(), 'out');
 const checks = [
   ['GitHub token', /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g],
+  ['Anthropic API key', /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g],
   ['OpenAI API key', /\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}\b/g],
   ['Supabase service/access token', /\bsbp_[A-Za-z0-9_]{20,}\b/g],
   ['SendGrid API key', /\bSG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b/g],

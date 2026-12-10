@@ -8,6 +8,7 @@ import path from 'node:path';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
+import { hasClaudeKey, askClaude, askClaudeJson, parseClaudeJson, imageBlock, jpegImageBlock, isAiQuotaError, CLAUDE_MODEL } from './lib/claude-ai.mjs';
 
 function readEnv(...names) {
   for (const name of names) {
@@ -31,29 +32,18 @@ function normalizeDatabaseUrlForPool(value) {
   return value;
 }
 
+// Text, vision and web search run on Claude (scripts/lib/claude-ai.mjs).
+// OpenAI is optional and used only to repair real source photos (Claude does not edit images).
 const OPENAI_API_KEY = readEnv('OPENAI_API_KEY', 'OPENAI_KEY', 'OPEN_AI_API_KEY', 'OPEN_AI_KEY');
-const OPENAI_CHAT_MODEL = readEnv('OPENAI_CHAT_MODEL', 'OPENAI_TEXT_MODEL') || 'gpt-6-sol';
-const OPENAI_TRIAGE_MODEL = readEnv('OPENAI_TRIAGE_MODEL') || 'gpt-6-luna';
-const OPENAI_SEARCH_MODEL = readEnv('OPENAI_SEARCH_MODEL') || 'gpt-6-luna';
-const OPENAI_TEXT_REASONING_EFFORT = ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(readEnv('OPENAI_TEXT_REASONING_EFFORT'))
-  ? readEnv('OPENAI_TEXT_REASONING_EFFORT')
-  : 'low';
-const OPENAI_TRIAGE_REASONING_EFFORT = ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(readEnv('OPENAI_TRIAGE_REASONING_EFFORT'))
-  ? readEnv('OPENAI_TRIAGE_REASONING_EFFORT')
-  : 'low';
-const OPENAI_SEARCH_REASONING_EFFORT = ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(readEnv('OPENAI_SEARCH_REASONING_EFFORT'))
-  ? readEnv('OPENAI_SEARCH_REASONING_EFFORT')
-  : 'low';
 const OPENAI_IMAGE_REASONING_EFFORT = ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(readEnv('OPENAI_IMAGE_REASONING_EFFORT'))
   ? readEnv('OPENAI_IMAGE_REASONING_EFFORT')
   : 'none';
-const OPENAI_IMAGE_MAIN_MODEL = readEnv('OPENAI_IMAGE_MAIN_MODEL', 'OPENAI_IMAGE_RESPONSES_MODEL') || OPENAI_CHAT_MODEL || 'gpt-5';
+const OPENAI_IMAGE_MAIN_MODEL = readEnv('OPENAI_IMAGE_MAIN_MODEL', 'OPENAI_IMAGE_RESPONSES_MODEL') || 'gpt-6-luna';
 const OPENAI_IMAGE_MODEL = readEnv('OPENAI_IMAGE_MODEL') || 'gpt-image-2.5-flare';
 const OPENAI_IMAGE_SIZE = readEnv('OPENAI_IMAGE_SIZE') || '1024x1024';
 const OPENAI_IMAGE_QUALITY = ['low', 'medium', 'high'].includes(String(readEnv('OPENAI_IMAGE_QUALITY')).toLowerCase())
   ? String(readEnv('OPENAI_IMAGE_QUALITY')).toLowerCase()
   : 'high';
-const OPENAI_TEXT_RETRY_ATTEMPTS = Number.parseInt(process.env.OPENAI_TEXT_RETRY_ATTEMPTS || '1', 10);
 const OPENAI_IMAGE_RETRY_ATTEMPTS = Number.parseInt(process.env.OPENAI_IMAGE_RETRY_ATTEMPTS || '1', 10);
 const OPENAI_REQUEST_TIMEOUT_MS = Number.parseInt(process.env.OPENAI_REQUEST_TIMEOUT_MS || '90000', 10);
 const PEXELS_API_KEY = readEnv('PEXELS_API_KEY', 'PEXELS_KEY');
@@ -1170,10 +1160,6 @@ function isNonRetryableOpenAiLimit(errorCode = '', errorType = '', errorMessage 
   return /(credit_balance_exhausted|spend_limit|usage_limit|insufficient_quota|billing|quota)/i.test(value);
 }
 
-function isOpenAiQuotaError(error) {
-  return Boolean(error?.openAiQuotaExhausted);
-}
-
 async function readOpenAiError(response) {
   if (!response) return { code: '', type: '', message: '' };
   const text = await response.text().catch(() => '');
@@ -1190,53 +1176,6 @@ async function readOpenAiError(response) {
   } catch {
     return { code: '', type: '', message: text.slice(0, 500) };
   }
-}
-
-async function fetchOpenAiWithRetry(label, url, options, attemptsValue) {
-  const retryAttempts = Number.isFinite(attemptsValue) && attemptsValue > 0 ? attemptsValue : 5;
-  let response = null;
-
-  for (let attempt = 1; attempt <= retryAttempts; attempt += 1) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), Number.isFinite(OPENAI_REQUEST_TIMEOUT_MS) && OPENAI_REQUEST_TIMEOUT_MS > 0 ? OPENAI_REQUEST_TIMEOUT_MS : 90000);
-    try {
-      response = await fetch(url, {
-        ...options,
-        signal: controller.signal,
-      });
-    } catch (error) {
-      console.warn(`Falha ao chamar OpenAI para ${label} (tentativa ${attempt}/${retryAttempts}): ${error.message}`);
-      response = null;
-    } finally {
-      clearTimeout(timeout);
-    }
-
-    if (response?.ok) return response;
-
-    const status = response?.status || 0;
-    const openAiError = await readOpenAiError(response);
-    const retryable = status === 0
-      || status >= 500
-      || (status === 429 && !isNonRetryableOpenAiLimit(openAiError.code, openAiError.type, openAiError.message));
-    const codeLabel = openAiError.code || openAiError.type || openAiError.message || 'sem detalhe';
-    console.warn(`Falha OpenAI ${label}: ${status || 'network'} (${codeLabel}) tentativa ${attempt}/${retryAttempts}`);
-
-    if (!retryable || attempt === retryAttempts) {
-      const error = new Error(`OpenAI ${label} ${status || 'network'} (${codeLabel})`);
-      if (status === 429 && isNonRetryableOpenAiLimit(openAiError.code, openAiError.type, openAiError.message)) {
-        error.openAiQuotaExhausted = true;
-      }
-      throw error;
-    }
-
-    const waitMs = Math.max(
-      getOpenAiRetryAfterMs(response),
-      (attempt * 15000) + crypto.randomInt(1000, 5000),
-    );
-    await sleep(waitMs);
-  }
-
-  throw new Error(`OpenAI ${label} falhou sem resposta.`);
 }
 
 async function normalizeImageToSixteenByNine(inputBuffer, source = 'imagem') {
@@ -3025,7 +2964,7 @@ async function fetchPendingAutomatedArrivalSuggestions(pool) {
         coalesce(generation_status, 'idle') = 'idle'
         or (
           generation_status = 'failed'
-          and generation_error in ('openai_quota_exhausted', 'coverage_review_unavailable')
+          and generation_error in ('ai_quota_exhausted', 'openai_quota_exhausted', 'coverage_review_unavailable')
         )
       )
       and coalesce(generation_options->>'trigger', '') in ('email_arrival', 'official_source_update')
@@ -3158,7 +3097,7 @@ function extractFirstJsonObject(text) {
 }
 
 async function triageResearchItemsWithAi(pool, items, recentTopics = []) {
-  if (EDITORIAL_AI_TRIAGE_DISABLED || !OPENAI_API_KEY) {
+  if (EDITORIAL_AI_TRIAGE_DISABLED || !hasClaudeKey()) {
     return retainUnreviewedCandidates(pool, [...items].sort((a, b) => scoreResearchItem(b) - scoreResearchItem(a)), recentTopics);
   }
 
@@ -3198,24 +3137,14 @@ Cada pauta contiene sus antecedentes relacionados, seleccionados de todo el hist
 `;
 
   try {
-    const response = await fetchOpenAiWithRetry('triagem editorial compacta', 'https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: OPENAI_TRIAGE_MODEL,
-        reasoning_effort: OPENAI_TRIAGE_REASONING_EFFORT,
-        messages: [
-          { role: 'system', content: 'Eres editor jefe local. Responde solo JSON válido, sin markdown.' },
-          { role: 'user', content: prompt },
-        ],
-        response_format: { type: 'json_object' },
-      }),
-    }, OPENAI_TEXT_RETRY_ATTEMPTS);
-    const payload = await response.json();
-    const decisions = parseAiTriagePayload(payload.choices?.[0]?.message?.content || '');
+    const triageText = await askClaude({
+      label: 'triagem editorial compacta',
+      tier: 'light',
+      system: 'Eres editor jefe local. Responde solo JSON válido, sin markdown.',
+      content: prompt,
+      maxTokens: 16000,
+    });
+    const decisions = parseAiTriagePayload(triageText);
     const byKey = new Map();
     for (const decision of decisions) {
       const id = String(decision?.id || '').trim();
@@ -3256,17 +3185,17 @@ Cada pauta contiene sus antecedentes relacionados, seleccionados de todo el hist
       }
     }
 
-    console.log(`Triagem GPT: ${compactItems.length} candidato(s), ${approved.length} aprovado(s), ${rejectedSuggestions.length} rejeitado(s).`);
+    console.log(`Triagem Claude: ${compactItems.length} candidato(s), ${approved.length} aprovado(s), ${rejectedSuggestions.length} rejeitado(s).`);
     for (const item of approved.slice(0, 5)) {
-      console.log(`Triagem GPT aprovou: ${item.aiTriagePriority}/100 - ${item.territory} - ${item.title}${item.aiTriageReason ? ` (${item.aiTriageReason})` : ''}`);
+      console.log(`Triagem Claude aprovou: ${item.aiTriagePriority}/100 - ${item.territory} - ${item.title}${item.aiTriageReason ? ` (${item.aiTriageReason})` : ''}`);
     }
     for (const [item, reason] of rejectedSuggestions) {
-      console.log(`Triagem GPT rejeitou: ${item.title} (${reason})`);
+      console.log(`Triagem Claude rejeitou: ${item.title} (${reason})`);
       if (item?.suggestionId) await markManualSuggestionFailed(pool, item.suggestionId, reason);
     }
     return approved.sort((a, b) => editorialSelectionScore(b) - editorialSelectionScore(a));
   } catch (error) {
-    console.warn(`Triagem GPT indisponível; retendo somente pautas com antecedentes para comparação: ${error.message}`);
+    console.warn(`Triagem Claude indisponível; retendo somente pautas com antecedentes para comparação: ${error.message}`);
     return retainUnreviewedCandidates(pool, ranked, recentTopics);
   }
 }
@@ -3295,16 +3224,12 @@ async function recordCoverageReview(pool, item, coverage) {
     `Cobertura ${coverage.kind}: ${coverage.evidence}`, coverage.kind === 'unresolved'], 'registro de seguimiento editorial');
 }
 
-function extractResponsesText(payload) {
-  if (payload?.output_text) return String(payload.output_text);
-  const chunks = [];
-  for (const output of Array.isArray(payload?.output) ? payload.output : []) {
-    for (const content of Array.isArray(output?.content) ? output.content : []) {
-      if (content?.text) chunks.push(String(content.text));
-      if (content?.type === 'output_text' && content?.text) chunks.push(String(content.text));
-    }
+function parseSearchJson(text) {
+  try {
+    return parseClaudeJson(text || '{}');
+  } catch {
+    return {};
   }
-  return chunks.join('\n').trim();
 }
 
 function normalizeAiSearchCandidate(candidate) {
@@ -3329,7 +3254,7 @@ function normalizeAiSearchCandidate(candidate) {
 }
 
 async function discoverAiEditorialSearchCandidates(recentTopics = []) {
-  if (EDITORIAL_AI_SEARCH_DISABLED || !OPENAI_API_KEY) return [];
+  if (EDITORIAL_AI_SEARCH_DISABLED || !hasClaudeKey()) return [];
   const recentContext = recentTopics.slice(0, 25).map((topic, index) => `${index + 1}. ${editorialTopicText(topic)}`).join('\n') || 'Sin temas recientes.';
   const today = new Intl.DateTimeFormat('es-ES', {
     dateStyle: 'full',
@@ -3367,30 +3292,14 @@ Devuelve solo JSON:
 `;
 
   try {
-    const response = await fetchOpenAiWithRetry('busca editorial assistida', 'https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: OPENAI_SEARCH_MODEL,
-        reasoning: { effort: OPENAI_SEARCH_REASONING_EFFORT },
-        input: prompt,
-        tools: [{ type: 'web_search', search_context_size: 'low' }],
-        tool_choice: 'auto',
-        max_output_tokens: 1800,
-      }),
-    }, OPENAI_TEXT_RETRY_ATTEMPTS);
-    const payload = await response.json();
-    const text = extractResponsesText(payload);
-    let parsed = {};
-    try {
-      parsed = JSON.parse(text || '{}');
-    } catch {
-      const jsonText = extractFirstJsonObject(text);
-      parsed = jsonText ? JSON.parse(jsonText) : {};
-    }
+    const text = await askClaude({
+      label: 'busca editorial assistida',
+      tier: 'light',
+      content: prompt,
+      webSearch: true,
+      maxTokens: 12000,
+    });
+    const parsed = parseSearchJson(text);
     const candidates = (Array.isArray(parsed?.candidates) ? parsed.candidates : [])
       .map(normalizeAiSearchCandidate)
       .filter(Boolean);
@@ -3401,19 +3310,19 @@ Devuelve solo JSON:
       seen.add(url);
       return true;
     }).slice(0, 10);
-    console.log(`Busca GPT/web encontrou ${unique.length} candidato(s) complementar(es).`);
+    console.log(`Busca Claude/web encontrou ${unique.length} candidato(s) complementar(es).`);
     for (const item of unique.slice(0, 5)) {
-      console.log(`Busca GPT/web: ${item.territory} - ${item.title} (${item.sourceName})`);
+      console.log(`Busca Claude/web: ${item.territory} - ${item.title} (${item.sourceName})`);
     }
     return unique;
   } catch (error) {
-    console.warn(`Busca GPT/web indisponível; seguindo apenas com fontes monitoradas: ${error.message}`);
+    console.warn(`Busca Claude/web indisponível; seguindo apenas com fontes monitoradas: ${error.message}`);
     return [];
   }
 }
 
 async function discoverManualAiSecondarySources(researchItem) {
-  if (EDITORIAL_AI_SEARCH_DISABLED || !OPENAI_API_KEY) return [];
+  if (EDITORIAL_AI_SEARCH_DISABLED || !hasClaudeKey()) return [];
   const title = cleanMarkdownLabel(researchItem?.sourceTitle || researchItem?.title || '', '').slice(0, 220);
   const summary = cleanMarkdownLabel(researchItem?.sourceDescription || researchItem?.description || '', '').slice(0, 600);
   if (!title && !summary) return [];
@@ -3450,30 +3359,14 @@ Devuelve solo JSON:
 `;
 
   try {
-    const response = await fetchOpenAiWithRetry('busca web da pauta manual', 'https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: OPENAI_SEARCH_MODEL,
-        reasoning: { effort: OPENAI_SEARCH_REASONING_EFFORT },
-        input: prompt,
-        tools: [{ type: 'web_search', search_context_size: 'low' }],
-        tool_choice: 'auto',
-        max_output_tokens: 1200,
-      }),
-    }, OPENAI_TEXT_RETRY_ATTEMPTS);
-    const payload = await response.json();
-    const text = extractResponsesText(payload);
-    let parsed = {};
-    try {
-      parsed = JSON.parse(text || '{}');
-    } catch {
-      const jsonText = extractFirstJsonObject(text);
-      parsed = jsonText ? JSON.parse(jsonText) : {};
-    }
+    const text = await askClaude({
+      label: 'busca web da pauta manual',
+      tier: 'light',
+      content: prompt,
+      webSearch: true,
+      maxTokens: 12000,
+    });
+    const parsed = parseSearchJson(text);
     const candidates = (Array.isArray(parsed?.candidates) ? parsed.candidates : [])
       .map(normalizeAiSearchCandidate)
       .filter(Boolean)
@@ -3486,13 +3379,13 @@ Devuelve solo JSON:
     });
     const unique = dedupeAndRankResearchItems(matching).slice(0, 4);
     if (unique.length) {
-      console.log(`Busca GPT/web da pauta manual encontrou ${unique.length} fonte(s) direta(s): ${unique.map((item) => item.title).join(' | ').slice(0, 700)}`);
+      console.log(`Busca Claude/web da pauta manual encontrou ${unique.length} fonte(s) direta(s): ${unique.map((item) => item.title).join(' | ').slice(0, 700)}`);
     } else {
-      console.log('Busca GPT/web da pauta manual não encontrou fonte pública direta compatível.');
+      console.log('Busca Claude/web da pauta manual não encontrou fonte pública direta compatível.');
     }
     return unique;
   } catch (error) {
-    console.warn(`Busca GPT/web da pauta manual indisponível: ${error.message}`);
+    console.warn(`Busca Claude/web da pauta manual indisponível: ${error.message}`);
     return [];
   }
 }
@@ -3795,27 +3688,18 @@ function shouldForceSuggestionGeneration(suggestion) {
 }
 
 async function generateExplicitSuggestionArticle(items, internalLinks = [], recentTopics = [], skipReason = '') {
-  if (!OPENAI_API_KEY) throw new Error('OPENAI_API_KEY ausente.');
+  if (!hasClaudeKey()) throw new Error('ANTHROPIC_API_KEY ausente.');
   const basePrompt = buildEditorialPrompt(items, internalLinks, recentTopics);
   const anchorItem = items[0] || {};
   let rejectionFeedback = '';
   let rejectionReason = '';
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const response = await fetchOpenAiWithRetry('texto factual forzado', 'https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: OPENAI_CHAT_MODEL,
-        reasoning_effort: OPENAI_TEXT_REASONING_EFFORT,
-        messages: [
-          { role: 'system', content: 'Eres redactor de AS Noticias. Responde solo JSON válido de artículo. Esta generación fue solicitada explícitamente por un editor, así que no devuelvas skip por valoración editorial de oportunidad.' },
-          {
-            role: 'user',
-            content: `${basePrompt}
+    const article = await askClaudeJson({
+      label: 'texto factual forzado',
+      system: 'Eres redactor de AS Noticias. Responde solo JSON válido de artículo, sin markdown. Esta generación fue solicitada explícitamente por un editor, así que no devuelvas skip por valoración editorial de oportunidad.',
+      maxTokens: 32000,
+      content: `${basePrompt}
 
 GENERACIÓN EXPLÍCITA DEL EDITOR
 El editor ha pulsado generar en este card. La pauta 1 es obligatoria como asunto principal.
@@ -3833,13 +3717,7 @@ Reglas específicas:
 - Devuelve exclusivamente el JSON completo del artículo, con content, SEO, fuentes y metadatos visuales. No incluyas campo skip.
 
 ${rejectionFeedback}`.trim(),
-          },
-        ],
-        response_format: { type: 'json_object' },
-      }),
-    }, OPENAI_TEXT_RETRY_ATTEMPTS);
-    const payload = await response.json();
-    const article = JSON.parse(payload.choices?.[0]?.message?.content || '{}');
+    });
     if (article?.skip === true) {
       rejectionReason = `explicit_generation_returned_skip:${cleanMarkdownLabel(article.skipReason || article.reason || '', '').slice(0, 160)}`;
       rejectionFeedback = `La respuesta anterior volvió a devolver skip. No puedes devolver skip en una generación solicitada explícitamente por el editor. Redacta el artículo con cautela y atribución.`;
@@ -3869,7 +3747,7 @@ ${rejectionFeedback}`.trim(),
 }
 
 async function generateArticle(items, internalLinks = [], recentTopics = []) {
-  if (!OPENAI_API_KEY) throw new Error('OPENAI_API_KEY ausente.');
+  if (!hasClaudeKey()) throw new Error('ANTHROPIC_API_KEY ausente.');
   const basePrompt = buildEditorialPrompt(items, internalLinks, recentTopics);
   const anchorItem = items[0] || {};
   const anchorHasPublicFactualBase = hasLinkedPublicFactualBase(anchorItem);
@@ -3877,29 +3755,14 @@ async function generateArticle(items, internalLinks = [], recentTopics = []) {
   let rejectionReason = '';
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const response = await fetchOpenAiWithRetry('texto', 'https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: OPENAI_CHAT_MODEL,
-        reasoning_effort: OPENAI_TEXT_REASONING_EFFORT,
-        messages: [
-          { role: 'system', content: 'Escreva como uma redação do AS Noticias em espanhol da Espanha, respeitando o território real da pauta âncora. O portal cobre Archena e pueblos do entorno, mas também Región de Murcia, Murcia, España e Europa quando a pauta justificar, sem forçar menções locais não sustentadas pelas fontes.' },
-          {
-            role: 'user',
-            content: rejectionFeedback
-              ? `${basePrompt}\n\n${rejectionFeedback}`
-              : basePrompt,
-          },
-        ],
-        response_format: { type: 'json_object' },
-      }),
-    }, OPENAI_TEXT_RETRY_ATTEMPTS);
-    const payload = await response.json();
-    const article = JSON.parse(payload.choices?.[0]?.message?.content || '{}');
+    const article = await askClaudeJson({
+      label: 'texto',
+      system: 'Escreva como uma redação do AS Noticias em espanhol da Espanha, respeitando o território real da pauta âncora. O portal cobre Archena e pueblos do entorno, mas também Región de Murcia, Murcia, España e Europa quando a pauta justificar, sem forçar menções locais não sustentadas pelas fontes. Responda apenas com o objeto JSON pedido, sem markdown.',
+      maxTokens: 32000,
+      content: rejectionFeedback
+        ? `${basePrompt}\n\n${rejectionFeedback}`
+        : basePrompt,
+    });
     if (article?.skip === true) {
       const skipReason = cleanMarkdownLabel(article.skipReason || article.reason || '', '');
       if (anchorHasPublicFactualBase && isSoftFactualSkipReason(skipReason) && attempt < 2) {
@@ -3933,7 +3796,7 @@ async function generateArticle(items, internalLinks = [], recentTopics = []) {
 }
 
 async function generateManualVisualArticle(researchItem, internalLinks = []) {
-  if (!OPENAI_API_KEY) throw new Error('OPENAI_API_KEY ausente.');
+  if (!hasClaudeKey()) throw new Error('ANTHROPIC_API_KEY ausente.');
   const internalContext = internalLinks.length
     ? internalLinks.map((item, index) => `${index + 1}. ${item.title}\nURL: ${item.url}\nCategoria: ${item.category || 'portal'}`).join('\n\n')
     : 'Nenhuma matéria interna disponível ainda.';
@@ -3996,24 +3859,12 @@ Retorne somente JSON válido:
   let rejectionFeedback = '';
   let rejectionReason = '';
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const response = await fetchOpenAiWithRetry('texto pauta manual visual', 'https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: OPENAI_CHAT_MODEL,
-        reasoning_effort: OPENAI_TEXT_REASONING_EFFORT,
-        messages: [
-          { role: 'system', content: 'Escreva como uma redação local do AS Noticias em espanhol da Espanha. Retorne apenas JSON válido.' },
-          { role: 'user', content: rejectionFeedback ? `${prompt}\n\n${rejectionFeedback}` : prompt },
-        ],
-        response_format: { type: 'json_object' },
-      }),
-    }, OPENAI_TEXT_RETRY_ATTEMPTS);
-    const payload = await response.json();
-    const article = JSON.parse(payload.choices?.[0]?.message?.content || '{}');
+    const article = await askClaudeJson({
+      label: 'texto pauta manual visual',
+      system: 'Escreva como uma redação local do AS Noticias em espanhol da Espanha. Retorne apenas JSON válido, sem markdown.',
+      maxTokens: 32000,
+      content: rejectionFeedback ? `${prompt}\n\n${rejectionFeedback}` : prompt,
+    });
     const scriptIssue = findArticleSpanishTextScriptIssue(article);
     if (!scriptIssue) return article;
     rejectionReason = `caracteres no latinos em ${scriptIssue.field}`;
@@ -4024,46 +3875,23 @@ Retorne somente JSON válido:
 
 async function describeManualSuggestionImage(imageUrl, userPrompt = '') {
   const normalizedImageUrl = normalizePublicUrl(imageUrl);
-  if (!OPENAI_API_KEY || !normalizedImageUrl) return '';
+  if (!hasClaudeKey() || !normalizedImageUrl) return '';
   if (!isSupabasePostImageUrl(normalizedImageUrl) && !/^https?:\/\/\S+\.(?:jpe?g|png|webp)(?:[?#].*)?$/i.test(normalizedImageUrl)) return '';
 
   try {
-    const response = await fetchOpenAiWithRetry('visão da pauta manual', 'https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: OPENAI_CHAT_MODEL,
-        reasoning_effort: OPENAI_TEXT_REASONING_EFFORT,
-        messages: [
-          {
-            role: 'system',
-            content: 'Extraia fatos jornalísticos verificáveis de uma imagem anexada por uma redação local. Não invente nada. Se for cartaz/arte, faça OCR dos dados principais.',
-          },
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'text',
-                text: `Prompt do usuário: ${userPrompt || 'sem prompt adicional'}\n\nDescreva em espanhol da Espanha, de forma objetiva, os fatos extraídos da imagem: tipo de evento/notícia, data, hora, local, cidade, pessoas citadas, organização, acesso/preço, contexto útil e qualquer texto legível. Termine indicando se há pauta factual concreta.`,
-              },
-              {
-                type: 'image_url',
-                image_url: {
-                  url: normalizedImageUrl,
-                  detail: 'high',
-                },
-              },
-            ],
-          },
-        ],
-      }),
-    }, OPENAI_TEXT_RETRY_ATTEMPTS);
-
-    const payload = await response.json();
-    return cleanMarkdownLabel(payload.choices?.[0]?.message?.content || '', 'Descripción visual de la pauta').slice(0, 2500);
+    const description = await askClaude({
+      label: 'visão da pauta manual',
+      system: 'Extraia fatos jornalísticos verificáveis de uma imagem anexada por uma redação local. Não invente nada. Se for cartaz/arte, faça OCR dos dados principais.',
+      maxTokens: 8000,
+      content: [
+        imageBlock(normalizedImageUrl),
+        {
+          type: 'text',
+          text: `Prompt do usuário: ${userPrompt || 'sem prompt adicional'}\n\nDescreva em espanhol da Espanha, de forma objetiva, os fatos extraídos da imagem: tipo de evento/notícia, data, hora, local, cidade, pessoas citadas, organização, acesso/preço, contexto útil e qualquer texto legível. Termine indicando se há pauta factual concreta.`,
+        },
+      ],
+    });
+    return cleanMarkdownLabel(description || '', 'Descripción visual de la pauta').slice(0, 2500);
   } catch (error) {
     console.warn(`Falha ao descrever imagem da pauta manual: ${error.message}`);
     return '';
@@ -4521,7 +4349,7 @@ function normalizeAiPublicVisualCandidate(candidate = {}) {
 }
 
 async function discoverAiPublicVisualCandidates(article = {}, researchItems = [], usedCoverImageKeys = new Set()) {
-  if (EDITORIAL_AI_SEARCH_DISABLED || !OPENAI_API_KEY) return [];
+  if (EDITORIAL_AI_SEARCH_DISABLED || !hasClaudeKey()) return [];
   const title = cleanMarkdownLabel(article.title || '', '').slice(0, 220);
   const summary = cleanMarkdownLabel(article.summary || article.subtitle || '', '').slice(0, 520);
   if (!title && !summary) return [];
@@ -4572,30 +4400,14 @@ Devuelve solo JSON:
 `;
 
   try {
-    const response = await fetchOpenAiWithRetry('busca visual pública assistida', 'https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: OPENAI_SEARCH_MODEL,
-        reasoning: { effort: OPENAI_SEARCH_REASONING_EFFORT },
-        input: prompt,
-        tools: [{ type: 'web_search', search_context_size: 'low' }],
-        tool_choice: 'auto',
-        max_output_tokens: 1500,
-      }),
-    }, 1);
-    const payload = await response.json();
-    const text = extractResponsesText(payload);
-    let parsed = {};
-    try {
-      parsed = JSON.parse(text || '{}');
-    } catch {
-      const jsonText = extractFirstJsonObject(text);
-      parsed = jsonText ? JSON.parse(jsonText) : {};
-    }
+    const text = await askClaude({
+      label: 'busca visual pública assistida',
+      tier: 'light',
+      content: prompt,
+      webSearch: true,
+      maxTokens: 12000,
+    });
+    const parsed = parseSearchJson(text);
     const normalizedCandidates = (Array.isArray(parsed?.candidates) ? parsed.candidates : [])
       .map(normalizeAiPublicVisualCandidate)
       .filter(Boolean)
@@ -4814,16 +4626,6 @@ async function buildReferenceImageInputs(referenceImages = []) {
   return inputs;
 }
 
-function extractResponseText(payload) {
-  if (typeof payload?.output_text === 'string') return payload.output_text;
-  if (!Array.isArray(payload?.output)) return '';
-  return payload.output
-    .flatMap((item) => Array.isArray(item?.content) ? item.content : [])
-    .map((part) => part?.text || part?.output_text || '')
-    .filter(Boolean)
-    .join('\n')
-    .trim();
-}
 
 async function validateCoverPixelGeometry(buffer) {
   try {
@@ -4839,7 +4641,7 @@ async function validateCoverPixelGeometry(buffer) {
 }
 
 async function validateCoverBufferForSocialCrops(buffer, article) {
-  if (!OPENAI_API_KEY || !Buffer.isBuffer(buffer) || buffer.length < 1024) {
+  if (!hasClaudeKey() || !Buffer.isBuffer(buffer) || buffer.length < 1024) {
     return { ok: false, reason: 'qa_unavailable' };
   }
 
@@ -4849,7 +4651,7 @@ async function validateCoverBufferForSocialCrops(buffer, article) {
   try {
     for (const [label,width,height] of [['Web 16:9',768,432],['Feed 4:5',480,600],['Stories 9:16',360,640]]) {
       const preview = await sharp(buffer).rotate().resize(width,height,{fit:'cover',position:'center'}).jpeg({quality:82}).toBuffer();
-      previews.push({type:'input_text',text:label},{type:'input_image',image_url:`data:image/jpeg;base64,${preview.toString('base64')}`,detail:'high'});
+      previews.push({type:'text',text:label},jpegImageBlock(preview));
     }
   } catch (error) {
     console.warn(`Falha ao preparar QA visual da capa: ${error.message}`);
@@ -4878,28 +4680,14 @@ Devuelve solo JSON:
 `.trim();
 
   try {
-    const response = await fetchOpenAiWithRetry('QA visual de portada social-safe', 'https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: OPENAI_CHAT_MODEL,
-        reasoning: { effort: OPENAI_TEXT_REASONING_EFFORT },
-        input: [{
-          role: 'user',
-          content: [
-            { type: 'input_text', text: prompt },
-            ...previews,
-          ],
-        }],
-      }),
-    }, 1);
-    const payload = await response.json();
-    const text = extractResponseText(payload);
-    const match = text.match(/\{[\s\S]*\}/);
-    const parsed = match ? JSON.parse(match[0]) : JSON.parse(text);
+    const parsed = await askClaudeJson({
+      label: 'QA visual de portada social-safe',
+      maxTokens: 8000,
+      content: [
+        { type: 'text', text: prompt },
+        ...previews,
+      ],
+    });
     return {
       ok: parsed?.ok === true,
       reason: String(parsed?.reason || 'QA visual rechazó la portada.').slice(0, 280),
@@ -4916,7 +4704,7 @@ async function validateRawCoverCandidateRelevance(candidate = {}, article = {}) 
   if (candidateHasVisualDomainMismatch(candidate, article)) {
     return { ok: false, reason: 'La URL, archivo o leyenda de la imagen apunta a otro tema visual que no coincide con la noticia.' };
   }
-  if (!OPENAI_API_KEY) return { ok: false, reason: 'semantic_qa_unavailable' };
+  if (!hasClaudeKey()) return { ok: false, reason: 'semantic_qa_unavailable' };
 
   let previewBuffer;
   try {
@@ -4979,32 +4767,14 @@ Devuelve solo JSON:
 `.trim();
 
   try {
-    const response = await fetchOpenAiWithRetry('QA semântico de imagem de capa', 'https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: OPENAI_CHAT_MODEL,
-        reasoning: { effort: OPENAI_TEXT_REASONING_EFFORT },
-        input: [{
-          role: 'user',
-          content: [
-            { type: 'input_text', text: prompt },
-            {
-              type: 'input_image',
-              image_url: `data:image/jpeg;base64,${previewBuffer.toString('base64')}`,
-              detail: 'low',
-            },
-          ],
-        }],
-      }),
-    }, 1);
-    const payload = await response.json();
-    const text = extractResponseText(payload);
-    const match = text.match(/\{[\s\S]*\}/);
-    const parsed = match ? JSON.parse(match[0]) : JSON.parse(text);
+    const parsed = await askClaudeJson({
+      label: 'QA semântico de imagem de capa',
+      maxTokens: 8000,
+      content: [
+        jpegImageBlock(previewBuffer),
+        { type: 'text', text: prompt },
+      ],
+    });
     return assessVisualCandidate(candidate, parsed);
   } catch (error) {
     console.warn(`QA semântico de capa indisponível: ${error.message}`);
@@ -5013,19 +4783,20 @@ Devuelve solo JSON:
 }
 
 async function validateEditedPhotoFidelity(referenceInputs, editedBuffer, article) {
-  if (!OPENAI_API_KEY || referenceInputs.length !== 1 || !Buffer.isBuffer(editedBuffer)) return false;
+  if (!hasClaudeKey() || referenceInputs.length !== 1 || !Buffer.isBuffer(editedBuffer)) return false;
   try {
     const preview = await sharp(editedBuffer).resize(1024, 1024, {fit:'inside'}).jpeg({quality:85}).toBuffer();
-    const response = await fetchOpenAiWithRetry('Fidelidade da fotografia editada', 'https://api.openai.com/v1/responses', {
-      method:'POST', headers:{Authorization:`Bearer ${OPENAI_API_KEY}`, 'Content-Type':'application/json'},
-      body:JSON.stringify({model:OPENAI_CHAT_MODEL, reasoning:{effort:OPENAI_TEXT_REASONING_EFFORT}, input:[{role:'user',content:[
-        {type:'input_text',text:`Compara la foto original (primera imagen) con su edición (segunda) para ${article.title || 'una noticia'}. Acepta SOLO la misma fotografía con cambios de encuadre, proporción, exposición, nitidez moderada o eliminación de textos y logos superpuestos. Puede ampliar fondo neutro, no inventar otra escena, personas, caras, objetos, uniformes, arquitectura, acción o evidencia. Rechaza cambios de identidad, caras reconstruidas, personas/objetos añadidos o suprimidos y alteraciones de logos físicos, señales, matrículas o texto real. No aceptes la retirada de una marca de autor o agencia. Si no puedes comprobar la fidelidad, rechaza. Responde únicamente {"ok":true|false,"reason":"motivo"}.`},
-        {type:'input_image',image_url:referenceInputs[0].imageUrl,detail:'high'},
-        {type:'input_image',image_url:`data:image/jpeg;base64,${preview.toString('base64')}`,detail:'high'},
-      ]}]}),
-    },1);
-    const text=extractResponseText(await response.json());
-    const result=JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || text);
+    const result = await askClaudeJson({
+      label: 'Fidelidade da fotografia editada',
+      maxTokens: 8000,
+      content: [
+        {type:'text',text:`Compara la foto original (primera imagen) con su edición (segunda) para ${article.title || 'una noticia'}. Acepta SOLO la misma fotografía con cambios de encuadre, proporción, exposición, nitidez moderada o eliminación de textos y logos superpuestos. Puede ampliar fondo neutro, no inventar otra escena, personas, caras, objetos, uniformes, arquitectura, acción o evidencia. Rechaza cambios de identidad, caras reconstruidas, personas/objetos añadidos o suprimidos y alteraciones de logos físicos, señales, matrículas o texto real. No aceptes la retirada de una marca de autor o agencia. Si no puedes comprobar la fidelidad, rechaza. Responde únicamente {"ok":true|false,"reason":"motivo"}.`},
+        {type:'text',text:'Foto original:'},
+        imageBlock(referenceInputs[0].imageUrl),
+        {type:'text',text:'Edición:'},
+        jpegImageBlock(preview),
+      ],
+    });
     if(result.ok!==true)console.warn(`Edição rejeitada por fidelidade: ${result.reason || 'sem confirmação'}`);
     return result.ok===true;
   } catch(error) {
@@ -5705,22 +5476,14 @@ function articleRequiresConcreteCoverBeforeAi(article = {}) {
 }
 
 async function buildPexelsCoverQueries(article = {}) {
-  if (!OPENAI_API_KEY) return [];
-  const response = await fetchOpenAiWithRetry('Termos para fotografia real de recurso', 'https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {Authorization: `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      model: OPENAI_SEARCH_MODEL,
-      reasoning_effort: OPENAI_SEARCH_REASONING_EFFORT,
-      response_format: {type: 'json_object'},
-      messages: [
-        {role: 'system', content: VISUAL_SEARCH_INSTRUCTIONS},
-        {role: 'user', content: JSON.stringify({title:article.title,summary:article.summary,subtitle:article.subtitle})},
-      ],
-    }),
-  }, OPENAI_TEXT_RETRY_ATTEMPTS);
-  const payload = await response.json();
-  const result = JSON.parse(payload.choices?.[0]?.message?.content || '{}');
+  if (!hasClaudeKey()) return [];
+  const result = await askClaudeJson({
+    label: 'Termos para fotografia real de recurso',
+    tier: 'light',
+    system: `${VISUAL_SEARCH_INSTRUCTIONS}\nResponde solo JSON válido, sin markdown.`,
+    content: JSON.stringify({title:article.title,summary:article.summary,subtitle:article.subtitle}),
+    maxTokens: 4000,
+  });
   return [...new Set((Array.isArray(result.queries) ? result.queries : [])
     .filter(query => typeof query === 'string')
     .map(query => query.replace(/\s+/g, ' ').trim())
@@ -7269,7 +7032,7 @@ async function normalizeArticle(article, researchItems, internalLinks = [], used
       visualProvenance: coverImage.provenance || {},
       coverSelectionTrace: coverImage.selectionTrace || [],
       generatedAt: new Date().toISOString(),
-      model: OPENAI_CHAT_MODEL,
+      model: CLAUDE_MODEL,
       imageModel: coverWasGenerated ? OPENAI_IMAGE_MODEL : null,
       imageMainModel: coverWasGenerated ? OPENAI_IMAGE_MAIN_MODEL : null,
       imageSize: coverWasGenerated ? OPENAI_IMAGE_SIZE : null,
@@ -8341,7 +8104,7 @@ async function main() {
           // The downstream publisher and reach auditor consume one manifest per run.
           if (result.post?.id) return;
         } catch (error) {
-          if (isOpenAiQuotaError(error)) throw error;
+          if (isAiQuotaError(error)) throw error;
           const detail = String(error?.message || error || 'unknown_error').replace(/\s+/g, ' ').trim().slice(0, 360);
           const reason = `automated_arrival_item_failed:${detail || 'unknown_error'}`;
           console.error(`Falha isolada na pauta de chegada automatica ${suggestion.id}: ${detail || 'sem detalhes'}`);
@@ -8433,9 +8196,9 @@ async function main() {
     console.log(`Nenhuma tentativa gerou materia publicavel sem duplicar ou usar capa fraca. Motivo final: ${lastSkipReason}`);
     await writeSkippedManifest(lastSkipReason);
   } catch (error) {
-    if (!isOpenAiQuotaError(error)) throw error;
-    console.warn(`OpenAI sem saldo/quota para gerar conteúdo agora. Automação marcada como pulada: ${error.message}`);
-    await writeSkippedManifest('openai_quota_exhausted');
+    if (!isAiQuotaError(error)) throw error;
+    console.warn(`Claude sem saldo/limite de gasto para gerar conteúdo agora. Automação marcada como pulada: ${error.message}`);
+    await writeSkippedManifest('ai_quota_exhausted');
   } finally {
     await pool.end();
   }

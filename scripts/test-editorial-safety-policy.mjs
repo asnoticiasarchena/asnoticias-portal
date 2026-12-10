@@ -24,7 +24,7 @@ function context(source, names, globals = {}) {
 }
 
 const cover = context(generator, ['generateImage', 'validateCoverBufferForSocialCrops'], {
-  OPENAI_API_KEY: '', process: { env: { ASNOTICIAS_ALLOW_AI_IMAGES: '1' } },
+  OPENAI_API_KEY: '', hasClaudeKey: () => false, process: { env: { ASNOTICIAS_ALLOW_AI_IMAGES: '1' } },
 });
 assert.equal(await cover.generateImage({imagePrompt:'invent a factory'}, []), '');
 assert.equal(await cover.generateImage({imagePrompt:'invent a factory'}, [{url:'https://example.org/photo.jpg'}]), '');
@@ -54,14 +54,14 @@ const editInputs=context(generator,['buildReferenceImageInputs'],{
 });
 assert.equal((await editInputs.buildReferenceImageInputs([{url:'https://example.org/captura-photo-thumbnail.jpg',caption:'Foto con texto sobreimpreso'}])).length,1);
 const cropSizes=[];
-const crops=context(generator,['validateCoverBufferForSocialCrops','extractResponseText'],{
-  OPENAI_API_KEY:'test',OPENAI_CHAT_MODEL:'test',OPENAI_TEXT_REASONING_EFFORT:'low',
+const crops=context(generator,['validateCoverBufferForSocialCrops'],{
+  hasClaudeKey:()=>true,jpegImageBlock:buffer=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:buffer.toString('base64')}}),
   validateCoverPixelGeometry:async()=>({ok:true}),
   sharp:()=>{const image={rotate:()=>image,resize:(w,h)=>{cropSizes.push([w,h]);return image;},jpeg:()=>image,toBuffer:async()=>Buffer.alloc(2048)};return image;},
-  fetchOpenAiWithRetry:async(_,url,request)=>{
-    const images=JSON.parse(request.body).input[0].content.filter(c=>c.type==='input_image');
+  askClaudeJson:async(options)=>{
+    const images=options.content.filter(c=>c.type==='image');
     assert.equal(images.length,3,'Visual QA receives three actual crops');
-    return {json:async()=>({output_text:'{"ok":true,"reason":"subject preserved"}'})};
+    return {ok:true,reason:'subject preserved'};
   },
 });
 assert((await crops.validateCoverBufferForSocialCrops(Buffer.alloc(2048),{title:'Test'})).ok);
@@ -156,14 +156,14 @@ assert.equal(needsRepair.repairable,true);
 
 // Exercise the actual semantic-QA parser, not just a resolver stub returning false.
 let semanticVerdict=stockVerdict;
-const semantic=context(generator,['validateRawCoverCandidateRelevance','extractResponseText'],{
-  OPENAI_API_KEY:'test',OPENAI_CHAT_MODEL:'test',OPENAI_TEXT_REASONING_EFFORT:'low',
+const semantic=context(generator,['validateRawCoverCandidateRelevance'],{
+  hasClaudeKey:()=>true,jpegImageBlock:()=>({type:'image'}),
   PORTAL_ORIGIN:'https://asnoticias.es',EDITORIAL_USER_AGENT:'test',
   VISUAL_COVER_INSTRUCTIONS:editorialPolicy.VISUAL_COVER_INSTRUCTIONS,assessVisualCandidate:editorialPolicy.assessVisualCandidate,
   isManualRequestedCoverCandidate:()=>false,candidateHasVisualDomainMismatch:()=>false,normalizePublicUrl:v=>v||'',
   fetchWithTimeout:async()=>({ok:true,headers:new Map([['content-type','image/jpeg']]),arrayBuffer:async()=>Buffer.alloc(2048)}),
   sharp:()=>{const im={rotate:()=>im,resize:()=>im,jpeg:()=>im,toBuffer:async()=>Buffer.alloc(2048)};return im;},
-  fetchOpenAiWithRetry:async()=>({json:async()=>({output_text:JSON.stringify(semanticVerdict)})}),
+  askClaudeJson:async()=>semanticVerdict,
 });
 assert.equal((await semantic.validateRawCoverCandidateRelevance(stockCandidate,{title:'Ceutí acuerda con Caslino d\'Erba impulsar encuentros culturales, deportivos y juveniles'})).ok,false);
 semanticVerdict={...stockVerdict,identifiablePeople:false,visualEvidence:'Flags of Spain and Italy'};
