@@ -1,0 +1,44 @@
+name: AS Noticias Reach Report
+
+# Read-only: reach decision and social delivery of the latest posts.
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Quantas matérias mais recentes (até 500)'
+        required: false
+        default: '100'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Gerar relatório de distribuição
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          REPORT_LIMIT: ${{ github.event.inputs.limit }}
+        run: node scripts/report-reach-distribution.mjs
+
+      - name: Anexar relatório
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-alcance-${{ github.run_id }}
+          path: .asnoticias-portal/report/
+          retention-days: 7
