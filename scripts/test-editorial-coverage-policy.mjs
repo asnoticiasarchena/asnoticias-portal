@@ -128,4 +128,11 @@ assert.equal((await reachWith({textMatch:policePost,verdict:newVerdict})).decisi
 assert.equal((await reachWith({textMatch:null,verdict:dupVerdict('bridge-1')})).decision,'review','Claude alone sends the post to an editor');
 assert.equal((await reachWith({textMatch:policePost,verdict:dupVerdict('bridge-1')})).decision,'review','Checks naming different posts do not archive');
 assert.equal((await reachWith({textMatch:footbridgeEarlier,fail:true})).decision,'defer','No comparison available: retry later, do not archive');
+// Automatic featured is capped per day; the rest go out as normal.
+const capCtx=vm.createContext({});
+vm.runInContext(extract(auditor,'applyFeaturedDailyCap'),capCtx);
+assert.equal(capCtx.applyFeaturedDailyCap('featured',2,3),'featured');
+assert.equal(capCtx.applyFeaturedDailyCap('featured',3,3),'normal','Daily featured cap');
+assert.equal(capCtx.applyFeaturedDailyCap('breaking',9,3),'breaking','Urgent is never capped');
+assert(extract(auditor,'applyDecision').includes('applyFeaturedDailyCap'));
 console.log('PASS: subject-ranked history, body evidence, validated update/new decisions, triage and pre-distribution gates.');

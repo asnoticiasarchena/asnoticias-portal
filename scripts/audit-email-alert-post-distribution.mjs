@@ -295,7 +295,7 @@ function parseJsonObject(value) {
   }
 }
 
-async function askClaudeForDecision(post, history = []) {
+async function askClaudeForDecision(post, history = [], now = new Date()) {
   if (!hasClaudeKey()) return null;
   const body = postText(post).slice(0, 6500);
   const text = await askClaude({
@@ -305,7 +305,7 @@ async function askClaudeForDecision(post, history = []) {
     content: `${REACH_RUBRIC}
 ${COVERAGE_REVIEW_INSTRUCTIONS}
 
-Hora actual: ${new Date().toISOString()}
+Hora actual: ${now.toISOString()}
 Fecha de la fuente: ${post.editorial_meta?.sourcePublishedAt || 'desconocida'}
 
 Noticia:
@@ -534,13 +534,40 @@ async function ensurePriorityReel(pool, post) {
   return rows[0]?.id ? { suggestionId: rows[0].id, automatic: true } : { skipped: 'not_eligible' };
 }
 
+// Featured means feed art, Facebook, LinkedIn, push and email. A busy day (budget day, strikes)
+// can rate many posts impact 2, so automatic featured is capped per day; the rest go out as normal.
+const FEATURED_DAILY_MAX = Math.max(0, Number.parseInt(process.env.EDITORIAL_FEATURED_DAILY_MAX || '3', 10) || 0);
+
+function applyFeaturedDailyCap(decision, featuredToday, max) {
+  return decision === 'featured' && featuredToday >= max ? 'normal' : decision;
+}
+
+async function countAutomaticFeaturedToday(pool, postId) {
+  const { rows } = await pool.query(`
+    select count(*)::int as total
+    from public.posts
+    where id <> $1
+      and deleted_at is null
+      and editorial_meta->'distributionAudit'->>'decision' = 'featured'
+      and (editorial_meta->'distributionAudit'->>'auditedAt')::timestamptz
+        >= (date_trunc('day', now() at time zone 'Europe/Madrid') at time zone 'Europe/Madrid')
+  `, [postId]);
+  return rows[0]?.total || 0;
+}
+
 async function applyDecision(pool, post, decision) {
   if (decision.decision === 'defer') {
     return {updated: post, queued: 0, notified: {skipped: 'coverage_comparison_pending'}};
   }
-  const finalDecision = decision.assessment
+  const classified = decision.assessment
     ? classifyEditorialReach(decision.assessment, post).decision
     : decision.decision;
+  const finalDecision = classified === 'featured'
+    ? applyFeaturedDailyCap(classified, await countAutomaticFeaturedToday(pool, post.id), FEATURED_DAILY_MAX)
+    : classified;
+  if (finalDecision !== classified) {
+    console.log(`Destaque automático: limite de ${FEATURED_DAILY_MAX} por dia atingido; matéria sai como normal.`);
+  }
   const channels = channelsForDecision(finalDecision);
   const nextStatus = finalDecision === 'archive' ? 'archived' : finalDecision === 'review' ? 'pending_review' : post.status;
   const nextMeta = {
@@ -557,6 +584,7 @@ async function applyDecision(pool, post, decision) {
       ...((post.editorial_meta || {}).distributionAudit || {}),
       status: 'completed',
       decision: finalDecision,
+      ...(finalDecision !== classified ? { downgradedFrom: classified } : {}),
       reason: decision.reason || '',
       confidence: Number.isFinite(decision.confidence) ? decision.confidence : null,
       assessment: decision.assessment || null,
@@ -616,7 +644,42 @@ async function applyDecision(pool, post, decision) {
   return { updated, queued, notified, reel };
 }
 
+// Read-only check of the reach rubric on posts already published: scores each one as if it
+// were being audited at its publication time, prints the decision and writes nothing.
+async function evaluateWithoutWriting(ids) {
+  const pool = getPool();
+  const client = await pool.connect();
+  const lines = ['| Antes | Agora | Notas (útil/impacto/novo/urgência) | Matéria |', '|---|---|---|---|'];
+  try {
+    await client.query('begin read only');
+    for (const id of ids) {
+      const post = await loadPost(client, id);
+      if (!post) { console.log(`Avaliação: ${id} não encontrado.`); continue; }
+      const at = new Date(post.published_at || post.created_at);
+      const assessment = await askClaudeForDecision(post, [], at).catch((error) => {
+        console.log(`Avaliação: ${post.title}: ${error.message || error}`);
+        return null;
+      });
+      if (!assessment) continue;
+      const now = classifyEditorialReach(assessment, post, at.getTime()).decision;
+      const before = post.editorial_meta?.distributionAudit?.decision || '-';
+      const scores = `${assessment.utility}/${assessment.impact}/${assessment.novelty}/${assessment.urgency}${assessment.immediateEffect === true ? ' efeito imediato' : ''}`;
+      lines.push(`| ${before} | ${now} | ${scores} | ${String(post.title).replace(/\|/g, '/')} |`);
+      console.log(`${before} -> ${now} | ${scores} | ${post.title}`);
+    }
+  } finally {
+    await client.query('rollback').catch(() => {});
+    client.release();
+    await pool.end();
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, `## Avaliação da regra de alcance (sem gravar nada)\n\n${lines.join('\n')}\n`);
+  }
+}
+
 async function main() {
+  const dryRunIds = String(process.env.REACH_AUDIT_DRY_RUN_IDS || '').split(/[\s,]+/).filter(Boolean);
+  if (dryRunIds.length) return evaluateWithoutWriting(dryRunIds);
   const manifest = await readManifest().catch((error) => {
     if (error.code === 'ENOENT') return null;
     throw error;
