@@ -7,7 +7,13 @@ on:
     inputs:
       post_ids:
         description: 'IDs das matérias, separados por vírgula'
-        required: true
+        required: false
+        default: ''
+        type: string
+      limit:
+        description: 'Ou: as N matérias publicadas mais recentes (até 500)'
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -16,7 +22,7 @@ permissions:
 jobs:
   evaluate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,4 +41,19 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           REACH_AUDIT_DRY_RUN_IDS: ${{ github.event.inputs.post_ids }}
-        run: node scripts/audit-email-alert-post-distribution.mjs
+          REACH_AUDIT_DRY_RUN_LIMIT: ${{ github.event.inputs.limit }}
+        run: |
+          if [ -z "$REACH_AUDIT_DRY_RUN_IDS" ] && [ -z "$REACH_AUDIT_DRY_RUN_LIMIT" ]; then
+            echo "Informe post_ids ou limit." >&2
+            exit 1
+          fi
+          node scripts/audit-email-alert-post-distribution.mjs
+
+      - name: Anexar avaliação
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: avaliacao-alcance-${{ github.run_id }}
+          path: .asnoticias-portal/report/
+          retention-days: 7
+          if-no-files-found: ignore

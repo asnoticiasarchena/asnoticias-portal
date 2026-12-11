@@ -1,6 +1,6 @@
 // Runtime-independent editorial policy, shared by Actions and Edge Functions.
 export const EDITORIAL_POLICY = Object.freeze({
-  version: '2026-12-11.1',
+  version: '2026-12-12.1',
   timeZone: 'Europe/Madrid',
   sourceMaxAgeHours: 24,
   minimumScore: 50,
@@ -350,12 +350,29 @@ Escalas de 0 a 3:
 Incluye utilityEvidence, impactEvidence, noveltyEvidence y urgencyEvidence: datos breves presentes en el texto. Sin datos, puntúa 0. No inventes afectados, plazos, riesgos ni magnitudes.
 immediateEffect solo es true si hay un efecto inmediato concreto (evacuación, corte activo, retirada sanitaria urgente, cierre vigente, emergencia en curso o decisión excepcional con efecto ahora) o un suceso grave ocurrido en las últimas horas en la zona: muertos o heridos graves, choque con corte o atascos, incendio, tiroteo o apuñalamiento, hallazgo de un cadáver, huelga general con servicios afectados hoy, aviso naranja o rojo. Ni "alerta", ni "policía", ni una cifra grande bastan.
 Un boletín amarillo aislado, sin incidencias ni servicios afectados, no tiene por sí solo impacto 2 ni utilidad 2. Lluvia y tormenta de un mismo episodio son seguimiento, no novedades separadas. Las incidencias verificadas, cierres o aumentos de nivel sí pueden justificar nueva difusión.
+area: "zona" si el hecho ocurre en Archena, Valle de Ricote, Vega Media o Cieza o les afecta directamente (p. ej. aviso para la Vega del Segura); "region" solo si afecta a toda la Región a la vez (huelga general, aviso naranja o rojo para toda la Región, caída de un servicio regional); "fuera" si ocurre en otro municipio. Un suceso en un municipio concreto fuera de la zona (Murcia, Santomera, Corvera, Águilas, Lorca, Cartagena...) es "fuera", aunque sea grave.
 invalidReason queda vacío salvo problema claro: out_of_coverage, unsubstantiated, expired, cancelled o no_news_fact; explica la evidencia. Un acto celebrado hoy con balance útil NO está caducado; una cancelación nueva puede ser información útil.
 Ejemplos: actividad local con fecha y acceso = utilidad 1, novedad 2; nuevos agentes o convocatoria laboral municipal = utilidad 2, impacto 1; subvención rutinaria no es hito; gran infraestructura o logro cultural/deportivo excepcional local puede tener impacto 3 sin urgencia; evacuación activa recién anunciada = utilidad 3, impacto 3, urgencia 3.
 Sucesos de hoy en la zona: accidente con muertos o heridos graves = impacto 2 o 3, novedad 2, urgencia 3, immediateEffect true; choque con atascos o corte en la A-30 u otra carretera de la zona = utilidad 3, impacto 2, urgencia 3, immediateEffect true; muerte violenta o hallazgo de un cadáver = impacto 2, urgencia 3, immediateEffect true; incendio activo o ataque a bomberos o sanitarios = impacto 2, urgencia 3, immediateEffect true; huelga general con piquetes o servicios mínimos hoy = utilidad 2, impacto 2, urgencia 3, immediateEffect true. Un balance, una estadística o un juicio sobre sucesos pasados NO es urgente: urgencia 0 o 1.
 Impacto 2 significa que merece destacarse en redes: servicios o salud de muchos vecinos, dinero público relevante para el municipio, infraestructuras, resultados electorales, cierres, huelgas, sucesos. Una adjudicación de obra menor, una subvención rutinaria o una convocatoria de empleo municipal es útil (utilidad 2) pero de impacto 1.
 La ausencia de urgencia no hace silenciosa una noticia útil. No conviertas toda agenda o nota municipal en destacado.
-JSON: {"utility":0,"impact":0,"novelty":0,"urgency":0,"utilityEvidence":"","impactEvidence":"","noveltyEvidence":"","urgencyEvidence":"","immediateEffect":false,"invalidReason":"","reason":"justificación breve","confidence":0.0}`;
+JSON: {"utility":0,"impact":0,"novelty":0,"urgency":0,"utilityEvidence":"","impactEvidence":"","noveltyEvidence":"","urgencyEvidence":"","immediateEffect":false,"area":"zona","invalidReason":"","reason":"justificación breve","confidence":0.0}`;
+
+const stripAccents = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const COVERAGE_ZONE = [EDITORIAL_POLICY.coreTerritory, ...EDITORIAL_POLICY.pueblos, 'Valle de Ricote', 'Vega Media', 'Vega del Segura'];
+
+// Urgent means push, email, feed and video for every reader, so it is kept for events in the
+// covered towns or that hit the whole Region at once. Elsewhere a serious event is featured at most.
+export function inUrgentArea(assessment = {}, post = {}) {
+  if (assessment.area === 'region') return true;
+  const territory = stripAccents(post.editorial_meta?.territory).toLowerCase();
+  // Case-sensitive in the headline: "Blanca" or "Ojós" the town, not "blanca" or "ojos".
+  const headline = stripAccents(`${post.title || ''} ${post.subtitle || ''}`);
+  return COVERAGE_ZONE.some(place => {
+    const name = stripAccents(place);
+    return territory === name.toLowerCase() || new RegExp(`\\b${name}\\b`).test(headline);
+  });
+}
 
 export function classifyEditorialReach(assessment, post = {}, now = Date.now()) {
   const a = assessment || {};
@@ -371,7 +388,7 @@ export function classifyEditorialReach(assessment, post = {}, now = Date.now()) 
   const freshBreaking = Number.isFinite(age) && age >= 0 && age <= 12 * 60 * 60 * 1000;
   let decision;
   if (invalid) decision = 'archive';
-  else if (urgency === 3 && a.immediateEffect === true && impact >= 2 && novelty >= 2 && freshBreaking) decision = 'breaking';
+  else if (urgency === 3 && a.immediateEffect === true && impact >= 2 && novelty >= 2 && freshBreaking && inUrgentArea(a, post)) decision = 'breaking';
   // Impact 3 almost never happens, so featured (feed art) required it and nothing automatic reached the feed.
   else if (impact >= 2 && novelty >= 2) decision = 'featured';
   else if (utility >= 2 || impact >= 2) decision = 'normal';

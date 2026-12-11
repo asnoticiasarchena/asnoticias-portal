@@ -645,41 +645,98 @@ async function applyDecision(pool, post, decision) {
 }
 
 // Read-only check of the reach rubric on posts already published: scores each one as if it
-// were being audited at its publication time, prints the decision and writes nothing.
-async function evaluateWithoutWriting(ids) {
+// were being audited at its publication time (only earlier posts count as antecedents) and
+// writes nothing. REACH_AUDIT_DRY_RUN_IDS picks posts; REACH_AUDIT_DRY_RUN_LIMIT takes the latest N.
+async function evaluateWithoutWriting({ ids = [], limit = 0 }) {
   const pool = getPool();
   const client = await pool.connect();
-  const lines = ['| Antes | Agora | Notas (útil/impacto/novo/urgência) | Matéria |', '|---|---|---|---|'];
+  let posts = [];
+  let history = [];
   try {
     await client.query('begin read only');
-    for (const id of ids) {
-      const post = await loadPost(client, id);
-      if (!post) { console.log(`Avaliação: ${id} não encontrado.`); continue; }
-      const at = new Date(post.published_at || post.created_at);
-      const assessment = await askClaudeForDecision(post, [], at).catch((error) => {
-        console.log(`Avaliação: ${post.title}: ${error.message || error}`);
-        return null;
-      });
-      if (!assessment) continue;
-      const now = classifyEditorialReach(assessment, post, at.getTime()).decision;
-      const before = post.editorial_meta?.distributionAudit?.decision || '-';
-      const scores = `${assessment.utility}/${assessment.impact}/${assessment.novelty}/${assessment.urgency}${assessment.immediateEffect === true ? ' efeito imediato' : ''}`;
-      lines.push(`| ${before} | ${now} | ${scores} | ${String(post.title).replace(/\|/g, '/')} |`);
-      console.log(`${before} -> ${now} | ${scores} | ${post.title}`);
-    }
+    const columns = 'id, slug, title, subtitle, summary, content, category, tags, status, image_url, is_breaking, is_featured, published_at, created_at, deleted_at, editorial_meta';
+    posts = ids.length
+      ? (await client.query(`select ${columns} from public.posts where id = any($1::uuid[])`, [ids])).rows
+      : (await client.query(`select ${columns} from public.posts
+          where status = 'published'::public.post_status and deleted_at is null
+          order by published_at desc limit $1`, [Math.min(500, Math.max(1, limit))])).rows;
+    const earliest = posts.reduce((min, post) => Math.min(min, Date.parse(post.published_at || post.created_at)), Date.now());
+    history = (await client.query(`select ${columns} from public.posts
+      where deleted_at is null
+        and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'pending_review'::public.post_status, 'archived'::public.post_status)
+        and coalesce(published_at, created_at) >= $1::timestamptz - interval '30 days'`, [new Date(earliest).toISOString()])).rows;
   } finally {
     await client.query('rollback').catch(() => {});
     client.release();
     await pool.end();
   }
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, `## Avaliação da regra de alcance (sem gravar nada)\n\n${lines.join('\n')}\n`);
+
+  const results = [];
+  let next = 0;
+  const concurrency = Math.max(1, Number.parseInt(process.env.REACH_AUDIT_DRY_RUN_CONCURRENCY || '4', 10) || 4);
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (next < posts.length) {
+      const post = posts[next++];
+      const at = new Date(post.published_at || post.created_at);
+      const earlier = history.filter(row => row.id !== post.id && Date.parse(row.published_at || row.created_at) < at.getTime());
+      const assessment = await askClaudeForDecision(post, relatedCoverage(post, earlier), at).catch((error) => {
+        console.log(`Avaliação falhou: ${post.title}: ${error.message || error}`);
+        return null;
+      });
+      if (!assessment) continue;
+      const result = {
+        id: post.id,
+        title: post.title,
+        publishedAt: at.toISOString(),
+        day: at.toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }),
+        territory: post.editorial_meta?.territory || '',
+        before: post.editorial_meta?.distributionAudit?.decision || '-',
+        now: classifyEditorialReach(assessment, post, at.getTime()).decision,
+        scores: `${assessment.utility}/${assessment.impact}/${assessment.novelty}/${assessment.urgency}${assessment.immediateEffect === true ? ' efeito imediato' : ''}`,
+        area: assessment.area || '',
+      };
+      results.push(result);
+      console.log(`${result.before} -> ${result.now} | ${result.scores} | ${result.area} | ${result.title}`);
+    }
+  }));
+  results.sort((a, b) => a.publishedAt.localeCompare(b.publishedAt));
+
+  // The daily featured cap applies at publication time; replay it in publication order.
+  const featuredPerDay = {};
+  for (const row of results) {
+    if (row.now !== 'featured') continue;
+    featuredPerDay[row.day] = (featuredPerDay[row.day] || 0) + 1;
+    row.afterCap = applyFeaturedDailyCap('featured', featuredPerDay[row.day] - 1, FEATURED_DAILY_MAX);
   }
+  const count = key => results.reduce((acc, row) => ({ ...acc, [row[key]]: (acc[row[key]] || 0) + 1 }), {});
+  const cell = value => String(value).replace(/\|/g, '/');
+  const days = new Set(results.map(row => row.day)).size;
+  const urgent = results.filter(row => row.now === 'breaking');
+  const featured = results.filter(row => row.now === 'featured');
+  const featuredKept = featured.filter(row => row.afterCap === 'featured');
+  const md = [
+    '## Avaliação da regra de alcance (sem gravar nada)', '',
+    `${results.length} de ${posts.length} matérias avaliadas, ${days} dias (${results[0]?.day || '-'} a ${results.at(-1)?.day || '-'}).`, '',
+    `Antes: ${JSON.stringify(count('before'))}`, '',
+    `Agora: ${JSON.stringify(count('now'))}`, '',
+    `Destaque: ${featured.length}; com o limite de ${FEATURED_DAILY_MAX} por dia ficam ${featuredKept.length}. Urgente: ${urgent.length}.`, '',
+    `### Urgente (${urgent.length})`, '', '| Dia | Território | Notas | Área | Matéria |', '|---|---|---|---|---|',
+    ...urgent.map(row => `| ${row.day} | ${cell(row.territory)} | ${row.scores} | ${row.area} | ${cell(row.title)} |`), '',
+    `### Destaque (${featured.length})`, '', '| Dia | Fica com o limite? | Notas | Matéria |', '|---|---|---|---|',
+    ...featured.map(row => `| ${row.day} | ${row.afterCap === 'featured' ? 'sim' : 'não, vira normal'} | ${row.scores} | ${cell(row.title)} |`), '',
+  ].join('\n');
+  const outDir = path.join(process.cwd(), '.asnoticias-portal', 'report');
+  await fs.mkdir(outDir, { recursive: true });
+  await fs.writeFile(path.join(outDir, 'reach-eval.json'), JSON.stringify(results, null, 2));
+  await fs.writeFile(path.join(outDir, 'reach-eval.md'), md);
+  if (process.env.GITHUB_STEP_SUMMARY) await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, md);
+  console.log(md);
 }
 
 async function main() {
   const dryRunIds = String(process.env.REACH_AUDIT_DRY_RUN_IDS || '').split(/[\s,]+/).filter(Boolean);
-  if (dryRunIds.length) return evaluateWithoutWriting(dryRunIds);
+  const dryRunLimit = Number.parseInt(process.env.REACH_AUDIT_DRY_RUN_LIMIT || '0', 10) || 0;
+  if (dryRunIds.length || dryRunLimit > 0) return evaluateWithoutWriting({ ids: dryRunIds, limit: dryRunLimit });
   const manifest = await readManifest().catch((error) => {
     if (error.code === 'ENOENT') return null;
     throw error;
