@@ -1,6 +1,6 @@
 // Runtime-independent editorial policy, shared by Actions and Edge Functions.
 export const EDITORIAL_POLICY = Object.freeze({
-  version: '2026-12-10.1',
+  version: '2026-12-11.1',
   timeZone: 'Europe/Madrid',
   sourceMaxAgeHours: 24,
   minimumScore: 50,
@@ -346,13 +346,15 @@ Escalas de 0 a 3:
 - utility: 0 sin utilidad concreta; 1 agenda/actividad/información práctica para un grupo; 2 servicio municipal, empleo, plazo, movilidad, salud o cambio útil para vecinos; 3 servicio esencial o información necesaria para actuar.
 - impact: 0 anecdótico; 1 limitado a participantes; 2 consecuencia relevante municipal/regional; 3 cambio excepcional o gran interés público para ese territorio. Mide el impacto según el tamaño de la comunidad, no según una audiencia nacional.
 - novelty: 0 repetición sin dato nuevo; 1 recordatorio o balance menor con interés residual; 2 hecho nuevo y verificable; 3 actualización decisiva o hito excepcional.
-- urgency: 0 sin urgencia; 1 interés de agenda; 2 plazo próximo o decisión importante sin efecto inmediato; 3 obliga a actuar ahora ante un hecho en curso.
+- urgency: 0 sin urgencia; 1 interés de agenda; 2 plazo próximo o decisión importante sin efecto inmediato; 3 hecho en curso o suceso grave de hoy en la zona que los vecinos necesitan saber ya.
 Incluye utilityEvidence, impactEvidence, noveltyEvidence y urgencyEvidence: datos breves presentes en el texto. Sin datos, puntúa 0. No inventes afectados, plazos, riesgos ni magnitudes.
-immediateEffect solo es true si hay un efecto inmediato concreto (evacuación, corte activo, retirada sanitaria urgente, cierre vigente, emergencia en curso o decisión excepcional con efecto ahora). Ni "alerta", ni "policía", ni una cifra grande bastan.
+immediateEffect solo es true si hay un efecto inmediato concreto (evacuación, corte activo, retirada sanitaria urgente, cierre vigente, emergencia en curso o decisión excepcional con efecto ahora) o un suceso grave ocurrido en las últimas horas en la zona: muertos o heridos graves, choque con corte o atascos, incendio, tiroteo o apuñalamiento, hallazgo de un cadáver, huelga general con servicios afectados hoy, aviso naranja o rojo. Ni "alerta", ni "policía", ni una cifra grande bastan.
 Un boletín amarillo aislado, sin incidencias ni servicios afectados, no tiene por sí solo impacto 2 ni utilidad 2. Lluvia y tormenta de un mismo episodio son seguimiento, no novedades separadas. Las incidencias verificadas, cierres o aumentos de nivel sí pueden justificar nueva difusión.
 invalidReason queda vacío salvo problema claro: out_of_coverage, unsubstantiated, expired, cancelled o no_news_fact; explica la evidencia. Un acto celebrado hoy con balance útil NO está caducado; una cancelación nueva puede ser información útil.
-Ejemplos: actividad local con fecha y acceso = utilidad 1, novedad 2; nuevos agentes o convocatoria laboral municipal = utilidad 2, impacto 2; subvención rutinaria no es hito; gran infraestructura o logro cultural/deportivo excepcional local puede tener impacto 3 sin urgencia; evacuación activa recién anunciada = utilidad 3, impacto 3, urgencia 3.
-La ausencia de urgencia no hace silenciosa una noticia útil. No conviertas toda agenda o nota municipal en destacado. No hay cuotas que obliguen a llenar el feed.
+Ejemplos: actividad local con fecha y acceso = utilidad 1, novedad 2; nuevos agentes o convocatoria laboral municipal = utilidad 2, impacto 1; subvención rutinaria no es hito; gran infraestructura o logro cultural/deportivo excepcional local puede tener impacto 3 sin urgencia; evacuación activa recién anunciada = utilidad 3, impacto 3, urgencia 3.
+Sucesos de hoy en la zona: accidente con muertos o heridos graves = impacto 2 o 3, novedad 2, urgencia 3, immediateEffect true; choque con atascos o corte en la A-30 u otra carretera de la zona = utilidad 3, impacto 2, urgencia 3, immediateEffect true; muerte violenta o hallazgo de un cadáver = impacto 2, urgencia 3, immediateEffect true; incendio activo o ataque a bomberos o sanitarios = impacto 2, urgencia 3, immediateEffect true; huelga general con piquetes o servicios mínimos hoy = utilidad 2, impacto 2, urgencia 3, immediateEffect true. Un balance, una estadística o un juicio sobre sucesos pasados NO es urgente: urgencia 0 o 1.
+Impacto 2 significa que merece destacarse en redes: servicios o salud de muchos vecinos, dinero público relevante para el municipio, infraestructuras, resultados electorales, cierres, huelgas, sucesos. Una adjudicación de obra menor, una subvención rutinaria o una convocatoria de empleo municipal es útil (utilidad 2) pero de impacto 1.
+La ausencia de urgencia no hace silenciosa una noticia útil. No conviertas toda agenda o nota municipal en destacado.
 JSON: {"utility":0,"impact":0,"novelty":0,"urgency":0,"utilityEvidence":"","impactEvidence":"","noveltyEvidence":"","urgencyEvidence":"","immediateEffect":false,"invalidReason":"","reason":"justificación breve","confidence":0.0}`;
 
 export function classifyEditorialReach(assessment, post = {}, now = Date.now()) {
@@ -365,11 +367,13 @@ export function classifyEditorialReach(assessment, post = {}, now = Date.now()) 
   const invalid = ['out_of_coverage', 'unsubstantiated', 'expired', 'cancelled', 'no_news_fact'].includes(a.invalidReason)
     && String(a.reason || '').trim().length >= 20;
   const age = now - Date.parse(post.editorial_meta?.sourcePublishedAt || '');
-  const freshBreaking = Number.isFinite(age) && age >= 0 && age <= 2 * 60 * 60 * 1000;
+  // A serious event still deserves the urgent treatment (video) the same day, not only in its first 2 hours.
+  const freshBreaking = Number.isFinite(age) && age >= 0 && age <= 12 * 60 * 60 * 1000;
   let decision;
   if (invalid) decision = 'archive';
   else if (urgency === 3 && a.immediateEffect === true && impact >= 2 && novelty >= 2 && freshBreaking) decision = 'breaking';
-  else if (impact === 3 && novelty >= 2) decision = 'featured';
+  // Impact 3 almost never happens, so featured (feed art) required it and nothing automatic reached the feed.
+  else if (impact >= 2 && novelty >= 2) decision = 'featured';
   else if (utility >= 2 || impact >= 2) decision = 'normal';
   else if (utility >= 1 || (impact >= 1 && novelty >= 2)) decision = 'basic';
   else decision = 'silent';

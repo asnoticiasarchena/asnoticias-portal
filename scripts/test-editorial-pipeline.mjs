@@ -6,7 +6,7 @@ import * as policy from '../supabase/functions/_shared/editorial-policy.mjs';
 
 const {EDITORIAL_POLICY, automaticPublicationGuard, automaticSourceDateStatus, coverStatus,
   generatedPublicationDisposition, qualifiesEditorialScore, channelsForReach,
-  classifyEditorialReach, automaticCandidateExclusion, requiresSourceCorroboration} = policy;
+  classifyEditorialReach, automaticCandidateExclusion, requiresSourceCorroboration, REACH_RUBRIC} = policy;
 const generator = fs.readFileSync(new URL('./generate-formi-portal-content.mjs', import.meta.url), 'utf8');
 function extract(name) {
   const start = generator.search(new RegExp(`^(?:async )?function ${name}\\(`, 'm'));
@@ -132,9 +132,9 @@ const assess = (utility,impact,novelty,urgency,extra={}) => ({utility,impact,nov
   immediateEffect:false,reason:'Evaluación apoyada en datos concretos de la noticia.',...extra});
 const cases = [
   ['Agenda cultural con fecha y acceso',assess(1,1,2,1),'basic'],
-  ['Nuevos agentes de Cieza',assess(2,2,2,0),'normal'],
-  ['Convocatoria laboral municipal',assess(2,2,2,1),'normal'],
-  ['Financiación rutinaria de colegios',assess(2,2,2,0),'normal'],
+  ['Nuevos agentes de Cieza',assess(2,1,2,0),'normal'],
+  ['Convocatoria laboral municipal',assess(2,1,2,1),'normal'],
+  ['Financiación rutinaria de colegios',assess(2,1,2,0),'normal'],
   ['Gran infraestructura local confirmada',assess(2,3,2,1),'featured'],
   ['Hito cultural local excepcional',assess(1,3,3,0),'featured'],
   ['Evacuación activa recién anunciada',assess(3,3,3,3,{immediateEffect:true}),'breaking'],
@@ -142,12 +142,20 @@ const cases = [
   ['Nota de interés muy limitado',assess(0,1,1,0),'silent'],
   ['Solo palabras alerta, policía, familias',assess(0,0,0,0),'silent'],
   ['Acto cancelado sin utilidad nueva',assess(1,1,0,0,{invalidReason:'cancelled'}),'archive'],
-  ['Cancelación útil anunciada hoy',assess(2,2,2,2),'normal'],
+  ['Cancelación útil anunciada hoy',assess(2,1,2,2),'normal'],
+  ['Gripe aviar: prohibida la cría al aire libre en Lorquí y Molina',assess(2,2,2,2),'featured'],
+  ['Resultado electoral en Archena',assess(1,2,2,1),'featured'],
+  ['Consecuencia relevante repetida sin dato nuevo',assess(2,2,1,0),'normal'],
+  ['Choque en la A-30 con atascos ahora',assess(3,2,2,3,{immediateEffect:true}),'breaking'],
 ];
 for (const [label,assessment,expected] of cases) assert.equal(classifyEditorialReach(assessment,post,now).decision,expected,label);
 const urgent=assess(3,3,3,3,{immediateEffect:true});
 assert.equal(classifyEditorialReach(urgent,{editorial_meta:{sourcePublishedAt:'2026-10-02T06:00:00Z'}},now).decision,'featured');
 assert.equal(classifyEditorialReach(urgent,{},now).decision,'featured');
+// A serious event is still urgent (video) the same day: up to 12 h after the source.
+assert.equal(classifyEditorialReach(urgent,{editorial_meta:{sourcePublishedAt:'2026-10-02T20:00:00Z'}},now).decision,'breaking');
+assert.equal(classifyEditorialReach(urgent,{editorial_meta:{sourcePublishedAt:'2026-10-02T18:00:00Z'}},now).decision,'featured');
+assert(REACH_RUBRIC.includes('accidente con muertos o heridos graves'),'Rubric anchors local serious events as urgent');
 assert.notEqual(classifyEditorialReach({...urgent,impactEvidence:'',urgencyEvidence:''},post,now).decision,'breaking');
 assert.equal(classifyEditorialReach({},post,now).decision,'basic');
 for (const level of ['basic','normal','featured','breaking']) {
