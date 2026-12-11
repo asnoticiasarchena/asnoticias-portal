@@ -2793,7 +2793,9 @@ async function fetchRecentTopics(pool) {
       editorial_meta->>'territory' as territory
     from public.posts
     where deleted_at is null
-      and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'draft'::public.post_status, 'pending_review'::public.post_status)
+      -- Archived posts count as covered: a topic the audit already archived must be caught
+      -- here, before writing, instead of being written again every hour.
+      and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'draft'::public.post_status, 'pending_review'::public.post_status, 'archived'::public.post_status)
       and coalesce(published_at, created_at) >= now() - ($1::text || ' days')::interval
     order by coalesce(published_at, created_at) desc
     `,

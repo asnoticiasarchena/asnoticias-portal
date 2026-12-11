@@ -38,6 +38,8 @@ const historyFn=extract(generator,'fetchRecentTopics');
 assert(!/limit \$2/i.test(historyFn));
 assert(historyFn.includes('content') && historyFn.includes('return rows;'));
 assert(!extract(auditor,'loadCoverageHistory').includes('limit 120'));
+assert(historyFn.includes("'archived'::public.post_status"),'An archived topic blocks a new article before it is written');
+assert(extract(auditor,'loadCoverageHistory').includes("'archived'::public.post_status"),'The audit compares with archived copies too');
 let response, recorded=[];
 const ctx=vm.createContext({console, Date, relatedCoverage, assessCoverageReview, COVERAGE_REVIEW_INSTRUCTIONS, qualifiesEditorialScore, editorialSelectionScore,
   EDITORIAL_AI_TRIAGE_DISABLED:false,hasClaudeKey:()=>true,EDITORIAL_AI_TRIAGE_MAX_ITEMS:24,CANDIDATE_RUBRIC:'',

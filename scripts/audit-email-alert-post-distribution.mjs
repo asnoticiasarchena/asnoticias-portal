@@ -265,7 +265,7 @@ async function loadCoverageHistory(pool, post) {
     from public.posts
     where id <> $1
       and deleted_at is null
-      and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'pending_review'::public.post_status, 'draft'::public.post_status)
+      and status in ('published'::public.post_status, 'scheduled'::public.post_status, 'pending_review'::public.post_status, 'draft'::public.post_status, 'archived'::public.post_status)
       and coalesce(published_at, created_at) >= now() - interval '90 days'
     order by coalesce(published_at, created_at) desc
     `,
