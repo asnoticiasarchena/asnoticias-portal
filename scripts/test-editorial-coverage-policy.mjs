@@ -104,4 +104,28 @@ const reach=vm.createContext({console,relatedCoverage,assessCoverageReview,loadC
   classifyEditorialReach:()=>{throw Error('An update must never reach distribution classification');}});
 vm.runInContext(extract(auditor,'decideReach'),reach);
 assert.equal((await reach.decideReach({}, {...candidate,image_url:'real.jpg'})).decision,'review');
+
+// Archiving a duplicate needs the text rule and Claude to name the same post.
+const footbridgePost={id:'bridge-2',title:'Ojós y Ulea estrenan una pasarela de 43 metros sobre el Segura',summary:'La Comunidad culmina la pasarela de madera junto al Salto de la Novia.',
+  content:['La pasarela de madera de 43 metros completa el itinerario Caminando por la Vega con una inversión de 450.000 euros.'],image_url:'real.jpg',editorial_meta:{territory:'Ojós'}};
+const footbridgeEarlier={id:'bridge-1',title:'Una pasarela de madera de 43 metros cruza el Segura entre Ojós y Ulea',summary:'El Itrem culmina la pasarela junto al Salto de la Novia.',
+  content:['La estructura de 43 metros forma parte del itinerario Caminando por la Vega y costó 450.000 euros.'],editorial_meta:{territory:'Ojós'}};
+const policePost={id:'police',title:'La Región aprueba 105 millones para policías locales',summary:'Ayudas 2026-2030 para las policías locales.',content:['El Consejo de Gobierno aprueba 105 millones de euros.'],editorial_meta:{}};
+const auditHelpers=['text','normalizeText','stripInternalPortalReferences','postText','coverageAntecedent','decideReach'].map(name=>extract(auditor,name)).join('\n');
+function reachWith({textMatch,verdict,fail=false}){
+  const reachCtx=vm.createContext({console,relatedCoverage,assessCoverageReview,
+    loadCoverageHistory:async()=>[footbridgeEarlier,policePost],
+    findDuplicatePost:async()=>textMatch,
+    askClaudeForDecision:async()=>{if(fail) throw Error('outage'); return {coverageReview:verdict};},
+    classifyEditorialReach:()=>({decision:'basic',reason:'nueva'})});
+  vm.runInContext(auditHelpers,reachCtx);
+  return reachCtx.decideReach({},footbridgePost);
+}
+const dupVerdict=(id)=>({kind:'duplicate',relatedPostId:id,evidence:'Misma pasarela de 43 metros, mismo presupuesto y misma inauguración ya publicada antes.'});
+const newVerdict={kind:'new',relatedPostId:null,evidence:'La pasarela es una obra de turismo; el antecedente trata de ayudas a policías locales.'};
+assert.equal((await reachWith({textMatch:footbridgeEarlier,verdict:dupVerdict('bridge-1')})).decision,'archive','Both checks agree: archive');
+assert.equal((await reachWith({textMatch:policePost,verdict:newVerdict})).decision,'basic','A text match alone never archives');
+assert.equal((await reachWith({textMatch:null,verdict:dupVerdict('bridge-1')})).decision,'review','Claude alone sends the post to an editor');
+assert.equal((await reachWith({textMatch:policePost,verdict:dupVerdict('bridge-1')})).decision,'review','Checks naming different posts do not archive');
+assert.equal((await reachWith({textMatch:footbridgeEarlier,fail:true})).decision,'defer','No comparison available: retry later, do not archive');
 console.log('PASS: subject-ranked history, body evidence, validated update/new decisions, triage and pre-distribution gates.');

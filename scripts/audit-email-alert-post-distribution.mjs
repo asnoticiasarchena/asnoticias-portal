@@ -319,14 +319,35 @@ Devuelve la ficha JSON de alcance con coverageReview. Valora novelty comparando 
   return parseJsonObject(text || '{}');
 }
 
+// A related post in the shape relatedCoverage() gives, so Claude can compare against it.
+function coverageAntecedent(row) {
+  const meta = row?.editorial_meta && typeof row.editorial_meta === 'object' ? row.editorial_meta : {};
+  return {
+    id: row.id,
+    title: row.title || '',
+    summary: row.summary || '',
+    territory: meta.territory || '',
+    publishedAt: row.published_at || row.created_at || '',
+    sourceUrl: meta.primaryUrl || '',
+    excerpt: (Array.isArray(row.content) ? row.content.slice(0, 6).join('\n') : '').slice(0, 3200),
+    score: null,
+  };
+}
+
 async function decideReach(pool, post) {
   if (!post.image_url || /^generated/.test(String(post.editorial_meta?.coverImageSource || ''))) {
     return { decision: 'archive', reason: 'Portada ausente o creada con IA: requiere una fotografía real antes de distribuir.' };
   }
   const history = await loadCoverageHistory(pool, post);
-  const duplicate = await findDuplicatePost(pool, post, history);
-  if (duplicate) return {decision: 'archive', reason: `Tema ya cubierto por "${duplicate.title}".`, duplicate};
+  // The word-overlap rule only points at a possible duplicate. It archived unrelated stories on
+  // its own (a footbridge as "the same topic" as police funding), so outside identical text it
+  // never archives: Claude must compare the two posts and name that same post as the duplicate.
+  const textMatch = await findDuplicatePost(pool, post, history);
+  if (textMatch && normalizeText(postText(post)) === normalizeText(postText(textMatch))) {
+    return {decision: 'archive', reason: `Texto idéntico a "${textMatch.title}".`, duplicate: textMatch};
+  }
   const related = relatedCoverage(post, history);
+  if (textMatch && !related.some(row => row.id === textMatch.id)) related.unshift(coverageAntecedent(textMatch));
   let assessment;
   try {
     assessment = await askClaudeForDecision(post, related);
@@ -334,10 +355,18 @@ async function decideReach(pool, post) {
     console.warn(`Classificação de alcance indisponível: ${error.message}`);
   }
   const coverage = assessCoverageReview(assessment?.coverageReview, related);
+  const antecedent = history.find(row => row.id === coverage.relatedPostId) || null;
+  if (coverage.kind === 'duplicate') {
+    // Archive only when both checks name the same post; one alone goes to an editor instead.
+    return textMatch?.id === coverage.relatedPostId
+      ? {decision: 'archive', reason: `Duplicata confirmada de "${antecedent?.title}": ${coverage.evidence}`, duplicate: antecedent, coverageReview: coverage}
+      : {decision: 'review', reason: `Possível duplicata de "${antecedent?.title}", sem confirmação da comparação de texto: ${coverage.evidence}`, duplicate: antecedent, coverageReview: coverage};
+  }
   if (!coverage.allowNew) return {
-    decision: coverage.kind === 'duplicate' ? 'archive' : coverage.kind === 'update' ? 'review' : 'defer', reason: coverage.evidence,
-    duplicate: history.find(row => row.id === coverage.relatedPostId) || null, coverageReview: coverage,
+    decision: coverage.kind === 'update' ? 'review' : 'defer', reason: coverage.evidence,
+    duplicate: antecedent, coverageReview: coverage,
   };
+  if (textMatch) console.log(`Comparação de texto apontou "${textMatch.title}", mas a revisão de cobertura concluiu que é notícia nova: ${coverage.evidence}`);
   return {...classifyEditorialReach(assessment, post), duplicate: null, coverageReview: coverage};
 }
 
