@@ -134,31 +134,22 @@ function postText(post) {
   ].filter(Boolean).join(' ');
 }
 
-function extractNumbers(value) {
-  const normalized = normalizeText(value);
-  const numbers = (normalized.match(/\b\d+(?:[,.]\d+)?\b/g) || []).map((item) => item.replace(',', '.'));
-  const words = {
-    un: '1',
-    una: '1',
-    dos: '2',
-    tres: '3',
-    cuatro: '4',
-    cinco: '5',
-    seis: '6',
-    siete: '7',
-    ocho: '8',
-    nueve: '9',
-    diez: '10',
-  };
-  for (const [word, number] of Object.entries(words)) {
-    if (new RegExp(`\\b${word}\\b`).test(normalized)) numbers.push(number);
-  }
-  return [...new Set(numbers)];
+// Money amounts only ("450.000 euros", "105 millones"): years, counts and words such as
+// "una" or "dos" appear in almost any two articles and made unrelated stories look alike.
+function moneyAmounts(value) {
+  const raw = text(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const amounts = new Set();
+  // "450.000" and "450000" are the same amount; "millon" and "millones" the same unit.
+  const add = (number, unit = '') => amounts.add(`${number.replace(/\./g, '')}${unit ? (unit === 'mil' ? ' mil' : ' millones') : ''}`);
+  for (const match of raw.matchAll(/(\d+(?:[.,]\d+)*)\s*(millones|millon|mil)\s*(?:de\s+)?(?:euros|€)/g)) add(match[1], match[2]);
+  for (const match of raw.matchAll(/(\d+(?:[.,]\d+)*)\s*(?:euros|€)/g)) add(match[1]);
+  for (const match of raw.matchAll(/(\d+(?:[.,]\d+)*)\s*(millones|millon)\b/g)) add(match[1], match[2]);
+  return amounts;
 }
 
-function sharedNumberCount(left, right) {
-  const leftNumbers = new Set(extractNumbers(left));
-  return extractNumbers(right).filter((number) => leftNumbers.has(number)).length;
+function sharedMoneyAmountCount(left, right) {
+  const leftAmounts = moneyAmounts(left);
+  return [...moneyAmounts(right)].filter((amount) => leftAmounts.has(amount)).length;
 }
 
 function planNames(value) {
@@ -226,7 +217,7 @@ function samePublicFundingProgram(left, right) {
   const rightPlans = planNames(right);
   const sharedPlan = [...leftPlans].some((plan) => rightPlans.has(plan));
   const bothClimatiza = normalizeText(left).includes('climatiza') && normalizeText(right).includes('climatiza');
-  const sameAmount = sharedNumberCount(left, right) > 0 && /\b(millon|millones|euro|euros)\b/.test(`${normalizeText(left)} ${normalizeText(right)}`);
+  const sameAmount = sharedMoneyAmountCount(left, right) > 0;
   return sharedPlan || bothClimatiza || sameAmount;
 }
 

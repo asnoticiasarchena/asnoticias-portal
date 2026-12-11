@@ -3109,96 +3109,141 @@ async function triageResearchItemsWithAi(pool, items, recentTopics = []) {
   const compactItems = ranked.slice(0, maxItems).map((item, index) => ({
     ...compactResearchItemForAiTriage(item, index), relatedCoverage: relatedCoverage(item, recentTopics),
   }));
-  const prompt = `
+  // Small batches with a fixed JSON shape: one long reply for the whole queue used to hit
+  // max_tokens and drop every radar lead of the run. A failed batch only loses its own leads.
+  const decisions = [];
+  const unreviewedIds = new Set();
+  for (let start = 0; start < compactItems.length; start += AI_TRIAGE_BATCH_SIZE) {
+    const batch = compactItems.slice(start, start + AI_TRIAGE_BATCH_SIZE);
+    try {
+      const triageText = await askClaude({
+        label: `triagem editorial compacta (pautas ${start + 1}-${start + batch.length})`,
+        tier: 'light',
+        system: 'Eres editor jefe local. Responde solo JSON válido, sin markdown.',
+        content: buildAiTriagePrompt(batch),
+        maxTokens: 8000,
+        jsonSchema: AI_TRIAGE_SCHEMA,
+      });
+      decisions.push(...parseAiTriagePayload(triageText));
+    } catch (error) {
+      console.warn(`Triagem Claude indisponível para as pautas ${start + 1}-${start + batch.length}; as sem antecedentes seguem, as com antecedentes ficam para comparação: ${error.message}`);
+      for (const compact of batch) unreviewedIds.add(compact.id);
+    }
+  }
+
+  const byKey = new Map();
+  for (const decision of decisions) {
+    const id = String(decision?.id || '').trim();
+    const url = normalizePublicUrl(decision?.url || '');
+    if (id) byKey.set(`id:${id}`, decision);
+    if (url) byKey.set(`url:${url}`, decision);
+  }
+
+  const approved = [];
+  const rejectedSuggestions = [];
+  const unreviewed = [];
+  for (let index = 0; index < compactItems.length; index += 1) {
+    const compact = compactItems[index];
+    const item = ranked[index];
+    if (unreviewedIds.has(compact.id)) {
+      unreviewed.push(item);
+      continue;
+    }
+    const decision = byKey.get(`id:${compact.id}`) || byKey.get(`url:${compact.url}`);
+    if (!decision) {
+      rejectedSuggestions.push([item, 'ai_triage_no_decision']);
+      continue;
+    }
+    const approvedByAi = String(decision.decision || '').toLowerCase() === 'approve';
+    const priority = Number.parseInt(decision.priority || '0', 10);
+    const coverage = assessCoverageReview(decision.coverageReview, compact.relatedCoverage);
+    if (!coverage.allowNew) {
+      await recordCoverageReview(pool, item, coverage);
+      console.log(`Comparación de cobertura: ${item.title} -> ${coverage.kind} (${coverage.relatedPostId || 'pendiente'})`);
+      continue;
+    }
+    if (approvedByAi && qualifiesEditorialScore(priority)) {
+      approved.push({
+        ...item,
+        territory: normalizeTerritoryLabel(decision.territory || item.territory || inferItemTerritory(item)) || item.territory,
+        category: mapTopicToDbCategory([decision.category, item.category, item.title, item.description].filter(Boolean).join(' ')),
+        aiTriagePriority: priority,
+        aiTriageReason: cleanShortArticleTextField(decision.reason || '').slice(0, 300),
+        coverageReview: coverage,
+      });
+    } else {
+      rejectedSuggestions.push([item, `ai_triage_rejected:${cleanShortArticleTextField(decision.reason || 'sin hecho publicable identificado').slice(0, 300)}`]);
+    }
+  }
+
+  console.log(`Triagem Claude: ${compactItems.length} candidato(s), ${approved.length} aprovado(s), ${rejectedSuggestions.length} rejeitado(s)${unreviewed.length ? `, ${unreviewed.length} sem triagem` : ''}.`);
+  for (const item of approved.slice(0, 5)) {
+    console.log(`Triagem Claude aprovou: ${item.aiTriagePriority}/100 - ${item.territory} - ${item.title}${item.aiTriageReason ? ` (${item.aiTriageReason})` : ''}`);
+  }
+  for (const [item, reason] of rejectedSuggestions) {
+    console.log(`Triagem Claude rejeitou: ${item.title} (${reason})`);
+    if (item?.suggestionId) await markManualSuggestionFailed(pool, item.suggestionId, reason);
+  }
+  const retained = unreviewed.length ? await retainUnreviewedCandidates(pool, unreviewed, recentTopics) : [];
+  return [...approved.sort((a, b) => editorialSelectionScore(b) - editorialSelectionScore(a)), ...retained];
+}
+
+const AI_TRIAGE_BATCH_SIZE = Math.max(1, Number.parseInt(process.env.EDITORIAL_AI_TRIAGE_BATCH_SIZE || '8', 10) || 8);
+const AI_TRIAGE_CATEGORIES = ['noticias', 'politica', 'sucesos', 'deporte', 'salud', 'comercio', 'cultura', 'educacion', 'tecnologia', 'juegos', 'opinion'];
+const AI_TRIAGE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['decisions'],
+  properties: {
+    decisions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'decision', 'priority', 'territory', 'category', 'reason', 'coverageReview'],
+        properties: {
+          id: { type: 'string' },
+          decision: { type: 'string', enum: ['approve', 'reject'] },
+          priority: { type: 'integer' },
+          territory: { type: 'string' },
+          category: { type: 'string', enum: AI_TRIAGE_CATEGORIES },
+          reason: { type: 'string' },
+          coverageReview: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['kind', 'relatedPostId', 'evidence'],
+            properties: {
+              kind: { type: 'string', enum: ['new', 'update', 'duplicate'] },
+              relatedPostId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+              evidence: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+function buildAiTriagePrompt(compactItems) {
+  return `
 Actúa como editor de selección de AS Noticias. No escribas artículos.
 ${CANDIDATE_RUBRIC}
 ${COVERAGE_REVIEW_INSTRUCTIONS}
 Fecha actual: ${editorialSourceTime(new Date().toISOString())}.
 
-Devuelve JSON válido con este formato:
-{
-  "decisions": [
-    {
-      "id": "1",
-      "url": "https://...",
-      "decision": "approve" o "reject",
-      "priority": 0-100,
-      "territory": "territorio correcto",
-      "category": "noticias|politica|sucesos|deporte|salud|comercio|cultura|educacion|tecnologia|juegos|opinion",
-      "reason": "motivo editorial breve",
-      "coverageReview": {"kind": "new|update|duplicate", "relatedPostId": null, "evidence": "comparación concreta con los antecedentes de esta pauta"}
-    }
-  ]
-}
+Devuelve exactamente una decisión por pauta, con el mismo id. Campos:
+- decision: approve o reject
+- priority: 0-100
+- territory: territorio correcto
+- category: ${AI_TRIAGE_CATEGORIES.join('|')}
+- reason: motivo editorial breve, una frase
+- coverageReview: {kind: new|update|duplicate, relatedPostId: id del antecedente o null, evidence: comparación concreta con los antecedentes de esta pauta, una o dos frases}
 
 Pautas candidatas:
 ${JSON.stringify(compactItems, null, 2)}
 
 Cada pauta contiene sus antecedentes relacionados, seleccionados de todo el histórico disponible. No se limitan a las últimas publicaciones. Aprueba un artículo independiente solo cuando coverageReview.kind sea new.
 `;
-
-  try {
-    const triageText = await askClaude({
-      label: 'triagem editorial compacta',
-      tier: 'light',
-      system: 'Eres editor jefe local. Responde solo JSON válido, sin markdown.',
-      content: prompt,
-      maxTokens: 16000,
-    });
-    const decisions = parseAiTriagePayload(triageText);
-    const byKey = new Map();
-    for (const decision of decisions) {
-      const id = String(decision?.id || '').trim();
-      const url = normalizePublicUrl(decision?.url || '');
-      if (id) byKey.set(`id:${id}`, decision);
-      if (url) byKey.set(`url:${url}`, decision);
-    }
-
-    const approved = [];
-    const rejectedSuggestions = [];
-    for (let index = 0; index < compactItems.length; index += 1) {
-      const compact = compactItems[index];
-      const item = ranked[index];
-      const decision = byKey.get(`id:${compact.id}`) || byKey.get(`url:${compact.url}`);
-      if (!decision) {
-        rejectedSuggestions.push([item, 'ai_triage_no_decision']);
-        continue;
-      }
-      const approvedByAi = String(decision.decision || '').toLowerCase() === 'approve';
-      const priority = Number.parseInt(decision.priority || '0', 10);
-      const coverage = assessCoverageReview(decision.coverageReview, compact.relatedCoverage);
-      if (!coverage.allowNew) {
-        await recordCoverageReview(pool, item, coverage);
-        console.log(`Comparación de cobertura: ${item.title} -> ${coverage.kind} (${coverage.relatedPostId || 'pendiente'})`);
-        continue;
-      }
-      if (approvedByAi && qualifiesEditorialScore(priority)) {
-        approved.push({
-          ...item,
-          territory: normalizeTerritoryLabel(decision.territory || item.territory || inferItemTerritory(item)) || item.territory,
-          category: mapTopicToDbCategory([decision.category, item.category, item.title, item.description].filter(Boolean).join(' ')),
-          aiTriagePriority: priority,
-          aiTriageReason: cleanShortArticleTextField(decision.reason || '').slice(0, 300),
-          coverageReview: coverage,
-        });
-      } else {
-        rejectedSuggestions.push([item, `ai_triage_rejected:${cleanShortArticleTextField(decision.reason || 'sin hecho publicable identificado').slice(0, 300)}`]);
-      }
-    }
-
-    console.log(`Triagem Claude: ${compactItems.length} candidato(s), ${approved.length} aprovado(s), ${rejectedSuggestions.length} rejeitado(s).`);
-    for (const item of approved.slice(0, 5)) {
-      console.log(`Triagem Claude aprovou: ${item.aiTriagePriority}/100 - ${item.territory} - ${item.title}${item.aiTriageReason ? ` (${item.aiTriageReason})` : ''}`);
-    }
-    for (const [item, reason] of rejectedSuggestions) {
-      console.log(`Triagem Claude rejeitou: ${item.title} (${reason})`);
-      if (item?.suggestionId) await markManualSuggestionFailed(pool, item.suggestionId, reason);
-    }
-    return approved.sort((a, b) => editorialSelectionScore(b) - editorialSelectionScore(a));
-  } catch (error) {
-    console.warn(`Triagem Claude indisponível; retendo somente pautas com antecedentes para comparação: ${error.message}`);
-    return retainUnreviewedCandidates(pool, ranked, recentTopics);
-  }
 }
 
 async function retainUnreviewedCandidates(pool, items, recentTopics) {

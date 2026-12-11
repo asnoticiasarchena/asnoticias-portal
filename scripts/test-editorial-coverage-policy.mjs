@@ -41,6 +41,7 @@ assert(!extract(auditor,'loadCoverageHistory').includes('limit 120'));
 let response, recorded=[];
 const ctx=vm.createContext({console, Date, relatedCoverage, assessCoverageReview, COVERAGE_REVIEW_INSTRUCTIONS, qualifiesEditorialScore, editorialSelectionScore,
   EDITORIAL_AI_TRIAGE_DISABLED:false,hasClaudeKey:()=>true,EDITORIAL_AI_TRIAGE_MAX_ITEMS:24,CANDIDATE_RUBRIC:'',
+  AI_TRIAGE_BATCH_SIZE:8,AI_TRIAGE_SCHEMA:{},buildAiTriagePrompt:()=>'',
   scoreResearchItem:()=>75,compactResearchItemForAiTriage:(item,index)=>({...item,id:String(index+1)}),editorialSourceTime:()=>'',
   askClaude:async()=>JSON.stringify(response),
   parseAiTriagePayload:text=>JSON.parse(text).decisions,normalizePublicUrl:value=>value,normalizeTerritoryLabel:value=>value,
@@ -56,6 +57,45 @@ assert.equal((await ctx.triageResearchItemsWithAi({},[candidate],history)).lengt
 ctx.askClaude=async()=>{throw Error('outage');};
 assert.equal((await ctx.triageResearchItemsWithAi({},[candidate],history)).length,0);
 assert.equal((await ctx.triageResearchItemsWithAi({},[{title:'Archena inaugura una pista de pádel accesible',summary:'Deporte inclusivo'}],history)).length,1,'Model outage must not block unrelated candidates');
+
+// The queue is triaged in batches: a batch cut at max_tokens loses only its own leads.
+const freshEvidence='Hecho independiente: no hay antecedentes relacionados en el histórico disponible.';
+let triageCalls=0;
+ctx.AI_TRIAGE_BATCH_SIZE=2;
+ctx.askClaude=async()=>{
+  triageCalls+=1;
+  if(triageCalls===1) throw Error('Claude triagem editorial compacta cortado em max_tokens (8000).');
+  return JSON.stringify({decisions:[
+    {id:'3',decision:'approve',priority:90,coverageReview:{kind:'new',relatedPostId:null,evidence:freshEvidence}},
+    {id:'4',decision:'reject',priority:10,reason:'Sin interés local',coverageReview:{kind:'new',relatedPostId:null,evidence:freshEvidence}},
+  ]});
+};
+const batchLeads=[
+  {title:'Abre un mirador panorámico sobre la huerta',summary:'Turismo'},
+  {title:'La biblioteca amplía su horario nocturno',summary:'Cultura'},
+  {title:'Feria del aceite con catas gratuitas',summary:'Fiestas'},
+  {title:'Nueva línea de autobús al hospital',summary:'Transporte'},
+];
+const batchResult=await ctx.triageResearchItemsWithAi({},batchLeads,history);
+assert.equal(triageCalls,2,'Four leads in batches of two');
+assert.deepEqual(Array.from(batchResult,item=>item.title),[
+  'Feria del aceite con catas gratuitas',
+  'Abre un mirador panorámico sobre la huerta',
+  'La biblioteca amplía su horario nocturno',
+],'Approved leads first, then the unrelated leads of the failed batch');
+ctx.AI_TRIAGE_BATCH_SIZE=8;
+
+// Funding duplicates need the same money amount, not any shared number word or year.
+const auditDup=vm.createContext({sameMunicipalWeatherSuspension:()=>false});
+vm.runInContext(['text','normalizeText','tokens','moneyAmounts','sharedMoneyAmountCount','planNames','hasRoutineSchoolFundingTopic',
+  'hasMaterialUpdateSignal','hasUpdateAllowance','samePublicFundingProgram','strongDuplicate'].map(name=>extract(auditor,name)).join('\n'),auditDup);
+const policeFunding='La Región aprueba 105 millones para policías locales y 670 plazas para discapacidad. El programa de ayudas 2026-2030 está dotado con 105 millones de euros e incluye obras en dependencias policiales. Los centros educativos seguros cuentan con 500.000 euros para talleres junto a los colegios.';
+const footbridge='Una pasarela de madera de 43 metros cruza el Segura entre Ojós y Ulea. La obra costó 450.000 euros, 250.000 de fondos europeos del Plan de Recuperación. El Plan ClimaTIZA reserva 32.000 euros para colegios de Ulea, una de las mejoras del valle.';
+assert.equal(auditDup.strongDuplicate(footbridge,policeFunding),false,'Unrelated funding stories are not duplicates');
+assert.equal(auditDup.strongDuplicate(
+  'La Comunidad destina 2,4 millones a obras de mejora en colegios de Archena.',
+  'Archena recibirá 2,4 millones de euros en ayudas para las obras de mejora de sus centros educativos.'),true,'Same school funding amount is still a duplicate');
+assert.deepEqual([...auditDup.moneyAmounts('Cuesta 450.000 euros, 3,3 millones de euros y 105 millones; una obra de 2026.')].sort(),['105 millones','3,3 millones','450000']);
 
 const reach=vm.createContext({console,relatedCoverage,assessCoverageReview,loadCoverageHistory:async()=>history,
   findDuplicatePost:async()=>null,askClaudeForDecision:async()=>({coverageReview:{kind:'update',relatedPostId:'previous',evidence:'Mismos 60 equipos, presupuesto y finalidad: avance operativo del software anunciado anteriormente.'}}),

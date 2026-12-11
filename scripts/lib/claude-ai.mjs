@@ -138,6 +138,7 @@ export function jpegImageBlock(buffer) {
  * @param {boolean} [options.webSearch]  Gives Claude the web search server tool.
  * @param {number} [options.webSearchMaxUses]
  * @param {string} [options.effort]
+ * @param {object} [options.jsonSchema]  Constrains the reply to this JSON schema (structured outputs).
  */
 export async function askClaudeMessage({
   label,
@@ -148,13 +149,17 @@ export async function askClaudeMessage({
   webSearch = false,
   webSearchMaxUses = CLAUDE_WEB_SEARCH_MAX_USES,
   effort,
+  jsonSchema,
 }) {
   const anthropic = getClient();
   const model = tier === 'light' ? CLAUDE_LIGHT_MODEL : CLAUDE_MODEL;
   const params = {
     model,
     max_tokens: maxTokens,
-    output_config: { effort: effort || (tier === 'light' ? CLAUDE_LIGHT_EFFORT : CLAUDE_EFFORT) },
+    output_config: {
+      effort: effort || (tier === 'light' ? CLAUDE_LIGHT_EFFORT : CLAUDE_EFFORT),
+      ...(jsonSchema ? { format: { type: 'json_schema', schema: jsonSchema } } : {}),
+    },
     ...(system ? { system } : {}),
     ...(webSearch
       ? { tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: webSearchMaxUses, user_location: WEB_SEARCH_LOCATION }] }
@@ -201,7 +206,8 @@ export async function askClaudeMessage({
     throw new Error(`Claude ${label} não terminou a busca após ${MAX_PAUSE_RESUMES} retomadas.`);
   }
   if (message.stop_reason === 'max_tokens') {
-    throw new Error(`Claude ${label} cortado em max_tokens (${maxTokens}).`);
+    const outputTokens = message.usage?.output_tokens;
+    throw new Error(`Claude ${label} cortado em max_tokens (${maxTokens}${outputTokens ? `, ${outputTokens} tokens de saída` : ''}).`);
   }
 
   const text = message.content

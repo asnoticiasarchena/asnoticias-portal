@@ -224,8 +224,8 @@ const selectionContext=vm.createContext({hasStrategicPortalRelevance:()=>true,is
 vm.runInContext(extract('hasTriageableResearchSubject'),selectionContext);
 assert(selectionContext.hasTriageableResearchSubject({title:'Balance del 112: 424 llamadas por las lluvias en Murcia',description:'Datos oficiales publicados hoy'}));
 assert(selectionContext.hasTriageableResearchSubject({title:'Blanca presenta su agenda cultural',description:'Actividades de hoy y acceso gratuito'}));
-assert(extract('triageResearchItemsWithAi').includes('${CANDIDATE_RUBRIC}'));
-assert(!extract('triageResearchItemsWithAi').includes('una pauta local, curiosa o rutinaria no basta'));
+assert(extract('buildAiTriagePrompt').includes('${CANDIDATE_RUBRIC}'));
+assert(!extract('buildAiTriagePrompt').includes('una pauta local, curiosa o rutinaria no basta'));
 assert(policy.CANDIDATE_RUBRIC.includes('NO su alcance'));
 const xml='<alert><info><description>Precipitación acumulada en una hora: 15 mm.</description><onset>2026-10-03T15:00:00+02:00</onset></info></alert>';
 const sourceContext=vm.createContext({...policy,console,normalizePublicUrl:x=>x,isSupabasePostImageUrl:()=>false,
