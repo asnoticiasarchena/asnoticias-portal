@@ -65,6 +65,7 @@ try {
              editorial_meta->'distributionAudit'->>'decision' as audit_decision,
              editorial_meta->'distributionAudit'->>'status' as audit_status,
              editorial_meta->'distributionAudit'->>'reason' as audit_reason,
+             editorial_meta->'distributionAudit'->'assessment' as assessment,
              editorial_meta->>'editorialDistribution' as editorial_distribution
       from public.posts
       where deleted_at is null
@@ -98,6 +99,7 @@ const posts = rows.map((row) => ({
   publishedAt: row.published_at || row.created_at,
   reach: reachOf(row),
   reason: row.audit_reason || '',
+  assessment: row.assessment || null,
   social: row.social || {},
 }));
 const total = posts.length;
