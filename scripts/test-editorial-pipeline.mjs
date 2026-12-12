@@ -144,28 +144,33 @@ const cases = [
   ['Acto cancelado sin utilidad nueva',assess(1,1,0,0,{invalidReason:'cancelled'}),'archive'],
   ['Cancelación útil anunciada hoy',assess(2,1,2,2),'normal'],
   ['Gripe aviar: prohibida la cría al aire libre en Lorquí y Molina',assess(2,2,2,2),'featured'],
-  ['Resultado electoral en Archena',assess(1,2,2,1),'featured'],
+  ['Noticia local de impacto 2 sin utilidad práctica',assess(1,2,2,1),'normal'],
   ['Consecuencia relevante repetida sin dato nuevo',assess(2,2,1,0),'normal'],
   ['Choque en la A-30 con atascos ahora',assess(3,2,2,3,{immediateEffect:true}),'breaking'],
 ];
 for (const [label,assessment,expected] of cases) assert.equal(classifyEditorialReach(assessment,post,now).decision,expected,label);
 const urgent=assess(3,3,3,3,{immediateEffect:true});
-assert.equal(classifyEditorialReach(urgent,{editorial_meta:{sourcePublishedAt:'2026-10-02T06:00:00Z'}},now).decision,'featured');
-assert.equal(classifyEditorialReach(urgent,{},now).decision,'featured');
+assert.equal(classifyEditorialReach(urgent,{editorial_meta:{sourcePublishedAt:'2026-10-02T06:00:00Z',territory:'Archena'}},now).decision,'featured');
+assert.equal(classifyEditorialReach(urgent,{editorial_meta:{territory:'Archena'}},now).decision,'featured');
 // A serious event is still urgent (video) the same day: up to 12 h after the source.
 assert.equal(classifyEditorialReach(urgent,{editorial_meta:{sourcePublishedAt:'2026-10-02T20:00:00Z',territory:'Archena'}},now).decision,'breaking');
 assert.equal(classifyEditorialReach(urgent,{editorial_meta:{sourcePublishedAt:'2026-10-02T18:00:00Z',territory:'Archena'}},now).decision,'featured');
 // Urgent (push, email, feed, video) only for the covered towns or region-wide events.
 const fresh={sourcePublishedAt:'2026-10-03T06:30:00Z'};
 const region={...fresh,territory:'Región de Murcia'};
-assert.equal(classifyEditorialReach({...urgent,area:'fuera'},{title:'Un joven muere por disparos en plena calle en Águilas',editorial_meta:region},now).decision,'featured','Serious event outside the zone is featured at most');
-assert.equal(classifyEditorialReach({...urgent,area:'zona'},{title:'Muere una mujer al cruzar la mediana un camión en la A-7, en Santomera',editorial_meta:{...fresh,territory:'Murcia'}},now).decision,'featured','Town outside the zone even if the model says zona');
-assert.equal(classifyEditorialReach({...urgent,area:'fuera'},{title:'Dos camiones chocan en la A-30 a su paso por Archena',editorial_meta:region},now).decision,'breaking','Covered town named in the headline');
+assert.equal(classifyEditorialReach({...urgent,area:'otro'},{title:'Un joven muere por disparos en plena calle en Águilas',editorial_meta:region},now).decision,'normal','Serious event outside the zone is not urgent');
+assert.notEqual(classifyEditorialReach({...urgent,area:'zona'},{title:'Muere una mujer al cruzar la mediana un camión en la A-7, en Santomera',editorial_meta:{...fresh,territory:'Murcia'}},now).decision,'breaking','Town outside the zone even if the model says zona');
+assert.equal(classifyEditorialReach({...urgent,area:'otro'},{title:'Dos camiones chocan en la A-30 a su paso por Archena',editorial_meta:region},now).decision,'breaking','Covered town named in the headline');
 assert.equal(classifyEditorialReach({...urgent,area:'zona'},{title:'Pedradas contra los bomberos',editorial_meta:{...fresh,territory:'Cieza'}},now).decision,'breaking');
 assert.equal(classifyEditorialReach({...urgent,area:'region'},{title:'Huelga general en la Región: piquetes',editorial_meta:region},now).decision,'breaking','Region-wide event');
-assert.equal(classifyEditorialReach({...urgent,area:'fuera'},{title:'Atropellado junto a una furgoneta blanca en Murcia',editorial_meta:region},now).decision,'featured','"blanca" is not the town of Blanca');
+assert.notEqual(classifyEditorialReach({...urgent,area:'otro'},{title:'Atropellado junto a una furgoneta blanca en Murcia',editorial_meta:region},now).decision,'breaking','"blanca" is not the town of Blanca');
+// Impact 2 is featured only for useful news of the covered towns; impact 3 also region-wide.
+const regionPost={title:'Subida para los empleados públicos de la Región',editorial_meta:{sourcePublishedAt:'2026-10-03T06:30:00Z',territory:'Región de Murcia'}};
+assert.equal(classifyEditorialReach(assess(2,2,2,2),regionPost,now).decision,'normal','Impact 2 outside the towns is not featured');
+assert.equal(classifyEditorialReach(assess(2,3,2,2,{area:'region'}),regionPost,now).decision,'featured');
+assert.equal(classifyEditorialReach(assess(0,3,2,1,{area:'otro'}),{title:'Alcaraz conquista París',editorial_meta:{territory:'España'}},now).decision,'normal');
 // A covered town is never archived as out of coverage (the "area" field once made Molina "fuera").
-const outOfCoverage=assess(1,1,2,1,{invalidReason:'out_of_coverage',area:'fuera'});
+const outOfCoverage=assess(1,1,2,1,{invalidReason:'out_of_coverage',area:'otro'});
 assert.equal(classifyEditorialReach(outOfCoverage,{title:'Las familias de Molina podrán pintar la Huerta',editorial_meta:{...fresh,territory:'Molina de Segura'}},now).decision,'basic');
 assert.equal(classifyEditorialReach(outOfCoverage,{title:'Una escaladora queda colgada en Jumilla',editorial_meta:region},now).decision,'archive');
 assert(!REACH_RUBRIC.includes('Impacto 2 significa'),'Impact 2 is not widened to any newsworthy topic');
