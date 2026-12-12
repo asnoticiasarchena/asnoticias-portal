@@ -164,6 +164,12 @@ assert.equal(classifyEditorialReach({...urgent,area:'fuera'},{title:'Dos camione
 assert.equal(classifyEditorialReach({...urgent,area:'zona'},{title:'Pedradas contra los bomberos',editorial_meta:{...fresh,territory:'Cieza'}},now).decision,'breaking');
 assert.equal(classifyEditorialReach({...urgent,area:'region'},{title:'Huelga general en la Región: piquetes',editorial_meta:region},now).decision,'breaking','Region-wide event');
 assert.equal(classifyEditorialReach({...urgent,area:'fuera'},{title:'Atropellado junto a una furgoneta blanca en Murcia',editorial_meta:region},now).decision,'featured','"blanca" is not the town of Blanca');
+// A covered town is never archived as out of coverage (the "area" field once made Molina "fuera").
+const outOfCoverage=assess(1,1,2,1,{invalidReason:'out_of_coverage',area:'fuera'});
+assert.equal(classifyEditorialReach(outOfCoverage,{title:'Las familias de Molina podrán pintar la Huerta',editorial_meta:{...fresh,territory:'Molina de Segura'}},now).decision,'basic');
+assert.equal(classifyEditorialReach(outOfCoverage,{title:'Una escaladora queda colgada en Jumilla',editorial_meta:region},now).decision,'archive');
+assert(!REACH_RUBRIC.includes('Impacto 2 significa'),'Impact 2 is not widened to any newsworthy topic');
+assert(REACH_RUBRIC.includes('NUNCA es motivo de invalidReason'));
 assert(REACH_RUBRIC.includes('accidente con muertos o heridos graves'),'Rubric anchors local serious events as urgent');
 assert.notEqual(classifyEditorialReach({...urgent,impactEvidence:'',urgencyEvidence:''},post,now).decision,'breaking');
 assert.equal(classifyEditorialReach({},post,now).decision,'basic');
