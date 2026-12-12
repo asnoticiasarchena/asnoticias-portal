@@ -3735,10 +3735,18 @@ function shouldForceSuggestionGeneration(suggestion) {
   return options.forceGenerate === true || Boolean(MANUAL_SUGGESTION_ID);
 }
 
-async function generateExplicitSuggestionArticle(items, internalLinks = [], recentTopics = [], skipReason = '') {
+async function generateExplicitSuggestionArticle(items, internalLinks = [], recentTopics = [], skipReason = '', { editorAttested = false } = {}) {
   if (!hasClaudeKey()) throw new Error('ANTHROPIC_API_KEY ausente.');
   const basePrompt = buildEditorialPrompt(items, internalLinks, recentTopics);
   const anchorItem = items[0] || {};
+  // A panel pauta without public links is attested by the editor who sent it.
+  const sourceRules = editorAttested
+    ? `- La pauta la envía la propia redacción desde el panel editorial y no trae enlace público: el editor es la fuente. Está prohibido devolver skip por falta de fuente pública verificable.
+- Usa solo los datos del texto de la pauta y lo que se ve en el anexo; no inventes nombres, cifras, citas ni detalles que no aparezcan ahí.
+- Si encuentras una URL pública directa que confirme el mismo hecho, úsala en primarySourceUrl y consultedSources; si no, deja primarySourceUrl vacío y consultedSources como lista vacía. Nunca pongas el anexo subido como fuente.
+- Atribuye la información a la redacción o a los organizadores ("según ha podido saber AS Noticias", "información facilitada a AS Noticias"), sin presentarla como comunicado oficial.`
+    : `- primarySourceUrl y consultedSources deben contener URL pública directa de fuente oficial, medio o publicación social pública que confirme el mismo hecho central. Nunca uses Google News, un archivo interno, un anexo subido, una URL genérica ni una fuente de tema parecido.
+- Si solo hay una fuente pública válida, úsala como fuente principal y deja consultedSources con esa fuente.`;
   let rejectionFeedback = '';
   let rejectionReason = '';
 
@@ -3756,16 +3764,16 @@ Mensaje anterior del sistema si existía: ${cleanMarkdownLabel(skipReason || 'si
 Reglas específicas:
 - No filtres si la pauta merece publicarse; esa decisión ya la tomó el editor al hacer clic.
 - Está prohibido devolver "skip": true por "sem pauta factual concreta", "sin pauta factual", "no_concrete", "abstract_or_non_factual", "sin prioridad editorial suficiente" o motivos equivalentes.
-- La generación explícita salta la valoración de oportunidad, pero no salta el estándar del portal: el cuerpo final debe apuntar a unas ${EDITORIAL_TARGET_ARTICLE_WORDS} palabras reales, nunca bajar de ${EDITORIAL_MIN_ARTICLE_WORDS}, incluir secciones específicas con información distinta y fuente pública directa validada.
-- primarySourceUrl y consultedSources deben contener URL pública directa de fuente oficial, medio o publicación social pública que confirme el mismo hecho central. Nunca uses Google News, un archivo interno, un anexo subido, una URL genérica ni una fuente de tema parecido.
+- La generación explícita salta la valoración de oportunidad, pero no salta el estándar del portal: el cuerpo final debe apuntar a unas ${EDITORIAL_TARGET_ARTICLE_WORDS} palabras reales, nunca bajar de ${EDITORIAL_MIN_ARTICLE_WORDS}, incluir secciones específicas con información distinta${editorAttested ? '' : ' y fuente pública directa validada'}.
+${sourceRules}
 - Redacta una pieza cautelosa y atribuida usando el hecho central de la pauta 1.
-- Si solo hay una fuente pública válida, úsala como fuente principal y deja consultedSources con esa fuente.
 - Si hay poco contexto, prioriza claridad: qué ocurrió, dónde, cuándo, quién lo comunica y por qué importa.
 - Mantén el territorio real de la pauta y no fuerces Archena si la fuente no lo dice.
 - Devuelve exclusivamente el JSON completo del artículo, con content, SEO, fuentes y metadatos visuales. No incluyas campo skip.
 
 ${rejectionFeedback}`.trim(),
     });
+    if (editorAttested) article.manualSuggestion = true;
     if (article?.skip === true) {
       rejectionReason = `explicit_generation_returned_skip:${cleanMarkdownLabel(article.skipReason || article.reason || '', '').slice(0, 160)}`;
       rejectionFeedback = `La respuesta anterior volvió a devolver skip. No puedes devolver skip en una generación solicitada explícitamente por el editor. Redacta el artículo con cautela y atribución.`;
@@ -7768,14 +7776,15 @@ async function generatePostFromManualSuggestion(pool, suggestionId, internalLink
   activeRecentNewsWindowMinutes = RECENT_NEWS_FALLBACK_WINDOW_MINUTES;
   console.log(`Geracao manual acionada pela pauta: ${suggestion.title} (${suggestionId})`);
   if (reviewedRecovery) researchItem.description += `\nRecuperación editorial revisada: ${recoveryReview.reason}. Conserva la fecha real del hecho; no lo presentes como un anuncio de hoy ni como última hora.`;
+  const editorAttested = !manualPublicSources.length && !automatedArrivalSuggestion && !reviewedRecovery;
   let article = forceSuggestionGeneration || reviewedRecovery
-    ? await generateExplicitSuggestionArticle(manualResearchItems, internalLinks, [], '')
+    ? await generateExplicitSuggestionArticle(manualResearchItems, internalLinks, [], '', { editorAttested })
     : await generateArticle(manualResearchItems, internalLinks, recentTopics);
   if (article?.skip === true) {
     const skipReason = cleanMarkdownLabel(article.skipReason || article.reason || '', '');
     if (forceSuggestionGeneration) {
       console.log(`Generación explícita solicitada por editor; se ignora descarte editorial automático: "${skipReason}".`);
-      article = await generateExplicitSuggestionArticle(manualResearchItems, internalLinks, [], skipReason);
+      article = await generateExplicitSuggestionArticle(manualResearchItems, internalLinks, [], skipReason, { editorAttested });
     }
   }
   if (article?.skip === true) {
@@ -8161,7 +8170,13 @@ async function main() {
       const internalLinks = await fetchInternalLinkCandidates(pool);
       const recentTopics = await fetchRecentTopics(pool);
       const usedSourceUrls = await fetchUsedSourceUrls(pool);
-      await generatePostFromManualSuggestion(pool, MANUAL_SUGGESTION_ID, internalLinks, recentTopics, usedSourceUrls);
+      try {
+        await generatePostFromManualSuggestion(pool, MANUAL_SUGGESTION_ID, internalLinks, recentTopics, usedSourceUrls);
+      } catch (error) {
+        const detail = String(error?.message || error || 'unknown_error').replace(/\s+/g, ' ').trim().slice(0, 360);
+        await markManualSuggestionFailed(pool, MANUAL_SUGGESTION_ID, detail || 'unknown_error').catch(() => {});
+        throw error;
+      }
       return;
     }
 
