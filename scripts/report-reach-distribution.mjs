@@ -75,7 +75,7 @@ try {
     )
     select recent.*,
            coalesce((
-             select jsonb_object_agg(s.platform, s.status::text)
+             select jsonb_object_agg(s.platform, jsonb_build_object('status', s.status::text, 'error', left(coalesce(s.last_error, ''), 300), 'attempts', s.attempts))
              from public.portal_social_publications s
              where s.post_id = recent.id
            ), '{}'::jsonb) as social
@@ -100,7 +100,8 @@ const posts = rows.map((row) => ({
   reach: reachOf(row),
   reason: row.audit_reason || '',
   assessment: row.assessment || null,
-  social: row.social || {},
+  social: Object.fromEntries(Object.entries(row.social || {}).map(([platform, value]) => [platform, value?.status || value])),
+  socialErrors: Object.fromEntries(Object.entries(row.social || {}).filter(([, value]) => value?.error).map(([platform, value]) => [platform, `${value.status} (${value.attempts} tentativa(s)): ${value.error}`])),
 }));
 const total = posts.length;
 const first = posts.at(-1)?.publishedAt;
@@ -140,6 +141,11 @@ const markdown = [
   '| Rede | Publicado | % das matérias | Falhou | Pulado | Na fila |',
   '|---|---:|---:|---:|---:|---:|',
   ...socialRows.map((row) => `| ${row.platform} | ${row.published} | ${percent(row.published, total)} | ${row.failed} | ${row.skipped} | ${row.waiting} |`),
+  '',
+  '## Envios pulados ou com falha',
+  ...posts.flatMap((post) => Object.entries(post.socialErrors)
+    .filter(([platform]) => ['failed', 'skipped'].includes(post.social[platform]))
+    .map(([platform, detail]) => `- ${String(post.publishedAt).slice(0, 16)} | ${platform} | ${post.title} | ${detail.replace(/\s+/g, ' ')}`)),
   '',
 ].join('\n');
 
