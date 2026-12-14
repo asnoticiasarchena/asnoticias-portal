@@ -72,6 +72,12 @@ const xTwitterOauth1CredentialsKey = readEnv(
   'PORTAL_X_OAUTH1_CREDENTIALS_KEY',
   'FORMI_EXTERNAL_KEY',
 );
+// Chave que o Formi exige em toda rota /api/external/as-noticias (a mesma que já abre as credenciais OAuth 1.0a do X)
+const formiExternalKey = xTwitterOauth1CredentialsKey;
+function withFormiKey(headers: Record<string, string>) {
+  if (formiExternalKey) headers['x-formi-external-key'] = formiExternalKey;
+  return headers;
+}
 const xTwitterConsumerKey = readEnv('ASNOTICIAS_X_CONSUMER_KEY', 'PORTAL_X_CONSUMER_KEY', 'TWITTER_CONSUMER_KEY');
 const xTwitterConsumerSecret = readEnv('ASNOTICIAS_X_CONSUMER_SECRET', 'PORTAL_X_CONSUMER_SECRET', 'TWITTER_CONSUMER_SECRET');
 const xTwitterClientId = readEnv('ASNOTICIAS_X_CLIENT_ID', 'PORTAL_X_CLIENT_ID', 'TWITTER_CLIENT_ID');
@@ -982,7 +988,7 @@ async function publishFormiExternalNetwork(endpoint: string, description: string
   const { cleanMedia, payload } = buildExternalMediaPayload(media);
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withFormiKey({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       companyUid: portalCompanyUid,
       company_uid: portalCompanyUid,
@@ -1111,6 +1117,7 @@ function xTwitterMediaForPost(post: any) {
 async function postToXTwitter(payload: Record<string, unknown>, label: string) {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (xTwitterPublishToken) headers.Authorization = `Bearer ${xTwitterPublishToken}`;
+  withFormiKey(headers);
   let response: Response;
   try {
     response = await fetch(xTwitterPublishUrl, {
@@ -1994,10 +2001,10 @@ async function publishInstagramExternal(item: any, placement: 'instagram_feed' |
   const description = socialDescription(item.post);
   const response = await fetch(instagramPublishUrl, {
     method: 'POST',
-    headers: {
+    headers: withFormiKey({
       Authorization: `Bearer ${instagramPublishToken}`,
       'Content-Type': 'application/json',
-    },
+    }),
     body: JSON.stringify({
       description,
       caption: description,
@@ -2271,6 +2278,7 @@ async function publishYouTubeVideo(item: any) {
     'Content-Type': 'application/json',
   };
   if (youtubePublishToken) headers.Authorization = `Bearer ${youtubePublishToken}`;
+  withFormiKey(headers);
   const response = await fetch(youtubePublishUrl, {
     method: 'POST',
     headers,
@@ -2361,6 +2369,7 @@ async function publishGeneratedReelToInstagramApi(suggestion: any, captionOverri
   if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar.');
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (instagramPublishToken) headers.Authorization = `Bearer ${instagramPublishToken}`;
+  withFormiKey(headers);
   const response = await fetch(instagramPublishUrl, {
     method: 'POST',
     headers,
@@ -2386,6 +2395,7 @@ async function publishGeneratedReelToYouTube(suggestion: any, captionOverride?: 
   if (!mediaUrl) throw new PermanentSocialPublishError('Este reel todavía no tiene archivo público para publicar en YouTube.');
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (youtubePublishToken) headers.Authorization = `Bearer ${youtubePublishToken}`;
+  withFormiKey(headers);
   const response = await fetch(youtubePublishUrl, {
     method: 'POST',
     headers,

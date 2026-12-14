@@ -63,6 +63,12 @@ const X_TWITTER_OAUTH1_CREDENTIALS_KEY = readEnv(
   'PORTAL_X_OAUTH1_CREDENTIALS_KEY',
   'FORMI_EXTERNAL_KEY',
 );
+// Chave que o Formi exige em toda rota /api/external/as-noticias (a mesma que já abre as credenciais OAuth 1.0a do X)
+const FORMI_EXTERNAL_KEY = X_TWITTER_OAUTH1_CREDENTIALS_KEY;
+function withFormiKey(headers) {
+  if (FORMI_EXTERNAL_KEY) headers['x-formi-external-key'] = FORMI_EXTERNAL_KEY;
+  return headers;
+}
 const X_TWITTER_CONSUMER_KEY = readEnv('ASNOTICIAS_X_CONSUMER_KEY', 'PORTAL_X_CONSUMER_KEY', 'TWITTER_CONSUMER_KEY');
 const X_TWITTER_CONSUMER_SECRET = readEnv('ASNOTICIAS_X_CONSUMER_SECRET', 'PORTAL_X_CONSUMER_SECRET', 'TWITTER_CONSUMER_SECRET');
 const X_TWITTER_OAUTH1_ACCESS_TOKEN = readEnv(
@@ -857,6 +863,7 @@ async function publishInstagram(mediaUrl, caption) {
   }
   const headers = { 'Content-Type': 'application/json' };
   if (INSTAGRAM_PUBLISH_TOKEN) headers.Authorization = `Bearer ${INSTAGRAM_PUBLISH_TOKEN}`;
+  withFormiKey(headers);
   const response = await fetch(INSTAGRAM_PUBLISH_URL, {
     method: 'POST',
     headers,
@@ -1060,6 +1067,7 @@ async function publishXTwitter(mediaUrl, brief, suggestion) {
   const mediaIds = [await uploadXMediaFromUrl(mediaUrl, 'video/mp4')];
   const headers = { 'Content-Type': 'application/json' };
   if (X_TWITTER_PUBLISH_TOKEN) headers.Authorization = `Bearer ${X_TWITTER_PUBLISH_TOKEN}`;
+  withFormiKey(headers);
   const response = await fetch(X_TWITTER_PUBLISH_URL, {
     method: 'POST',
     headers,
@@ -1108,6 +1116,7 @@ async function publishYouTube(mediaUrl, brief) {
   if (DRY_RUN) return { success: true, status: 'dry_run', mediaUrl };
   const headers = { 'Content-Type': 'application/json' };
   if (YOUTUBE_PUBLISH_TOKEN) headers.Authorization = `Bearer ${YOUTUBE_PUBLISH_TOKEN}`;
+  withFormiKey(headers);
   const response = await fetch(YOUTUBE_PUBLISH_URL, {
     method: 'POST',
     headers,
@@ -1157,7 +1166,7 @@ async function publishFormiExternalNetwork(endpoint, mediaUrl, brief, label) {
   const mediaPayload = buildExternalMediaPayload(mediaUrl);
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withFormiKey({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       companyUid: PORTAL_SOCIAL_COMPANY_UID,
       company_uid: PORTAL_SOCIAL_COMPANY_UID,
