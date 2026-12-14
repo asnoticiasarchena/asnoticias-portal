@@ -866,7 +866,7 @@ async function fetchInstagramCandidates(watchlist = instagramWatchlist()) {
       body: JSON.stringify({usernames: watchlist.map(profile => profile.username), limit: INSTAGRAM_POSTS_PER_PROFILE}),
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || data?.success === false) throw new Error(`HTTP ${response.status}: ${String(data?.error || '').slice(0, 300)}`);
+    if (!response.ok || data?.success !== true) throw new Error(`HTTP ${response.status}: ${String(data?.error || 'resposta sem JSON da Formi').slice(0, 300)}`);
     const byUsername = new Map(watchlist.map(profile => [profile.username, profile]));
     const profiles = Array.isArray(data?.profiles) ? data.profiles : [];
     const candidates = profiles.flatMap(result => {
