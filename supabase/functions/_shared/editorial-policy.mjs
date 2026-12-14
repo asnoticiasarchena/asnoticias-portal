@@ -1,6 +1,6 @@
 // Runtime-independent editorial policy, shared by Actions and Edge Functions.
 export const EDITORIAL_POLICY = Object.freeze({
-  version: '2026-12-12.1',
+  version: '2026-12-14.1',
   timeZone: 'Europe/Madrid',
   sourceMaxAgeHours: 24,
   minimumScore: 50,
@@ -363,14 +363,22 @@ const COVERAGE_ZONE = [EDITORIAL_POLICY.coreTerritory, ...EDITORIAL_POLICY.puebl
 
 // Urgent means push, email, feed and video for every reader, so it is kept for events in the
 // covered towns or that hit the whole Region at once. Elsewhere a serious event is featured at most.
-export function inCoverageZone(post = {}) {
+function aboutPlace(post, places) {
   const territory = stripAccents(post.editorial_meta?.territory).toLowerCase();
   // Case-sensitive in the headline: "Blanca" or "Ojós" the town, not "blanca" or "ojos".
   const headline = stripAccents(`${post.title || ''} ${post.subtitle || ''}`);
-  return COVERAGE_ZONE.some(place => {
+  return places.some(place => {
     const name = stripAccents(place);
     return territory === name.toLowerCase() || new RegExp(`\\b${name}\\b`).test(headline);
   });
+}
+
+export function inCoverageZone(post = {}) {
+  return aboutPlace(post, COVERAGE_ZONE);
+}
+
+export function aboutCoreTerritory(post = {}) {
+  return aboutPlace(post, [EDITORIAL_POLICY.coreTerritory]);
 }
 
 export function inUrgentArea(assessment = {}, post = {}) {
@@ -394,10 +402,9 @@ export function classifyEditorialReach(assessment, post = {}, now = Date.now()) 
   let decision;
   if (invalid) decision = 'archive';
   else if (urgency === 3 && a.immediateEffect === true && impact >= 2 && novelty >= 2 && freshBreaking && inUrgentArea(a, post)) decision = 'breaking';
-  // Featured = feed art, Facebook, LinkedIn, push and email. Impact 3 alone was out of reach, but
-  // Haiku gives impact 2 to ~40% of posts, so impact 2 counts only for useful news of the covered towns.
-  else if (novelty >= 2 && ((impact === 3 && (inCoverageZone(post) || a.area === 'region'))
-    || (impact >= 2 && utility >= 2 && inCoverageZone(post)))) decision = 'featured';
+  // Featured = feed art, Facebook, LinkedIn, push and email. The user's rule: the Instagram feed is
+  // for Archena news; another town, the Region, Spain or Europe only with an exceptional fact (impact 3).
+  else if (novelty >= 2 && (aboutCoreTerritory(post) ? (utility >= 1 || impact >= 1) : impact === 3)) decision = 'featured';
   else if (utility >= 2 || impact >= 2) decision = 'normal';
   else if (utility >= 1 || (impact >= 1 && novelty >= 2)) decision = 'basic';
   else decision = 'silent';
