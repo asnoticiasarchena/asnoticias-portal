@@ -878,7 +878,8 @@ async function fetchInstagramCandidates(watchlist = instagramWatchlist()) {
     });
     const failed = profiles.filter(result => result?.error).map(result => `@${result.username}: ${result.error}`);
     const latest = profiles.flatMap(result => (result?.posts || []).map(post => Date.parse(post.timestamp))).filter(Number.isFinite);
-    console.log(`Instagram dos pueblos: ${profiles.length} perfil(is) lido(s), ${candidates.length} pauta(s) recente(s)${data?.stoppedReason ? `, leitura interrompida (${data.stoppedReason})` : ''}.`);
+    console.log(`Instagram dos pueblos: ${profiles.length - failed.length} de ${watchlist.length} perfil(is) lido(s), ${candidates.length} pauta(s) recente(s)${data?.stoppedReason ? `, leitura interrompida (${data.stoppedReason})` : ''}.`);
+    for (const candidate of candidates) console.log(`  Instagram ${candidate.generation_options?.instagram?.username ? `@${candidate.generation_options.instagram.username}` : candidate.source_name} (${candidate.territory || 'sem pueblo'}): ${String(candidate.title || '').slice(0, 140)}`);
     if (failed.length) console.warn(`Instagram sem leitura: ${failed.join('; ').slice(0, 900)}`);
     return {candidates, health: {...health, candidate_count: candidates.length, ...sourceHealth({body: 'instagram', count: candidates.length, latest: latest.length ? new Date(Math.max(...latest)).toISOString() : null})}};
   } catch (error) {
