@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import pg from 'pg';
 import { pathToFileURL } from 'node:url';
-import { municipalDiscoverySources, namedMunicipality, sourceTerritory, primaryTerritory, parseMunicipalDate, sourceHealth, NATIONAL_CIVIC_EVENT } from '../supabase/functions/_shared/editorial-sources.mjs';
+import { municipalDiscoverySources, namedMunicipality, sourceTerritory, primaryTerritory, parseMunicipalDate, sourceHealth, NATIONAL_CIVIC_EVENT, instagramWatchlist } from '../supabase/functions/_shared/editorial-sources.mjs';
 import { searchTerritorialCoverage, saveSourceHealth } from './lib/territorial-discovery.mjs';
 import { EDITORIAL_POLICY, automaticSourceDateStatus, automaticCandidateExclusion, discoveryPriority } from '../supabase/functions/_shared/editorial-policy.mjs';
 
@@ -29,6 +29,11 @@ const DATABASE_URL = normalizeDatabaseUrlForPool(readEnv('DATABASE_URL', 'SUPABA
 const SUPABASE_ACCESS_TOKEN = readEnv('SUPABASE_ACCESS_TOKEN');
 const SUPABASE_PROJECT_REF = readEnv('SUPABASE_PROJECT_REF', 'SUPABASE_PROJECT_ID') || 'ruhstkkmkzxttxhowhjs';
 const { Pool } = pg;
+// Posts recentes do Instagram das prefeituras e perfis locais, lidos pela Formi com a API oficial da Meta
+const INSTAGRAM_DISCOVERY_URL = readEnv('ASNOTICIAS_INSTAGRAM_DISCOVERY_URL')
+  || 'https://app.oformi.com.br/api/external/as-noticias/instagram/discovery';
+const INSTAGRAM_DISCOVERY_TOKEN = readEnv('ASNOTICIAS_INSTAGRAM_DISCOVERY_TOKEN', 'FORMI_EXTERNAL_KEY', 'PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN');
+const INSTAGRAM_POSTS_PER_PROFILE = 6;
 const SEARCH_SOURCE_TERRITORIES = new Map([
   ['Ayuntamiento de Archena', 'Archena'],
   ['Facebook oficial Ayuntamiento de Archena', 'Archena'],
@@ -250,6 +255,8 @@ function territoryPriority(territory) {
 }
 
 function sourcePriority(sourceName = '') {
+  if (/^Instagram oficial Ayuntamiento\b/i.test(sourceName)) return 90;
+  if (/^Instagram oficial\b/i.test(sourceName)) return 80;
   if (/^Ayuntamiento\b|Comunidad Autónoma|^112 Región|Comisión Europea|Consejo Europeo|Eurostat|RTVE/i.test(sourceName)) return 90;
   if (/La Verdad|La Opinión|Onda Regional|La 7|Cadena SER|COPE|Onda Cero|Europa Press|MurciaEconomía|Murcia\.com|El País|El Mundo|ABC|20 Minutos|elDiario|EFE|Euronews|BBC|France 24|DW/i.test(sourceName)) return 70;
   if (/^Google News\b/i.test(sourceName)) return 45;
@@ -774,6 +781,112 @@ async function fetchSource(source) {
   }
 }
 
+const EMOJI_PATTERN = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}\u{1F1E6}-\u{1F1FF}]/gu;
+
+// Texto da legenda sem emojis, hashtags soltas no fim e espaços repetidos
+function cleanInstagramCaption(caption) {
+  return String(caption || '')
+    .replace(EMOJI_PATTERN, ' ')
+    .replace(/(?:\s*#[\p{L}\p{N}_]+)+\s*$/u, '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// Primeira frase ou linha com cara de manchete, para a pauta do radar (o gerador escreve o título final)
+function instagramCaptionTitle(caption) {
+  const lines = cleanInstagramCaption(caption).split(/\n+/)
+    .map(line => line
+      .replace(/^[\s¡!¿?*•\-–—:|]+/, '')
+      .replace(/^(?:(?:atenci[oó]n|aviso|importante|[uú]ltima hora|recordatorio|informaci[oó]n|comunicado)\s*[!:.]+\s*)+/i, '')
+      .trim())
+    .filter(Boolean);
+  const text = lines.find(line => line.replace(/[#@]\S+/g, '').trim().length >= 28) || lines.join(' ');
+  const sentence = text.match(/^(.{28,160}?[.!?])(?:\s|$)/)?.[1] || text;
+  const title = sentence.length > 160 ? `${sentence.slice(0, 157).replace(/\s+\S*$/, '')}...` : sentence;
+  return title.replace(/\s+/g, ' ').trim();
+}
+
+function instagramPostCandidate(profile, post) {
+  const permalink = normalizeAbsoluteUrl(post?.permalink);
+  const publishedAt = Date.parse(post?.timestamp || '');
+  if (!permalink || !Number.isFinite(publishedAt) || !isRecentTimestamp(publishedAt)) return null;
+  const caption = cleanInstagramCaption(post?.caption);
+  // Legenda curta (só emoji, "¡Feliz día!", convite sem dado) não sustenta matéria
+  if (caption.replace(/[#@]\S+/g, '').trim().length < 80) return null;
+  const title = instagramCaptionTitle(caption);
+  if (title.length < 28) return null;
+  const sourceName = `${profile.official ? 'Instagram oficial' : 'Instagram'} ${profile.label} (@${profile.username})`;
+  const territory = profile.territory || detectTerritory(caption, sourceName);
+  if (!profile.territory && !isCoveredOrHighlyRelevant(caption, sourceName)) return null;
+  const score = scoreText(`${caption} ${sourceName}`, territory) + (profile.official ? 12 : 6);
+  if (score < 24) return null;
+  return {
+    title,
+    summary: buildSuggestionSummary(title, sourceName, territory),
+    category: categorize(`${caption} ${sourceName}`),
+    source_name: sourceName,
+    source_url: permalink,
+    source_published_at: new Date(publishedAt).toISOString(),
+    territory,
+    score: Math.min(score, 100),
+    reason: `${territory ? `Territorio: ${territory}. ` : ''}Publicación reciente de @${profile.username} en Instagram (${Math.min(score, 100)}/100).`,
+    tags: [...new Set([territory, 'AS Noticias', 'Instagram'].filter(Boolean))],
+    id: candidateId(permalink, title),
+    generation_options: {
+      source: 'radar',
+      instagram: {
+        username: profile.username,
+        profileName: profile.label,
+        official: Boolean(profile.official),
+        caption: String(post.caption || '').slice(0, 2200),
+        timestamp: new Date(publishedAt).toISOString(),
+        permalink,
+        mediaType: String(post.mediaType || ''),
+        mediaUrl: String(post.mediaUrl || ''),
+        thumbnailUrl: String(post.thumbnailUrl || ''),
+      },
+    },
+  };
+}
+
+async function fetchInstagramCandidates(watchlist = instagramWatchlist()) {
+  const health = {source_key: 'radar:instagram-discovery', territory: '', url: INSTAGRAM_DISCOVERY_URL, collector: 'radar', candidate_count: 0};
+  if (!INSTAGRAM_DISCOVERY_TOKEN || !watchlist.length) {
+    console.log('Instagram dos pueblos: leitura desligada (sem chave da Formi ou sem perfis).');
+    return {candidates: [], health: null};
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 90000);
+  try {
+    const response = await fetch(INSTAGRAM_DISCOVERY_URL, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${INSTAGRAM_DISCOVERY_TOKEN}`},
+      body: JSON.stringify({usernames: watchlist.map(profile => profile.username), limit: INSTAGRAM_POSTS_PER_PROFILE}),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data?.success === false) throw new Error(`HTTP ${response.status}: ${String(data?.error || '').slice(0, 300)}`);
+    const byUsername = new Map(watchlist.map(profile => [profile.username, profile]));
+    const profiles = Array.isArray(data?.profiles) ? data.profiles : [];
+    const candidates = profiles.flatMap(result => {
+      const profile = byUsername.get(String(result?.username || '').toLowerCase());
+      if (!profile || !Array.isArray(result?.posts)) return [];
+      return result.posts.map(post => instagramPostCandidate(profile, post)).filter(Boolean);
+    });
+    const failed = profiles.filter(result => result?.error).map(result => `@${result.username}: ${result.error}`);
+    const latest = profiles.flatMap(result => (result?.posts || []).map(post => Date.parse(post.timestamp))).filter(Number.isFinite);
+    console.log(`Instagram dos pueblos: ${profiles.length} perfil(is) lido(s), ${candidates.length} pauta(s) recente(s)${data?.stoppedReason ? `, leitura interrompida (${data.stoppedReason})` : ''}.`);
+    if (failed.length) console.warn(`Instagram sem leitura: ${failed.join('; ').slice(0, 900)}`);
+    return {candidates, health: {...health, candidate_count: candidates.length, ...sourceHealth({body: 'instagram', count: candidates.length, latest: latest.length ? new Date(Math.max(...latest)).toISOString() : null})}};
+  } catch (error) {
+    console.warn(`Instagram dos pueblos falhou: ${error.message}`);
+    return {candidates: [], health: {...health, ...sourceHealth({error: error.message})}};
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function fetchExistingTopics(pool) {
   const result = await pool.query(`
     select title, summary, territory, source_url
@@ -822,8 +935,8 @@ async function fetchExistingTopicsViaSupabase() {
 }
 
 async function main() {
-  const batches = await Promise.all(SOURCES.map(fetchSource));
-  const health = batches.map(batch => batch.health);
+  const batches = await Promise.all([...SOURCES.map(fetchSource), fetchInstagramCandidates()]);
+  const health = batches.map(batch => batch.health).filter(Boolean);
   const searchPool = DATABASE_URL ? new Pool({connectionString: DATABASE_URL, ssl: {rejectUnauthorized: false}, max: 1}) : null;
   let searchCandidates = [];
   try {
@@ -869,7 +982,7 @@ async function main() {
         `
         insert into public.editorial_suggestions
           (title, summary, category, source_name, source_url, source_published_at, territory, score, reason, tags, generation_options)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, '{"source":"radar"}'::jsonb)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
         on conflict (lower(source_url)) where source_url <> '' do nothing
         `,
         [
@@ -883,6 +996,7 @@ async function main() {
           candidate.score,
           candidate.reason,
           candidate.tags,
+          JSON.stringify(candidate.generation_options || {source: 'radar'}),
         ],
       );
       inserted += result.rowCount || 0;
@@ -907,7 +1021,7 @@ async function main() {
           ${Number(candidate.score) || 0},
           ${sqlLiteral(candidate.reason)},
           ${sqlArray(candidate.tags)},
-          '{"source":"radar"}'::jsonb
+          ${sqlLiteral(JSON.stringify(candidate.generation_options || {source: 'radar'}))}::jsonb
         )
         on conflict (lower(source_url)) where source_url <> '' do nothing
         returning id;
@@ -922,7 +1036,7 @@ async function main() {
   console.log(`Radar AS Noticias: ${inserted} pautas novas de ${candidates.length} candidatas.`);
 }
 
-export { extractCandidates, detectTerritory, isCoveredOrHighlyRelevant, fetchSource, SOURCES };
+export { extractCandidates, detectTerritory, isCoveredOrHighlyRelevant, fetchSource, SOURCES, instagramPostCandidate, instagramCaptionTitle, cleanInstagramCaption, fetchInstagramCandidates };
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((error) => {
   console.error(error?.message || error);
   process.exit(1);

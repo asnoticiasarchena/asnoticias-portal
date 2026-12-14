@@ -21,6 +21,7 @@ jobs:
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       SITE_URL: ${{ secrets.SITE_URL }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      FORMI_EXTERNAL_KEY: ${{ secrets.FORMI_EXTERNAL_KEY }}
       ASNOTICIAS_RADAR_MAX_AGE_HOURS: 48
 
     steps:

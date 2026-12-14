@@ -1,4 +1,5 @@
-// Canonical municipal endpoints. Social profiles are discovery hints, not article evidence.
+// Canonical municipal endpoints. Social profiles are discovery hints; the town halls' Instagram posts, read through the
+// official Meta API by the radar (instagramWatchlist), count as the town hall's own publication.
 export const MUNICIPAL_SOURCES = [
   ['Archena', 'archena', 'https://www.archena.es/', 'html', ['https://www.facebook.com/archena.es/', 'https://www.instagram.com/ayuntamientodearchena/', 'https://x.com/AytoArchena']],
   ['Abarán', 'abaran', 'https://abaran.es/feed/', 'rss', ['https://www.facebook.com/aytoabaran/', 'https://www.instagram.com/ayto.abaran/']],
@@ -18,6 +19,26 @@ export const MUNICIPAL_SOURCES = [
   regionalUrl: `https://www.murcia.com/${id}/`,
   searchQuery: `"${territory}" Murcia -Ceuta -"ojos saltones" when:2d`,
 }));
+
+// Instagram profiles the radar reads every run besides the town halls: [username, territory, label, official account].
+export const INSTAGRAM_EXTRA_PROFILES = [
+  ['policialocalarchena', 'Archena', 'Policía Local de Archena', true],
+];
+
+export function instagramUsernameFromUrl(url) {
+  const username = String(url || '').match(/instagram\.com\/([^/?#]+)/i)?.[1]?.toLowerCase() || '';
+  return /^[a-z0-9._]{1,30}$/.test(username) && !['p', 'reel', 'reels', 'tv', 'stories', 'explore'].includes(username) ? username : '';
+}
+
+export function instagramWatchlist() {
+  const fromTownHalls = MUNICIPAL_SOURCES.flatMap(source => (source.social || [])
+    .map(instagramUsernameFromUrl)
+    .filter(Boolean)
+    .map(username => ({username, territory: source.territory, label: source.name, official: true})));
+  const extra = INSTAGRAM_EXTRA_PROFILES.map(([username, territory, label, official]) => ({username, territory, label, official: Boolean(official)}));
+  const seen = new Set();
+  return [...fromTownHalls, ...extra].filter(profile => profile.username && !seen.has(profile.username) && seen.add(profile.username));
+}
 
 export function municipalDiscoverySources() {
   return MUNICIPAL_SOURCES.flatMap(source => [

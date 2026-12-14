@@ -2352,8 +2352,30 @@ function extractEmbedsFromMarkup(markup, baseUrl) {
   return embeds.slice(0, 6);
 }
 
+function enrichInstagramResearchItem(item) {
+  const instagramPost = item.instagramPost;
+  const firstLine = instagramPost.caption.split(/\n+/).map((line) => line.trim()).find(Boolean) || item.title || '';
+  const { instagramContext } = instagramResearchFields(instagramPost);
+  return {
+    ...item,
+    description: [
+      item.description || '',
+      String(item.description || '').includes(instagramPost.caption) ? '' : instagramContext,
+      `Publicación original: ${instagramPost.permalink}`,
+    ].filter(Boolean).join('\n\n').slice(0, 11000),
+    sourceTitle: firstLine.slice(0, 300),
+    sourceDescription: instagramPost.caption.slice(0, 600),
+    sourceArticleText: instagramPost.caption,
+    sourcePublishedAt: instagramPost.timestamp,
+    publishedAt: instagramPost.timestamp || item.publishedAt,
+    imageUrl: item.imageUrl || instagramPost.imageUrl || '',
+    sourceEnriched: true,
+  };
+}
+
 async function enrichResearchItemFromSource(item) {
   const url = normalizePublicUrl(item?.link);
+  if (item?.instagramPost && item?.sourceEnriched !== true) return enrichInstagramResearchItem(item);
   if (!url || item?.sourceEnriched === true) return item;
   if (isSupabasePostImageUrl(url) || /\.(?:jpe?g|png|webp|gif|mp4|mov)(?:[?#].*)?$/i.test(url)) return item;
 
@@ -7216,6 +7238,42 @@ async function writeManifest(post) {
   );
 }
 
+// Post do Instagram lido pelo radar (API oficial da Meta via Formi): legenda, data e foto vêm da própria publicação
+function instagramPostFromSuggestion(suggestion) {
+  const raw = getSuggestionGenerationOptions(suggestion).instagram;
+  if (!raw || typeof raw !== 'object' || !isInstagramPermalink(raw.permalink)) return null;
+  const caption = String(raw.caption || '').trim();
+  if (!caption) return null;
+  const mediaType = String(raw.mediaType || '').toUpperCase();
+  const imageUrl = normalizePublicUrl(mediaType === 'VIDEO' ? raw.thumbnailUrl : (raw.mediaUrl || raw.thumbnailUrl));
+  return {
+    username: String(raw.username || '').replace(/^@+/, ''),
+    profileName: String(raw.profileName || '').trim(),
+    official: raw.official === true,
+    caption: caption.slice(0, 2200),
+    timestamp: String(raw.timestamp || suggestion.source_published_at || ''),
+    permalink: normalizePublicUrl(raw.permalink),
+    mediaType,
+    imageUrl,
+  };
+}
+
+function instagramResearchFields(instagramPost, manualImages = []) {
+  const author = `@${instagramPost.username}${instagramPost.profileName ? ` (${instagramPost.profileName})` : ''}`;
+  return {
+    instagramPost,
+    sourceName: `${instagramPost.official ? 'Instagram oficial' : 'Instagram'} ${instagramPost.profileName || ''} (@${instagramPost.username})`.replace(/\s+/g, ' '),
+    sourceTier: instagramPost.official ? 'official_government' : 'local_priority',
+    publishedAt: instagramPost.timestamp,
+    sourceImages: [
+      ...manualImages,
+      ...(instagramPost.imageUrl ? [{ imageUrl: instagramPost.imageUrl, caption: `Imagen publicada por ${author} en Instagram.` }] : []),
+    ],
+    sourceEmbeds: [{ kind: 'instagram', url: instagramPost.permalink }],
+    instagramContext: `Texto publicado por ${author} en Instagram (${editorialSourceTime(instagramPost.timestamp)}):\n${instagramPost.caption}`,
+  };
+}
+
 function suggestionToResearchItem(suggestion) {
   const tags = Array.isArray(suggestion.tags) ? suggestion.tags.join(', ') : String(suggestion.tags || '');
   const territory = String(suggestion.territory || '').trim();
@@ -7260,6 +7318,23 @@ function suggestionToResearchItem(suggestion) {
       imageUrl: image.imageUrl,
       caption: image.caption,
     })),
+    ...instagramSuggestionFields(suggestion, attachmentImages),
+  };
+}
+
+function instagramSuggestionFields(suggestion, attachmentImages = []) {
+  const instagramPost = instagramPostFromSuggestion(suggestion);
+  if (!instagramPost) return {};
+  const fields = instagramResearchFields(instagramPost, attachmentImages.map((image) => ({ imageUrl: image.imageUrl, caption: image.caption })));
+  const { instagramContext, ...rest } = fields;
+  const territory = String(suggestion.territory || '').trim();
+  return {
+    ...rest,
+    description: [
+      String(suggestion.summary || '').trim(),
+      territory ? `Territorio: ${territory}.` : '',
+      instagramContext,
+    ].filter(Boolean).join('\n\n').slice(0, 6000),
   };
 }
 

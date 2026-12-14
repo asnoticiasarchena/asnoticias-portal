@@ -110,6 +110,7 @@ jobs:
         if: steps.ai-preflight.outputs.skip_generation != '1' && github.event.inputs.preflight_only != 'true' && github.event.inputs.suggestion_id == '' && github.event.inputs.automated_arrival_batch != 'true' && github.event.inputs.publish_draft_id == ''
         env:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          FORMI_EXTERNAL_KEY: ${{ secrets.FORMI_EXTERNAL_KEY }}
           EDITORIAL_MAX_ATTEMPTS: 2
           RECENT_NEWS_WINDOW_MINUTES: 120
           RECENT_NEWS_FALLBACK_WINDOW_MINUTES: 1440
