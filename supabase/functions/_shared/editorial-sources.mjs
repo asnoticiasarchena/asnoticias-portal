@@ -20,10 +20,43 @@ export const MUNICIPAL_SOURCES = [
   searchQuery: `"${territory}" Murcia -Ceuta -"ojos saltones" when:2d`,
 }));
 
-// Instagram profiles the radar reads every run besides the town halls: [username, territory, label, official account].
+// Instagram profiles the radar reads besides the town halls, from the accounts @asnoticias.es follows:
+// [username, territory, label, official account, tier]. The radar reads in tier order (user rule 2026-12-14):
+// 1 Archena's main profiles (the town hall goes first), 2 Archena's bands, brotherhoods, festivals and clubs,
+// 3 the other covered town halls, 4 other official profiles of the towns and the region. Personal or
+// non-professional accounts come back as not found and are skipped by Meta.
 export const INSTAGRAM_EXTRA_PROFILES = [
-  ['policialocalarchena', 'Archena', 'Policía Local de Archena', true],
+  ['la8archenatv', 'Archena', 'La 8 Archena TV', false, 1],
+  ['telearchena', 'Archena', 'TeleArchena', false, 1],
+  ['info_archena_tv', 'Archena', 'Info Archena TV', false, 1],
+  ['policialocalarchena', 'Archena', 'Policía Local de Archena', true, 1],
+  ['centrodesalud_archena', 'Archena', 'Centro de Salud de Archena', true, 1],
+  ['archenaenfiestas', 'Archena', 'Archena en Fiestas', false, 1],
+  ['teatrovilladearchena', 'Archena', 'Teatro Villa de Archena', true, 1],
+  ['archenadeportes', 'Archena', 'Archena Deportes', false, 1],
+  ['balneariodearchena', 'Archena', 'Balneario de Archena', false, 1],
+  ['emma_archena', 'Archena', 'Escuela Municipal de Música de Archena', true, 2],
+  ['amscarchena', 'Archena', 'Agrupación Musical Santa Cecilia de Archena', false, 2],
+  ['archenamusical', 'Archena', 'Archena Musical', false, 2],
+  ['morosycristianos.archena', 'Archena', 'Junta Central de Moros y Cristianos de Archena', false, 2],
+  ['cabildohermandadesarchena', 'Archena', 'Cabildo de Cofradías de Archena', false, 2],
+  ['archenafc_oficial', 'Archena', 'Archena F.C.', false, 2],
+  ['uba.archena', 'Archena', 'Unión Baloncesto Archena', false, 2],
+  ['archenaparaisocomercial', 'Archena', 'Archena Paraíso Comercial', false, 2],
+  ['barrioelotrolao', 'Archena', 'Fiestas El Otro Lao', false, 2],
+  ['comisiondefiestasdelaalgaida', 'Archena', 'Comisión de Fiestas de La Algaida', false, 2],
+  ['fiestaselpanderon', 'Archena', 'Comisión de Fiestas El Panderón', false, 2],
+  ['ies_vicentemedinafp', 'Archena', 'IES Vicente Medina', true, 2],
+  ['112rmurcia', '', '112 Región de Murcia', true, 4],
+  ['molinapolicia', 'Molina de Segura', 'Policía Local de Molina de Segura', true, 4],
+  ['alguazaspolicia', 'Alguazas', 'Policía Local de Alguazas', true, 4],
+  ['policialocalabaran', 'Abarán', 'Policía Local de Abarán', true, 4],
+  ['festejosdemolina', 'Molina de Segura', 'Festejos de Molina de Segura', true, 4],
+  ['valledericote.eu', 'Ricote', 'Valle de Ricote', false, 4],
 ];
+
+// Meta's discovery route takes at most this many profiles per call.
+export const INSTAGRAM_WATCHLIST_MAX = 40;
 
 export function instagramUsernameFromUrl(url) {
   const username = String(url || '').match(/instagram\.com\/([^/?#]+)/i)?.[1]?.toLowerCase() || '';
@@ -34,10 +67,13 @@ export function instagramWatchlist() {
   const fromTownHalls = MUNICIPAL_SOURCES.flatMap(source => (source.social || [])
     .map(instagramUsernameFromUrl)
     .filter(Boolean)
-    .map(username => ({username, territory: source.territory, label: source.name, official: true})));
-  const extra = INSTAGRAM_EXTRA_PROFILES.map(([username, territory, label, official]) => ({username, territory, label, official: Boolean(official)}));
+    .map(username => ({username, territory: source.territory, label: source.name, official: true, tier: source.territory === 'Archena' ? 0 : 3})));
+  const extra = INSTAGRAM_EXTRA_PROFILES.map(([username, territory, label, official, tier]) => ({username, territory, label, official: Boolean(official), tier: tier || 4}));
   const seen = new Set();
-  return [...fromTownHalls, ...extra].filter(profile => profile.username && !seen.has(profile.username) && seen.add(profile.username));
+  return [...fromTownHalls, ...extra]
+    .filter(profile => profile.username && !seen.has(profile.username) && seen.add(profile.username))
+    .sort((a, b) => a.tier - b.tier)
+    .slice(0, INSTAGRAM_WATCHLIST_MAX);
 }
 
 export function municipalDiscoverySources() {

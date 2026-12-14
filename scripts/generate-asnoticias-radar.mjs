@@ -257,6 +257,8 @@ function territoryPriority(territory) {
 function sourcePriority(sourceName = '') {
   if (/^Instagram oficial Ayuntamiento\b/i.test(sourceName)) return 90;
   if (/^Instagram oficial\b/i.test(sourceName)) return 80;
+  // Perfis de Archena lidos pela API (TVs locais, festas, bandas): fonte local de primeira mão
+  if (/^Instagram\b.*Archena/i.test(sourceName)) return 70;
   if (/^Ayuntamiento\b|Comunidad Autónoma|^112 Región|Comisión Europea|Consejo Europeo|Eurostat|RTVE/i.test(sourceName)) return 90;
   if (/La Verdad|La Opinión|Onda Regional|La 7|Cadena SER|COPE|Onda Cero|Europa Press|MurciaEconomía|Murcia\.com|El País|El Mundo|ABC|20 Minutos|elDiario|EFE|Euronews|BBC|France 24|DW/i.test(sourceName)) return 70;
   if (/^Google News\b/i.test(sourceName)) return 45;

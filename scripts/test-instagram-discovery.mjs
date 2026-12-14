@@ -1,7 +1,7 @@
 // Radar reading the covered towns' Instagram posts through Formi (Meta Business Discovery).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { instagramWatchlist, instagramUsernameFromUrl, INSTAGRAM_EXTRA_PROFILES } from '../supabase/functions/_shared/editorial-sources.mjs';
+import { instagramWatchlist, instagramUsernameFromUrl, INSTAGRAM_EXTRA_PROFILES, INSTAGRAM_WATCHLIST_MAX } from '../supabase/functions/_shared/editorial-sources.mjs';
 import { instagramPostCandidate, instagramCaptionTitle, cleanInstagramCaption } from './generate-asnoticias-radar.mjs';
 
 const hoursAgo = (hours) => new Date(Date.now() - hours * 3600e3).toISOString();
@@ -10,9 +10,17 @@ const archena = { username: 'ayuntamientodearchena', territory: 'Archena', label
 // Watchlist: every town hall's Instagram plus the extra profiles, once each.
 const watchlist = instagramWatchlist();
 assert.equal(new Set(watchlist.map((profile) => profile.username)).size, watchlist.length);
-assert.ok(watchlist.length >= 13 + INSTAGRAM_EXTRA_PROFILES.length - 1);
-assert.deepEqual(watchlist.find((profile) => profile.username === 'aytomolina'), { username: 'aytomolina', territory: 'Molina de Segura', label: 'Ayuntamiento de Molina de Segura', official: true });
+assert.ok(watchlist.length <= INSTAGRAM_WATCHLIST_MAX, 'the Formi route takes at most 40 profiles');
+assert.ok(watchlist.length >= Math.min(INSTAGRAM_WATCHLIST_MAX, 13 + INSTAGRAM_EXTRA_PROFILES.length - 1));
+assert.deepEqual(watchlist.find((profile) => profile.username === 'aytomolina'), { username: 'aytomolina', territory: 'Molina de Segura', label: 'Ayuntamiento de Molina de Segura', official: true, tier: 3 });
 assert.ok(watchlist.some((profile) => profile.username === 'policialocalarchena' && profile.territory === 'Archena'));
+// Reading order (user rule): Archena town hall, Archena's main profiles, Archena's organizations, other town halls, the rest.
+assert.equal(watchlist[0].username, 'ayuntamientodearchena');
+assert.deepEqual(watchlist.slice(1, 3).map((profile) => profile.username), ['la8archenatv', 'telearchena']);
+const tiers = watchlist.map((profile) => profile.tier);
+assert.deepEqual(tiers, [...tiers].sort((a, b) => a - b), 'watchlist must be read in tier order');
+const firstTownHall = watchlist.findIndex((profile) => profile.tier === 3);
+assert.ok(watchlist.slice(0, firstTownHall).every((profile) => profile.territory === 'Archena'), 'Archena profiles come before the other towns');
 assert.equal(instagramUsernameFromUrl('https://www.instagram.com/ayto.lorqui/'), 'ayto.lorqui');
 assert.equal(instagramUsernameFromUrl('https://www.instagram.com/p/ABC/'), '');
 assert.equal(instagramUsernameFromUrl('https://x.com/AytoLorqui'), '');
