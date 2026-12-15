@@ -3,11 +3,16 @@
 // The draft is marked silent (editorialDistribution 'silent', every channel off), so even when an
 // editor later publishes it from the panel, the database triggers queue no social post, push or email.
 //
-// DRAFT_FILE: path to the JSON (slug, title, subtitle, summary, category, tags, imageUrl, imageAlt,
-// imageCaption, authorName, territory, references [{name,url}], markdown).
+// DRAFT_FILE: path to the JSON (slug, title, subtitle, summary, category, tags, imageUrl or coverCollage,
+// imageAlt, imageCaption, authorName, territory, references [{name,url}], markdown).
+// Every photo in the markdown, and the cover, is copied to the post-images bucket as WebP, so the post
+// never depends on another site's server. coverCollage (2 or 4 photo URLs) builds a 1600x900 mosaic cover.
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
+import sharp from 'sharp';
+import { createClient } from '@supabase/supabase-js';
 
 function readEnv(...names) {
   for (const name of names) {
@@ -23,6 +28,63 @@ if (!DATABASE_URL) throw new Error('DATABASE_URL ausente.');
 if (!DRAFT_FILE) throw new Error('DRAFT_FILE ausente.');
 
 const draft = JSON.parse(await fs.readFile(path.resolve(DRAFT_FILE), 'utf8'));
+
+const SUPABASE_URL = readEnv('SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL').replace(/\/+$/, '');
+const SUPABASE_SERVICE_ROLE_KEY = readEnv('SUPABASE_SERVICE_ROLE_KEY');
+const STORAGE_PREFIX = `${SUPABASE_URL}/storage/v1/object/public/post-images/`;
+const storageFolder = `manual/${draft.storageDate || new Date().toISOString().slice(0, 10)}/${draft.slug}`;
+let storage = null;
+
+async function downloadImage(url) {
+  const response = await fetch(url, {
+    headers: { Accept: 'image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8', 'User-Agent': 'AS Noticias editorial/1.0' },
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) throw new Error(`Foto indisponível (${response.status}): ${url}`);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (!buffer.length) throw new Error(`Foto vazia: ${url}`);
+  return buffer;
+}
+
+async function upload(buffer, name) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error('SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY ausente para subir as fotos.');
+  storage ||= createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const objectPath = `${storageFolder}/${name}`;
+  const { error } = await storage.storage.from('post-images').upload(objectPath, buffer, { contentType: 'image/webp', upsert: true });
+  if (error) throw new Error(`Falha ao subir ${objectPath}: ${error.message}`);
+  return storage.storage.from('post-images').getPublicUrl(objectPath).data.publicUrl;
+}
+
+async function mirrorImage(url) {
+  if (!url || url.startsWith(STORAGE_PREFIX)) return url;
+  const webp = await sharp(await downloadImage(url)).rotate()
+    .resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
+  const hash = crypto.createHash('sha1').update(url).digest('hex').slice(0, 12);
+  return upload(webp, `${hash}.webp`);
+}
+
+async function buildCollage(urls) {
+  if (![2, 4].includes(urls.length)) throw new Error('coverCollage precisa de 2 ou 4 fotos.');
+  const tileWidth = 800;
+  const tileHeight = urls.length === 4 ? 450 : 900;
+  const tiles = await Promise.all(urls.map(async (url) => sharp(await downloadImage(url)).rotate()
+    .resize(tileWidth, tileHeight, { fit: 'cover', position: sharp.strategy.attention }).toBuffer()));
+  const webp = await sharp({ create: { width: 1600, height: 900, channels: 3, background: '#111111' } })
+    .composite(tiles.map((input, index) => ({ input, left: (index % 2) * tileWidth, top: Math.floor(index / 2) * tileHeight })))
+    .webp({ quality: 84 }).toBuffer();
+  const hash = crypto.createHash('sha1').update(urls.join('|')).digest('hex').slice(0, 12);
+  return upload(webp, `cover-${hash}.webp`);
+}
+
+const imagePattern = /^(\s*!\[[^\]]*\]\()([^)\s]+)(\)\s*)$/;
+const markdownLines = [];
+for (const line of String(draft.markdown || '').split('\n')) {
+  const match = line.match(imagePattern);
+  markdownLines.push(match ? `${match[1]}${await mirrorImage(match[2])}${match[3]}` : line);
+}
+draft.markdown = markdownLines.join('\n');
+if (Array.isArray(draft.coverCollage) && draft.coverCollage.length) draft.imageUrl = await buildCollage(draft.coverCollage);
+else draft.imageUrl = await mirrorImage(draft.imageUrl);
 
 // Same block rules as the editorial panel (markdownToContentBlocks).
 function markdownToBlocks(markdown) {
@@ -160,6 +222,14 @@ try {
   ].join('\n');
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, summary);
+  const { rows: [saved] } = await client.query(
+    `select id, slug, title, subtitle, summary, content, category, tags, image_url, image_alt, image_caption,
+            status, created_at, editorial_meta from public.posts where id = $1`,
+    [id],
+  );
+  const previewFile = path.join(process.cwd(), '.asnoticias-portal', 'preview', 'post.json');
+  await fs.mkdir(path.dirname(previewFile), { recursive: true });
+  await fs.writeFile(previewFile, `${JSON.stringify({ post: saved }, null, 2)}\n`, 'utf8');
 } catch (error) {
   await client.query('rollback');
   throw error;

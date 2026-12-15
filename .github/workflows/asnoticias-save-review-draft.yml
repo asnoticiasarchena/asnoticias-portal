@@ -33,5 +33,16 @@ jobs:
       - name: Salvar rascunho para revisão
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DRAFT_FILE: ${{ github.event.inputs.draft_file }}
         run: node scripts/save-review-draft.mjs
+
+      - name: Anexar prévia do rascunho
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: previa-rascunho-${{ github.run_id }}
+          path: .asnoticias-portal/preview/
+          if-no-files-found: warn
+          retention-days: 7
