@@ -18,6 +18,11 @@ on:
         description: 'Descrição curta da cena, em inglês, para o prompt'
         required: true
         type: string
+      subject_center:
+        description: 'Onde fica o centro da pessoa na foto recortada, de 0 a 1 (ela vai para o meio)'
+        required: false
+        type: string
+        default: '0.5'
       storage_folder:
         description: 'Pasta no bucket post-images'
         required: false
@@ -53,6 +58,7 @@ jobs:
           OUTPUT_NAME: ${{ github.event.inputs.output_name }}
           SUBJECT: ${{ github.event.inputs.subject }}
           STORAGE_FOLDER: ${{ github.event.inputs.storage_folder }}
+          SUBJECT_CENTER: ${{ github.event.inputs.subject_center }}
         run: node scripts/reframe-photo-ai.mjs
 
       - name: Anexar arquivos
