@@ -8,7 +8,6 @@ on:
       draft_file:
         description: 'Arquivo JSON do rascunho no repositório'
         required: true
-        default: 'docs/personalidades-archena-2026.draft.json'
         type: string
 
 permissions:

@@ -155,11 +155,9 @@ La lista es solo de personas. Estos colectivos se valoraron con los mismos crite
 - **Instagram y Facebook sin sesión** solo muestran las publicaciones más recientes. Se usaron para comprobar casos concretos, no para revisar el año entero.
 - **Las notas del Ayuntamiento** son fuente institucional. Cuando un dato solo lo afirma el Ayuntamiento, el texto lo atribuye.
 
-## Archivos de este especial
+## Dónde está la pieza
 
-- `docs/personalidades-archena-2026.md`: este documento, con la tabla, los criterios y las fuentes.
-- `docs/personalidades-archena-2026.draft.json`: la pieza en español, lista para grabarse como borrador.
-- `scripts/save-review-draft.mjs` y `.github/workflows/asnoticias-save-review-draft.yml`: graban el JSON como **borrador** en `public.posts`.
-  - Con distribución silenciosa: `editorialDistribution: 'silent'` y todos los canales desactivados.
-  - Nunca publican. Si el slug ya existe con otro estado que no sea `draft`, fallan.
-- `scripts/export-year-posts.mjs` y `.github/workflows/asnoticias-year-posts-export.yml`: exportación de solo lectura de las noticias publicadas en un año, usada para este trabajo.
+- **Borrador en el portal:** `https://asnoticias.es/preview/personalidades-archena-2026` (vista previa con sesión de editor). Se revisa, se edita y se publica desde el panel editorial, como cualquier otro borrador.
+- **Distribución silenciosa** (`editorialDistribution: 'silent'`): al publicarla no se envía a redes, push ni e-mail.
+- **Este documento:** la tabla, los criterios y las fuentes.
+- **Exportación de solo lectura** de las noticias publicadas en un año, usada para este trabajo: `scripts/export-year-posts.mjs` y `.github/workflows/asnoticias-year-posts-export.yml`.
