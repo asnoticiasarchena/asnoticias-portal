@@ -157,7 +157,7 @@ La lista es solo de personas. Estos colectivos se valoraron con los mismos crite
 
 ## Dónde está la pieza
 
-- **Borrador en el portal:** `https://asnoticias.es/preview/personalidades-archena-2026` (vista previa con sesión de editor). Se revisa, se edita y se publica desde el panel editorial, como cualquier otro borrador.
+- **Borrador en el portal:** `https://asnoticias.es/preview/949ddaf6-b43d-488a-a42c-9834b5953cd1` (vista previa con sesión de editor). Se revisa, se edita y se publica desde el panel editorial, como cualquier otro borrador.
 - **Distribución silenciosa** (`editorialDistribution: 'silent'`): al publicarla no se envía a redes, push ni e-mail.
 - **Este documento:** la tabla, los criterios y las fuentes.
 - **Exportación de solo lectura** de las noticias publicadas en un año, usada para este trabajo: `scripts/export-year-posts.mjs` y `.github/workflows/asnoticias-year-posts-export.yml`.
