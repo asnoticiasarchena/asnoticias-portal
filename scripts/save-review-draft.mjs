@@ -3,10 +3,11 @@
 // The draft is marked silent (editorialDistribution 'silent', every channel off), so even when an
 // editor later publishes it from the panel, the database triggers queue no social post, push or email.
 //
-// DRAFT_FILE: path to the JSON (slug, title, subtitle, summary, category, tags, imageUrl or coverCollage,
+// DRAFT_FILE: path to the JSON (slug, title, subtitle, summary, category, tags, imageUrl, coverPosition,
 // imageAlt, imageCaption, authorName, territory, references [{name,url}], markdown).
 // Every photo in the markdown, and the cover, is copied to the post-images bucket as WebP, so the post
-// never depends on another site's server. coverCollage (2 or 4 photo URLs) builds a 1600x900 mosaic cover.
+// never depends on another site's server. The cover is one photo cut to 1600x900 (16:9); coverPosition
+// (a sharp position such as 'top' or 'attention', the default) picks which part of the photo is kept.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -63,16 +64,12 @@ async function mirrorImage(url) {
   return upload(webp, `${hash}.webp`);
 }
 
-async function buildCollage(urls) {
-  if (![2, 4].includes(urls.length)) throw new Error('coverCollage precisa de 2 ou 4 fotos.');
-  const tileWidth = 800;
-  const tileHeight = urls.length === 4 ? 450 : 900;
-  const tiles = await Promise.all(urls.map(async (url) => sharp(await downloadImage(url)).rotate()
-    .resize(tileWidth, tileHeight, { fit: 'cover', position: sharp.strategy.attention }).toBuffer()));
-  const webp = await sharp({ create: { width: 1600, height: 900, channels: 3, background: '#111111' } })
-    .composite(tiles.map((input, index) => ({ input, left: (index % 2) * tileWidth, top: Math.floor(index / 2) * tileHeight })))
+async function buildCover(url, position) {
+  if (!url) throw new Error('imageUrl vazio.');
+  const webp = await sharp(await downloadImage(url)).rotate()
+    .resize(1600, 900, { fit: 'cover', position: position || sharp.strategy.attention })
     .webp({ quality: 84 }).toBuffer();
-  const hash = crypto.createHash('sha1').update(urls.join('|')).digest('hex').slice(0, 12);
+  const hash = crypto.createHash('sha1').update(`${url}|${position || ''}`).digest('hex').slice(0, 12);
   return upload(webp, `cover-${hash}.webp`);
 }
 
@@ -83,8 +80,7 @@ for (const line of String(draft.markdown || '').split('\n')) {
   markdownLines.push(match ? `${match[1]}${await mirrorImage(match[2])}${match[3]}` : line);
 }
 draft.markdown = markdownLines.join('\n');
-if (Array.isArray(draft.coverCollage) && draft.coverCollage.length) draft.imageUrl = await buildCollage(draft.coverCollage);
-else draft.imageUrl = await mirrorImage(draft.imageUrl);
+draft.imageUrl = await buildCover(draft.imageUrl, draft.coverPosition);
 
 // Same block rules as the editorial panel (markdownToContentBlocks).
 function markdownToBlocks(markdown) {
