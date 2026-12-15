@@ -40,8 +40,29 @@ export function isUrgentEditorialText(...parts) {
 }
 
 /**
+ * How many automatic articles the day allows up to this Madrid hour (user rule 2026-12-15:
+ * spread the daily cap over the active hours instead of spending it all in the morning).
+ * The quota grows hour by hour and reaches the cap in the last hours; a slot not used in
+ * one hour carries over to the next. With 10 a day from 7h to 23h: 1 at 7h, 2 at 9h, 5 at 14h, 10 at 22h.
+ */
+export function allowedByHour(policy, hour) {
+  if (hour < policy.activeStart) return 0;
+  if (hour > policy.activeEnd) return policy.maxPerDay;
+  const span = policy.activeEnd - policy.activeStart + 1;
+  return Math.min(policy.maxPerDay, Math.ceil((policy.maxPerDay * (hour - policy.activeStart + 1)) / span));
+}
+
+// First Madrid hour after this one with a free slot, or null if none is left today.
+export function nextSlotHour(policy, { hour, publishedToday }) {
+  for (let next = Math.max(hour + 1, policy.activeStart); next <= policy.activeEnd; next += 1) {
+    if (allowedByHour(policy, next) > publishedToday) return next;
+  }
+  return null;
+}
+
+/**
  * open: any story may be published.
- * urgent_only: only urgent stories (outside active hours, or daily cap reached).
+ * urgent_only: only urgent stories (outside active hours, daily cap reached, or this hour's share already used).
  * closed: nothing more today, urgent included.
  */
 export function volumeMode(policy, { hour, publishedToday }) {
@@ -54,7 +75,16 @@ export function volumeMode(policy, { hour, publishedToday }) {
   if (publishedToday >= policy.maxPerDay) {
     return { mode: 'urgent_only', reason: 'daily_cap_reached' };
   }
+  if (publishedToday >= allowedByHour(policy, hour)) {
+    return { mode: 'urgent_only', reason: 'hourly_pace', nextHour: nextSlotHour(policy, { hour, publishedToday }) };
+  }
   return { mode: 'open', reason: '' };
+}
+
+export function volumeReasonText(volume) {
+  if (volume.reason === 'outside_active_hours') return 'fora do horário ativo';
+  if (volume.reason === 'hourly_pace') return `a cota até esta hora já saiu${volume.nextHour != null ? ` (próxima vaga às ${volume.nextHour}h)` : ''}`;
+  return 'limite diário atingido';
 }
 
 // Automatic articles already out today (Madrid calendar day).

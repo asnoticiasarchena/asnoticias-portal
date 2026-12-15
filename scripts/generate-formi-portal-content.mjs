@@ -9,7 +9,7 @@ import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 import { hasClaudeKey, askClaude, askClaudeJson, parseClaudeJson, imageBlock, jpegImageBlock, isAiQuotaError, CLAUDE_MODEL } from './lib/claude-ai.mjs';
-import { readVolumePolicy, madridHour, isUrgentEditorialText, volumeMode, countAutomaticPostsToday } from './lib/publication-volume.mjs';
+import { readVolumePolicy, madridHour, isUrgentEditorialText, volumeMode, countAutomaticPostsToday, allowedByHour, volumeReasonText } from './lib/publication-volume.mjs';
 
 function readEnv(...names) {
   for (const name of names) {
@@ -8217,7 +8217,7 @@ async function main() {
     const publishedToday = await countAutomaticPostsToday(pool);
     const madridNowHour = madridHour();
     const volume = volumeMode(volumePolicy, { hour: madridNowHour, publishedToday });
-    console.log(`Ritmo de publicação: ${publishedToday}/${volumePolicy.maxPerDay} matéria(s) automática(s) hoje, ${madridNowHour}h em Madri (ativo ${volumePolicy.activeStart}h-${volumePolicy.activeEnd}h), modo ${volume.mode}.`);
+    console.log(`Ritmo de publicação: ${publishedToday}/${volumePolicy.maxPerDay} matéria(s) automática(s) hoje, cota até ${madridNowHour}h em Madri: ${allowedByHour(volumePolicy, madridNowHour)} (ativo ${volumePolicy.activeStart}h-${volumePolicy.activeEnd}h), modo ${volume.mode}${volume.reason ? ` (${volumeReasonText(volume)})` : ''}.`);
     const urgentOnly = volume.mode !== 'open';
     // Outside active hours or past the daily cap only urgent stories go ahead.
     const keepForVolume = (items, textOf) => {
@@ -8228,7 +8228,7 @@ async function main() {
     };
     const skipForVolume = async () => {
       await writeSkippedManifest(volume.reason);
-      console.log(`Nenhuma matéria agora: ${volume.reason === 'outside_active_hours' ? 'fora do horário ativo' : 'limite diário atingido'} e nenhuma pauta urgente.`);
+      console.log(`Nenhuma matéria agora: ${volumeReasonText(volume)} e nenhuma pauta urgente.`);
     };
 
     if (MANUAL_SUGGESTION_ID) {
