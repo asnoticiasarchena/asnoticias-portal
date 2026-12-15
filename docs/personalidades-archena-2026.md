@@ -1,6 +1,6 @@
 # Personalidades de Archena 2026: tabla de candidatos y criterios
 
-Documento de trabajo del especial de fin de año de AS Noticias «Las 10 personalidades de Archena en 2026». Estado: **borrador para revisión editorial, no publicado**. Fecha de corte de la investigación: 15 de diciembre de 2026.
+Documento de trabajo del especial de fin de año «AS Noticias elige a las 10 personalidades de Archena en 2026». Estado: **borrador para revisión editorial, no publicado**. Fecha de corte de la investigación: 15 de diciembre de 2026.
 
 ## Quién puede entrar
 
