@@ -6,6 +6,8 @@
 // SOURCE_URL: photo URL, optionally ending in #crop=left,top,width,height (fractions) to keep only one person.
 // OUTPUT_NAME: file name (without extension) in STORAGE_FOLDER.
 // SUBJECT: short description of the scene, used in the prompt (e.g. "a woman receiving an award on a stage").
+// SUBJECT_CENTER: where the person's centre is across the (cropped) photo, 0 to 1; the photo is shifted so
+// the person ends up in the middle of the frame. Default 0.5.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -28,6 +30,7 @@ const SOURCE_URL = readEnv('SOURCE_URL');
 const OUTPUT_NAME = readEnv('OUTPUT_NAME').replace(/[^a-z0-9-]/gi, '-');
 const SUBJECT = readEnv('SUBJECT') || 'a person at a public event';
 const STORAGE_FOLDER = readEnv('STORAGE_FOLDER') || 'manual/ai-reframe';
+const SUBJECT_CENTER = Math.min(1, Math.max(0, Number(readEnv('SUBJECT_CENTER') || '0.5')));
 const OUT_DIR = readEnv('OUT_DIR') || path.join(process.cwd(), '.asnoticias-portal', 'reframe');
 // DRY_RUN=1 builds the canvas and the final composite locally, without calling OpenAI or uploading.
 const DRY_RUN = readEnv('DRY_RUN') === '1';
@@ -80,24 +83,31 @@ const cropped = await cropSource(SOURCE_URL);
 const meta = await sharp(cropped).metadata();
 const centreWidth = Math.min(WIDTH, Math.round((meta.width * HEIGHT) / meta.height));
 const centre = await sharp(cropped).resize(centreWidth, HEIGHT, { kernel: 'lanczos3' }).sharpen({ sigma: 0.6 }).png().toBuffer();
-const offset = Math.round((WIDTH - centreWidth) / 2);
-const placeholder = await sharp(cropped).resize(WIDTH, HEIGHT, { fit: 'cover' }).blur(40).png().toBuffer();
-const canvas = await sharp(placeholder).composite([{ input: centre, left: offset, top: 0 }]).png().toBuffer();
+const offset = Math.min(WIDTH - centreWidth, Math.max(0, Math.round(WIDTH / 2 - SUBJECT_CENTER * centreWidth)));
+// The side bands are left empty (transparent): the model has to paint them, not copy a placeholder.
+const canvas = await sharp({ create: { width: WIDTH, height: HEIGHT, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+  .composite([{ input: centre, left: offset, top: 0 }]).png().toBuffer();
+
+// Mask for the model: transparent where it may paint (the side bands), opaque over the real photo.
+const mask = await sharp({ create: { width: WIDTH, height: HEIGHT, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+  .composite([{ input: { create: { width: centreWidth, height: HEIGHT, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 1 } } }, left: offset, top: 0 }])
+  .png().toBuffer();
 
 await fs.mkdir(OUT_DIR, { recursive: true });
 await fs.writeFile(path.join(OUT_DIR, `${OUTPUT_NAME}-input.png`), canvas);
 
 const prompt = [
   `This is a real news photograph of ${SUBJECT}, placed in the centre of a wider 3:2 canvas.`,
-  'The left and right bands are only a blurred placeholder.',
-  'Replace the blurred side bands with a natural, photographic continuation of the same background, lighting and floor, so the picture reads as one wider photograph.',
+  'The transparent areas around it are empty: outpaint them (generative expansion).',
+  'Fill every transparent area with a natural, sharp, photographic continuation of the same scene: the same stage, backdrop or screen, lighting, floor and colours, so the result reads as one single wider photograph with no visible seam.',
   'Keep the central photograph exactly as it is: same person, face, hair, pose, hands, clothes and objects.',
+  'If the background is a large projection screen or a backdrop, continue it with the same sharpness, colour and light, plain, without text or faces.',
   'Do not add any people, hands, arms, faces, text, letters, logos or new objects in the side bands. Background only.',
 ].join(' ');
 
 async function generate() {
   if (DRY_RUN) return canvas;
-  const response = await fetch('https://api.openai.com/v1/responses', {
+  const request = (withMask) => fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     headers: { Authorization: `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(240000),
@@ -110,10 +120,19 @@ async function generate() {
           { type: 'input_image', image_url: `data:image/png;base64,${canvas.toString('base64')}`, detail: 'high' },
         ],
       }],
-      tools: [{ type: 'image_generation', model: OPENAI_IMAGE_MODEL, action: 'edit', size: `${WIDTH}x${HEIGHT}`, quality: 'high', output_format: 'png' }],
+      tools: [{
+        type: 'image_generation', model: OPENAI_IMAGE_MODEL, action: 'edit', size: `${WIDTH}x${HEIGHT}`, quality: 'high', output_format: 'png',
+        ...(withMask ? { input_image_mask: { image_url: `data:image/png;base64,${mask.toString('base64')}` } } : {}),
+      }],
       tool_choice: { type: 'image_generation' },
     }),
   });
+  let response = await request(true);
+  if (response.status === 400) {
+    const text = await response.text().catch(() => '');
+    console.warn(`OpenAI recusou a máscara, tentando sem ela: ${text.slice(0, 300)}`);
+    response = await request(false);
+  }
   if (!response.ok) {
     const text = await response.text().catch(() => '');
     throw new Error(`OpenAI ${response.status}: ${text.slice(0, 400)}`);
