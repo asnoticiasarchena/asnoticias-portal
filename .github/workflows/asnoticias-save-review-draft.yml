@@ -1,0 +1,38 @@
+name: AS Noticias Save Review Draft
+
+# Saves a hand-written special from a JSON file in the repo as a silent DRAFT.
+# Never publishes and never queues social posts, push or email.
+on:
+  workflow_dispatch:
+    inputs:
+      draft_file:
+        description: 'Arquivo JSON do rascunho no repositório'
+        required: true
+        default: 'docs/personalidades-archena-2026.draft.json'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Salvar rascunho para revisão
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DRAFT_FILE: ${{ github.event.inputs.draft_file }}
+        run: node scripts/save-review-draft.mjs
