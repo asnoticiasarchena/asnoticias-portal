@@ -1,0 +1,44 @@
+name: AS Noticias Year Posts Export
+
+# Read-only: exports every published post of one year (for year-end specials).
+on:
+  workflow_dispatch:
+    inputs:
+      year:
+        description: 'Ano das matérias publicadas'
+        required: false
+        default: '2026'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Exportar matérias do ano
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EXPORT_YEAR: ${{ github.event.inputs.year }}
+        run: node scripts/export-year-posts.mjs
+
+      - name: Anexar exportação
+        uses: actions/upload-artifact@v4
+        with:
+          name: materias-${{ github.event.inputs.year }}-${{ github.run_id }}
+          path: .asnoticias-portal/report/
+          retention-days: 3
