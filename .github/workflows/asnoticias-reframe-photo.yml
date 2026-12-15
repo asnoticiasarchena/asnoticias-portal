@@ -1,0 +1,65 @@
+name: AS Noticias Reframe Photo (AI)
+
+# Widens one real news photo to 3:2 with OpenAI, keeping the original pixels of the person in the centre.
+# Uploads the result to the post-images bucket and attaches the input, raw model output and final file.
+# Touches no post: the URL is used by hand in a draft, with a caption that says the framing was widened with AI.
+on:
+  workflow_dispatch:
+    inputs:
+      source_url:
+        description: 'URL da foto, opcionalmente com #crop=left,top,width,height'
+        required: true
+        type: string
+      output_name:
+        description: 'Nome do arquivo de saída (sem extensão)'
+        required: true
+        type: string
+      subject:
+        description: 'Descrição curta da cena, em inglês, para o prompt'
+        required: true
+        type: string
+      storage_folder:
+        description: 'Pasta no bucket post-images'
+        required: false
+        type: string
+        default: 'manual/ai-reframe'
+
+permissions:
+  contents: read
+
+jobs:
+  reframe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ampliar enquadramento
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SOURCE_URL: ${{ github.event.inputs.source_url }}
+          OUTPUT_NAME: ${{ github.event.inputs.output_name }}
+          SUBJECT: ${{ github.event.inputs.subject }}
+          STORAGE_FOLDER: ${{ github.event.inputs.storage_folder }}
+        run: node scripts/reframe-photo-ai.mjs
+
+      - name: Anexar arquivos
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: reframe-${{ github.run_id }}
+          path: .asnoticias-portal/reframe/
+          if-no-files-found: warn
+          retention-days: 7
