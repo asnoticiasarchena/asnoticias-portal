@@ -56,10 +56,36 @@ async function upload(buffer, name) {
   return storage.storage.from('post-images').getPublicUrl(objectPath).data.publicUrl;
 }
 
+// A photo URL may end in #crop=left,top,width,height (fractions of the photo) to keep only part of it,
+// for example to leave out someone standing beside the person the block is about.
 async function mirrorImage(url) {
   if (!url || url.startsWith(STORAGE_PREFIX)) return url;
-  const webp = await sharp(await downloadImage(url)).rotate()
-    .resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
+  const [address, fragment = ''] = url.split('#');
+  const crop = fragment.match(/^crop=([\d.]+),([\d.]+),([\d.]+),([\d.]+)$/);
+  let image = sharp(await sharp(await downloadImage(address)).rotate().toBuffer());
+  let resize = { width: 1600, withoutEnlargement: true };
+  let enlarged = false;
+  if (crop) {
+    const { width, height } = await image.metadata();
+    const [left, top, cropWidth, cropHeight] = crop.slice(1).map(Number);
+    const box = {
+      left: Math.round(width * left),
+      top: Math.round(height * top),
+      width: Math.min(Math.round(width * cropWidth), width - Math.round(width * left)),
+      height: Math.min(Math.round(height * cropHeight), height - Math.round(height * top)),
+    };
+    const cropped = await image.extract(box).toBuffer();
+    // A small cut-out is enlarged up to twice its size, so it does not look tiny next to the other photos.
+    const target = Math.min(1000, box.width * 2);
+    image = sharp(cropped);
+    if (box.width < target) {
+      resize = { width: target, kernel: 'lanczos3' };
+      enlarged = true;
+    }
+  }
+  image = image.resize(resize);
+  if (enlarged) image = image.sharpen({ sigma: 0.6 });
+  const webp = await image.webp({ quality: 84 }).toBuffer();
   const hash = crypto.createHash('sha1').update(url).digest('hex').slice(0, 12);
   return upload(webp, `${hash}.webp`);
 }
