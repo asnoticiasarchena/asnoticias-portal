@@ -24,6 +24,10 @@ on:
         required: false
         default: culture
         type: string
+      voice_id:
+        description: Id de voz explícito (opcional; tem prioridade sobre voice)
+        required: false
+        type: string
       dry_run:
         description: Só mostrar os créditos, sem gerar
         required: false
@@ -48,6 +52,7 @@ jobs:
           TEXT_B: ${{ inputs.text_b }}
           PREV: ${{ inputs.previous_text }}
           VOICE: ${{ inputs.voice }}
+          VOICE_ID: ${{ inputs.voice_id }}
           DRY: ${{ inputs.dry_run }}
         run: |
           mkdir -p voz
@@ -70,7 +75,7 @@ jobs:
           if (process.env.DRY === 'true') process.exit(0);
           if (!chosen) throw new Error('Nenhuma chave com créditos suficientes.');
           console.log(`Usando ${chosen[0]}`);
-          const voiceId = (process.env.VOICE === 'news' ? process.env.NEWS_VOICE : process.env.CULTURE_VOICE) || 'TX3LPaxmHKxFdv7VOQHJ';
+          const voiceId = process.env.VOICE_ID || (process.env.VOICE === 'news' ? process.env.NEWS_VOICE : process.env.CULTURE_VOICE) || 'TX3LPaxmHKxFdv7VOQHJ';
           for (let i = 0; i < texts.length; i += 1) {
             const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
               method: 'POST',
