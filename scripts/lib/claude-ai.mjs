@@ -30,7 +30,8 @@ const CLAUDE_EFFORT = readEffort('CLAUDE_EFFORT', 'medium');
 const CLAUDE_LIGHT_EFFORT = readEffort('CLAUDE_LIGHT_EFFORT', 'low');
 const CLAUDE_REQUEST_TIMEOUT_MS = readPositiveInt('CLAUDE_REQUEST_TIMEOUT_MS', 240000);
 const CLAUDE_MAX_RETRIES = readPositiveInt('CLAUDE_MAX_RETRIES', 3);
-const CLAUDE_WEB_SEARCH_MAX_USES = readPositiveInt('CLAUDE_WEB_SEARCH_MAX_USES', 5);
+// Custo (16/12/2026): cada busca na web custa US$ 0,01; o padrão caiu de 5 para 2 buscas por chamada.
+const CLAUDE_WEB_SEARCH_MAX_USES = readPositiveInt('CLAUDE_WEB_SEARCH_MAX_USES', 2);
 const MAX_PAUSE_RESUMES = 4;
 const MAX_STREAM_ATTEMPTS = 2;
 const SERVER_FALLBACK_BETA = 'server-side-fallback-2026-07-01';

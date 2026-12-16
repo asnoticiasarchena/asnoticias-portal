@@ -12,9 +12,9 @@ export async function saveSourceHealth(pool, entry) {
 }
 
 // Custo (16/12/2026): cada busca na web custa US$ 0,01. Com cada cidade a cada 2 h e até 8 buscas por cidade,
-// o radar fazia ~1.200 buscas por dia (~US$ 12). Agora cada cidade é buscada a cada 12 h, com até 3 buscas.
-export const TERRITORIAL_SEARCH_INTERVAL_MS = 12 * 3600000;
-export const TERRITORIAL_SEARCH_MAX_USES = 3;
+// o radar fazia ~1.200 buscas por dia (~US$ 12). Agora cada cidade é buscada uma vez por dia, com até 2 buscas.
+export const TERRITORIAL_SEARCH_INTERVAL_MS = 24 * 3600000;
+export const TERRITORIAL_SEARCH_MAX_USES = 2;
 
 export function selectSearchTerritories(history = [], now = Date.now(), limit = 4) {
   const checked = new Map(history.map(row => [row.territory, Date.parse(row.checked_at)]));

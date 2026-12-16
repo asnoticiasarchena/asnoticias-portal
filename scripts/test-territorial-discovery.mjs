@@ -37,9 +37,9 @@ for (let i=0;i<4;i++) {
 }
 assert.equal(new Set(history.map(s=>s.territory)).size,14,'Every municipality plus national agenda must be searched within four rounds');
 assert.equal(selectSearchTerritories([],now)[0].territory,'Archena');
-const recent=[...Array(14)].map((_,i)=>({territory:history[i].territory,checked_at:new Date(now+11*3600000).toISOString()}));
-assert.equal(selectSearchTerritories(recent,now+22*3600000).length,0,'No town is searched again within 12 hours');
-assert.equal(selectSearchTerritories(recent,now+23*3600000+1).length,4,'Towns come back after 12 hours, four per round');
+const recent=[...Array(14)].map((_,i)=>({territory:history[i].territory,checked_at:new Date(now+1*3600000).toISOString()}));
+assert.equal(selectSearchTerritories(recent,now+24*3600000).length,0,'No town is searched again within 24 hours');
+assert.equal(selectSearchTerritories(recent,now+25*3600000+1).length,4,'Towns come back after 24 hours, four per round');
 assert(automaticSourceDateStatus(now-24*3600000,now).ok);
 assert(!automaticSourceDateStatus(now-49*3600000,now).ok);
 const regional={territory:'Región de Murcia', aiTriagePriority:80, diversityPenalty:70};
