@@ -1,0 +1,98 @@
+name: asnoticias-elevenlabs-voz
+
+# Gera trechos de locução avulsos (mesma chamada dos reels: voz de cultura,
+# eleven_multilingual_v2 e os mesmos ajustes) e entrega como artefato.
+# Antes de gerar, mostra o plano e os créditos de cada chave configurada.
+
+on:
+  workflow_dispatch:
+    inputs:
+      text_a:
+        description: Primeiro trecho
+        required: true
+        type: string
+      text_b:
+        description: Segundo trecho (opcional)
+        required: false
+        type: string
+      previous_text:
+        description: Frase anterior, para manter a entonação (opcional)
+        required: false
+        type: string
+      voice:
+        description: culture ou news
+        required: false
+        default: culture
+        type: string
+      dry_run:
+        description: Só mostrar os créditos, sem gerar
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  voz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Gerar locução
+        env:
+          KEY_1: ${{ secrets.ELEVENLABS_API_KEY }}
+          KEY_2: ${{ secrets.ASNOTICIAS_ELEVENLABS_API_KEY }}
+          CULTURE_VOICE: ${{ secrets.ASNOTICIAS_CULTURE_ELEVENLABS_VOICE_ID }}
+          NEWS_VOICE: ${{ secrets.ASNOTICIAS_NEWS_ELEVENLABS_VOICE_ID }}
+          TEXT_A: ${{ inputs.text_a }}
+          TEXT_B: ${{ inputs.text_b }}
+          PREV: ${{ inputs.previous_text }}
+          VOICE: ${{ inputs.voice }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          mkdir -p voz
+          cat > voz.mjs <<'JS'
+          import fs from 'node:fs/promises';
+          const keys = [['ELEVENLABS_API_KEY', process.env.KEY_1], ['ASNOTICIAS_ELEVENLABS_API_KEY', process.env.KEY_2]].filter(([, k]) => k);
+          if (keys.length === 2 && keys[0][1] === keys[1][1]) console.log('As duas variáveis têm a mesma chave.');
+          const texts = [process.env.TEXT_A, process.env.TEXT_B].filter((t) => t && t.trim());
+          const need = texts.reduce((n, t) => n + t.length, 0);
+          let chosen = null;
+          for (const [name, key] of keys) {
+            const res = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': key } });
+            if (!res.ok) { console.log(`${name}: consulta falhou (${res.status})`); continue; }
+            const s = await res.json();
+            const left = s.character_limit - s.character_count;
+            console.log(`${name}: plano ${s.tier}, usados ${s.character_count} de ${s.character_limit}, restam ${left}`);
+            if (!chosen && left >= need) chosen = [name, key];
+          }
+          console.log(`Caracteres necessários: ${need}`);
+          if (process.env.DRY === 'true') process.exit(0);
+          if (!chosen) throw new Error('Nenhuma chave com créditos suficientes.');
+          console.log(`Usando ${chosen[0]}`);
+          const voiceId = (process.env.VOICE === 'news' ? process.env.NEWS_VOICE : process.env.CULTURE_VOICE) || 'TX3LPaxmHKxFdv7VOQHJ';
+          for (let i = 0; i < texts.length; i += 1) {
+            const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
+              method: 'POST',
+              headers: { 'xi-api-key': chosen[1], 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+              body: JSON.stringify({
+                text: texts[i],
+                model_id: 'eleven_multilingual_v2',
+                previous_text: i > 0 ? texts[i - 1] : (process.env.PREV || undefined),
+                next_text: i < texts.length - 1 ? texts[i + 1] : undefined,
+                voice_settings: { stability: 0.48, similarity_boost: 0.76, style: 0.18, use_speaker_boost: true },
+              }),
+            });
+            if (!res.ok) throw new Error(`ElevenLabs falhou (${res.status}) no trecho ${i + 1}: ${(await res.text()).slice(0, 300)}`);
+            await fs.writeFile(`voz/trecho-${i + 1}.mp3`, Buffer.from(await res.arrayBuffer()));
+            console.log(`ok trecho-${i + 1}.mp3`);
+          }
+          JS
+          node voz.mjs
+      - name: Enviar artefato
+        if: ${{ !inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: voz
+          path: voz/
+          retention-days: 3
