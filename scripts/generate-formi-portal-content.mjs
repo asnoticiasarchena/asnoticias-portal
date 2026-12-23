@@ -1742,6 +1742,9 @@ function isOutOfCoverageLocalTopic(itemOrArticle) {
     ...(Array.isArray(itemOrArticle?.tags) ? itemOrArticle.tags : []),
   ].join(' ');
   if (isRegionalEducationOrDataTopic(text)) return false;
+  // A story set in a covered town stays in coverage even if it names other towns.
+  const headline = [itemOrArticle?.title, ...(Array.isArray(itemOrArticle?.tags) ? itemOrArticle.tags : [])].join(' ');
+  if (COVERED_PORTAL_TERRITORY_PATTERN.test(headline)) return false;
   if (CEUTA_PATTERN.test(text) && !COVERED_PORTAL_TERRITORY_PATTERN.test(text) && !COVERED_CEUTI_PATTERN.test(text)) return true;
   if (!REGION_DE_MURCIA_NON_COVERED_PATTERN.test(text)) return false;
   if (BROAD_PUBLIC_INTEREST_PATTERN.test(text) && !OUT_OF_COVERAGE_LOCAL_LOW_IMPACT_PATTERN.test(text)) return false;
