@@ -24,7 +24,7 @@ const INSTAGRAM_PUBLISH_URL = normalizeConfiguredUrl(
 const INSTAGRAM_PUBLISH_TOKEN = readEnv('PORTAL_INSTAGRAM_PUBLISH_TOKEN', 'ASNOTICIAS_INSTAGRAM_PUBLISH_TOKEN');
 const YOUTUBE_PUBLISH_URL = normalizeConfiguredUrl(
   readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL'),
-  'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish',
+  'https://app.oformi.com.br/api/external/as-noticias/youtube/publish',
 );
 const YOUTUBE_PUBLISH_TOKEN = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN', 'YOUTUBE_PUBLISH_TOKEN');
 const LINKEDIN_PUBLISH_URL = normalizeConfiguredUrl(
@@ -1125,6 +1125,9 @@ async function publishYouTube(mediaUrl, brief) {
       media: mediaUrl,
       title: String(brief.headline || 'AS Noticias').slice(0, 95),
       visibility: 'public',
+      companyUid: PORTAL_SOCIAL_COMPANY_UID,
+      company_uid: PORTAL_SOCIAL_COMPANY_UID,
+      source: 'asnoticias',
     }),
   });
   const data = await response.json().catch(() => ({}));
