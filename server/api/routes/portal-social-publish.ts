@@ -42,7 +42,7 @@ const whapiPublishToken = readEnv('ASNOTICIAS_WHAPI_TOKEN', 'WHAPI_TOKEN');
 const whapiChannelId = readEnv('ASNOTICIAS_WHAPI_CHANNEL_ID', 'WHAPI_CHANNEL_ID')
   || '120363430688931489@newsletter';
 const youtubePublishUrl = readUrlEnv('ASNOTICIAS_YOUTUBE_PUBLISH_URL', 'YOUTUBE_PUBLISH_URL')
-  || 'https://formi-web.onrender.com/api/external/as-noticias/youtube/publish';
+  || 'https://app.oformi.com.br/api/external/as-noticias/youtube/publish';
 const youtubePublishToken = readEnv('ASNOTICIAS_YOUTUBE_PUBLISH_TOKEN', 'YOUTUBE_PUBLISH_TOKEN');
 const linkedInExternalPublishUrl = readUrlEnv('ASNOTICIAS_LINKEDIN_PUBLISH_URL', 'LINKEDIN_PUBLISH_URL')
   || 'https://app.oformi.com.br/api/external/as-noticias/linkedin/publish';
@@ -2287,6 +2287,9 @@ async function publishYouTubeVideo(item: any) {
       media: mediaUrl,
       title: truncateText(item.post?.title || 'AS Noticias', 95),
       visibility: 'public',
+      companyUid: portalCompanyUid,
+      company_uid: portalCompanyUid,
+      source: 'asnoticias',
     }),
   });
   const data = await response.json().catch(() => ({}));
@@ -2404,6 +2407,9 @@ async function publishGeneratedReelToYouTube(suggestion: any, captionOverride?: 
       media: mediaUrl,
       title: truncateText(resolveReelTitle(suggestion), 95),
       visibility: 'public',
+      companyUid: portalCompanyUid,
+      company_uid: portalCompanyUid,
+      source: 'asnoticias',
     }),
   });
   const data = await response.json().catch(() => ({}));
