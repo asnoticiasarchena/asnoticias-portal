@@ -2284,7 +2284,7 @@ async function publishYouTubeVideo(item: any) {
     headers,
     body: JSON.stringify({
       description: socialDescription(item.post),
-      media: mediaUrl,
+      ...buildExternalMediaPayload([mediaUrl]).payload,
       title: truncateText(item.post?.title || 'AS Noticias', 95),
       visibility: 'public',
       companyUid: portalCompanyUid,
@@ -2294,7 +2294,7 @@ async function publishYouTubeVideo(item: any) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.success === false || data?.ok === false) {
-    throw new Error(data?.error || data?.message || `YouTube ${response.status}`);
+    throw new Error(data?.error || data?.message || `YouTube ${response.status}: ${JSON.stringify(data).slice(0, 300)}`);
   }
   return {
     providerId: String(data?.videoId || data?.postId || data?.id || data?.scheduleUid || ''),
@@ -2404,7 +2404,7 @@ async function publishGeneratedReelToYouTube(suggestion: any, captionOverride?: 
     headers,
     body: JSON.stringify({
       description: resolveReelCaption(suggestion, captionOverride),
-      media: mediaUrl,
+      ...buildExternalMediaPayload([mediaUrl]).payload,
       title: truncateText(resolveReelTitle(suggestion), 95),
       visibility: 'public',
       companyUid: portalCompanyUid,
@@ -2414,7 +2414,7 @@ async function publishGeneratedReelToYouTube(suggestion: any, captionOverride?: 
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.success === false || data?.ok === false) {
-    throw new Error(data?.error || data?.message || `YouTube reels ${response.status}`);
+    throw new Error(data?.error || data?.message || `YouTube reels ${response.status}: ${JSON.stringify(data).slice(0, 300)}`);
   }
   return {
     providerId: String(data?.videoId || data?.postId || data?.id || data?.scheduleUid || ''),
