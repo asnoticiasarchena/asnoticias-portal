@@ -1,10 +1,9 @@
 name: Deploy AS Noticias to Vercel
 
+# Production now deploys through the Vercel Git integration on the new account (push to main).
+# This workflow targets the old, disabled project: kept for manual use only.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read
