@@ -8306,7 +8306,15 @@ async function main() {
     }
 
     const researchWindows = await collectResearchItemWindows();
-    const aiSearchItems = await discoverAiEditorialSearchCandidates(recentTopics);
+    // Custo: a busca Claude/web (com buscas pagas) só roda quando as fontes monitoradas
+    // trazem poucas pautas e o ritmo permite publicar matéria não urgente.
+    const monitoredPrimaryCount = researchWindows.primary.items.length;
+    const aiSearchMinMonitored = Number.parseInt(process.env.EDITORIAL_AI_SEARCH_MIN_MONITORED_ITEMS || '3', 10);
+    const skipAiSearch = urgentOnly || monitoredPrimaryCount >= aiSearchMinMonitored;
+    if (skipAiSearch) {
+      console.log(`Busca Claude/web pulada: ${urgentOnly ? 'ritmo só aceita urgentes' : `${monitoredPrimaryCount} pauta(s) das fontes monitoradas já bastam`}.`);
+    }
+    const aiSearchItems = skipAiSearch ? [] : await discoverAiEditorialSearchCandidates(recentTopics);
     if (aiSearchItems.length) {
       researchWindows.primary.items = applyEditorialDiversityPenalty(
         dedupeAndRankResearchItems([...researchWindows.primary.items, ...aiSearchItems]),

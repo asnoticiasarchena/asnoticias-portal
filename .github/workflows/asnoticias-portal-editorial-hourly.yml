@@ -49,6 +49,8 @@ jobs:
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # Custo: triagem só das 12 melhores pautas por rodada (sai 1 matéria por hora).
+      EDITORIAL_AI_TRIAGE_MAX_ITEMS: '12'
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
