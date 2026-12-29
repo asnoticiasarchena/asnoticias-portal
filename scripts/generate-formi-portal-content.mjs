@@ -4086,7 +4086,7 @@ async function discoverManualSecondarySources(visualDescription, researchItem) {
   const results = [];
   const primaryUrl = normalizePublicUrl(researchItem?.link);
   for (const query of queries) {
-    const sourceUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:30d`)}&hl=es&gl=ES&ceid=ES:es`;
+    const sourceUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${String(query).toWellFormed()} when:30d`)}&hl=es&gl=ES&ceid=ES:es`;
     try {
       const items = await discoverItemsForSource([`Búsqueda secundaria`, sourceUrl, 'local_priority']);
       for (const item of items.slice(0, 10)) {
@@ -4122,7 +4122,7 @@ async function discoverSecondarySourcesForResearchItem(researchItem) {
   const primaryUrl = normalizePublicUrl(researchItem?.link);
   const results = [];
   for (const query of queries) {
-    const sourceUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:7d`)}&hl=es&gl=ES&ceid=ES:es`;
+    const sourceUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${String(query).toWellFormed()} when:7d`)}&hl=es&gl=ES&ceid=ES:es`;
     try {
       const items = await discoverItemsForSource([`Búsqueda de contraste: ${query}`, sourceUrl, 'regional_media']);
       for (const item of items.slice(0, 10)) {
@@ -4556,7 +4556,7 @@ async function discoverSubjectVisualCandidates(article = {}, researchItems = [],
   const candidates = [];
   const seen = new Set();
   for (const query of queries) {
-    const sourceUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:180d`)}&hl=es&gl=ES&ceid=ES:es`;
+    const sourceUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${String(query).toWellFormed()} when:180d`)}&hl=es&gl=ES&ceid=ES:es`;
     try {
       const items = await discoverItemsForSource([`Búsqueda visual: ${query}`, sourceUrl, 'subject_visual_search']);
       const enrichedItems = await enrichResearchItemsFromSources(items.slice(0, 6));
